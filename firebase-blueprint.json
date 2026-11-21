@@ -1,0 +1,186 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User workspace preferences and one-time sample seeding state.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in profile and collaboration headers."
+        },
+        "samplesSeeded": {
+          "type": "boolean",
+          "description": "Whether initial realistic sample memories and tasks were seeded on first load."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "displayName", "samplesSeeded", "createdAt", "updatedAt"]
+    },
+    "MemoryItem": {
+      "title": "MemoryItem",
+      "description": "Collaboration-ready smart memory, reminder, or auto-organized task item.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the creator/owner."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Bounded list (1..10) of collaborator UIDs including ownerId."
+        },
+        "title": {
+          "type": "string",
+          "description": "Concise title or AI-extracted summary."
+        },
+        "content": {
+          "type": "string",
+          "description": "Original captured memory, thought, or task text."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["URGENT", "WORK", "PERSONAL", "IDEAS", "REMINDERS"],
+          "description": "Auto-organized category."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "COMPLETED", "SNOOZED"],
+          "description": "Collaboration-ready lifecycle status."
+        },
+        "actionableTask": {
+          "type": "boolean",
+          "description": "Whether this memory represents an actionable task."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 8 short topic tags."
+        },
+        "subtasks": {
+          "type": "array",
+          "description": "Up to 10 extracted actionable steps."
+        },
+        "completedSubtasks": {
+          "type": "array",
+          "description": "Up to 10 completed subtask strings."
+        },
+        "sharedListId": {
+          "type": "string",
+          "description": "Optional shared list/space document ID."
+        },
+        "sharedListName": {
+          "type": "string",
+          "description": "Display name of the space or list (e.g., Personal, Work)."
+        },
+        "reminderAtMillis": {
+          "type": "integer",
+          "description": "Optional scheduled reminder time in epoch milliseconds."
+        },
+        "snoozedUntilMillis": {
+          "type": "integer",
+          "description": "Optional snooze wake-up time in epoch milliseconds."
+        },
+        "aiOrganized": {
+          "type": "boolean",
+          "description": "Whether Gemini AI enriched tags, category, or subtasks."
+        },
+        "aiNote": {
+          "type": "string",
+          "description": "Optional brief AI insight or extraction note."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "ownerId",
+        "memberUids",
+        "title",
+        "content",
+        "category",
+        "status",
+        "actionableTask",
+        "tags",
+        "subtasks",
+        "completedSubtasks",
+        "sharedListName",
+        "aiOrganized",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedList": {
+      "title": "SharedList",
+      "description": "Collaboration-ready shared list or workspace space.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the space creator."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Bounded list (1..10) of collaborator UIDs including ownerId."
+        },
+        "name": {
+          "type": "string",
+          "description": "Space name."
+        },
+        "description": {
+          "type": "string",
+          "description": "Space description."
+        },
+        "accentKey": {
+          "type": "string",
+          "enum": ["FOREST", "TERRACOTTA", "SLATE", "OCHRE"],
+          "description": "Visual accent key for the space."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["ownerId", "memberUids", "name", "description", "accentKey", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user workspace metadata and sample seeding flag."
+    },
+    "/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/MemoryItem" },
+      "description": "Top-level collaboration-ready collection of captured memories, reminders, and tasks."
+    },
+    "/shared_lists/{listId}": {
+      "schema": { "$ref": "#/entities/SharedList" },
+      "description": "Top-level collaboration-ready shared lists and spaces."
+    }
+  }
+}

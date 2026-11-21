@@ -1,0 +1,6 @@
+{
+  "name": "Recall",
+  "description": "A calm, AI-powered smart memory, reminder, and auto-organizing task companion with conversational recall and collaboration-ready lists.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
