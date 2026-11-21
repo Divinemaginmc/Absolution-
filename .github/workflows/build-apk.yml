@@ -78,21 +78,21 @@ jobs:
 
       - name: Prepare .env secrets
         env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          if [ -n "$GROQ_API_KEY" ] || [ -n "$GEMINI_API_KEY" ]; then
+          if [ -n "$OPENROUTER_API_KEY" ] || [ -n "$GEMINI_API_KEY" ]; then
             : > .env
-            if [ -n "$GROQ_API_KEY" ]; then
-              printf 'GROQ_API_KEY=%s\n' "$GROQ_API_KEY" >> .env
-              echo "Configured GROQ_API_KEY in .env"
+            if [ -n "$OPENROUTER_API_KEY" ]; then
+              printf 'OPENROUTER_API_KEY=%s\n' "$OPENROUTER_API_KEY" >> .env
+              echo "Configured OPENROUTER_API_KEY in .env"
             fi
             if [ -n "$GEMINI_API_KEY" ]; then
               printf 'GEMINI_API_KEY=%s\n' "$GEMINI_API_KEY" >> .env
               echo "Configured GEMINI_API_KEY in .env"
             fi
           else
-            echo "::warning::Neither GROQ_API_KEY nor GEMINI_API_KEY GitHub secret is set; using .env.example defaults."
+            echo "::warning::Neither OPENROUTER_API_KEY nor GEMINI_API_KEY GitHub secret is set; using .env.example defaults."
           fi
 
       - name: Run unit tests and build signed APK

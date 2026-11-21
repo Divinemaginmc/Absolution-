@@ -1,6 +1,7 @@
 package com.example.ai
 
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import com.example.BuildConfig
 import com.example.model.AiOrganizedResult
 import com.example.model.AssistantMessage
@@ -10,6 +11,8 @@ import com.example.util.TimeUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -25,20 +28,13 @@ import java.util.concurrent.TimeUnit
 
 private const val TAG = "RecallAiService"
 
+private const val PLACEHOLDER_OPENROUTER_KEY = "OPENROUTER_API_KEY_DEFAULT_VALUE"
+
 private const val DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 private const val GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 private const val PLACEHOLDER_GEMINI_KEY = "GEMINI_API_KEY_DEFAULT_VALUE"
 
-private const val DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
-private const val GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
-private const val PLACEHOLDER_GROQ_KEY = "GROQ_API_KEY_DEFAULT_VALUE"
-
 private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
-
-private sealed interface AiProviderConfig {
-    data class Groq(val apiKey: String) : AiProviderConfig
-    data class Gemini(val apiKey: String) : AiProviderConfig
-}
 
 class RecallAiService(
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -46,7 +42,8 @@ class RecallAiService(
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)
         .callTimeout(60, TimeUnit.SECONDS)
-        .build()
+        .build(),
+    private val openRouterService: OpenRouterApiService = OpenRouterServiceFactory.create(client)
 ) {
 
     private val organizerSystemInstruction =
@@ -55,9 +52,9 @@ class RecallAiService(
             "Extract clean titles, concise tags, concrete subtasks, and infer a realistic future reminder ISO timestamp " +
             "only when the user mentions a time cue (e.g., 'later today', 'tomorrow morning', 'Friday 3pm', 'tonight', 'next week')."
 
-    private val groqOrganizerSystemInstruction =
+    private val openRouterOrganizerSystemInstruction =
         "$organizerSystemInstruction\n\n" +
-            "Return ONLY a valid JSON object with these exact keys:\n" +
+            "Return ONLY a valid raw JSON object (no markdown fences or commentary) with these exact keys:\n" +
             "- \"title\": string (concise title, max 80 chars)\n" +
             "- \"category\": one of \"URGENT\", \"WORK\", \"PERSONAL\", \"IDEAS\", \"REMINDERS\"\n" +
             "- \"actionableTask\": boolean\n" +
@@ -72,21 +69,14 @@ class RecallAiService(
             "Answer questions strictly grounded in the user's saved memories, tasks, reminders, and spaces provided in context. " +
             "Highlight overdue items clearly, suggest sensible prioritization when asked, and keep responses crisp, readable, and encouraging."
 
-    private fun resolveProvider(): AiProviderConfig {
-        val groqKey = BuildConfig.GROQ_API_KEY.trim()
-        if (groqKey.isNotBlank() && groqKey != PLACEHOLDER_GROQ_KEY) {
-            return AiProviderConfig.Groq(groqKey)
-        }
+    private fun configuredOpenRouterKey(): String? {
+        val key = BuildConfig.OPENROUTER_API_KEY.trim()
+        return key.takeIf { it.isNotBlank() && it != PLACEHOLDER_OPENROUTER_KEY }
+    }
 
-        val geminiKey = BuildConfig.GEMINI_API_KEY.trim()
-        if (geminiKey.isNotBlank() && geminiKey != PLACEHOLDER_GEMINI_KEY) {
-            return AiProviderConfig.Gemini(geminiKey)
-        }
-
-        Log.e(TAG, "Neither GROQ_API_KEY nor GEMINI_API_KEY is configured.")
-        throw IllegalStateException(
-            "API key is not configured. Add GROQ_API_KEY (from console.groq.com) or GEMINI_API_KEY in the Secrets panel."
-        )
+    private fun configuredGeminiKey(): String? {
+        val key = BuildConfig.GEMINI_API_KEY.trim()
+        return key.takeIf { it.isNotBlank() && it != PLACEHOLDER_GEMINI_KEY }
     }
 
     private fun buildOrganizeSchemaJson(): JSONObject {
@@ -224,43 +214,6 @@ class RecallAiService(
         return root.toString()
     }
 
-    private fun buildGroqPayload(
-        systemInstructionText: String,
-        userPrompt: String,
-        jsonMode: Boolean,
-        stream: Boolean
-    ): String {
-        val messages = JSONArray().apply {
-            put(
-                JSONObject().apply {
-                    put("role", "system")
-                    put("content", systemInstructionText)
-                }
-            )
-            put(
-                JSONObject().apply {
-                    put("role", "user")
-                    put("content", userPrompt)
-                }
-            )
-        }
-
-        return JSONObject().apply {
-            put("model", DEFAULT_GROQ_MODEL)
-            put("messages", messages)
-            put("temperature", if (jsonMode) 0.2 else 0.5)
-            put("stream", stream)
-            if (jsonMode) {
-                put(
-                    "response_format",
-                    JSONObject().apply {
-                        put("type", "json_object")
-                    }
-                )
-            }
-        }.toString()
-    }
-
     private fun extractGeminiCandidateText(responseJson: JSONObject): String {
         val candidates = responseJson.optJSONArray("candidates") ?: return ""
         if (candidates.length() == 0) return ""
@@ -278,15 +231,7 @@ class RecallAiService(
         return builder.toString()
     }
 
-    private fun extractGroqMessageText(responseJson: JSONObject): String {
-        val choices = responseJson.optJSONArray("choices") ?: return ""
-        if (choices.length() == 0) return ""
-        val firstChoice = choices.optJSONObject(0) ?: return ""
-        val message = firstChoice.optJSONObject("message") ?: return ""
-        return message.optString("content", "")
-    }
-
-    private fun extractGroqDeltaText(chunkJson: JSONObject): String {
+    private fun extractOpenAiSseDeltaText(chunkJson: JSONObject): String {
         val choices = chunkJson.optJSONArray("choices") ?: return ""
         if (choices.length() == 0) return ""
         val firstChoice = choices.optJSONObject(0) ?: return ""
@@ -310,9 +255,111 @@ class RecallAiService(
         return "$providerName request failed with HTTP $statusCode."
     }
 
+    private suspend fun organizeWithOpenRouter(apiKey: String, userPrompt: String): String {
+        val authHeader = "Bearer $apiKey"
+        val messages = listOf(
+            OpenRouterMessage(role = "system", content = openRouterOrganizerSystemInstruction),
+            OpenRouterMessage(role = "user", content = userPrompt)
+        )
+
+        val primaryResponse = openRouterService.createChatCompletion(
+            authorization = authHeader,
+            request = OpenRouterChatRequest(
+                model = OPENROUTER_FREE_MODEL,
+                messages = messages,
+                temperature = 0.2,
+                stream = false,
+                responseFormat = OpenRouterResponseFormat(type = "json_object")
+            )
+        )
+
+        val finalResponse = if (!primaryResponse.isSuccessful && primaryResponse.code() == 400) {
+            val errBody = primaryResponse.errorBody()?.string()
+            // Some routed free models reject response_format; retry once without it using prompt-enforced JSON
+            if (errBody?.contains("response_format", ignoreCase = true) == true ||
+                errBody?.contains("json_object", ignoreCase = true) == true
+            ) {
+                openRouterService.createChatCompletion(
+                    authorization = authHeader,
+                    request = OpenRouterChatRequest(
+                        model = OPENROUTER_FREE_MODEL,
+                        messages = messages,
+                        temperature = 0.2,
+                        stream = false,
+                        responseFormat = null
+                    )
+                )
+            } else {
+                throw IllegalStateException(parseApiErrorMessage("OpenRouter", errBody, primaryResponse.code()))
+            }
+        } else {
+            primaryResponse
+        }
+
+        if (!finalResponse.isSuccessful) {
+            val errBody = finalResponse.errorBody()?.string()
+            throw IllegalStateException(parseApiErrorMessage("OpenRouter", errBody, finalResponse.code()))
+        }
+
+        val rawText = finalResponse.body()
+            ?.choices
+            ?.firstOrNull()
+            ?.message
+            ?.content
+            .orEmpty()
+            .trim()
+
+        if (rawText.isBlank()) {
+            throw IllegalStateException("OpenRouter returned an empty organization result.")
+        }
+
+        return extractJsonObjectString(rawText)
+    }
+
+    private fun organizeWithGeminiBlocking(apiKey: String, userPrompt: String): String {
+        val payload = buildGeminiPayload(
+            systemInstructionText = organizerSystemInstruction,
+            userPrompt = userPrompt,
+            responseSchema = buildOrganizeSchemaJson()
+        )
+        val request = Request.Builder()
+            .url("$GEMINI_API_BASE_URL/$DEFAULT_GEMINI_MODEL:generateContent")
+            .addHeader("x-goog-api-key", apiKey)
+            .addHeader("Content-Type", "application/json")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+
+        val call = client.newCall(request)
+        try {
+            call.execute().use { response ->
+                val bodyText = response.body?.string()
+                if (!response.isSuccessful) {
+                    throw IllegalStateException(parseApiErrorMessage("Gemini API", bodyText, response.code))
+                }
+                val responseJson = JSONObject(
+                    bodyText ?: throw IllegalStateException("Empty HTTP response from Gemini API.")
+                )
+                return extractGeminiCandidateText(responseJson).ifBlank {
+                    throw IllegalStateException("Gemini API returned an empty organization result.")
+                }
+            }
+        } catch (e: CancellationException) {
+            call.cancel()
+            throw e
+        }
+    }
+
     suspend fun organizeMemory(rawText: String, nowMillis: Long = System.currentTimeMillis()): Result<AiOrganizedResult> {
         return try {
-            val provider = resolveProvider()
+            val openRouterKey = configuredOpenRouterKey()
+            val geminiKey = configuredGeminiKey()
+
+            if (openRouterKey == null && geminiKey == null) {
+                throw IllegalStateException(
+                    "API key is not configured. Add OPENROUTER_API_KEY (from openrouter.ai) or GEMINI_API_KEY in the Secrets panel."
+                )
+            }
+
             val currentLocalIso = TimeUtils.currentIsoLocalString(nowMillis)
             val prompt = """
                 Current local date-time: $currentLocalIso
@@ -324,108 +371,26 @@ class RecallAiService(
 
             val jsonString = withTimeout(45_000L) {
                 withContext(Dispatchers.IO) {
-                    val (request, providerName, isGroq) = when (provider) {
-                        is AiProviderConfig.Groq -> {
-                            val payload = buildGroqPayload(
-                                systemInstructionText = groqOrganizerSystemInstruction,
-                                userPrompt = prompt,
-                                jsonMode = true,
-                                stream = false
-                            )
-                            val req = Request.Builder()
-                                .url(GROQ_API_URL)
-                                .addHeader("Authorization", "Bearer ${provider.apiKey}")
-                                .addHeader("Content-Type", "application/json")
-                                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                                .build()
-                            Triple(req, "Groq API", true)
-                        }
-                        is AiProviderConfig.Gemini -> {
-                            val payload = buildGeminiPayload(
-                                systemInstructionText = organizerSystemInstruction,
-                                userPrompt = prompt,
-                                responseSchema = buildOrganizeSchemaJson()
-                            )
-                            val req = Request.Builder()
-                                .url("$GEMINI_API_BASE_URL/$DEFAULT_GEMINI_MODEL:generateContent")
-                                .addHeader("x-goog-api-key", provider.apiKey)
-                                .addHeader("Content-Type", "application/json")
-                                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                                .build()
-                            Triple(req, "Gemini API", false)
-                        }
-                    }
-
-                    val call = client.newCall(request)
-                    try {
-                        call.execute().use { response ->
-                            val bodyText = response.body?.string()
-                            if (!response.isSuccessful) {
-                                throw IllegalStateException(parseApiErrorMessage(providerName, bodyText, response.code))
-                            }
-                            val responseJson = JSONObject(bodyText ?: throw IllegalStateException("Empty HTTP response from $providerName."))
-                            val content = if (isGroq) {
-                                extractGroqMessageText(responseJson)
+                    if (openRouterKey != null) {
+                        try {
+                            organizeWithOpenRouter(openRouterKey, prompt)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (openRouterErr: Exception) {
+                            if (geminiKey != null) {
+                                Log.w(TAG, "OpenRouter organize failed; falling back to Gemini API", openRouterErr)
+                                organizeWithGeminiBlocking(geminiKey, prompt)
                             } else {
-                                extractGeminiCandidateText(responseJson)
-                            }
-                            content.ifBlank {
-                                throw IllegalStateException("AI returned an empty organization result.")
+                                throw openRouterErr
                             }
                         }
-                    } catch (e: CancellationException) {
-                        call.cancel()
-                        throw e
+                    } else {
+                        organizeWithGeminiBlocking(requireNotNull(geminiKey), prompt)
                     }
                 }
             }
 
-            val json = JSONObject(jsonString)
-
-            val title = json.optString("title").trim().ifBlank { rawText.trim().take(72) }
-            val categoryRaw = json.optString("category", "PERSONAL").trim().uppercase()
-            val category = MemoryCategory.fromRaw(categoryRaw)
-            val actionableTask = json.optBoolean("actionableTask", true)
-
-            val tagsJson = json.optJSONArray("tags")
-            val tags = buildList {
-                if (tagsJson != null) {
-                    for (i in 0 until minOf(tagsJson.length(), 6)) {
-                        val tag = tagsJson.optString(i).trim().lowercase().removePrefix("#")
-                        if (tag.isNotBlank()) add(tag)
-                    }
-                }
-            }
-
-            val subtasksJson = json.optJSONArray("subtasks")
-            val subtasks = buildList {
-                if (subtasksJson != null) {
-                    for (i in 0 until minOf(subtasksJson.length(), 6)) {
-                        val step = subtasksJson.optString(i).trim()
-                        if (step.isNotBlank()) add(step)
-                    }
-                }
-            }
-
-            val suggestedIso = json.optString("suggestedReminderIso").trim().ifBlank { null }
-            val suggestedMillis = TimeUtils.parseLocalIsoToMillis(suggestedIso)
-            val suggestedLabel = json.optString("suggestedReminderLabel").trim().ifBlank { null }
-            val aiNote = json.optString("aiNote").trim().ifBlank {
-                "Auto-organized under ${category.displayName}."
-            }
-
-            Result.success(
-                AiOrganizedResult(
-                    title = title,
-                    category = category,
-                    actionableTask = actionableTask,
-                    tags = tags,
-                    subtasks = subtasks,
-                    suggestedReminderMillis = suggestedMillis,
-                    suggestedReminderLabel = suggestedLabel,
-                    aiNote = aiNote
-                )
-            )
+            Result.success(parseOrganizedResult(jsonString, rawText))
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "AI organization timed out", e)
             Result.failure(Exception("AI organization timed out. Saved or try again.", e))
@@ -443,7 +408,15 @@ class RecallAiService(
         recentHistory: List<AssistantMessage>,
         nowMillis: Long = System.currentTimeMillis()
     ): Flow<String> = flow {
-        val provider = resolveProvider()
+        val openRouterKey = configuredOpenRouterKey()
+        val geminiKey = configuredGeminiKey()
+
+        if (openRouterKey == null && geminiKey == null) {
+            throw IllegalStateException(
+                "API key is not configured. Add OPENROUTER_API_KEY (from openrouter.ai) or GEMINI_API_KEY in the Secrets panel."
+            )
+        }
+
         val currentLocalIso = TimeUtils.currentIsoLocalString(nowMillis)
         val memoriesContext = if (memories.isEmpty()) {
             "The user currently has 0 saved memories or tasks."
@@ -484,94 +457,32 @@ class RecallAiService(
             appendLine(question.trim())
         }
 
-        val (request, providerName, isGroq) = when (provider) {
-            is AiProviderConfig.Groq -> {
-                val payload = buildGroqPayload(
-                    systemInstructionText = assistantSystemInstruction,
-                    userPrompt = prompt,
-                    jsonMode = false,
-                    stream = true
-                )
-                val req = Request.Builder()
-                    .url(GROQ_API_URL)
-                    .addHeader("Authorization", "Bearer ${provider.apiKey}")
-                    .addHeader("Content-Type", "application/json")
-                    .addHeader("Accept", "text/event-stream")
-                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                    .build()
-                Triple(req, "Groq API", true)
-            }
-            is AiProviderConfig.Gemini -> {
-                val payload = buildGeminiPayload(
-                    systemInstructionText = assistantSystemInstruction,
-                    userPrompt = prompt
-                )
-                val req = Request.Builder()
-                    .url("$GEMINI_API_BASE_URL/$DEFAULT_GEMINI_MODEL:streamGenerateContent?alt=sse")
-                    .addHeader("x-goog-api-key", provider.apiKey)
-                    .addHeader("Content-Type", "application/json")
-                    .addHeader("Accept", "text/event-stream")
-                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                    .build()
-                Triple(req, "Gemini API", false)
-            }
-        }
-
         val accumulated = StringBuilder()
         withTimeout(60_000L) {
-            val call = client.newCall(request)
-            try {
-                call.execute().use { response ->
-                    if (!response.isSuccessful) {
-                        val errorBody = response.body?.string()
-                        throw IllegalStateException(parseApiErrorMessage(providerName, errorBody, response.code))
+            if (openRouterKey != null) {
+                try {
+                    streamFromOpenRouter(openRouterKey, prompt) { chunkText ->
+                        accumulated.append(chunkText)
+                        emit(accumulated.toString())
                     }
-                    val body = response.body ?: throw IllegalStateException("Empty stream body from $providerName.")
-                    val reader = body.charStream().buffered()
-                    val eventData = StringBuilder()
-
-                    while (true) {
-                        val line = reader.readLine() ?: break
-                        if (line.isBlank()) {
-                            if (eventData.isNotEmpty()) {
-                                val chunkJson = JSONObject(eventData.toString())
-                                eventData.setLength(0)
-                                val chunkText = if (isGroq) {
-                                    extractGroqDeltaText(chunkJson)
-                                } else {
-                                    extractGeminiCandidateText(chunkJson)
-                                }
-                                if (chunkText.isNotEmpty()) {
-                                    accumulated.append(chunkText)
-                                    emit(accumulated.toString())
-                                }
-                            }
-                        } else if (line.startsWith("data:")) {
-                            val dataPart = line.removePrefix("data:").trimStart()
-                            if (dataPart == "[DONE]") {
-                                break
-                            }
-                            if (eventData.isNotEmpty()) eventData.append('\n')
-                            eventData.append(dataPart)
-                        }
-                    }
-
-                    if (eventData.isNotEmpty()) {
-                        val chunkJson = JSONObject(eventData.toString())
-                        val chunkText = if (isGroq) {
-                            extractGroqDeltaText(chunkJson)
-                        } else {
-                            extractGeminiCandidateText(chunkJson)
-                        }
-                        if (chunkText.isNotEmpty()) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (openRouterErr: Exception) {
+                    if (accumulated.isEmpty() && geminiKey != null) {
+                        Log.w(TAG, "OpenRouter stream failed before first token; falling back to Gemini API", openRouterErr)
+                        streamFromGemini(geminiKey, prompt) { chunkText ->
                             accumulated.append(chunkText)
                             emit(accumulated.toString())
                         }
+                    } else {
+                        throw openRouterErr
                     }
                 }
-            } catch (e: CancellationException) {
-                call.cancel()
-                throw e
+            } else {
+                streamFromGemini(requireNotNull(geminiKey), prompt) { chunkText ->
+                    accumulated.append(chunkText)
+                    emit(accumulated.toString())
+                }
             }
         }
 
@@ -579,4 +490,212 @@ class RecallAiService(
             throw IllegalStateException("Assistant returned an empty response.")
         }
     }.flowOn(Dispatchers.IO)
+
+    private suspend fun streamFromOpenRouter(
+        apiKey: String,
+        userPrompt: String,
+        onChunk: suspend (String) -> Unit
+    ) {
+        val response = openRouterService.streamChatCompletion(
+            authorization = "Bearer $apiKey",
+            request = OpenRouterChatRequest(
+                model = OPENROUTER_FREE_MODEL,
+                messages = listOf(
+                    OpenRouterMessage(role = "system", content = assistantSystemInstruction),
+                    OpenRouterMessage(role = "user", content = userPrompt)
+                ),
+                temperature = 0.5,
+                stream = true,
+                responseFormat = null
+            )
+        )
+
+        if (!response.isSuccessful) {
+            val errBody = response.errorBody()?.string()
+            throw IllegalStateException(parseApiErrorMessage("OpenRouter", errBody, response.code()))
+        }
+
+        val body = response.body() ?: throw IllegalStateException("Empty stream body from OpenRouter.")
+        body.use { responseBody ->
+            val reader = responseBody.charStream().buffered()
+            val eventData = StringBuilder()
+
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val line = reader.readLine() ?: break
+                if (line.isBlank()) {
+                    if (eventData.isNotEmpty()) {
+                        val rawEvent = eventData.toString().trim()
+                        eventData.setLength(0)
+                        if (rawEvent != "[DONE]") {
+                            val chunkJson = JSONObject(rawEvent)
+                            val chunkText = extractOpenAiSseDeltaText(chunkJson)
+                            if (chunkText.isNotEmpty()) {
+                                onChunk(chunkText)
+                            }
+                        }
+                    }
+                } else if (line.startsWith("data:")) {
+                    val dataPart = line.removePrefix("data:").trimStart()
+                    if (dataPart == "[DONE]") {
+                        break
+                    }
+                    if (eventData.isNotEmpty()) eventData.append('\n')
+                    eventData.append(dataPart)
+                }
+            }
+
+            if (eventData.isNotEmpty()) {
+                val rawEvent = eventData.toString().trim()
+                if (rawEvent != "[DONE]") {
+                    val chunkJson = JSONObject(rawEvent)
+                    val chunkText = extractOpenAiSseDeltaText(chunkJson)
+                    if (chunkText.isNotEmpty()) {
+                        onChunk(chunkText)
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun streamFromGemini(
+        apiKey: String,
+        userPrompt: String,
+        onChunk: suspend (String) -> Unit
+    ) {
+        val payload = buildGeminiPayload(
+            systemInstructionText = assistantSystemInstruction,
+            userPrompt = userPrompt
+        )
+        val request = Request.Builder()
+            .url("$GEMINI_API_BASE_URL/$DEFAULT_GEMINI_MODEL:streamGenerateContent?alt=sse")
+            .addHeader("x-goog-api-key", apiKey)
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Accept", "text/event-stream")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+
+        val call = client.newCall(request)
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) {
+                    val errorBody = response.body?.string()
+                    throw IllegalStateException(parseApiErrorMessage("Gemini API", errorBody, response.code))
+                }
+                val body = response.body ?: throw IllegalStateException("Empty stream body from Gemini API.")
+                val reader = body.charStream().buffered()
+                val eventData = StringBuilder()
+
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val line = reader.readLine() ?: break
+                    if (line.isBlank()) {
+                        if (eventData.isNotEmpty()) {
+                            val chunkJson = JSONObject(eventData.toString())
+                            eventData.setLength(0)
+                            val chunkText = extractGeminiCandidateText(chunkJson)
+                            if (chunkText.isNotEmpty()) {
+                                onChunk(chunkText)
+                            }
+                        }
+                    } else if (line.startsWith("data:")) {
+                        val dataPart = line.removePrefix("data:").trimStart()
+                        if (dataPart == "[DONE]") {
+                            break
+                        }
+                        if (eventData.isNotEmpty()) eventData.append('\n')
+                        eventData.append(dataPart)
+                    }
+                }
+
+                if (eventData.isNotEmpty()) {
+                    val chunkJson = JSONObject(eventData.toString())
+                    val chunkText = extractGeminiCandidateText(chunkJson)
+                    if (chunkText.isNotEmpty()) {
+                        onChunk(chunkText)
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            call.cancel()
+            throw e
+        }
+    }
+
+    companion object {
+        @VisibleForTesting
+        internal fun extractJsonObjectString(raw: String): String {
+            val trimmed = raw.trim()
+            val fenceStripped = if (trimmed.startsWith("```")) {
+                trimmed
+                    .removePrefix("```json")
+                    .removePrefix("```JSON")
+                    .removePrefix("```")
+                    .trimStart()
+                    .let { body ->
+                        val closingIdx = body.lastIndexOf("```")
+                        if (closingIdx >= 0) body.substring(0, closingIdx) else body
+                    }
+                    .trim()
+            } else {
+                trimmed
+            }
+
+            val startIdx = fenceStripped.indexOf('{')
+            val endIdx = fenceStripped.lastIndexOf('}')
+            return if (startIdx >= 0 && endIdx > startIdx) {
+                fenceStripped.substring(startIdx, endIdx + 1)
+            } else {
+                fenceStripped
+            }
+        }
+
+        @VisibleForTesting
+        internal fun parseOrganizedResult(jsonString: String, rawText: String): AiOrganizedResult {
+            val json = JSONObject(extractJsonObjectString(jsonString))
+
+            val title = json.optString("title").trim().ifBlank { rawText.trim().take(72) }
+            val categoryRaw = json.optString("category", "PERSONAL").trim().uppercase()
+            val category = MemoryCategory.fromRaw(categoryRaw)
+            val actionableTask = json.optBoolean("actionableTask", true)
+
+            val tagsJson = json.optJSONArray("tags")
+            val tags = buildList {
+                if (tagsJson != null) {
+                    for (i in 0 until minOf(tagsJson.length(), 6)) {
+                        val tag = tagsJson.optString(i).trim().lowercase().removePrefix("#")
+                        if (tag.isNotBlank()) add(tag)
+                    }
+                }
+            }
+
+            val subtasksJson = json.optJSONArray("subtasks")
+            val subtasks = buildList {
+                if (subtasksJson != null) {
+                    for (i in 0 until minOf(subtasksJson.length(), 6)) {
+                        val step = subtasksJson.optString(i).trim()
+                        if (step.isNotBlank()) add(step)
+                    }
+                }
+            }
+
+            val suggestedIso = json.optString("suggestedReminderIso").trim().ifBlank { null }
+            val suggestedMillis = TimeUtils.parseLocalIsoToMillis(suggestedIso)
+            val suggestedLabel = json.optString("suggestedReminderLabel").trim().ifBlank { null }
+            val aiNote = json.optString("aiNote").trim().ifBlank {
+                "Auto-organized under ${category.displayName}."
+            }
+
+            return AiOrganizedResult(
+                title = title,
+                category = category,
+                actionableTask = actionableTask,
+                tags = tags,
+                subtasks = subtasks,
+                suggestedReminderMillis = suggestedMillis,
+                suggestedReminderLabel = suggestedLabel,
+                aiNote = aiNote
+            )
+        }
+    }
 }
