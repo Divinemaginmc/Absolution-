@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/recall_icon_fg_1795251242700"
+        android:drawable="@drawable/ic_absolute_magin_icon"
         android:gravity="center" />
 </layer-list>

@@ -274,13 +274,12 @@ fun AuthScreen(
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_calm_hero),
-                    contentDescription = "Calm editorial notebook illustration",
+                    painter = painterResource(id = R.drawable.img_splash_logo),
+                    contentDescription = "Absolute Magin logo",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(190.dp)
-                        .clip(RoundedCornerShape(24.dp))
+                        .size(180.dp)
+                        .clip(RoundedCornerShape(28.dp))
                 )
 
                 Column(
@@ -288,7 +287,7 @@ fun AuthScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Recall",
+                        text = "Absolute Magin",
                         style = MaterialTheme.typography.displaySmall,
                         color = MaterialTheme.colorScheme.primary
                     )

@@ -1,4 +1,4 @@
-name: Build & Release Recall APK
+name: Build & Release Absolute Magin APK
 
 on:
   push:
@@ -89,9 +89,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="apk-build-${{ github.run_number }}"
-          APK_NAME="Recall-build-${{ github.run_number }}.apk"
+          APK_NAME="Absolute-Magin-build-${{ github.run_number }}.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$APK_NAME"
           gh release create "$TAG" "$APK_NAME" \
-            --title "Recall APK (Build #${{ github.run_number }})" \
+            --title "Absolute Magin APK (Build #${{ github.run_number }})" \
             --notes "Direct installable signed APK built from commit ${{ github.sha }}." \
             --latest

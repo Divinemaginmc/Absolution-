@@ -154,7 +154,7 @@ fun AiAssistantPanel(
                 }
                 Column {
                     Text(
-                        text = "Recall Assistant",
+                        text = "Absolute Magin AI",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -309,7 +309,7 @@ fun AiAssistantPanel(
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
-                placeholder = { Text("Ask Recall Assistant…") },
+                placeholder = { Text("Ask Absolute Magin…") },
                 singleLine = true,
                 enabled = !isBusy,
                 keyboardOptions = KeyboardOptions(

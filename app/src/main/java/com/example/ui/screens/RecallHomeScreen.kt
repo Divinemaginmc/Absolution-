@@ -184,7 +184,7 @@ fun RecallHomeScreen(
                                 contentDescription = "Open AI Assistant"
                             )
                         },
-                        text = { Text("Ask Recall") },
+                        text = { Text("Ask Magin") },
                         containerColor = MaterialTheme.colorScheme.tertiary,
                         contentColor = MaterialTheme.colorScheme.onTertiary,
                         modifier = Modifier
@@ -682,13 +682,12 @@ private fun WorkspacePane(
                                     modifier = Modifier.padding(20.dp)
                                 ) {
                                     Image(
-                                        painter = painterResource(id = R.drawable.img_calm_hero),
-                                        contentDescription = "Empty memories illustration",
+                                        painter = painterResource(id = R.drawable.img_splash_logo),
+                                        contentDescription = "Absolute Magin artwork",
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(130.dp)
-                                            .clip(RoundedCornerShape(16.dp))
+                                            .size(140.dp)
+                                            .clip(RoundedCornerShape(24.dp))
                                     )
                                     Text(
                                         text = if (allMemories.isEmpty()) "Your mind is clear" else "No matching items",
@@ -696,7 +695,7 @@ private fun WorkspacePane(
                                     )
                                     Text(
                                         text = if (allMemories.isEmpty()) {
-                                            "Type anything above and press Enter. Recall will auto-tag, organize, and extract reminders."
+                                            "Type anything above and press Enter. Absolute Magin will auto-tag, organize, and extract reminders."
                                         } else {
                                             "Try clearing a filter or adjusting your search query."
                                         },
