@@ -58,12 +58,12 @@ fun RemindersTimelineScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.widthIn(max = 760.dp)
         ) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = "Reminders Timeline",
                         style = MaterialTheme.typography.headlineMedium,
@@ -167,23 +167,22 @@ fun RemindersTimelineScreen(
 
             if (overdue.isEmpty() && upcoming.isEmpty() && snoozed.isEmpty() && unscheduledActive.isEmpty()) {
                 item {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = RoundedCornerShape(20.dp),
+                    com.example.ui.components.GlassSurface(
+                        shape = RoundedCornerShape(24.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 12.dp)
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(24.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(26.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.EventAvailable,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(40.dp)
                             )
                             Text(
                                 text = "All caught up",
@@ -199,7 +198,7 @@ fun RemindersTimelineScreen(
                 }
             }
 
-            item { Spacer(Modifier.height(76.dp)) }
+            item { Spacer(Modifier.height(128.dp)) }
         }
     }
 }

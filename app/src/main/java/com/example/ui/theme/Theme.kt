@@ -1,6 +1,5 @@
 package com.example.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -42,47 +41,47 @@ private val LightColorScheme = lightColorScheme(
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = DarkSagePrimary,
-    onPrimary = DarkForestOnPrimary,
-    primaryContainer = DarkForestContainer,
-    onPrimaryContainer = DarkSageOnContainer,
-    secondary = DarkCoralSecondary,
-    onSecondary = DarkTerracottaOnSecondary,
-    secondaryContainer = DarkTerracottaContainer,
-    onSecondaryContainer = DarkCoralOnContainer,
-    tertiary = DarkSlateTertiary,
-    onTertiary = DarkSlateOnTertiary,
-    tertiaryContainer = DarkSlateContainer,
-    onTertiaryContainer = DarkSlateOnContainer,
-    background = DarkMossBackground,
-    onBackground = WarmIvoryInk,
-    surface = DarkMossBackground,
-    onSurface = WarmIvoryInk,
-    surfaceVariant = DarkMossSurfaceVariant,
-    onSurfaceVariant = DarkMutedMossText,
-    surfaceContainerLowest = Color(0xFF0E1210),
-    surfaceContainerLow = Color(0xFF171D1A),
-    surfaceContainer = Color(0xFF1D2420),
-    surfaceContainerHigh = Color(0xFF252D28),
-    outline = DarkOutline,
-    outlineVariant = Color(0xFF2B332E),
-    error = Color(0xFFF28B82),
-    onError = Color(0xFF56130E),
-    errorContainer = Color(0xFF6B1E18),
-    onErrorContainer = Color(0xFFFCDAD7)
+    primary = CyanGlowPrimary,
+    onPrimary = CyanOnPrimary,
+    primaryContainer = CyanContainerDark,
+    onPrimaryContainer = CyanOnContainerDark,
+    secondary = EmberSecondary,
+    onSecondary = EmberOnSecondary,
+    secondaryContainer = EmberContainerDark,
+    onSecondaryContainer = EmberOnContainerDark,
+    tertiary = IndigoAiTertiary,
+    onTertiary = IndigoOnTertiary,
+    tertiaryContainer = IndigoContainerDark,
+    onTertiaryContainer = IndigoOnContainerDark,
+    background = ObsidianVoidBackground,
+    onBackground = CrispSnowInk,
+    surface = ObsidianSurface,
+    onSurface = CrispSnowInk,
+    surfaceVariant = ObsidianGlassVariant,
+    onSurfaceVariant = SlateMutedInk,
+    surfaceContainerLowest = ObsidianGlassCard,
+    surfaceContainerLow = ObsidianGlassElevated,
+    surfaceContainer = ObsidianGlassHigh,
+    surfaceContainerHigh = Color(0xFF26314A),
+    outline = GlassBorderSubtle,
+    outlineVariant = GlassBorderSoft,
+    error = ErrorCrimsonDark,
+    onError = ErrorOnDark,
+    errorContainer = ErrorContainerDark,
+    onErrorContainer = OnErrorContainerDark
 )
 
 val RecallShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(20.dp),
     large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
 
 @Composable
 fun RecallTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme

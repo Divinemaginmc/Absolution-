@@ -1,13 +1,17 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +39,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +47,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -67,21 +76,30 @@ fun QuickCaptureBar(
     modifier: Modifier = Modifier
 ) {
     var showSpaceMenu by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    val submitInteraction = remember { MutableInteractionSource() }
+    val submitPressed by submitInteraction.collectIsPressedAsState()
+    val submitScale by animateFloatAsState(
+        targetValue = if (submitPressed) 0.92f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "capture_submit_scale"
+    )
 
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        shape = RoundedCornerShape(22.dp),
-        tonalElevation = 2.dp,
-        shadowElevation = 2.dp,
+    GlassSurface(
+        shape = RoundedCornerShape(24.dp),
+        shadowElevation = 10.dp,
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 OutlinedTextField(
@@ -101,31 +119,45 @@ fun QuickCaptureBar(
                         imeAction = ImeAction.Send
                     ),
                     keyboardActions = KeyboardActions(
-                        onSend = { if (text.isNotBlank()) onSubmit() }
+                        onSend = {
+                            if (text.isNotBlank()) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSubmit()
+                            }
+                        }
                     ),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.10f),
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f),
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f)
                     ),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("quick_capture_input")
                 )
 
                 IconButton(
-                    onClick = onSubmit,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSubmit()
+                    },
                     enabled = text.isNotBlank() && !isCapturing,
+                    interactionSource = submitInteraction,
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
-                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                         disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     ),
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(50.dp)
+                        .minimumInteractiveComponentSize()
+                        .graphicsLayer {
+                            scaleX = submitScale
+                            scaleY = submitScale
+                        }
                         .testTag("quick_capture_submit")
                 ) {
                     if (isCapturing) {
@@ -152,7 +184,10 @@ fun QuickCaptureBar(
             ) {
                 FilterChip(
                     selected = aiEnabled,
-                    onClick = onToggleAi,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleAi()
+                    },
                     label = { Text(if (aiEnabled) "AI Organize" else "Manual") },
                     leadingIcon = {
                         Icon(
@@ -161,6 +196,7 @@ fun QuickCaptureBar(
                             modifier = Modifier.size(16.dp)
                         )
                     },
+                    shape = RoundedCornerShape(14.dp),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
                         selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -170,7 +206,7 @@ fun QuickCaptureBar(
                 )
 
                 // Space selector chip
-                Surface(color = androidx.compose.ui.graphics.Color.Transparent) {
+                Surface(color = Color.Transparent) {
                     FilterChip(
                         selected = selectedSpace != null,
                         onClick = { showSpaceMenu = true },
@@ -182,6 +218,7 @@ fun QuickCaptureBar(
                                 modifier = Modifier.size(16.dp)
                             )
                         },
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.testTag("capture_space_chip")
                     )
                     DropdownMenu(
@@ -231,6 +268,7 @@ fun QuickCaptureBar(
                                 modifier = Modifier.size(15.dp)
                             )
                         },
+                        shape = RoundedCornerShape(14.dp),
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
@@ -241,7 +279,10 @@ fun QuickCaptureBar(
                     ReminderPreset.entries.take(2).forEach { preset ->
                         FilterChip(
                             selected = false,
-                            onClick = { onSelectPresetReminder(preset) },
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectPresetReminder(preset)
+                            },
                             label = { Text(preset.label) },
                             leadingIcon = {
                                 Icon(
@@ -249,7 +290,8 @@ fun QuickCaptureBar(
                                     contentDescription = null,
                                     modifier = Modifier.size(15.dp)
                                 )
-                            }
+                            },
+                            shape = RoundedCornerShape(14.dp)
                         )
                     }
                     FilterChip(
@@ -263,6 +305,7 @@ fun QuickCaptureBar(
                                 modifier = Modifier.size(15.dp)
                             )
                         },
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.testTag("custom_reminder_picker_chip")
                     )
                 }
@@ -275,7 +318,7 @@ fun QuickCaptureBar(
                 ) {
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = if (aiEnabled) "Organizing tags, steps & reminders with Gemini…" else "Saving memory…",
+                        text = if (aiEnabled) "Organizing tags, steps & reminders with AI…" else "Saving memory…",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.tertiary
                     )

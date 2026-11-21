@@ -90,7 +90,8 @@ fun MemoryDetailSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
     ) {
         MemoryDetailContent(
             item = item,
@@ -440,7 +441,7 @@ fun MemoryDetailContent(
                 if (isReorganizing) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(8.dp))
-                    Text("Re-organizing with Gemini…")
+                    Text("Re-organizing with AI…")
                 } else {
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,

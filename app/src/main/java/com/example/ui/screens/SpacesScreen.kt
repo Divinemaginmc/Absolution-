@@ -78,8 +78,8 @@ fun SpacesScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.widthIn(max = 760.dp)
         ) {
             item {
@@ -88,7 +88,7 @@ fun SpacesScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
                             text = "Spaces & Collaboration",
                             style = MaterialTheme.typography.headlineMedium,
@@ -102,6 +102,7 @@ fun SpacesScreen(
                     }
                     FilledTonalButton(
                         onClick = { showCreateDialog = true },
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.testTag("create_space_button")
                     ) {
                         Icon(
@@ -117,16 +118,14 @@ fun SpacesScreen(
 
             // Collaboration Identity Card
             item {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                    ),
-                    shape = RoundedCornerShape(20.dp),
+                com.example.ui.components.GlassSurface(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(22.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -148,6 +147,7 @@ fun SpacesScreen(
                             }
                             OutlinedButton(
                                 onClick = onSignOut,
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.testTag("sign_out_button")
                             ) {
                                 Icon(
@@ -161,8 +161,8 @@ fun SpacesScreen(
                         }
 
                         Surface(
-                            color = MaterialTheme.colorScheme.surface,
-                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -196,16 +196,13 @@ fun SpacesScreen(
 
             items(spaces, key = { it.id }) { space ->
                 val count = memories.count { it.sharedListId == space.id || it.sharedListName == space.name }
-                Card(
+                com.example.ui.components.GlassSurface(
                     onClick = { onOpenSpaceInWorkspace(space.name) },
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
-                    ),
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(22.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
@@ -215,7 +212,7 @@ fun SpacesScreen(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Surface(
@@ -225,8 +222,8 @@ fun SpacesScreen(
                                         SpaceAccent.SLATE -> MaterialTheme.colorScheme.tertiaryContainer
                                         SpaceAccent.OCHRE -> MaterialTheme.colorScheme.surfaceVariant
                                     },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.size(40.dp)
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.size(42.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
@@ -293,7 +290,7 @@ fun SpacesScreen(
                 }
             }
 
-            item { Spacer(Modifier.height(72.dp)) }
+            item { Spacer(Modifier.height(128.dp)) }
         }
     }
 
