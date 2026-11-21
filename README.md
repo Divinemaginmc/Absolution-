@@ -16,4 +16,6 @@ This repository includes `.github/workflows/build-apk.yml`, which automatically 
 2. Wait for the **Build & Release Recall APK** workflow under the **Actions** tab to finish with a green checkmark.
 3. Open your repository's **Releases** page and download `Recall-build-<N>.apk` directly onto your Android device to install.
 
-> **Note:** If the release step reports a permission error, enable **Settings -> Actions -> General -> Workflow permissions -> Read and write permissions** in your GitHub repository.
+> **Note:**
+> - If the release step reports a permission error, enable **Settings -> Actions -> General -> Workflow permissions -> Read and write permissions** in your GitHub repository.
+> - Because AI Studio omits credential files (`app/google-services.json` and `debug.keystore.base64`) when pushing to GitHub, add `GOOGLE_SERVICES_JSON` (and optionally `DEBUG_KEYSTORE_BASE64`) under **Settings -> Secrets and variables -> Actions** if you want full Google Sign-In, Firestore, and Gemini AI active in the GitHub-built APK.
