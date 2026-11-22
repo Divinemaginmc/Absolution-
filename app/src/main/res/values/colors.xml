@@ -8,4 +8,5 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
     <color name="splash_dark_bg">#FF060606</color>
+    <color name="chronoink_bone">#FFF6F3EC</color>
 </resources>
