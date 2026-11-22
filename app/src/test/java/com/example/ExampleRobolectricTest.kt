@@ -109,4 +109,68 @@ class ExampleRobolectricTest {
     assertEquals("Tomorrow 9:30 AM", parsed.suggestedReminderLabel)
     assertEquals("Scheduled for tomorrow morning before the review.", parsed.aiNote)
   }
+
+  @Test
+  fun `youtube utils extracts video ids and builds thumbnails correctly`() {
+    val standardUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    val shortUrl = "https://youtu.be/dQw4w9WgXcQ"
+    val embedUrl = "https://www.youtube.com/embed/dQw4w9WgXcQ"
+    val queryUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s"
+
+    assertEquals("dQw4w9WgXcQ", com.example.model.YouTubeUtils.extractVideoId(standardUrl))
+    assertEquals("dQw4w9WgXcQ", com.example.model.YouTubeUtils.extractVideoId(shortUrl))
+    assertEquals("dQw4w9WgXcQ", com.example.model.YouTubeUtils.extractVideoId(embedUrl))
+    assertEquals("dQw4w9WgXcQ", com.example.model.YouTubeUtils.extractVideoId(queryUrl))
+
+    val thumb = com.example.model.YouTubeUtils.getThumbnailUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+    assertEquals("https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg", thumb)
+
+    val invalidUrl = "https://example.com/not-youtube"
+    assertEquals(null, com.example.model.YouTubeUtils.extractVideoId(invalidUrl))
+  }
+
+  @Test
+  fun `photos and writings memory category and spaces category behave safely`() {
+    val category = MemoryCategory.PHOTOS_AND_WRITINGS
+    assertEquals("Photos & Writings", category.displayName)
+
+    val item = com.example.model.MemoryItem(
+      category = "PHOTOS_AND_WRITINGS",
+      photoUri = "content://media/external/images/media/123",
+      youtubeUrl = "https://youtu.be/dQw4w9WgXcQ"
+    )
+    assertEquals(MemoryCategory.PHOTOS_AND_WRITINGS, item.categoryEnum)
+    assertEquals("content://media/external/images/media/123", item.photoUri)
+    assertEquals("https://youtu.be/dQw4w9WgXcQ", item.youtubeUrl)
+
+    val spaceCategories = com.example.model.SpaceCategory.entries.map { it.displayName }
+    assertTrue(spaceCategories.contains("Creative & Studio"))
+    assertTrue(spaceCategories.contains("Projects & Tasks"))
+    assertTrue(spaceCategories.contains("Personal Archive"))
+    assertTrue(spaceCategories.contains("Community & Shared"))
+  }
+
+  @Test
+  fun `task timer state computes formatted string and progress percentage accurately`() {
+    val timer = com.example.model.TaskTimerState(
+      taskId = "task_1",
+      taskTitle = "Deep Work Session",
+      totalDurationSeconds = 1500,
+      remainingSeconds = 1500,
+      isRunning = true
+    )
+    assertEquals("25:00", timer.formattedRemaining)
+    assertEquals(0f, timer.progress, 0.001f)
+
+    val halfwayTimer = timer.copy(remainingSeconds = 750)
+    assertEquals("12:30", halfwayTimer.formattedRemaining)
+    assertEquals(0.5f, halfwayTimer.progress, 0.001f)
+
+    val oneMinuteTimer = timer.copy(remainingSeconds = 65)
+    assertEquals("01:05", oneMinuteTimer.formattedRemaining)
+
+    val zeroTimer = timer.copy(remainingSeconds = 0)
+    assertEquals("00:00", zeroTimer.formattedRemaining)
+    assertEquals(1f, zeroTimer.progress, 0.001f)
+  }
 }

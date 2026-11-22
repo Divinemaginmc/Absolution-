@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "User workspace preferences and one-time sample seeding state.",
+      "description": "User workspace preferences, profile image, YouTube creator links, and one-time sample seeding state.",
       "type": "object",
       "properties": {
         "userId": {
@@ -12,6 +12,18 @@
         "displayName": {
           "type": "string",
           "description": "Display name shown in profile and collaboration headers."
+        },
+        "avatarUri": {
+          "type": "string",
+          "description": "Optional profile avatar URI or photo URL."
+        },
+        "youtubeChannel": {
+          "type": "string",
+          "description": "Optional YouTube channel handle or URL."
+        },
+        "savedVideos": {
+          "type": "array",
+          "description": "Optional list of YouTube video URLs."
         },
         "samplesSeeded": {
           "type": "boolean",
@@ -32,7 +44,7 @@
     },
     "MemoryItem": {
       "title": "MemoryItem",
-      "description": "Collaboration-ready smart memory, reminder, or auto-organized task item.",
+      "description": "Collaboration-ready smart memory, reminder, creative writing, or auto-organized task item.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -49,12 +61,12 @@
         },
         "content": {
           "type": "string",
-          "description": "Original captured memory, thought, or task text."
+          "description": "Original captured memory, thought, writing, or task text."
         },
         "category": {
           "type": "string",
-          "enum": ["URGENT", "WORK", "PERSONAL", "IDEAS", "REMINDERS"],
-          "description": "Auto-organized category."
+          "enum": ["URGENT", "WORK", "PERSONAL", "IDEAS", "REMINDERS", "PHOTOS_AND_WRITINGS"],
+          "description": "Auto-organized or user category."
         },
         "status": {
           "type": "string",
@@ -93,9 +105,17 @@
           "type": "integer",
           "description": "Optional snooze wake-up time in epoch milliseconds."
         },
+        "photoUri": {
+          "type": "string",
+          "description": "Optional attached photo URI from Android Photo Picker."
+        },
+        "youtubeUrl": {
+          "type": "string",
+          "description": "Optional linked YouTube video URL."
+        },
         "aiOrganized": {
           "type": "boolean",
-          "description": "Whether Gemini AI enriched tags, category, or subtasks."
+          "description": "Whether AI enriched tags, category, or subtasks."
         },
         "aiNote": {
           "type": "string",
@@ -131,7 +151,7 @@
     },
     "SharedList": {
       "title": "SharedList",
-      "description": "Collaboration-ready shared list or workspace space.",
+      "description": "Collaboration-ready categorized shared space or list.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -155,6 +175,11 @@
           "enum": ["FOREST", "TERRACOTTA", "SLATE", "OCHRE"],
           "description": "Visual accent key for the space."
         },
+        "category": {
+          "type": "string",
+          "enum": ["CREATIVE", "PROJECTS", "PERSONAL", "COMMUNITY"],
+          "description": "Discord-inspired space category grouping."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -172,15 +197,15 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private user workspace metadata and sample seeding flag."
+      "description": "Private user workspace metadata, profile avatar, and YouTube links."
     },
     "/memories/{memoryId}": {
       "schema": { "$ref": "#/entities/MemoryItem" },
-      "description": "Top-level collaboration-ready collection of captured memories, reminders, and tasks."
+      "description": "Top-level collaboration-ready collection of captured memories, writings, photos, and tasks."
     },
     "/shared_lists/{listId}": {
       "schema": { "$ref": "#/entities/SharedList" },
-      "description": "Top-level collaboration-ready shared lists and spaces."
+      "description": "Top-level collaboration-ready categorized spaces."
     }
   }
 }

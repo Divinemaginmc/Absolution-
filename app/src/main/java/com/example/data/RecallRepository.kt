@@ -9,6 +9,7 @@ import com.example.model.MemoryItem
 import com.example.model.MemoryStatus
 import com.example.model.SharedList
 import com.example.model.SpaceAccent
+import com.example.model.UserProfile
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -94,6 +95,63 @@ class RecallRepository(
                     throw error
                 }
         )
+    }
+
+    fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
+        require(userId.isNotBlank()) { "User ID must not be blank" }
+        val path = "users/$userId"
+        emitAll(
+            db.collection("users").document(userId)
+                .snapshots()
+                .map { snapshot ->
+                    if (snapshot.exists()) {
+                        snapshot.toObject(UserProfile::class.java)
+                    } else null
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                        handleFirestoreError(exceptionToLog, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun updateUserProfile(
+        userId: String,
+        displayName: String? = null,
+        avatarUri: String? = null,
+        youtubeChannel: String? = null,
+        savedVideos: List<String>? = null
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            val docRef = db.collection("users").document(userId)
+            val updates = mutableMapOf<String, Any>(
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).apply {
+                displayName?.trim()?.takeIf { it.isNotBlank() }?.let { put("displayName", it.take(80)) }
+                avatarUri?.trim()?.let { put("avatarUri", it.take(2000)) }
+                youtubeChannel?.trim()?.let { put("youtubeChannel", it.take(200)) }
+                savedVideos?.let { list ->
+                    put("savedVideos", list.map { it.trim().take(500) }.filter { it.isNotBlank() }.distinct().take(30))
+                }
+            }
+            docRef.update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
     }
 
     suspend fun ensureUserProfileAndSeedSamples(
@@ -303,6 +361,8 @@ class RecallRepository(
         sharedListName: String = "Personal",
         memberUids: List<String>? = null,
         reminderAtMillis: Long? = null,
+        photoUri: String? = null,
+        youtubeUrl: String? = null,
         aiOrganized: Boolean = false,
         aiNote: String? = null
     ): Result<String> {
@@ -327,6 +387,8 @@ class RecallRepository(
                 sharedListName = sharedListName,
                 reminderAtMillis = reminderAtMillis,
                 snoozedUntilMillis = null,
+                photoUri = photoUri,
+                youtubeUrl = youtubeUrl,
                 aiOrganized = aiOrganized,
                 aiNote = aiNote
             )
@@ -355,6 +417,8 @@ class RecallRepository(
         memberUids: List<String> = memory.memberUids,
         reminderAtMillis: Long? = memory.reminderAtMillis,
         snoozedUntilMillis: Long? = memory.snoozedUntilMillis,
+        photoUri: String? = memory.photoUri,
+        youtubeUrl: String? = memory.youtubeUrl,
         aiOrganized: Boolean = memory.aiOrganized,
         aiNote: String? = memory.aiNote
     ): Result<Unit> {
@@ -367,7 +431,7 @@ class RecallRepository(
 
             val updates = if (isOwner) {
                 val safeTitle = title.trim().ifBlank { content.trim().take(60) }.take(160)
-                val safeContent = content.trim().ifBlank { safeTitle }.take(1500)
+                val safeContent = content.trim().ifBlank { safeTitle }.take(2500)
                 val safeTags = tags.map { it.trim().take(24) }.filter { it.isNotBlank() }.distinct().take(8)
                 val safeSubtasks = subtasks.map { it.trim().take(120) }.filter { it.isNotBlank() }.distinct().take(10)
                 val safeCompleted = completedSubtasks.filter { it in safeSubtasks }.distinct().take(10)
@@ -402,6 +466,10 @@ class RecallRepository(
                     } else if (memory.snoozedUntilMillis != null) {
                         put("snoozedUntilMillis", FieldValue.delete())
                     }
+                    photoUri?.trim()?.takeIf { it.isNotBlank() }?.let { put("photoUri", it.take(2000)) }
+                        ?: if (memory.photoUri != null) put("photoUri", FieldValue.delete()) else Unit
+                    youtubeUrl?.trim()?.takeIf { it.isNotBlank() }?.let { put("youtubeUrl", it.take(500)) }
+                        ?: if (memory.youtubeUrl != null) put("youtubeUrl", FieldValue.delete()) else Unit
                     val trimmedNote = aiNote?.trim()?.take(400)
                     if (!trimmedNote.isNullOrBlank()) {
                         put("aiNote", trimmedNote)
@@ -461,6 +529,7 @@ class RecallRepository(
         name: String,
         description: String,
         accent: SpaceAccent,
+        category: com.example.model.SpaceCategory = com.example.model.SpaceCategory.PROJECTS,
         initialCollaboratorUid: String? = null
     ): Result<String> {
         var docPath = "shared_lists"
@@ -482,6 +551,7 @@ class RecallRepository(
                     "name" to safeName,
                     "description" to description.trim().take(200),
                     "accentKey" to accent.name,
+                    "category" to category.name,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -536,10 +606,12 @@ class RecallRepository(
         sharedListName: String,
         reminderAtMillis: Long?,
         snoozedUntilMillis: Long?,
+        photoUri: String? = null,
+        youtubeUrl: String? = null,
         aiOrganized: Boolean,
         aiNote: String?
     ): Map<String, Any> {
-        val safeContent = content.trim().ifBlank { title.trim() }.take(1500)
+        val safeContent = content.trim().ifBlank { title.trim() }.take(2500)
         val safeTitle = title.trim().ifBlank { safeContent.take(64) }.take(160)
         val safeMembers = (listOf(ownerId) + memberUids).distinct().take(10)
         val safeTags = tags.map { it.trim().take(24) }.filter { it.isNotBlank() }.distinct().take(8)
@@ -562,6 +634,8 @@ class RecallRepository(
             "sharedListName" to safeListName,
             "reminderAtMillis" to reminderAtMillis?.takeIf { it >= 0L },
             "snoozedUntilMillis" to snoozedUntilMillis?.takeIf { it >= 0L },
+            "photoUri" to photoUri?.trim()?.take(2000)?.ifBlank { null },
+            "youtubeUrl" to youtubeUrl?.trim()?.take(500)?.ifBlank { null },
             "aiOrganized" to aiOrganized,
             "aiNote" to aiNote?.trim()?.take(400)?.ifBlank { null },
             "createdAt" to FieldValue.serverTimestamp(),

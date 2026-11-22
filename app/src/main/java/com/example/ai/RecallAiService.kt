@@ -7,6 +7,7 @@ import com.example.model.AiOrganizedResult
 import com.example.model.AssistantMessage
 import com.example.model.MemoryCategory
 import com.example.model.MemoryItem
+import com.example.model.MemoryStatus
 import com.example.util.TimeUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -48,7 +49,7 @@ class RecallAiService(
 
     private val organizerSystemInstruction =
         "You are Recall's calm AI organizer. Analyze quick user notes, thoughts, deadlines, and tasks. " +
-            "Categorize accurately into URGENT, WORK, PERSONAL, IDEAS, or REMINDERS. " +
+            "Categorize accurately into URGENT, WORK, PERSONAL, IDEAS, REMINDERS, or PHOTOS_AND_WRITINGS. " +
             "Extract clean titles, concise tags, concrete subtasks, and infer a realistic future reminder ISO timestamp " +
             "only when the user mentions a time cue (e.g., 'later today', 'tomorrow morning', 'Friday 3pm', 'tonight', 'next week')."
 
@@ -56,7 +57,7 @@ class RecallAiService(
         "$organizerSystemInstruction\n\n" +
             "Return ONLY a valid raw JSON object (no markdown fences or commentary) with these exact keys:\n" +
             "- \"title\": string (concise title, max 80 chars)\n" +
-            "- \"category\": one of \"URGENT\", \"WORK\", \"PERSONAL\", \"IDEAS\", \"REMINDERS\"\n" +
+            "- \"category\": one of \"URGENT\", \"WORK\", \"PERSONAL\", \"IDEAS\", \"REMINDERS\", \"PHOTOS_AND_WRITINGS\"\n" +
             "- \"actionableTask\": boolean\n" +
             "- \"tags\": array of up to 4 short lowercase strings without #\n" +
             "- \"subtasks\": array of up to 5 concise actionable step strings, or [] if purely a thought\n" +
@@ -86,6 +87,7 @@ class RecallAiService(
             put("PERSONAL")
             put("IDEAS")
             put("REMINDERS")
+            put("PHOTOS_AND_WRITINGS")
         }
 
         val properties = JSONObject().apply {
@@ -398,6 +400,93 @@ class RecallAiService(
         } catch (e: Exception) {
             Log.e(TAG, "AI organization failed", e)
             Result.failure(e)
+        }
+    }
+
+    suspend fun generateBriefingText(
+        memories: List<MemoryItem>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Result<String> {
+        return try {
+            val bazaarlinkKey = configuredBazaarlinkKey()
+            val geminiKey = configuredGeminiKey()
+
+            if (bazaarlinkKey == null && geminiKey == null) {
+                return Result.success("Add an API key in Secrets to activate personalized AI daily briefings.")
+            }
+
+            val overdue = memories.count { it.isOverdue(nowMillis) }
+            val urgent = memories.count { it.categoryEnum == MemoryCategory.URGENT && it.statusEnum == MemoryStatus.ACTIVE }
+            val active = memories.filter { it.statusEnum == MemoryStatus.ACTIVE }
+
+            val prompt = """
+                Today's date-time: ${TimeUtils.currentIsoLocalString(nowMillis)}
+                Overdue items: $overdue
+                Urgent items: $urgent
+                Active tasks: ${active.take(10).joinToString { it.title }}
+                
+                Write ONE crisp, encouraging 1-2 sentence daily briefing recommendation for the user. Mention the top priority or recommend starting a focus block. Keep under 140 chars. No markdown.
+            """.trimIndent()
+
+            val text = withTimeout(30_000L) {
+                withContext(Dispatchers.IO) {
+                    if (bazaarlinkKey != null) {
+                        try {
+                            val res = bazaarlinkService.createChatCompletion(
+                                authorization = "Bearer $bazaarlinkKey",
+                                request = BazaarlinkChatRequest(
+                                    messages = listOf(
+                                        BazaarlinkMessage(role = "system", content = "You are Recall's concise morning AI coach. Keep advice to 1-2 sentences."),
+                                        BazaarlinkMessage(role = "user", content = prompt)
+                                    ),
+                                    temperature = 0.4
+                                )
+                            )
+                            res.body()?.choices?.firstOrNull()?.message?.content?.trim()
+                                ?: throw IllegalStateException("Empty briefing from Bazaarlink")
+                        } catch (e: Exception) {
+                            if (geminiKey != null) {
+                                val payload = buildGeminiPayload(
+                                    systemInstructionText = "You are Recall's concise morning AI coach.",
+                                    userPrompt = prompt
+                                )
+                                val req = Request.Builder()
+                                    .url("$GEMINI_API_BASE_URL/$DEFAULT_GEMINI_MODEL:generateContent")
+                                    .addHeader("x-goog-api-key", geminiKey)
+                                    .addHeader("Content-Type", "application/json")
+                                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                                    .build()
+                                client.newCall(req).execute().use { response ->
+                                    val body = response.body?.string() ?: ""
+                                    extractGeminiCandidateText(JSONObject(body)).trim()
+                                }
+                            } else {
+                                throw e
+                            }
+                        }
+                    } else {
+                        val payload = buildGeminiPayload(
+                            systemInstructionText = "You are Recall's concise morning AI coach.",
+                            userPrompt = prompt
+                        )
+                        val req = Request.Builder()
+                            .url("$GEMINI_API_BASE_URL/$DEFAULT_GEMINI_MODEL:generateContent")
+                            .addHeader("x-goog-api-key", requireNotNull(geminiKey))
+                            .addHeader("Content-Type", "application/json")
+                            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                            .build()
+                        client.newCall(req).execute().use { response ->
+                            val body = response.body?.string() ?: ""
+                            extractGeminiCandidateText(JSONObject(body)).trim()
+                        }
+                    }
+                }
+            }
+
+            Result.success(text.ifBlank { "You're all caught up! Choose any creative writing or project to focus on." })
+        } catch (e: Exception) {
+            Log.w(TAG, "Briefing generation failed, using fallback", e)
+            Result.success("Focus on your top active task and start a timer to build momentum.")
         }
     }
 

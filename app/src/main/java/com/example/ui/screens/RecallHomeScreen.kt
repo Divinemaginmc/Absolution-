@@ -1,6 +1,11 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -39,6 +44,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FolderShared
@@ -81,24 +87,34 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.model.MemoryCategory
 import com.example.model.MemoryItem
 import com.example.model.MemoryStatus
 import com.example.model.ReminderFilter
 import com.example.model.SharedList
+import com.example.model.SpaceAccent
+import com.example.model.SpaceCategory
+import com.example.model.TaskTimerState
+import com.example.model.UserProfile
 import com.example.ui.RecallViewModel
 import com.example.ui.UiState
+import com.example.ui.components.AccountProfileSheet
 import com.example.ui.components.AiAssistantPanel
 import com.example.ui.components.AiAssistantSheet
+import com.example.ui.components.AlarmRingingDialog
 import com.example.ui.components.AtmosphericBackdrop
 import com.example.ui.components.FloatingGlassNavBar
+import com.example.ui.components.FloatingMiniTimerBar
 import com.example.ui.components.FloatingNavDestination
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.GlowingBrandLogo
@@ -107,8 +123,11 @@ import com.example.ui.components.MemoryCard
 import com.example.ui.components.MemoryDetailContent
 import com.example.ui.components.MemoryDetailSheet
 import com.example.ui.components.MemorySkeletonList
+import com.example.ui.components.ProactiveBriefingCard
 import com.example.ui.components.QuickCaptureBar
 import com.example.ui.components.ReminderPickerDialog
+import com.example.ui.components.TaskTimerSheet
+import com.example.util.NotificationHelper
 import java.util.Calendar
 
 private enum class RecallTab(val label: String) {
@@ -123,6 +142,7 @@ fun RecallHomeScreen(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val memoriesState by viewModel.memoriesState.collectAsStateWithLifecycle()
     val sharedListsState by viewModel.sharedListsState.collectAsStateWithLifecycle()
     val filteredMemories by viewModel.filteredMemories.collectAsStateWithLifecycle()
@@ -136,12 +156,36 @@ fun RecallHomeScreen(
     val reorganizingId by viewModel.reorganizingMemoryId.collectAsStateWithLifecycle()
     val assistantMessages by viewModel.assistantMessages.collectAsStateWithLifecycle()
     val assistantState by viewModel.assistantState.collectAsStateWithLifecycle()
+    val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
+    val taskTimerState by viewModel.taskTimerState.collectAsStateWithLifecycle()
+    val briefingText by viewModel.briefingText.collectAsStateWithLifecycle()
+    val pendingPhotoUri by viewModel.pendingPhotoUri.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(RecallTab.WORKSPACE) }
     var selectedMemoryId by remember { mutableStateOf<String?>(null) }
     var showAssistantSheet by remember { mutableStateOf(false) }
     var showCaptureReminderDialog by remember { mutableStateOf(false) }
     var rescheduleTargetMemory by remember { mutableStateOf<MemoryItem?>(null) }
+    var showTimerSheet by remember { mutableStateOf(false) }
+    var showAccountSheet by remember { mutableStateOf(false) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        viewModel.setPendingPhotoUri(uri?.toString())
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* handled */ }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !NotificationHelper.hasNotificationPermission(context)
+        ) {
+            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val haptic = LocalHapticFeedback.current
@@ -283,6 +327,42 @@ fun RecallHomeScreen(
                                     modifier = Modifier.testTag("rail_tab_${tab.name.lowercase()}")
                                 )
                             }
+                            Spacer(Modifier.weight(1f))
+                            // Discord style Account Avatar in Rail
+                            Surface(
+                                onClick = { showAccountSheet = true },
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                                modifier = Modifier
+                                    .padding(bottom = 16.dp)
+                                    .size(38.dp)
+                                    .testTag("rail_account_avatar_button")
+                            ) {
+                                if (!userProfile?.avatarUri.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(userProfile?.avatarUri)
+                                            .crossfade(true)
+                                            .build(),
+                                        contentDescription = "My Account Profile",
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = viewModel.currentDisplayName.take(1).uppercase(),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
                         }
                         VerticalDivider(color = Color.White.copy(alpha = 0.08f))
                     }
@@ -306,6 +386,7 @@ fun RecallHomeScreen(
                             when (activeTab) {
                                 RecallTab.WORKSPACE -> WorkspacePane(
                                     displayName = viewModel.currentDisplayName,
+                                    userProfile = userProfile,
                                     memoriesState = memoriesState,
                                     filteredMemories = filteredMemories,
                                     allMemories = allMemories,
@@ -317,12 +398,26 @@ fun RecallHomeScreen(
                                     pendingReminderMillis = pendingReminderMillis,
                                     pendingSpace = pendingSpace,
                                     selectedMemoryId = if (isWideScreen) selectedMemoryId else null,
+                                    briefingText = briefingText,
+                                    pendingPhotoUri = pendingPhotoUri,
                                     onCaptureTextChange = viewModel::onCaptureTextChange,
                                     onCaptureSubmit = viewModel::captureMemory,
                                     onToggleAi = viewModel::toggleAiAutoOrganize,
                                     onSelectPresetReminder = viewModel::setPendingReminderPreset,
                                     onOpenCustomReminderPicker = { showCaptureReminderDialog = true },
                                     onSelectCaptureSpace = viewModel::setPendingSpace,
+                                    onPickPhoto = {
+                                        photoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    onClearPhoto = { viewModel.setPendingPhotoUri(null) },
+                                    onRefreshBriefing = { viewModel.refreshBriefing() },
+                                    onStartFocusTimer = { task ->
+                                        viewModel.startTaskTimer(task.id, task.title, context = context)
+                                        showTimerSheet = true
+                                    },
+                                    onOpenAccount = { showAccountSheet = true },
                                     onSearchChange = viewModel::updateSearchQuery,
                                     onSelectCategory = viewModel::selectCategoryFilter,
                                     onSelectStatus = viewModel::selectStatusFilter,
@@ -350,7 +445,9 @@ fun RecallHomeScreen(
                                     currentDisplayName = viewModel.currentDisplayName,
                                     spaces = spaces,
                                     memories = allMemories,
-                                    onCreateSpace = viewModel::createSharedList,
+                                    onCreateSpace = { name, desc, accent, cat, collab ->
+                                        viewModel.createSharedList(name, desc, accent, cat, collab)
+                                    },
                                     onAddCollaboratorToSpace = viewModel::addCollaboratorToSpace,
                                     onOpenSpaceInWorkspace = { spaceName ->
                                         viewModel.selectSpaceFilter(spaceName)
@@ -361,6 +458,15 @@ fun RecallHomeScreen(
                                 )
                             }
                         }
+
+                        // Floating Mini Timer docked above bottom nav
+                        FloatingMiniTimerBar(
+                            timerState = taskTimerState,
+                            onExpand = { showTimerSheet = true },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = if (!isWideScreen) 86.dp else 16.dp)
+                        )
 
                         if (!isWideScreen) {
                             FloatingGlassNavBar(
@@ -460,6 +566,44 @@ fun RecallHomeScreen(
                 onDismiss = { showAssistantSheet = false }
             )
         }
+
+        if (showTimerSheet) {
+            TaskTimerSheet(
+                viewModel = viewModel,
+                timerState = taskTimerState,
+                onDismiss = { showTimerSheet = false }
+            )
+        }
+
+        if (showAccountSheet) {
+            AccountProfileSheet(
+                userProfile = userProfile,
+                displayName = viewModel.currentDisplayName,
+                userId = viewModel.currentUserId,
+                viewModel = viewModel,
+                onSignOut = onSignOut,
+                onDismiss = { showAccountSheet = false }
+            )
+        }
+
+        if (taskTimerState.isRinging) {
+            AlarmRingingDialog(
+                timerState = taskTimerState,
+                onCompleteTask = {
+                    val task = allMemories.firstOrNull { it.id == taskTimerState.taskId }
+                    if (task != null) {
+                        viewModel.toggleCompleted(task)
+                    }
+                    viewModel.dismissAlarm(context)
+                },
+                onExtend5Mins = {
+                    viewModel.extendTimer5Minutes(context)
+                },
+                onDismissAlarm = {
+                    viewModel.dismissAlarm(context)
+                }
+            )
+        }
     }
 
     if (showCaptureReminderDialog) {
@@ -513,6 +657,7 @@ private fun TabIcon(
 @Composable
 private fun WorkspacePane(
     displayName: String,
+    userProfile: UserProfile?,
     memoriesState: UiState<List<MemoryItem>>,
     filteredMemories: List<MemoryItem>,
     allMemories: List<MemoryItem>,
@@ -524,12 +669,19 @@ private fun WorkspacePane(
     pendingReminderMillis: Long?,
     pendingSpace: SharedList?,
     selectedMemoryId: String?,
+    briefingText: String?,
+    pendingPhotoUri: String?,
     onCaptureTextChange: (String) -> Unit,
     onCaptureSubmit: () -> Unit,
     onToggleAi: () -> Unit,
     onSelectPresetReminder: (com.example.util.ReminderPreset?) -> Unit,
     onOpenCustomReminderPicker: () -> Unit,
     onSelectCaptureSpace: (SharedList?) -> Unit,
+    onPickPhoto: () -> Unit,
+    onClearPhoto: () -> Unit,
+    onRefreshBriefing: () -> Unit,
+    onStartFocusTimer: (MemoryItem) -> Unit,
+    onOpenAccount: () -> Unit,
     onSearchChange: (String) -> Unit,
     onSelectCategory: (MemoryCategory?) -> Unit,
     onSelectStatus: (MemoryStatus?) -> Unit,
@@ -566,7 +718,7 @@ private fun WorkspacePane(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.widthIn(max = 760.dp)
         ) {
-            // Prominent Custom Logo Top Header & Greeting
+            // Prominent Custom Logo Top Header & Greeting with Discord-styled Profile Squircle
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(
@@ -594,6 +746,41 @@ private fun WorkspacePane(
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.onBackground
                             )
+                        }
+
+                        // Discord Squircle Avatar Profile Button
+                        Surface(
+                            onClick = onOpenAccount,
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .size(46.dp)
+                                .testTag("account_avatar_button")
+                        ) {
+                            if (!userProfile?.avatarUri.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(LocalContext.current)
+                                        .data(userProfile?.avatarUri)
+                                        .crossfade(true)
+                                        .build(),
+                                    contentDescription = "My Account Profile",
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = displayName.take(1).uppercase(),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -625,6 +812,17 @@ private fun WorkspacePane(
                         }
                     }
                 }
+            }
+
+            // Proactive AI Daily Briefing & Flagship Focus Card
+            item {
+                ProactiveBriefingCard(
+                    memories = allMemories,
+                    briefingText = briefingText,
+                    onRefreshBriefing = onRefreshBriefing,
+                    onStartFocusTimer = onStartFocusTimer,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             // Interactive Aspect-Ratio-Locked Hero Image Card
@@ -700,6 +898,9 @@ private fun WorkspacePane(
                     pendingReminderMillis = pendingReminderMillis,
                     onSelectPresetReminder = onSelectPresetReminder,
                     onOpenCustomReminderPicker = onOpenCustomReminderPicker,
+                    pendingPhotoUri = pendingPhotoUri,
+                    onPickPhoto = onPickPhoto,
+                    onClearPhoto = onClearPhoto,
                     spaces = spaces,
                     selectedSpace = pendingSpace,
                     onSelectSpace = onSelectCaptureSpace
@@ -889,7 +1090,8 @@ private fun WorkspacePane(
                                 onClick = { onSelectMemory(item) },
                                 onToggleCompleted = { onToggleCompleted(item) },
                                 onSnoozeClick = { onSnoozeClick(item) },
-                                onToggleSubtask = { step -> onToggleSubtask(item, step) }
+                                onToggleSubtask = { step -> onToggleSubtask(item, step) },
+                                onStartTimer = { onStartFocusTimer(item) }
                             )
                         }
                     }

@@ -1,31 +1,41 @@
 package com.example.ui.components
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Snooze
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -40,29 +50,40 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.model.MemoryCategory
 import com.example.model.MemoryItem
 import com.example.model.MemoryStatus
+import com.example.model.YouTubeUtils
+import com.example.ui.theme.CyanGlowPrimary
 import com.example.ui.theme.IdeasBadgeDark
 import com.example.ui.theme.IdeasContainerDark
 import com.example.ui.theme.PersonalBadgeDark
 import com.example.ui.theme.PersonalContainerDark
+import com.example.ui.theme.PhotosWritingsBadgeDark
+import com.example.ui.theme.PhotosWritingsContainerDark
 import com.example.ui.theme.RemindersBadgeDark
 import com.example.ui.theme.RemindersContainerDark
 import com.example.ui.theme.UrgentBadgeDark
 import com.example.ui.theme.UrgentContainerDark
 import com.example.ui.theme.WorkBadgeDark
 import com.example.ui.theme.WorkContainerDark
+import com.example.ui.theme.YouTubeRed
 import com.example.util.TimeUtils
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -74,8 +95,10 @@ fun MemoryCard(
     onToggleCompleted: () -> Unit,
     onSnoozeClick: () -> Unit,
     onToggleSubtask: (String) -> Unit,
+    onStartTimer: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val now = System.currentTimeMillis()
     val isOverdue = item.isOverdue(now)
     val isCompleted = item.statusEnum == MemoryStatus.COMPLETED
@@ -98,28 +121,28 @@ fun MemoryCard(
     val borderBrush = when {
         isSelected -> Brush.linearGradient(
             listOf(
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f)
+                CyanGlowPrimary,
+                CyanGlowPrimary.copy(alpha = 0.6f)
             )
         )
         isOverdue -> Brush.linearGradient(
             listOf(
-                MaterialTheme.colorScheme.error.copy(alpha = 0.65f),
-                MaterialTheme.colorScheme.error.copy(alpha = 0.25f)
+                Color(0xFFF23F43),
+                Color(0xFFF23F43).copy(alpha = 0.35f)
             )
         )
         else -> Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = 0.14f),
+                Color.White.copy(alpha = 0.12f),
                 Color.White.copy(alpha = 0.04f)
             )
         )
     }
 
     val containerColor = if (isCompleted) {
-        MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.50f)
+        Color(0xFF232428).copy(alpha = 0.65f)
     } else {
-        MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.78f)
+        Color(0xFF2B2D31)
     }
 
     Surface(
@@ -128,9 +151,9 @@ fun MemoryCard(
             onClick()
         },
         interactionSource = interactionSource,
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         color = containerColor,
-        shadowElevation = if (isCompleted) 2.dp else 8.dp,
+        shadowElevation = if (isCompleted) 2.dp else 6.dp,
         border = BorderStroke(if (isSelected) 1.6.dp else 1.dp, borderBrush),
         modifier = modifier
             .fillMaxWidth()
@@ -144,14 +167,110 @@ fun MemoryCard(
                     stiffness = Spring.StiffnessMediumLow
                 )
             )
-            .alpha(if (isCompleted) 0.74f else 1f)
+            .alpha(if (isCompleted) 0.72f else 1f)
             .testTag("memory_card_${item.id}")
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Top Row: Category + Space + Status/Collab badges
+            // Attached Photo Cover (Aspect Ratio Locked)
+            if (!item.photoUri.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF1E1F22))
+                ) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(item.photoUri)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = "Memory Photo Attachment",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            // Embedded YouTube Video Card
+            val ytVideoId = YouTubeUtils.extractVideoId(item.youtubeUrl)
+            if (!item.youtubeUrl.isNullOrBlank() && ytVideoId != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF1E1F22),
+                    border = BorderStroke(1.dp, Color(0xFF3F4147)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.youtubeUrl)))
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 84.dp, height = 54.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.Black),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(YouTubeUtils.getThumbnailUrl(item.youtubeUrl))
+                                    .crossfade(true)
+                                    .build(),
+                                contentDescription = "YouTube Thumbnail",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.6f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "Play Video",
+                                    tint = YouTubeRed,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "YouTube Video",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = YouTubeRed
+                            )
+                            Text(
+                                text = item.youtubeUrl,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Tap to open",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CyanGlowPrimary
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Top Row: Category + Space + AI badges
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -164,21 +283,21 @@ fun MemoryCard(
                 ) {
                     Surface(
                         color = catBgColor,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(0.5.dp, catTextColor.copy(alpha = 0.28f))
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(0.5.dp, catTextColor.copy(alpha = 0.35f))
                     ) {
                         Text(
                             text = item.categoryEnum.displayName,
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             color = catTextColor,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
 
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
-                        shape = RoundedCornerShape(10.dp)
+                        color = Color(0xFF35373C),
+                        shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
                             text = item.sharedListName,
@@ -186,30 +305,30 @@ fun MemoryCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
 
                     if (item.isShared) {
                         Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-                            shape = RoundedCornerShape(10.dp)
+                            color = CyanGlowPrimary.copy(alpha = 0.2f),
+                            shape = RoundedCornerShape(8.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Group,
                                     contentDescription = "Shared with ${item.memberUids.size} members",
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    tint = CyanGlowPrimary,
                                     modifier = Modifier.size(12.dp)
                                 )
                                 Text(
                                     text = "${item.memberUids.size}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    color = CyanGlowPrimary
                                 )
                             }
                         }
@@ -220,7 +339,7 @@ fun MemoryCard(
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = "Organized with AI",
-                        tint = MaterialTheme.colorScheme.tertiary,
+                        tint = CyanGlowPrimary,
                         modifier = Modifier.size(17.dp)
                     )
                 }
@@ -238,8 +357,7 @@ fun MemoryCard(
                         onToggleCompleted()
                     },
                     modifier = Modifier
-                        .size(44.dp)
-                        .minimumInteractiveComponentSize()
+                        .size(36.dp)
                         .testTag("toggle_complete_${item.id}")
                 ) {
                     Icon(
@@ -250,22 +368,23 @@ fun MemoryCard(
                         },
                         contentDescription = if (isCompleted) "Mark active" else "Mark completed",
                         tint = when {
-                            isCompleted -> MaterialTheme.colorScheme.primary
-                            isSnoozed -> MaterialTheme.colorScheme.tertiary
-                            isOverdue -> MaterialTheme.colorScheme.error
+                            isCompleted -> CyanGlowPrimary
+                            isSnoozed -> Color(0xFFFEE75C)
+                            isOverdue -> Color(0xFFF23F43)
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
 
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         text = item.title,
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         textDecoration = if (isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                         maxLines = 2,
@@ -283,23 +402,41 @@ fun MemoryCard(
                     }
                 }
 
-                if (!isCompleted) {
-                    IconButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSnoozeClick()
-                        },
-                        modifier = Modifier
-                            .size(44.dp)
-                            .minimumInteractiveComponentSize()
-                            .testTag("snooze_btn_${item.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Snooze,
-                            contentDescription = "Snooze or reschedule",
-                            tint = if (isSnoozed) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
+                // Quick Action Buttons (Timer and Snooze)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onStartTimer != null && item.actionableTask && !isCompleted) {
+                        IconButton(
+                            onClick = onStartTimer,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("start_timer_btn_${item.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Timer,
+                                contentDescription = "Start Focus Timer",
+                                tint = CyanGlowPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    if (!isCompleted) {
+                        IconButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSnoozeClick()
+                            },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("snooze_btn_${item.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Snooze,
+                                contentDescription = "Snooze or reschedule",
+                                tint = if (isSnoozed) Color(0xFFFEE75C) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -307,8 +444,8 @@ fun MemoryCard(
             // Subtasks preview
             if (item.subtasks.isNotEmpty()) {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(start = 46.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.padding(start = 36.dp)
                 ) {
                     item.subtasks.take(3).forEach { step ->
                         val checked = step in item.completedSubtasks
@@ -328,9 +465,9 @@ fun MemoryCard(
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onToggleSubtask(step)
                                 },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(24.dp)
                             )
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(
                                 text = step,
                                 style = MaterialTheme.typography.bodySmall,
@@ -345,8 +482,8 @@ fun MemoryCard(
                         Text(
                             text = "+${item.subtasks.size - 3} more steps",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 36.dp, top = 2.dp)
+                            color = CyanGlowPrimary,
+                            modifier = Modifier.padding(start = 30.dp, top = 2.dp)
                         )
                     }
                 }
@@ -360,7 +497,7 @@ fun MemoryCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 46.dp)
+                        .padding(start = 36.dp)
                 ) {
                     if (isSnoozed) {
                         val snoozeText = item.snoozedUntilMillis?.let {
@@ -369,8 +506,8 @@ fun MemoryCard(
                         StatusBadgeChip(
                             icon = Icons.Rounded.Snooze,
                             label = snoozeText,
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                            containerColor = Color(0xFF3F3510),
+                            contentColor = Color(0xFFFEE75C)
                         )
                     } else if (item.reminderAtMillis != null) {
                         val reminderLabel = TimeUtils.formatReminderRelative(item.reminderAtMillis, now)
@@ -378,29 +515,29 @@ fun MemoryCard(
                             StatusBadgeChip(
                                 icon = Icons.Rounded.WarningAmber,
                                 label = reminderLabel,
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                containerColor = Color(0xFF4A181A),
+                                contentColor = Color(0xFFF23F43)
                             )
                         } else {
                             StatusBadgeChip(
                                 icon = Icons.Rounded.NotificationsActive,
                                 label = reminderLabel,
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                containerColor = CyanGlowPrimary.copy(alpha = 0.2f),
+                                contentColor = CyanGlowPrimary
                             )
                         }
                     }
 
                     item.tags.take(3).forEach { tag ->
                         Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f),
-                            shape = RoundedCornerShape(9.dp)
+                            color = Color(0xFF35373C),
+                            shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
                                 text = "#$tag",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                             )
                         }
                     }
@@ -419,12 +556,12 @@ private fun StatusBadgeChip(
 ) {
     Surface(
         color = containerColor,
-        shape = RoundedCornerShape(9.dp)
+        shape = RoundedCornerShape(8.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         ) {
             Icon(
                 imageVector = icon,
@@ -435,7 +572,7 @@ private fun StatusBadgeChip(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 color = contentColor
             )
         }
@@ -450,5 +587,6 @@ fun categoryColors(category: MemoryCategory): Pair<Color, Color> {
         MemoryCategory.PERSONAL -> PersonalBadgeDark to PersonalContainerDark
         MemoryCategory.IDEAS -> IdeasBadgeDark to IdeasContainerDark
         MemoryCategory.REMINDERS -> RemindersBadgeDark to RemindersContainerDark
+        MemoryCategory.PHOTOS_AND_WRITINGS -> PhotosWritingsBadgeDark to PhotosWritingsContainerDark
     }
 }

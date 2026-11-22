@@ -42,15 +42,18 @@ service cloud.firestore {
     function isValidUserProfile(data, userId) {
       return data.userId is string && data.userId == userId &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
-        data.samplesSeeded is bool;
+        data.samplesSeeded is bool &&
+        (!('avatarUri' in data) || (data.avatarUri is string && data.avatarUri.size() <= 2000)) &&
+        (!('youtubeChannel' in data) || (data.youtubeChannel is string && data.youtubeChannel.size() <= 200)) &&
+        (!('savedVideos' in data) || isStringList(data.savedVideos, 30));
     }
 
     function isValidMemory(data) {
       return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
         isValidMemberList(data.memberUids, data.ownerId) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
-        data.content is string && data.content.size() >= 1 && data.content.size() <= 1500 &&
-        data.category is string && data.category in ['URGENT', 'WORK', 'PERSONAL', 'IDEAS', 'REMINDERS'] &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 2500 &&
+        data.category is string && data.category in ['URGENT', 'WORK', 'PERSONAL', 'IDEAS', 'REMINDERS', 'PHOTOS_AND_WRITINGS'] &&
         data.status is string && data.status in ['ACTIVE', 'COMPLETED', 'SNOOZED'] &&
         data.actionableTask is bool &&
         isStringList(data.tags, 8) &&
@@ -61,6 +64,8 @@ service cloud.firestore {
         (!('sharedListId' in data) || (data.sharedListId is string && data.sharedListId.size() <= 128)) &&
         (!('reminderAtMillis' in data) || (data.reminderAtMillis is int && data.reminderAtMillis >= 0)) &&
         (!('snoozedUntilMillis' in data) || (data.snoozedUntilMillis is int && data.snoozedUntilMillis >= 0)) &&
+        (!('photoUri' in data) || (data.photoUri is string && data.photoUri.size() <= 2000)) &&
+        (!('youtubeUrl' in data) || (data.youtubeUrl is string && data.youtubeUrl.size() <= 500)) &&
         (!('aiNote' in data) || (data.aiNote is string && data.aiNote.size() <= 400));
     }
 
@@ -69,7 +74,8 @@ service cloud.firestore {
         isValidMemberList(data.memberUids, data.ownerId) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
         data.description is string && data.description.size() <= 200 &&
-        data.accentKey is string && data.accentKey in ['FOREST', 'TERRACOTTA', 'SLATE', 'OCHRE'];
+        data.accentKey is string && data.accentKey in ['FOREST', 'TERRACOTTA', 'SLATE', 'OCHRE'] &&
+        (!('category' in data) || (data.category is string && data.category in ['CREATIVE', 'PROJECTS', 'PERSONAL', 'COMMUNITY']));
     }
 
     // --- Collection Rules ---
@@ -82,7 +88,7 @@ service cloud.firestore {
         isValidId(userId) &&
         request.auth.uid == userId &&
         incoming().keys().hasAll(['userId', 'displayName', 'samplesSeeded', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['userId', 'displayName', 'samplesSeeded', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'avatarUri', 'youtubeChannel', 'savedVideos', 'samplesSeeded', 'createdAt', 'updatedAt']) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
         isValidUserProfile(incoming(), userId);
@@ -94,7 +100,9 @@ service cloud.firestore {
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'samplesSeeded', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'avatarUri', 'youtubeChannel', 'savedVideos', 'samplesSeeded', 'updatedAt'
+        ]);
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
     }
@@ -116,7 +124,7 @@ service cloud.firestore {
           'ownerId', 'memberUids', 'title', 'content', 'category', 'status',
           'actionableTask', 'tags', 'subtasks', 'completedSubtasks',
           'sharedListId', 'sharedListName', 'reminderAtMillis', 'snoozedUntilMillis',
-          'aiOrganized', 'aiNote', 'createdAt', 'updatedAt'
+          'photoUri', 'youtubeUrl', 'aiOrganized', 'aiNote', 'createdAt', 'updatedAt'
         ]) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
@@ -134,7 +142,7 @@ service cloud.firestore {
               'title', 'content', 'category', 'status', 'actionableTask',
               'tags', 'subtasks', 'completedSubtasks', 'sharedListId', 'sharedListName',
               'memberUids', 'reminderAtMillis', 'snoozedUntilMillis',
-              'aiOrganized', 'aiNote', 'updatedAt'
+              'photoUri', 'youtubeUrl', 'aiOrganized', 'aiNote', 'updatedAt'
             ])) ||
           // Tier 2 (Collaborator): status, subtasks, and reminder scheduling
           (request.auth.uid in existing().memberUids &&
@@ -157,7 +165,7 @@ service cloud.firestore {
         incoming().ownerId == request.auth.uid &&
         request.auth.uid in incoming().memberUids &&
         incoming().keys().hasAll(['ownerId', 'memberUids', 'name', 'description', 'accentKey', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['ownerId', 'memberUids', 'name', 'description', 'accentKey', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'memberUids', 'name', 'description', 'accentKey', 'category', 'createdAt', 'updatedAt']) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
         isValidSharedList(incoming());
@@ -170,7 +178,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'description', 'accentKey', 'memberUids', 'updatedAt'
+          'name', 'description', 'accentKey', 'category', 'memberUids', 'updatedAt'
         ]);
 
       allow delete: if isSignedIn() && isValidId(listId) && existing().ownerId == request.auth.uid;

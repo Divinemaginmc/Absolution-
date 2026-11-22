@@ -12,7 +12,8 @@ enum class MemoryCategory(val displayName: String) {
     WORK("Work / School"),
     PERSONAL("Personal"),
     IDEAS("Ideas"),
-    REMINDERS("Reminders");
+    REMINDERS("Reminders"),
+    PHOTOS_AND_WRITINGS("Photos & Writings");
 
     companion object {
         fun fromRaw(raw: String?): MemoryCategory {
@@ -46,11 +47,62 @@ enum class SpaceAccent(val displayName: String) {
     }
 }
 
+enum class SpaceCategory(val displayName: String) {
+    CREATIVE("Creative & Studio"),
+    PROJECTS("Projects & Tasks"),
+    PERSONAL("Personal Archive"),
+    COMMUNITY("Community & Shared");
+
+    companion object {
+        fun fromRaw(raw: String?): SpaceCategory {
+            return entries.firstOrNull { it.name == raw } ?: PROJECTS
+        }
+    }
+}
+
 enum class ReminderFilter(val displayName: String) {
     ALL("All"),
     UPCOMING("Upcoming"),
     OVERDUE("Overdue"),
     HAS_REMINDER("Scheduled")
+}
+
+enum class AlarmSoundPreference(val displayName: String, val description: String) {
+    ZEN_BELL("Zen Bell", "Harmonic calm resonance"),
+    GENTLE_MELODY("Gentle Melody", "Warm acoustic marimba chime"),
+    DIGITAL_PULSE("Digital Pulse", "Modern crisp synth pulse"),
+    COSMIC_CHIME("Cosmic Chime", "Ambient electronic shimmer"),
+    SYSTEM_DEFAULT("System Ringtone", "Device default alarm/notification");
+
+    companion object {
+        fun fromRaw(raw: String?): AlarmSoundPreference {
+            return entries.firstOrNull { it.name == raw } ?: ZEN_BELL
+        }
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class TaskTimerState(
+    val taskId: String? = null,
+    val taskTitle: String = "Quick Focus",
+    val totalDurationSeconds: Int = 25 * 60,
+    val remainingSeconds: Int = 25 * 60,
+    val isRunning: Boolean = false,
+    val isRinging: Boolean = false,
+    val soundPreference: AlarmSoundPreference = AlarmSoundPreference.ZEN_BELL
+) {
+    val progress: Float
+        get() = if (totalDurationSeconds > 0) {
+            (totalDurationSeconds - remainingSeconds).toFloat() / totalDurationSeconds.toFloat()
+        } else 0f
+
+    val formattedRemaining: String
+        get() {
+            val minutes = remainingSeconds / 60
+            val seconds = remainingSeconds % 60
+            return "%02d:%02d".format(minutes, seconds)
+        }
 }
 
 @Keep
@@ -71,6 +123,8 @@ data class MemoryItem(
     val sharedListName: String = "Personal",
     val reminderAtMillis: Long? = null,
     val snoozedUntilMillis: Long? = null,
+    val photoUri: String? = null,
+    val youtubeUrl: String? = null,
     val aiOrganized: Boolean = false,
     val aiNote: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -110,12 +164,17 @@ data class SharedList(
     val name: String = "",
     val description: String = "",
     val accentKey: String = SpaceAccent.FOREST.name,
+    val category: String = SpaceCategory.PROJECTS.name,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     @get:Exclude
     val accentEnum: SpaceAccent
         get() = SpaceAccent.fromRaw(accentKey)
+
+    @get:Exclude
+    val categoryEnum: SpaceCategory
+        get() = SpaceCategory.fromRaw(category)
 
     @get:Exclude
     val isShared: Boolean
@@ -128,6 +187,9 @@ data class UserProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
     val displayName: String = "",
+    val avatarUri: String? = null,
+    val youtubeChannel: String? = null,
+    val savedVideos: List<String> = emptyList(),
     val samplesSeeded: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -150,3 +212,25 @@ data class AssistantMessage(
     val text: String,
     val timestampMillis: Long = System.currentTimeMillis()
 )
+
+object YouTubeUtils {
+    private val YOUTUBE_REGEX = Regex(
+        "(?:https?://)?(?:www\\.)?(?:youtube\\.com/(?:watch\\?v=|shorts/|embed/|live/|v/|@)|youtu\\.be/)([a-zA-Z0-9_-]{11})"
+    )
+
+    fun extractVideoId(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        val match = YOUTUBE_REGEX.find(url.trim()) ?: return null
+        return match.groupValues.getOrNull(1)
+    }
+
+    fun getThumbnailUrl(url: String?): String? {
+        val videoId = extractVideoId(url) ?: return null
+        return "https://img.youtube.com/vi/$videoId/hqdefault.jpg"
+    }
+
+    fun findFirstYouTubeUrl(text: String): String? {
+        val words = text.split("\\s+".toRegex())
+        return words.firstOrNull { it.contains("youtube.com") || it.contains("youtu.be") }
+    }
+}

@@ -31,47 +31,56 @@ val OverdueError = Color(0xFFB83B2E)
 val OverdueErrorContainer = Color(0xFFFCE2DF)
 val OnOverdueErrorContainer = Color(0xFF4E0E08)
 
-// Minimalist Obsidian Dark-Mode Glassmorphism Palette
-val ObsidianVoidBackground = Color(0xFF07090E)
-val ObsidianSurface = Color(0xFF0C1018)
-val ObsidianGlassCard = Color(0xFF121826)
-val ObsidianGlassElevated = Color(0xFF171F31)
-val ObsidianGlassHigh = Color(0xFF1E283E)
-val ObsidianGlassVariant = Color(0xFF1A2234)
+// Discord-Inspired Minimalist Obsidian & Dark Slate Palette
+val ObsidianVoidBackground = Color(0xFF1E1F22) // Discord Deep Void
+val ObsidianSurface = Color(0xFF2B2D31)        // Discord Channel/Card Surface
+val ObsidianGlassCard = Color(0xFF2B2D31)      // Discord Frosted Card Surface
+val ObsidianGlassElevated = Color(0xFF313338)  // Discord Input/Modal Surface
+val ObsidianGlassHigh = Color(0xFF383A40)      // Discord Hover/Active Surface
+val ObsidianGlassVariant = Color(0xFF232428)   // Discord Dark Sidebar
 
-val CyanGlowPrimary = Color(0xFF67E8F9)
-val CyanOnPrimary = Color(0xFF031E26)
-val CyanContainerDark = Color(0xFF113545)
-val CyanOnContainerDark = Color(0xFFC6F6FD)
+// Discord Blurple Primary & Accents
+val CyanGlowPrimary = Color(0xFF5865F2)        // Discord Signature Blurple
+val CyanOnPrimary = Color(0xFFFFFFFF)
+val CyanContainerDark = Color(0xFF3C45A5)
+val CyanOnContainerDark = Color(0xFFE0E3FF)
 
-val EmberSecondary = Color(0xFFFBBF77)
-val EmberOnSecondary = Color(0xFF2E1700)
-val EmberContainerDark = Color(0xFF3A2512)
-val EmberOnContainerDark = Color(0xFFFFE5C7)
+val EmberSecondary = Color(0xFFFEE75C)         // Discord Star/Gold Accent
+val EmberOnSecondary = Color(0xFF2E2400)
+val EmberContainerDark = Color(0xFF453A10)
+val EmberOnContainerDark = Color(0xFFFFF7C2)
 
-val IndigoAiTertiary = Color(0xFFA5B4FC)
-val IndigoOnTertiary = Color(0xFF12183E)
-val IndigoContainerDark = Color(0xFF22294F)
-val IndigoOnContainerDark = Color(0xFFE0E6FF)
+// Discord Online Emerald
+val IndigoAiTertiary = Color(0xFF23A55A)       // Discord Online Green
+val IndigoOnTertiary = Color(0xFFFFFFFF)
+val IndigoContainerDark = Color(0xFF165330)
+val IndigoOnContainerDark = Color(0xFFC7F3D6)
 
-val CrispSnowInk = Color(0xFFF1F5F9)
-val SlateMutedInk = Color(0xFF94A3B8)
-val GlassBorderSubtle = Color(0xFF273248)
-val GlassBorderSoft = Color(0xFF1E273A)
+val CrispSnowInk = Color(0xFFF2F3F5)           // Discord Text Primary
+val SlateMutedInk = Color(0xFF949BA4)          // Discord Text Muted
+val GlassBorderSubtle = Color(0xFF3F4147)      // Discord Border
+val GlassBorderSoft = Color(0xFF35373C)
 
-val ErrorCrimsonDark = Color(0xFFF87171)
-val ErrorOnDark = Color(0xFF450A0A)
-val ErrorContainerDark = Color(0xFF48191D)
-val OnErrorContainerDark = Color(0xFFFEE2E2)
+// Discord Notification Red
+val ErrorCrimsonDark = Color(0xFFF23F43)       // Discord Alert Red
+val ErrorOnDark = Color(0xFFFFFFFF)
+val ErrorContainerDark = Color(0xFF5A1E20)
+val OnErrorContainerDark = Color(0xFFFFD7D9)
 
-// Category & Status Semantic Accents (Dark-Mode Tuned Frosted Pills)
-val UrgentBadgeDark = Color(0xFFFCA5A5)
-val UrgentContainerDark = Color(0xFF451A1E)
-val WorkBadgeDark = Color(0xFF93C5FD)
-val WorkContainerDark = Color(0xFF172B47)
-val PersonalBadgeDark = Color(0xFF67E8F9)
-val PersonalContainerDark = Color(0xFF103442)
-val IdeasBadgeDark = Color(0xFFFCD34D)
-val IdeasContainerDark = Color(0xFF3A2D12)
-val RemindersBadgeDark = Color(0xFFC4B5FD)
-val RemindersContainerDark = Color(0xFF282047)
+// Category & Status Semantic Accents (Discord & Creator Tuned)
+val UrgentBadgeDark = Color(0xFFF23F43)
+val UrgentContainerDark = Color(0xFF4A181A)
+val WorkBadgeDark = Color(0xFF5865F2)
+val WorkContainerDark = Color(0xFF262C69)
+val PersonalBadgeDark = Color(0xFF23A55A)
+val PersonalContainerDark = Color(0xFF133821)
+val IdeasBadgeDark = Color(0xFFFEE75C)
+val IdeasContainerDark = Color(0xFF3F3510)
+val RemindersBadgeDark = Color(0xFFEB459E)
+val RemindersContainerDark = Color(0xFF481734)
+
+// Creative "Photos & Writings" & YouTube Tokens
+val PhotosWritingsBadgeDark = Color(0xFFE2B714)
+val PhotosWritingsContainerDark = Color(0xFF3D320A)
+val YouTubeRed = Color(0xFFFF0033)
+val YouTubeRedContainer = Color(0xFF4D0010)

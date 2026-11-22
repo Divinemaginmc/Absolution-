@@ -70,6 +70,9 @@ class MainActivity : ComponentActivity() {
         // STEP 1: Configure Firebase App Check with launch intent before any UI or ViewModels
         configureAppCheck(this, intent)
 
+        // Initialize system notification channels for focus timer and reminders
+        com.example.util.NotificationHelper.createNotificationChannels(this)
+
         // STEP 2: Enable dark edge-to-edge display and render Compose UI
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
