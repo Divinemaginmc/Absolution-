@@ -78,21 +78,21 @@ jobs:
 
       - name: Prepare .env secrets
         env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          BAZAARLINK_API_KEY: ${{ secrets.BAZAARLINK_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          if [ -n "$OPENROUTER_API_KEY" ] || [ -n "$GEMINI_API_KEY" ]; then
+          if [ -n "$BAZAARLINK_API_KEY" ] || [ -n "$GEMINI_API_KEY" ]; then
             : > .env
-            if [ -n "$OPENROUTER_API_KEY" ]; then
-              printf 'OPENROUTER_API_KEY=%s\n' "$OPENROUTER_API_KEY" >> .env
-              echo "Configured OPENROUTER_API_KEY in .env"
+            if [ -n "$BAZAARLINK_API_KEY" ]; then
+              printf 'BAZAARLINK_API_KEY=%s\n' "$BAZAARLINK_API_KEY" >> .env
+              echo "Configured BAZAARLINK_API_KEY in .env"
             fi
             if [ -n "$GEMINI_API_KEY" ]; then
               printf 'GEMINI_API_KEY=%s\n' "$GEMINI_API_KEY" >> .env
               echo "Configured GEMINI_API_KEY in .env"
             fi
           else
-            echo "::warning::Neither OPENROUTER_API_KEY nor GEMINI_API_KEY GitHub secret is set; using .env.example defaults."
+            echo "::warning::Neither BAZAARLINK_API_KEY nor GEMINI_API_KEY GitHub secret is set; using .env.example defaults."
           fi
 
       - name: Run unit tests and build signed APK

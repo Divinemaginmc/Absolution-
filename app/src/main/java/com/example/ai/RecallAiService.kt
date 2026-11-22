@@ -28,7 +28,7 @@ import java.util.concurrent.TimeUnit
 
 private const val TAG = "RecallAiService"
 
-private const val PLACEHOLDER_OPENROUTER_KEY = "OPENROUTER_API_KEY_DEFAULT_VALUE"
+private const val PLACEHOLDER_BAZAARLINK_KEY = "BAZAARLINK_API_KEY_DEFAULT_VALUE"
 
 private const val DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 private const val GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
@@ -43,7 +43,7 @@ class RecallAiService(
         .writeTimeout(20, TimeUnit.SECONDS)
         .callTimeout(60, TimeUnit.SECONDS)
         .build(),
-    private val openRouterService: OpenRouterApiService = OpenRouterServiceFactory.create(client)
+    private val bazaarlinkService: BazaarlinkApiService = BazaarlinkServiceFactory.create(client)
 ) {
 
     private val organizerSystemInstruction =
@@ -52,7 +52,7 @@ class RecallAiService(
             "Extract clean titles, concise tags, concrete subtasks, and infer a realistic future reminder ISO timestamp " +
             "only when the user mentions a time cue (e.g., 'later today', 'tomorrow morning', 'Friday 3pm', 'tonight', 'next week')."
 
-    private val openRouterOrganizerSystemInstruction =
+    private val bazaarlinkOrganizerSystemInstruction =
         "$organizerSystemInstruction\n\n" +
             "Return ONLY a valid raw JSON object (no markdown fences or commentary) with these exact keys:\n" +
             "- \"title\": string (concise title, max 80 chars)\n" +
@@ -69,9 +69,9 @@ class RecallAiService(
             "Answer questions strictly grounded in the user's saved memories, tasks, reminders, and spaces provided in context. " +
             "Highlight overdue items clearly, suggest sensible prioritization when asked, and keep responses crisp, readable, and encouraging."
 
-    private fun configuredOpenRouterKey(): String? {
-        val key = BuildConfig.OPENROUTER_API_KEY.trim()
-        return key.takeIf { it.isNotBlank() && it != PLACEHOLDER_OPENROUTER_KEY }
+    private fun configuredBazaarlinkKey(): String? {
+        val key = BuildConfig.BAZAARLINK_API_KEY.trim()
+        return key.takeIf { it.isNotBlank() && it != PLACEHOLDER_BAZAARLINK_KEY }
     }
 
     private fun configuredGeminiKey(): String? {
@@ -255,34 +255,33 @@ class RecallAiService(
         return "$providerName request failed with HTTP $statusCode."
     }
 
-    private suspend fun organizeWithOpenRouter(apiKey: String, userPrompt: String): String {
+    private suspend fun organizeWithBazaarlink(apiKey: String, userPrompt: String): String {
         val authHeader = "Bearer $apiKey"
         val messages = listOf(
-            OpenRouterMessage(role = "system", content = openRouterOrganizerSystemInstruction),
-            OpenRouterMessage(role = "user", content = userPrompt)
+            BazaarlinkMessage(role = "system", content = bazaarlinkOrganizerSystemInstruction),
+            BazaarlinkMessage(role = "user", content = userPrompt)
         )
 
-        val primaryResponse = openRouterService.createChatCompletion(
+        val primaryResponse = bazaarlinkService.createChatCompletion(
             authorization = authHeader,
-            request = OpenRouterChatRequest(
-                model = OPENROUTER_FREE_MODEL,
+            request = BazaarlinkChatRequest(
+                model = BAZAARLINK_DEFAULT_MODEL,
                 messages = messages,
                 temperature = 0.2,
                 stream = false,
-                responseFormat = OpenRouterResponseFormat(type = "json_object")
+                responseFormat = BazaarlinkResponseFormat(type = "json_object")
             )
         )
 
         val finalResponse = if (!primaryResponse.isSuccessful && primaryResponse.code() == 400) {
             val errBody = primaryResponse.errorBody()?.string()
-            // Some routed free models reject response_format; retry once without it using prompt-enforced JSON
             if (errBody?.contains("response_format", ignoreCase = true) == true ||
                 errBody?.contains("json_object", ignoreCase = true) == true
             ) {
-                openRouterService.createChatCompletion(
+                bazaarlinkService.createChatCompletion(
                     authorization = authHeader,
-                    request = OpenRouterChatRequest(
-                        model = OPENROUTER_FREE_MODEL,
+                    request = BazaarlinkChatRequest(
+                        model = BAZAARLINK_DEFAULT_MODEL,
                         messages = messages,
                         temperature = 0.2,
                         stream = false,
@@ -290,7 +289,7 @@ class RecallAiService(
                     )
                 )
             } else {
-                throw IllegalStateException(parseApiErrorMessage("OpenRouter", errBody, primaryResponse.code()))
+                throw IllegalStateException(parseApiErrorMessage("Bazaarlink", errBody, primaryResponse.code()))
             }
         } else {
             primaryResponse
@@ -298,7 +297,7 @@ class RecallAiService(
 
         if (!finalResponse.isSuccessful) {
             val errBody = finalResponse.errorBody()?.string()
-            throw IllegalStateException(parseApiErrorMessage("OpenRouter", errBody, finalResponse.code()))
+            throw IllegalStateException(parseApiErrorMessage("Bazaarlink", errBody, finalResponse.code()))
         }
 
         val rawText = finalResponse.body()
@@ -310,7 +309,7 @@ class RecallAiService(
             .trim()
 
         if (rawText.isBlank()) {
-            throw IllegalStateException("OpenRouter returned an empty organization result.")
+            throw IllegalStateException("Bazaarlink returned an empty organization result.")
         }
 
         return extractJsonObjectString(rawText)
@@ -351,12 +350,12 @@ class RecallAiService(
 
     suspend fun organizeMemory(rawText: String, nowMillis: Long = System.currentTimeMillis()): Result<AiOrganizedResult> {
         return try {
-            val openRouterKey = configuredOpenRouterKey()
+            val bazaarlinkKey = configuredBazaarlinkKey()
             val geminiKey = configuredGeminiKey()
 
-            if (openRouterKey == null && geminiKey == null) {
+            if (bazaarlinkKey == null && geminiKey == null) {
                 throw IllegalStateException(
-                    "API key is not configured. Add OPENROUTER_API_KEY (from openrouter.ai) or GEMINI_API_KEY in the Secrets panel."
+                    "API key is not configured. Add BAZAARLINK_API_KEY (from api.bazaarlink.ai) or GEMINI_API_KEY in the Secrets panel."
                 )
             }
 
@@ -371,17 +370,17 @@ class RecallAiService(
 
             val jsonString = withTimeout(45_000L) {
                 withContext(Dispatchers.IO) {
-                    if (openRouterKey != null) {
+                    if (bazaarlinkKey != null) {
                         try {
-                            organizeWithOpenRouter(openRouterKey, prompt)
+                            organizeWithBazaarlink(bazaarlinkKey, prompt)
                         } catch (e: CancellationException) {
                             throw e
-                        } catch (openRouterErr: Exception) {
+                        } catch (bazaarlinkErr: Exception) {
                             if (geminiKey != null) {
-                                Log.w(TAG, "OpenRouter organize failed; falling back to Gemini API", openRouterErr)
+                                Log.w(TAG, "Bazaarlink organize failed; falling back to Gemini API", bazaarlinkErr)
                                 organizeWithGeminiBlocking(geminiKey, prompt)
                             } else {
-                                throw openRouterErr
+                                throw bazaarlinkErr
                             }
                         }
                     } else {
@@ -408,12 +407,12 @@ class RecallAiService(
         recentHistory: List<AssistantMessage>,
         nowMillis: Long = System.currentTimeMillis()
     ): Flow<String> = flow {
-        val openRouterKey = configuredOpenRouterKey()
+        val bazaarlinkKey = configuredBazaarlinkKey()
         val geminiKey = configuredGeminiKey()
 
-        if (openRouterKey == null && geminiKey == null) {
+        if (bazaarlinkKey == null && geminiKey == null) {
             throw IllegalStateException(
-                "API key is not configured. Add OPENROUTER_API_KEY (from openrouter.ai) or GEMINI_API_KEY in the Secrets panel."
+                "API key is not configured. Add BAZAARLINK_API_KEY (from api.bazaarlink.ai) or GEMINI_API_KEY in the Secrets panel."
             )
         }
 
@@ -459,23 +458,23 @@ class RecallAiService(
 
         val accumulated = StringBuilder()
         withTimeout(60_000L) {
-            if (openRouterKey != null) {
+            if (bazaarlinkKey != null) {
                 try {
-                    streamFromOpenRouter(openRouterKey, prompt) { chunkText ->
+                    streamFromBazaarlink(bazaarlinkKey, prompt) { chunkText ->
                         accumulated.append(chunkText)
                         emit(accumulated.toString())
                     }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (openRouterErr: Exception) {
+                } catch (bazaarlinkErr: Exception) {
                     if (accumulated.isEmpty() && geminiKey != null) {
-                        Log.w(TAG, "OpenRouter stream failed before first token; falling back to Gemini API", openRouterErr)
+                        Log.w(TAG, "Bazaarlink stream failed before first token; falling back to Gemini API", bazaarlinkErr)
                         streamFromGemini(geminiKey, prompt) { chunkText ->
                             accumulated.append(chunkText)
                             emit(accumulated.toString())
                         }
                     } else {
-                        throw openRouterErr
+                        throw bazaarlinkErr
                     }
                 }
             } else {
@@ -491,18 +490,18 @@ class RecallAiService(
         }
     }.flowOn(Dispatchers.IO)
 
-    private suspend fun streamFromOpenRouter(
+    private suspend fun streamFromBazaarlink(
         apiKey: String,
         userPrompt: String,
         onChunk: suspend (String) -> Unit
     ) {
-        val response = openRouterService.streamChatCompletion(
+        val response = bazaarlinkService.streamChatCompletion(
             authorization = "Bearer $apiKey",
-            request = OpenRouterChatRequest(
-                model = OPENROUTER_FREE_MODEL,
+            request = BazaarlinkChatRequest(
+                model = BAZAARLINK_DEFAULT_MODEL,
                 messages = listOf(
-                    OpenRouterMessage(role = "system", content = assistantSystemInstruction),
-                    OpenRouterMessage(role = "user", content = userPrompt)
+                    BazaarlinkMessage(role = "system", content = assistantSystemInstruction),
+                    BazaarlinkMessage(role = "user", content = userPrompt)
                 ),
                 temperature = 0.5,
                 stream = true,
@@ -512,10 +511,10 @@ class RecallAiService(
 
         if (!response.isSuccessful) {
             val errBody = response.errorBody()?.string()
-            throw IllegalStateException(parseApiErrorMessage("OpenRouter", errBody, response.code()))
+            throw IllegalStateException(parseApiErrorMessage("Bazaarlink", errBody, response.code()))
         }
 
-        val body = response.body() ?: throw IllegalStateException("Empty stream body from OpenRouter.")
+        val body = response.body() ?: throw IllegalStateException("Empty stream body from Bazaarlink.")
         body.use { responseBody ->
             val reader = responseBody.charStream().buffered()
             val eventData = StringBuilder()

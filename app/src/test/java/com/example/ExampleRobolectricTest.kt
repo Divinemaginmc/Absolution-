@@ -2,11 +2,11 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.example.ai.OPENROUTER_FREE_MODEL
-import com.example.ai.OpenRouterChatRequest
-import com.example.ai.OpenRouterMessage
-import com.example.ai.OpenRouterResponseFormat
-import com.example.ai.OpenRouterServiceFactory
+import com.example.ai.BAZAARLINK_DEFAULT_MODEL
+import com.example.ai.BazaarlinkChatRequest
+import com.example.ai.BazaarlinkMessage
+import com.example.ai.BazaarlinkResponseFormat
+import com.example.ai.BazaarlinkServiceFactory
 import com.example.ai.RecallAiService
 import com.example.model.MemoryCategory
 import okhttp3.OkHttpClient
@@ -52,28 +52,28 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `openrouter service factory serializes openrouter free default and builds retrofit service`() {
-    val moshi = OpenRouterServiceFactory.createMoshi()
-    val adapter = moshi.adapter(OpenRouterChatRequest::class.java)
+  fun `bazaarlink service factory serializes qwen model default and builds retrofit service`() {
+    val moshi = BazaarlinkServiceFactory.createMoshi()
+    val adapter = moshi.adapter(BazaarlinkChatRequest::class.java)
 
-    val streamRequest = OpenRouterChatRequest(
-      messages = listOf(OpenRouterMessage(role = "user", content = "Summarize my tasks")),
+    val streamRequest = BazaarlinkChatRequest(
+      messages = listOf(BazaarlinkMessage(role = "user", content = "Summarize my tasks")),
       stream = true
     )
     val streamJson = adapter.toJson(streamRequest)
-    assertEquals(OPENROUTER_FREE_MODEL, streamRequest.model)
-    assertTrue(streamJson.contains("\"model\":\"openrouter/free\""))
+    assertEquals(BAZAARLINK_DEFAULT_MODEL, streamRequest.model)
+    assertTrue(streamJson.contains("\"model\":\"qwen/qwen3.7-flash:free\""))
     assertTrue(streamJson.contains("\"stream\":true"))
     assertFalse(streamJson.contains("response_format"))
 
-    val structuredRequest = OpenRouterChatRequest(
-      messages = listOf(OpenRouterMessage(role = "user", content = "Organize note")),
-      responseFormat = OpenRouterResponseFormat(type = "json_object")
+    val structuredRequest = BazaarlinkChatRequest(
+      messages = listOf(BazaarlinkMessage(role = "user", content = "Organize note")),
+      responseFormat = BazaarlinkResponseFormat(type = "json_object")
     )
     val structuredJson = adapter.toJson(structuredRequest)
     assertTrue(structuredJson.contains("\"response_format\":{\"type\":\"json_object\"}"))
 
-    val service = OpenRouterServiceFactory.create(OkHttpClient())
+    val service = BazaarlinkServiceFactory.create(OkHttpClient())
     assertNotNull(service)
   }
 
