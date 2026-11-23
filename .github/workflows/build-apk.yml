@@ -76,8 +76,23 @@ jobs:
             echo "::warning::app/google-services.json not found. Build will still succeed, but Firebase features require GOOGLE_SERVICES_JSON secret or app/google-services.json."
           fi
 
+      - name: Clean obsolete legacy files (if synced over an older branch)
+        run: |
+          rm -f \
+            app/src/main/java/com/example/ai/BazaarlinkApiService.kt \
+            app/src/main/java/com/example/ChronoInkActivity.kt \
+            app/src/main/java/com/example/ui/components/AccountProfileSheet.kt \
+            app/src/main/java/com/example/ui/components/NextUpCard.kt \
+            app/src/main/java/com/example/ui/components/QuickCaptureBar.kt \
+            app/src/main/java/com/example/ui/screens/InsightsScreen.kt \
+            app/src/main/java/com/example/ui/screens/RemindersTimelineScreen.kt \
+            app/src/main/java/com/example/ui/screens/SearchScreen.kt \
+            app/src/main/java/com/example/ui/screens/SettingsScreen.kt \
+            app/src/main/java/com/example/ui/screens/SpacesScreen.kt \
+            app/src/main/assets/index.html
+
       - name: Run unit tests and build signed APK
-        run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon
+        run: gradle :app:testDebugUnitTest :app:assembleDebug
 
       - name: Verify APK signature
         run: |
