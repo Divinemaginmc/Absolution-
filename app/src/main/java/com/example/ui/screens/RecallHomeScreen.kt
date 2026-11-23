@@ -30,7 +30,9 @@ import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -225,6 +227,7 @@ fun RecallHomeScreen(
                         YouTubeTopBar(
                             userProfile = userProfile,
                             displayName = viewModel.currentDisplayName,
+                            onJumpToSearch = { currentTab = RecallTab.MEMORIES },
                             onOpenAssistant = { showAssistantSheet = true },
                             onOpenSettings = { showSettingsSheet = true }
                         )
@@ -467,6 +470,7 @@ fun RecallHomeScreen(
 private fun YouTubeTopBar(
     userProfile: UserProfile?,
     displayName: String,
+    onJumpToSearch: () -> Unit,
     onOpenAssistant: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -482,13 +486,26 @@ private fun YouTubeTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                GlowingBrandLogo(size = 34.dp, cornerRadius = 10.dp)
+                Surface(
+                    color = YtRed,
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Absolute Magin",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
                 Column {
                     Text(
                         text = "Absolute Magin",
@@ -497,7 +514,7 @@ private fun YouTubeTopBar(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Memory • YouTube • Local AI",
+                        text = "Memories • YouTube • Local AI",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -506,7 +523,7 @@ private fun YouTubeTopBar(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Surface(
                     color = YtBlue.copy(alpha = 0.16f),
@@ -534,6 +551,17 @@ private fun YouTubeTopBar(
                             color = YtBlue
                         )
                     }
+                }
+
+                IconButton(
+                    onClick = onJumpToSearch,
+                    modifier = Modifier.testTag("topbar_search_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Search Memories",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                 }
 
                 IconButton(

@@ -429,5 +429,61 @@ class RecallAiService {
         private fun containsAny(text: String, needles: List<String>): Boolean {
             return needles.any { text.contains(it) }
         }
+
+        fun searchMemoriesLocally(
+            query: String,
+            memories: List<MemoryItem>
+        ): List<Pair<MemoryItem, String>> {
+            val clean = query.trim().lowercase(Locale.US)
+            if (clean.isBlank()) return emptyList()
+            val tokens = tokenize(clean)
+            return memories.mapNotNull { item ->
+                val titleLower = item.title.lowercase(Locale.US)
+                val contentLower = item.content.lowercase(Locale.US)
+                val noteLower = item.aiNote.orEmpty().lowercase(Locale.US)
+                val matchedReasons = mutableListOf<String>()
+                var score = 0
+
+                if (titleLower.contains(clean)) {
+                    score += 8
+                    matchedReasons.add("title match")
+                }
+                if (contentLower.contains(clean)) {
+                    score += 5
+                    matchedReasons.add("note match")
+                }
+                for (token in tokens) {
+                    if (titleLower.contains(token)) score += 4
+                    if (item.tags.any { it.lowercase(Locale.US).contains(token) }) {
+                        score += 3
+                        matchedReasons.add("#$token")
+                    }
+                    if (contentLower.contains(token) || noteLower.contains(token)) score += 2
+                }
+                if (containsAny(clean, listOf("photo", "picture", "image")) &&
+                    (!item.photoUri.isNullOrBlank() || item.categoryEnum == MemoryCategory.PHOTOS)
+                ) {
+                    score += 3
+                    matchedReasons.add("photo memory")
+                }
+                if (containsAny(clean, listOf("youtube", "video", "clip")) &&
+                    (!item.youtubeUrl.isNullOrBlank() || item.categoryEnum == MemoryCategory.YOUTUBE)
+                ) {
+                    score += 3
+                    matchedReasons.add("YouTube memory")
+                }
+                if (score <= 0) null
+                else {
+                    val reason = if (matchedReasons.isNotEmpty()) {
+                        "Matched ${matchedReasons.distinct().take(3).joinToString(", ")}"
+                    } else {
+                        "Related in ${item.categoryEnum.displayName}"
+                    }
+                    Triple(item, reason, score)
+                }
+            }.sortedByDescending { it.third }
+                .take(12)
+                .map { it.first to it.second }
+        }
     }
 }

@@ -199,37 +199,37 @@ fun MemoriesScreen(
                     }
                 }
 
-                // Category Filter Chips (YouTube-style horizontal pill strip)
+                // Category Filter Chips (YouTube-style high-contrast pill strip)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilterChip(
+                    YtPillChip(
+                        label = "All",
                         selected = filters.selectedCategory == null && filters.selectedReminderFilter == ReminderFilter.ALL,
                         onClick = {
                             onSelectCategory(null)
                             onSelectReminderFilter(ReminderFilter.ALL)
-                        },
-                        label = { Text("All") }
+                        }
                     )
                     MemoryCategory.entries.forEach { cat ->
-                        FilterChip(
+                        YtPillChip(
+                            label = cat.displayName,
                             selected = filters.selectedCategory == cat,
-                            onClick = { onSelectCategory(cat) },
-                            label = { Text(cat.displayName) }
+                            onClick = { onSelectCategory(cat) }
                         )
                     }
-                    FilterChip(
+                    YtPillChip(
+                        label = "Needs Recall",
                         selected = filters.selectedReminderFilter == ReminderFilter.OVERDUE,
-                        onClick = { onSelectReminderFilter(ReminderFilter.OVERDUE) },
-                        label = { Text("Needs Recall") }
+                        onClick = { onSelectReminderFilter(ReminderFilter.OVERDUE) }
                     )
-                    FilterChip(
+                    YtPillChip(
+                        label = "With Reminder",
                         selected = filters.selectedReminderFilter == ReminderFilter.HAS_REMINDER,
-                        onClick = { onSelectReminderFilter(ReminderFilter.HAS_REMINDER) },
-                        label = { Text("With Reminder") }
+                        onClick = { onSelectReminderFilter(ReminderFilter.HAS_REMINDER) }
                     )
                 }
             }
@@ -426,5 +426,36 @@ private fun MemoryGridTile(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun YtPillChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = if (selected) {
+            MaterialTheme.colorScheme.onBackground
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        },
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) {
+                MaterialTheme.colorScheme.background
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+        )
     }
 }
