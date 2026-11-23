@@ -48,7 +48,7 @@ class ChronoInkActivity : ComponentActivity() {
             pendingFileCallback = null
             val uri = result.data?.data
             val granted = result.resultCode == Activity.RESULT_OK && uri != null
-            callback.onReceiveValue(if (granted) arrayOf(uri!!) else null)
+            callback.onReceiveValue(if (granted && uri != null) arrayOf(uri) else null)
         }
 
     @SuppressLint("SetJavaScriptEnabled")
