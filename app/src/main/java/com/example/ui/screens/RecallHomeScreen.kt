@@ -47,15 +47,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoGraph
 import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -123,6 +127,7 @@ import com.example.ui.components.MemoryCard
 import com.example.ui.components.MemoryDetailContent
 import com.example.ui.components.MemoryDetailSheet
 import com.example.ui.components.MemorySkeletonList
+import com.example.ui.components.NextUpCard
 import com.example.ui.components.ProactiveBriefingCard
 import com.example.ui.components.QuickCaptureBar
 import com.example.ui.components.ReminderPickerDialog
@@ -133,7 +138,10 @@ import java.util.Calendar
 private enum class RecallTab(val label: String) {
     WORKSPACE("Workspace"),
     REMINDERS("Reminders"),
-    SPACES("Spaces")
+    SPACES("Spaces"),
+    INSIGHTS("Insights"),
+    SETTINGS("Settings"),
+    SEARCH("Search")
 }
 
 @Composable
@@ -160,6 +168,7 @@ fun RecallHomeScreen(
     val taskTimerState by viewModel.taskTimerState.collectAsStateWithLifecycle()
     val briefingText by viewModel.briefingText.collectAsStateWithLifecycle()
     val pendingPhotoUri by viewModel.pendingPhotoUri.collectAsStateWithLifecycle()
+    val semanticState by viewModel.semanticState.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(RecallTab.WORKSPACE) }
     var selectedMemoryId by remember { mutableStateOf<String?>(null) }
@@ -231,6 +240,20 @@ fun RecallHomeScreen(
                 selectedIcon = Icons.Rounded.FolderShared,
                 unselectedIcon = Icons.Outlined.FolderShared,
                 testTag = "nav_tab_spaces"
+            ),
+            FloatingNavDestination(
+                route = RecallTab.INSIGHTS,
+                label = RecallTab.INSIGHTS.label,
+                selectedIcon = Icons.Rounded.AutoGraph,
+                unselectedIcon = Icons.Outlined.AutoGraph,
+                testTag = "nav_tab_insights"
+            ),
+            FloatingNavDestination(
+                route = RecallTab.SETTINGS,
+                label = RecallTab.SETTINGS.label,
+                selectedIcon = Icons.Rounded.Settings,
+                unselectedIcon = Icons.Outlined.Settings,
+                testTag = "nav_tab_settings"
             )
         )
     }
@@ -308,7 +331,7 @@ fun RecallHomeScreen(
                             Spacer(Modifier.height(14.dp))
                             GlowingBrandLogo(size = 42.dp, cornerRadius = 13.dp)
                             Spacer(Modifier.height(18.dp))
-                            RecallTab.entries.forEach { tab ->
+                            RecallTab.entries.filter { it != RecallTab.SEARCH }.forEach { tab ->
                                 val selected = currentTab == tab
                                 NavigationRailItem(
                                     selected = selected,
@@ -428,7 +451,8 @@ fun RecallHomeScreen(
                                     onToggleCompleted = viewModel::toggleCompleted,
                                     onSnoozeClick = { rescheduleTargetMemory = it },
                                     onToggleSubtask = viewModel::toggleSubtask,
-                                    onOpenAssistant = { showAssistantSheet = true }
+                                    onOpenAssistant = { showAssistantSheet = true },
+                                    onOpenSearch = { currentTab = RecallTab.SEARCH }
                                 )
 
                                 RecallTab.REMINDERS -> RemindersTimelineScreen(
@@ -454,6 +478,26 @@ fun RecallHomeScreen(
                                         currentTab = RecallTab.WORKSPACE
                                     },
                                     onCopiedMessage = viewModel::showMessage,
+                                    onSignOut = onSignOut
+                                )
+
+                                RecallTab.INSIGHTS -> InsightsScreen(memories = allMemories)
+
+                                RecallTab.SEARCH -> SearchScreen(
+                                    allMemories = allMemories,
+                                    semanticState = semanticState,
+                                    onRunSemanticSearch = viewModel::runSemanticSearch,
+                                    onClearSemanticSearch = viewModel::clearSemanticSearch,
+                                    onSelectMemory = { selectedMemoryId = it.id }
+                                )
+
+                                RecallTab.SETTINGS -> SettingsScreen(
+                                    viewModel = viewModel,
+                                    aiEnabled = aiEnabled,
+                                    selectedAlarmSound = taskTimerState.soundPreference,
+                                    memoryCount = allMemories.size,
+                                    spaceCount = spaces.size,
+                                    onOpenAccount = { showAccountSheet = true },
                                     onSignOut = onSignOut
                                 )
                             }
@@ -651,6 +695,15 @@ private fun TabIcon(
             imageVector = if (selected) Icons.Rounded.FolderShared else Icons.Outlined.FolderShared,
             contentDescription = tab.label
         )
+        RecallTab.INSIGHTS -> Icon(
+            imageVector = if (selected) Icons.Rounded.AutoGraph else Icons.Outlined.AutoGraph,
+            contentDescription = tab.label
+        )
+        RecallTab.SETTINGS -> Icon(
+            imageVector = if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings,
+            contentDescription = tab.label
+        )
+        RecallTab.SEARCH -> Icon(imageVector = Icons.Rounded.Search, contentDescription = tab.label)
     }
 }
 
@@ -692,7 +745,8 @@ private fun WorkspacePane(
     onToggleCompleted: (MemoryItem) -> Unit,
     onSnoozeClick: (MemoryItem) -> Unit,
     onToggleSubtask: (MemoryItem, String) -> Unit,
-    onOpenAssistant: () -> Unit
+    onOpenAssistant: () -> Unit,
+    onOpenSearch: () -> Unit
 ) {
     val now = System.currentTimeMillis()
     val activeCount = allMemories.count { it.statusEnum == MemoryStatus.ACTIVE }
@@ -745,6 +799,17 @@ private fun WorkspacePane(
                                 text = "$greeting, $firstName",
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onOpenSearch,
+                            modifier = Modifier.testTag("open_search_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Search memories",
+                                tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
 
@@ -812,6 +877,16 @@ private fun WorkspacePane(
                         }
                     }
                 }
+            }
+
+            // Soonest scheduled memory
+            item {
+                NextUpCard(
+                    memories = allMemories,
+                    nowMillis = now,
+                    onOpen = onSelectMemory,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             // Proactive AI Daily Briefing & Flagship Focus Card

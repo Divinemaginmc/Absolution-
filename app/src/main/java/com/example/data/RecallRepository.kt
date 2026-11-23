@@ -122,6 +122,31 @@ class RecallRepository(
         )
     }
 
+    /** Persists per-user preferences. Uses merge so it also works before the profile doc exists. */
+    suspend fun updatePreferences(
+        userId: String,
+        aiAutoOrganize: Boolean? = null,
+        alarmSound: String? = null
+    ): Result<Unit> {
+        val path = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            val updates = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
+            aiAutoOrganize?.let { updates["aiAutoOrganize"] = it }
+            alarmSound?.let { updates["alarmSound"] = it.take(40) }
+            db.collection("users").document(userId)
+                .set(updates, com.google.firebase.firestore.SetOptions.merge())
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun updateUserProfile(
         userId: String,
         displayName: String? = null,

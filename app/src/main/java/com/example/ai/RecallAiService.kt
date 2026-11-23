@@ -28,6 +28,7 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 private const val TAG = "RecallAiService"
+private const val MAX_SEARCH_CANDIDATES = 150
 
 private const val PLACEHOLDER_BAZAARLINK_KEY = "BAZAARLINK_API_KEY_DEFAULT_VALUE"
 
@@ -36,6 +37,9 @@ private const val GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.c
 private const val PLACEHOLDER_GEMINI_KEY = "GEMINI_API_KEY_DEFAULT_VALUE"
 
 private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+/** One semantic search match: the memory id plus a short explanation. */
+data class SemanticHit(val memoryId: String, val reason: String)
 
 class RecallAiService(
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -64,6 +68,13 @@ class RecallAiService(
             "- \"suggestedReminderIso\": string in yyyy-MM-ddTHH:mm:ss local time if a time cue exists, otherwise \"\"\n" +
             "- \"suggestedReminderLabel\": short label like \"Today 5:00 PM\" if reminder inferred, otherwise \"\"\n" +
             "- \"aiNote\": one brief sentence explaining the organization or suggested next step (max 120 chars)"
+
+    private val rankerSystemInstruction =
+        "You rank a user's saved memories by how well they match a search query. Match by meaning, intent, " +
+            "synonyms and time references (e.g. 'next week', 'urgent'), not only keywords. " +
+            "Return ONLY a raw JSON object: {\"results\": [{\"id\": string, \"reason\": string}]} with at most 8 " +
+            "entries ordered most to least relevant. Each id MUST be copied exactly from the list. " +
+            "reason is one short sentence (max 100 chars). Return {\"results\": []} if nothing is relevant."
 
     private val assistantSystemInstruction =
         "You are Recall Assistant, a calm, concise personal memory & productivity companion. " +
@@ -257,10 +268,14 @@ class RecallAiService(
         return "$providerName request failed with HTTP $statusCode."
     }
 
-    private suspend fun organizeWithBazaarlink(apiKey: String, userPrompt: String): String {
+    private suspend fun organizeWithBazaarlink(
+        apiKey: String,
+        userPrompt: String,
+        systemText: String = bazaarlinkOrganizerSystemInstruction
+    ): String {
         val authHeader = "Bearer $apiKey"
         val messages = listOf(
-            BazaarlinkMessage(role = "system", content = bazaarlinkOrganizerSystemInstruction),
+            BazaarlinkMessage(role = "system", content = systemText),
             BazaarlinkMessage(role = "user", content = userPrompt)
         )
 
@@ -317,11 +332,16 @@ class RecallAiService(
         return extractJsonObjectString(rawText)
     }
 
-    private fun organizeWithGeminiBlocking(apiKey: String, userPrompt: String): String {
+    private fun organizeWithGeminiBlocking(
+        apiKey: String,
+        userPrompt: String,
+        systemText: String = organizerSystemInstruction,
+        schema: JSONObject? = buildOrganizeSchemaJson()
+    ): String {
         val payload = buildGeminiPayload(
-            systemInstructionText = organizerSystemInstruction,
+            systemInstructionText = systemText,
             userPrompt = userPrompt,
-            responseSchema = buildOrganizeSchemaJson()
+            responseSchema = schema
         )
         val request = Request.Builder()
             .url("$GEMINI_API_BASE_URL/$DEFAULT_GEMINI_MODEL:generateContent")
@@ -399,6 +419,76 @@ class RecallAiService(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "AI organization failed", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Ranks memories by meaning for a free-text query (semantic search). Returns at most 8 hits
+     * in relevance order, each with a short reason. Only ids present in [memories] are returned.
+     */
+    suspend fun semanticSearch(
+        query: String,
+        memories: List<MemoryItem>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Result<List<SemanticHit>> {
+        return try {
+            val bazaarlinkKey = configuredBazaarlinkKey()
+            val geminiKey = configuredGeminiKey()
+            if (bazaarlinkKey == null && geminiKey == null) {
+                throw IllegalStateException("Add BAZAARLINK_API_KEY or GEMINI_API_KEY to use AI search.")
+            }
+
+            val candidates = memories.take(MAX_SEARCH_CANDIDATES)
+            if (candidates.isEmpty() || query.isBlank()) return Result.success(emptyList())
+
+            val catalog = candidates.joinToString("\n") { m ->
+                val body = m.content.replace("\n", " ").take(200)
+                "id=${m.id} | title=${m.title.take(100)} | category=${m.categoryEnum.displayName} | " +
+                    "tags=${m.tags.take(5).joinToString(",")} | status=${m.status} | note=$body"
+            }
+            val prompt = """
+                Current local date-time: ${TimeUtils.currentIsoLocalString(nowMillis)}
+                Search query: "${query.trim().take(300)}"
+                Memories:
+                $catalog
+            """.trimIndent()
+
+            val json = withTimeout(40_000L) {
+                withContext(Dispatchers.IO) {
+                    if (bazaarlinkKey != null) {
+                        try {
+                            organizeWithBazaarlink(bazaarlinkKey, prompt, rankerSystemInstruction)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (err: Exception) {
+                            if (geminiKey != null) organizeWithGeminiBlocking(geminiKey, prompt, rankerSystemInstruction, null)
+                            else throw err
+                        }
+                    } else {
+                        organizeWithGeminiBlocking(requireNotNull(geminiKey), prompt, rankerSystemInstruction, null)
+                    }
+                }
+            }
+
+            val validIds = candidates.map { it.id }.toSet()
+            val results = JSONObject(extractJsonObjectString(json)).optJSONArray("results") ?: JSONArray()
+            val hits = (0 until results.length())
+                .mapNotNull { i -> results.optJSONObject(i) }
+                .mapNotNull { obj ->
+                    val id = obj.optString("id")
+                    if (id !in validIds) null
+                    else SemanticHit(memoryId = id, reason = obj.optString("reason").take(120))
+                }
+                .distinctBy { it.memoryId }
+                .take(8)
+            Result.success(hits)
+        } catch (e: TimeoutCancellationException) {
+            Result.failure(Exception("AI search timed out. Try again.", e))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "AI semantic search failed", e)
             Result.failure(e)
         }
     }

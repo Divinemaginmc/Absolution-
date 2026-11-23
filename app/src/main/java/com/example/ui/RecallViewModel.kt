@@ -51,6 +51,13 @@ sealed interface AssistantUiState {
     data class Error(val message: String) : AssistantUiState
 }
 
+sealed interface SemanticSearchState {
+    data object Idle : SemanticSearchState
+    data object Loading : SemanticSearchState
+    data class Results(val hits: List<Pair<MemoryItem, String>>) : SemanticSearchState
+    data class Error(val message: String) : SemanticSearchState
+}
+
 data class WorkspaceFilters(
     val searchQuery: String = "",
     val selectedCategory: MemoryCategory? = null,
@@ -192,6 +199,17 @@ class RecallViewModel(
     )
 
     init {
+        // Load persisted preferences once the profile arrives from Firestore.
+        viewModelScope.launch {
+            repository.observeUserProfile(currentUserId).collect { profile ->
+                if (profile == null) return@collect
+                _aiAutoOrganizeEnabled.value = profile.aiAutoOrganize
+                _taskTimerState.value = _taskTimerState.value.copy(
+                    soundPreference = AlarmSoundPreference.fromRaw(profile.alarmSound)
+                )
+            }
+        }
+
         viewModelScope.launch {
             val seedResult = repository.ensureUserProfileAndSeedSamples(
                 userId = currentUserId,
@@ -209,7 +227,14 @@ class RecallViewModel(
     }
 
     fun toggleAiAutoOrganize() {
-        _aiAutoOrganizeEnabled.value = !_aiAutoOrganizeEnabled.value
+        val enabled = !_aiAutoOrganizeEnabled.value
+        _aiAutoOrganizeEnabled.value = enabled
+        viewModelScope.launch {
+            repository.updatePreferences(currentUserId, aiAutoOrganize = enabled)
+                .onFailure { err ->
+                    _snackbarMessage.value = "Could not save setting: ${err.localizedMessage ?: "Error"}"
+                }
+        }
     }
 
     fun setPendingPhotoUri(uri: String?) {
@@ -669,6 +694,12 @@ class RecallViewModel(
 
     fun setAlarmSoundPreference(preference: AlarmSoundPreference) {
         _taskTimerState.value = _taskTimerState.value.copy(soundPreference = preference)
+        viewModelScope.launch {
+            repository.updatePreferences(currentUserId, alarmSound = preference.name)
+                .onFailure { err ->
+                    _snackbarMessage.value = "Could not save alarm sound: ${err.localizedMessage ?: "Error"}"
+                }
+        }
     }
 
     fun previewAlarmSound(context: Context, preference: AlarmSoundPreference) {
@@ -793,6 +824,38 @@ class RecallViewModel(
                 )
             }
         }
+    }
+
+    private val _semanticState = MutableStateFlow<SemanticSearchState>(SemanticSearchState.Idle)
+    val semanticState: StateFlow<SemanticSearchState> = _semanticState.asStateFlow()
+
+    /** AI-ranked search: matches by meaning, not just keywords. */
+    fun runSemanticSearch(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) {
+            _semanticState.value = SemanticSearchState.Idle
+            return
+        }
+        val memories = (memoriesState.value as? UiState.Success)?.data ?: emptyList()
+        _semanticState.value = SemanticSearchState.Loading
+        viewModelScope.launch {
+            aiService.semanticSearch(trimmed, memories)
+                .onSuccess { hits ->
+                    val byId = memories.associateBy { it.id }
+                    _semanticState.value = SemanticSearchState.Results(
+                        hits.mapNotNull { hit -> byId[hit.memoryId]?.let { it to hit.reason } }
+                    )
+                }
+                .onFailure { err ->
+                    _semanticState.value = SemanticSearchState.Error(
+                        err.localizedMessage ?: "Search failed"
+                    )
+                }
+        }
+    }
+
+    fun clearSemanticSearch() {
+        _semanticState.value = SemanticSearchState.Idle
     }
 
     fun clearAssistantError() {

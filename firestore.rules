@@ -45,7 +45,9 @@ service cloud.firestore {
         data.samplesSeeded is bool &&
         (!('avatarUri' in data) || (data.avatarUri is string && data.avatarUri.size() <= 2000)) &&
         (!('youtubeChannel' in data) || (data.youtubeChannel is string && data.youtubeChannel.size() <= 200)) &&
-        (!('savedVideos' in data) || isStringList(data.savedVideos, 30));
+        (!('savedVideos' in data) || isStringList(data.savedVideos, 30)) &&
+        (!('aiAutoOrganize' in data) || data.aiAutoOrganize is bool) &&
+        (!('alarmSound' in data) || (data.alarmSound is string && data.alarmSound.size() <= 40));
     }
 
     function isValidMemory(data) {
@@ -88,7 +90,7 @@ service cloud.firestore {
         isValidId(userId) &&
         request.auth.uid == userId &&
         incoming().keys().hasAll(['userId', 'displayName', 'samplesSeeded', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['userId', 'displayName', 'avatarUri', 'youtubeChannel', 'savedVideos', 'samplesSeeded', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'avatarUri', 'youtubeChannel', 'savedVideos', 'samplesSeeded', 'aiAutoOrganize', 'alarmSound', 'createdAt', 'updatedAt']) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
         isValidUserProfile(incoming(), userId);
@@ -101,7 +103,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'avatarUri', 'youtubeChannel', 'savedVideos', 'samplesSeeded', 'updatedAt'
+          'displayName', 'avatarUri', 'youtubeChannel', 'savedVideos', 'samplesSeeded', 'aiAutoOrganize', 'alarmSound', 'updatedAt'
         ]);
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;

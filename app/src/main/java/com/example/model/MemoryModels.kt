@@ -191,6 +191,8 @@ data class UserProfile(
     val youtubeChannel: String? = null,
     val savedVideos: List<String> = emptyList(),
     val samplesSeeded: Boolean = false,
+    val aiAutoOrganize: Boolean = true,
+    val alarmSound: String = AlarmSoundPreference.ZEN_BELL.name,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
