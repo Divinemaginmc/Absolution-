@@ -91,13 +91,51 @@ jobs:
             app/src/main/java/com/example/ui/screens/SpacesScreen.kt \
             app/src/main/assets/index.html
 
-      - name: Run unit tests and build signed APK
+      - name: Run unit tests and build APK
         run: gradle :app:testDebugUnitTest :app:assembleDebug
 
-      - name: Verify APK signature
+      - name: Align (16KB) and sign APK (v2 + v3)
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -n 1)
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
-          "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
+
+          RAW_APK="app/build/outputs/apk/debug/app-debug.apk"
+          ALIGNED_APK="app/build/outputs/apk/debug/app-debug-aligned.apk"
+          SIGNED_APK="Absolute-Magin-build-${{ github.run_number }}.apk"
+
+          "$ZIPALIGN" -f -P 16 4 "$RAW_APK" "$ALIGNED_APK"
+
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_KEY_ALIAS" ]; then
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > release.jks
+            "$APKSIGNER" sign \
+              --ks release.jks \
+              --ks-key-alias "$RELEASE_KEY_ALIAS" \
+              --ks-pass "pass:$RELEASE_STORE_PASSWORD" \
+              --key-pass "pass:$RELEASE_KEY_PASSWORD" \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --out "$SIGNED_APK" \
+              "$ALIGNED_APK"
+            rm -f release.jks
+          else
+            "$APKSIGNER" sign \
+              --ks debug.keystore \
+              --ks-key-alias androiddebugkey \
+              --ks-pass pass:android \
+              --key-pass pass:android \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --out "$SIGNED_APK" \
+              "$ALIGNED_APK"
+          fi
+
+          "$ZIPALIGN" -c -P 16 4 "$SIGNED_APK"
+          "$APKSIGNER" verify -v --print-certs "$SIGNED_APK"
 
       - name: Publish direct .apk to GitHub Releases (no .zip)
         env:
@@ -105,8 +143,7 @@ jobs:
         run: |
           TAG="apk-build-${{ github.run_number }}"
           APK_NAME="Absolute-Magin-build-${{ github.run_number }}.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "$APK_NAME"
           gh release create "$TAG" "$APK_NAME" \
             --title "Absolute Magin APK (Build #${{ github.run_number }})" \
-            --notes "Direct installable signed APK built from commit ${{ github.sha }}." \
+            --notes "Direct installable signed APK (16KB-aligned, v2+v3 signed) built from commit ${{ github.sha }}." \
             --latest
