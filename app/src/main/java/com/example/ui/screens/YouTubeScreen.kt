@@ -758,13 +758,13 @@ private fun DockedYouTubePlayer(
                                 request: WebResourceRequest?
                             ): Boolean = false
                         }
-                        loadUrl(embedUrl)
+                        loadUrl(embedUrl, mapOf("Referer" to "https://www.youtube.com/"))
                         webViewRef = this
                     }
                 },
                 update = { view ->
                     if (view.url != embedUrl) {
-                        view.loadUrl(embedUrl)
+                        view.loadUrl(embedUrl, mapOf("Referer" to "https://www.youtube.com/"))
                     }
                 },
                 modifier = Modifier

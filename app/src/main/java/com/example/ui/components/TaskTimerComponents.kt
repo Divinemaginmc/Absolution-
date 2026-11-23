@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -17,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -80,12 +80,9 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.model.AlarmSoundPreference
 import com.example.model.TaskTimerState
 import com.example.ui.RecallViewModel
-import com.example.ui.theme.CyanGlowPrimary
-import com.example.ui.theme.EmberSecondary
-import com.example.ui.theme.IndigoAiTertiary
-import com.example.ui.theme.ObsidianGlassElevated
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianVoidBackground
+import com.example.ui.theme.YtBlue
+import com.example.ui.theme.YtEmerald
+import com.example.ui.theme.YtRed
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,8 +103,8 @@ fun TaskTimerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = ObsidianVoidBackground,
-        scrimColor = Color.Black.copy(alpha = 0.75f),
+        containerColor = MaterialTheme.colorScheme.surface,
+        scrimColor = Color.Black.copy(alpha = 0.72f),
         modifier = modifier
     ) {
         Column(
@@ -129,13 +126,13 @@ fun TaskTimerSheet(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(CyanGlowPrimary.copy(alpha = 0.2f)),
+                            .background(YtBlue.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Timer,
                             contentDescription = null,
-                            tint = CyanGlowPrimary,
+                            tint = YtBlue,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -174,9 +171,10 @@ fun TaskTimerSheet(
             // Animated Countdown Ring Canvas
             val animatedProgress by animateFloatAsState(
                 targetValue = timerState.progress,
-                animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
                 label = "TimerProgress"
             )
+            val trackColor = MaterialTheme.colorScheme.surfaceVariant
 
             Box(
                 modifier = Modifier.size(220.dp),
@@ -184,17 +182,15 @@ fun TaskTimerSheet(
             ) {
                 Canvas(modifier = Modifier.size(200.dp)) {
                     val strokeWidth = 14.dp.toPx()
-                    // Background track
                     drawCircle(
-                        color = Color(0xFF2B2D31),
+                        color = trackColor,
                         radius = (size.minDimension - strokeWidth) / 2,
                         style = Stroke(width = strokeWidth)
                     )
-                    // Progress arc
                     val sweepAngle = 360f * (1f - animatedProgress)
                     drawArc(
                         brush = Brush.sweepGradient(
-                            listOf(CyanGlowPrimary, IndigoAiTertiary, CyanGlowPrimary)
+                            listOf(YtRed, YtBlue, YtRed)
                         ),
                         startAngle = -90f,
                         sweepAngle = sweepAngle,
@@ -209,7 +205,7 @@ fun TaskTimerSheet(
                         fontSize = 44.sp,
                         fontWeight = FontWeight.ExtraBold,
                         fontFamily = FontFamily.Monospace,
-                        color = CyanGlowPrimary,
+                        color = MaterialTheme.colorScheme.onSurface,
                         letterSpacing = 1.sp
                     )
                     val statusText = when {
@@ -219,8 +215,8 @@ fun TaskTimerSheet(
                         else -> "PAUSED"
                     }
                     val statusColor = when {
-                        timerState.isRinging -> Color(0xFFF23F43)
-                        timerState.isRunning -> IndigoAiTertiary
+                        timerState.isRinging -> YtRed
+                        timerState.isRunning -> YtEmerald
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
                     Text(
@@ -245,20 +241,18 @@ fun TaskTimerSheet(
                     val isSelected = timerState.totalDurationSeconds == mins * 60
                     FilterChip(
                         selected = isSelected,
-                        onClick = {
-                            viewModel.resetTaskTimer(context, mins * 60)
-                        },
+                        onClick = { viewModel.resetTaskTimer(context, mins * 60) },
                         label = { Text(label, fontWeight = FontWeight.Bold) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = CyanGlowPrimary,
+                            selectedContainerColor = YtRed,
                             selectedLabelColor = Color.White,
-                            containerColor = ObsidianSurface,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             labelColor = MaterialTheme.colorScheme.onSurface
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
                             selected = isSelected,
-                            borderColor = if (isSelected) CyanGlowPrimary else Color(0xFF3F4147)
+                            borderColor = if (isSelected) YtRed else MaterialTheme.colorScheme.outlineVariant
                         ),
                         modifier = Modifier.testTag("timer_preset_$label")
                     )
@@ -272,14 +266,13 @@ fun TaskTimerSheet(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Reset Button
                 FilledTonalButton(
                     onClick = { viewModel.resetTaskTimer(context) },
                     shape = CircleShape,
                     modifier = Modifier
                         .size(52.dp)
                         .testTag("timer_reset_button"),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                    contentPadding = PaddingValues(0.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
@@ -288,7 +281,6 @@ fun TaskTimerSheet(
                     )
                 }
 
-                // Play / Pause Button
                 Button(
                     onClick = {
                         if (timerState.isRunning) {
@@ -299,13 +291,13 @@ fun TaskTimerSheet(
                     },
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = CyanGlowPrimary,
+                        containerColor = YtRed,
                         contentColor = Color.White
                     ),
                     modifier = Modifier
                         .size(64.dp)
                         .testTag("timer_play_pause_button"),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                    contentPadding = PaddingValues(0.dp)
                 ) {
                     Icon(
                         imageVector = if (timerState.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -322,8 +314,8 @@ fun TaskTimerSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp)),
-                color = ObsidianSurface,
-                border = BorderStroke(1.dp, Color(0xFF3F4147))
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Row(
                     modifier = Modifier
@@ -384,7 +376,6 @@ fun TaskTimerSheet(
                         }
                     }
 
-                    // Test Sound preview button
                     IconButton(
                         onClick = {
                             viewModel.previewAlarmSound(context, timerState.soundPreference)
@@ -394,7 +385,7 @@ fun TaskTimerSheet(
                         Icon(
                             imageVector = Icons.Rounded.VolumeUp,
                             contentDescription = "Preview Sound",
-                            tint = CyanGlowPrimary
+                            tint = YtBlue
                         )
                     }
                 }
@@ -420,18 +411,18 @@ fun FloatingMiniTimerBar(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .padding(horizontal = 14.dp, vertical = 6.dp)
                 .clickable { onExpand() }
                 .testTag("floating_mini_timer"),
-            shape = RoundedCornerShape(16.dp),
-            color = ObsidianGlassElevated,
-            border = BorderStroke(1.dp, CyanGlowPrimary.copy(alpha = 0.5f)),
-            shadowElevation = 8.dp
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, YtBlue.copy(alpha = 0.45f)),
+            shadowElevation = 4.dp
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -443,13 +434,13 @@ fun FloatingMiniTimerBar(
                         modifier = Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(CyanGlowPrimary.copy(alpha = 0.2f)),
+                            .background(YtRed.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Timer,
                             contentDescription = null,
-                            tint = CyanGlowPrimary,
+                            tint = YtRed,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -464,9 +455,9 @@ fun FloatingMiniTimerBar(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (timerState.isRunning) "Focus block in progress" else "Paused",
+                            text = if (timerState.isRunning) "Recall timer running" else "Paused",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (timerState.isRunning) IndigoAiTertiary else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (timerState.isRunning) YtEmerald else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -476,7 +467,7 @@ fun FloatingMiniTimerBar(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = FontFamily.Monospace,
-                    color = CyanGlowPrimary
+                    color = YtBlue
                 )
             }
         }
@@ -492,16 +483,14 @@ fun AlarmRingingDialog(
 ) {
     if (!timerState.isRinging) return
 
-    val context = LocalContext.current
-
     Dialog(
         onDismissRequest = { onDismissAlarm() },
         properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false)
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = ObsidianVoidBackground,
-            border = BorderStroke(2.dp, Color(0xFFF23F43)),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(2.dp, YtRed),
             shadowElevation = 16.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -515,13 +504,13 @@ fun AlarmRingingDialog(
                     modifier = Modifier
                         .size(64.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFF23F43).copy(alpha = 0.2f)),
+                        .background(YtRed.copy(alpha = 0.18f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.NotificationsActive,
                         contentDescription = "Alarm Active",
-                        tint = Color(0xFFF23F43),
+                        tint = YtRed,
                         modifier = Modifier.size(36.dp)
                     )
                 }
@@ -546,7 +535,6 @@ fun AlarmRingingDialog(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // Actions
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -555,7 +543,7 @@ fun AlarmRingingDialog(
                         Button(
                             onClick = onCompleteTask,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = IndigoAiTertiary,
+                                containerColor = YtEmerald,
                                 contentColor = Color.White
                             ),
                             shape = RoundedCornerShape(12.dp),
@@ -576,12 +564,12 @@ fun AlarmRingingDialog(
                     OutlinedButton(
                         onClick = onExtend5Mins,
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, CyanGlowPrimary),
+                        border = BorderStroke(1.dp, YtBlue),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("alarm_extend_5m_button")
                     ) {
-                        Text("+5 Minutes Focus", color = CyanGlowPrimary, fontWeight = FontWeight.Bold)
+                        Text("+5 Minutes Recall", color = YtBlue, fontWeight = FontWeight.Bold)
                     }
 
                     FilledTonalButton(

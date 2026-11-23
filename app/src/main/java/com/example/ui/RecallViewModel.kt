@@ -58,13 +58,6 @@ sealed interface AssistantUiState {
     data class Error(val message: String) : AssistantUiState
 }
 
-sealed interface SemanticSearchState {
-    data object Idle : SemanticSearchState
-    data object Loading : SemanticSearchState
-    data class Results(val hits: List<Pair<MemoryItem, String>>) : SemanticSearchState
-    data class Error(val message: String) : SemanticSearchState
-}
-
 data class WorkspaceFilters(
     val searchQuery: String = "",
     val selectedCategory: MemoryCategory? = null,
@@ -144,9 +137,6 @@ class RecallViewModel(
 
     private val _assistantState = MutableStateFlow<AssistantUiState>(AssistantUiState.Idle)
     val assistantState: StateFlow<AssistantUiState> = _assistantState.asStateFlow()
-
-    private val _semanticSearchState = MutableStateFlow<SemanticSearchState>(SemanticSearchState.Idle)
-    val semanticSearchState: StateFlow<SemanticSearchState> = _semanticSearchState.asStateFlow()
 
     val memoriesState: StateFlow<UiState<List<MemoryItem>>> = repository.observeMemories(currentUserId)
         .map<List<MemoryItem>, UiState<List<MemoryItem>>> { UiState.Success(it) }
@@ -969,32 +959,6 @@ class RecallViewModel(
     fun resetAssistantChat() {
         _assistantMessages.value = emptyList()
         _assistantState.value = AssistantUiState.Idle
-    }
-
-    fun runSemanticSearch(query: String) {
-        val trimmed = query.trim()
-        if (trimmed.isBlank()) {
-            _semanticSearchState.value = SemanticSearchState.Idle
-            return
-        }
-        val currentMemories = (memoriesState.value as? UiState.Success)?.data ?: emptyList()
-        viewModelScope.launch {
-            _semanticSearchState.value = SemanticSearchState.Loading
-            try {
-                val hits = RecallAiService.searchMemoriesLocally(trimmed, currentMemories)
-                _semanticSearchState.value = SemanticSearchState.Results(hits)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _semanticSearchState.value = SemanticSearchState.Error(
-                    e.localizedMessage ?: "Search failed"
-                )
-            }
-        }
-    }
-
-    fun clearSemanticSearch() {
-        _semanticSearchState.value = SemanticSearchState.Idle
     }
 
     private companion object {

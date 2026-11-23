@@ -63,6 +63,7 @@ import com.example.model.MemoriesLayoutMode
 import com.example.model.MemoryCategory
 import com.example.model.MemoryItem
 import com.example.model.ReminderFilter
+import com.example.model.SharedList
 import com.example.model.YouTubeUtils
 import com.example.ui.UiState
 import com.example.ui.WorkspaceFilters
@@ -78,12 +79,14 @@ import com.example.util.WebSearchUtils
 fun MemoriesScreen(
     memoriesState: UiState<List<MemoryItem>>,
     filteredMemories: List<MemoryItem>,
+    spaces: List<SharedList>,
     filters: WorkspaceFilters,
     briefingText: String?,
     settings: AppSettings,
     onSearchQueryChange: (String) -> Unit,
     onSelectCategory: (MemoryCategory?) -> Unit,
     onSelectReminderFilter: (ReminderFilter) -> Unit,
+    onSelectSpaceFilter: (String?) -> Unit,
     onToggleLayout: () -> Unit,
     onOpenAssistant: () -> Unit,
     onRefreshBriefing: () -> Unit,
@@ -232,6 +235,37 @@ fun MemoriesScreen(
                         onClick = { onSelectReminderFilter(ReminderFilter.HAS_REMINDER) }
                     )
                 }
+
+                if (spaces.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = filters.selectedSpaceName == null,
+                            onClick = { onSelectSpaceFilter(null) },
+                            label = { Text("All Albums") }
+                        )
+                        FilterChip(
+                            selected = filters.selectedSpaceName == "Personal",
+                            onClick = {
+                                onSelectSpaceFilter(if (filters.selectedSpaceName == "Personal") null else "Personal")
+                            },
+                            label = { Text("Personal") }
+                        )
+                        spaces.forEach { space ->
+                            FilterChip(
+                                selected = filters.selectedSpaceName == space.name,
+                                onClick = {
+                                    onSelectSpaceFilter(if (filters.selectedSpaceName == space.name) null else space.name)
+                                },
+                                label = { Text(space.name) }
+                            )
+                        }
+                    }
+                }
             }
 
             // Content Body
@@ -331,7 +365,11 @@ fun MemoriesScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            if (settings.aiProactiveReminders && filters.searchQuery.isBlank() && filters.selectedCategory == null) {
+                            if (settings.aiProactiveReminders &&
+                                filters.searchQuery.isBlank() &&
+                                filters.selectedCategory == null &&
+                                filters.selectedSpaceName == null
+                            ) {
                                 item(key = "proactive_briefing", contentType = "briefing") {
                                     ProactiveBriefingCard(
                                         memories = allMemories,

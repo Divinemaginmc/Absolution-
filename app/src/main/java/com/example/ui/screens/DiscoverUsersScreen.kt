@@ -60,10 +60,9 @@ import coil.request.ImageRequest
 import com.example.model.UserProfile
 import com.example.model.YouTubeUtils
 import com.example.ui.components.GlassSurface
-import com.example.ui.components.GlowingBrandLogo
-import com.example.ui.theme.CyanGlowPrimary
-import com.example.ui.theme.IndigoAiTertiary
-import com.example.ui.theme.YouTubeRed
+import com.example.ui.theme.YtBlue
+import com.example.ui.theme.YtEmerald
+import com.example.ui.theme.YtRed
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -97,13 +96,13 @@ fun DiscoverUsersScreen(
                         modifier = Modifier
                             .size(50.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(CyanGlowPrimary.copy(alpha = 0.2f)),
+                            .background(YtBlue.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Explore,
                             contentDescription = null,
-                            tint = CyanGlowPrimary,
+                            tint = YtBlue,
                             modifier = Modifier.size(26.dp)
                         )
                     }
@@ -115,11 +114,12 @@ fun DiscoverUsersScreen(
                             text = "COMMUNITY DISCOVER",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = CyanGlowPrimary
+                            color = YtBlue
                         )
                         Text(
                             text = "Connected Creators & Collaborators",
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground
                         )
                     }
@@ -129,7 +129,7 @@ fun DiscoverUsersScreen(
             if (users.isEmpty()) {
                 item {
                     GlassSurface(
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(20.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -143,7 +143,7 @@ fun DiscoverUsersScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "As users log in and set up profiles, they will appear here in your Instagram-style community feed for collaboration.",
+                                text = "As users log in and set up profiles, they will appear here in your community feed for collaboration.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -157,7 +157,7 @@ fun DiscoverUsersScreen(
                     val isExpanded = expandedUserId == profile.userId
 
                     GlassSurface(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -165,8 +165,8 @@ fun DiscoverUsersScreen(
                             }
                     ) {
                         Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -178,19 +178,20 @@ fun DiscoverUsersScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    // Avatar Squircle
                                     Surface(
-                                        shape = RoundedCornerShape(16.dp),
+                                        shape = RoundedCornerShape(14.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        border = BorderStroke(1.5.dp, if (isSelf) CyanGlowPrimary else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                                        modifier = Modifier.size(52.dp)
+                                        border = BorderStroke(1.5.dp, if (isSelf) YtBlue else MaterialTheme.colorScheme.outline),
+                                        modifier = Modifier.size(50.dp)
                                     ) {
                                         if (!profile.avatarUri.isNullOrBlank()) {
                                             AsyncImage(
-                                                model = ImageRequest.Builder(context)
-                                                    .data(profile.avatarUri)
-                                                    .crossfade(true)
-                                                    .build(),
+                                                model = remember(profile.avatarUri, context) {
+                                                    ImageRequest.Builder(context)
+                                                        .data(profile.avatarUri)
+                                                        .crossfade(false)
+                                                        .build()
+                                                },
                                                 contentDescription = "User Avatar",
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier.fillMaxSize()
@@ -204,7 +205,7 @@ fun DiscoverUsersScreen(
                                                     text = profile.displayName.take(1).uppercase().ifBlank { "U" },
                                                     style = MaterialTheme.typography.titleMedium,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.primary
+                                                    color = YtBlue
                                                 )
                                             }
                                         }
@@ -216,20 +217,20 @@ fun DiscoverUsersScreen(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             Text(
-                                                text = profile.displayName.ifBlank { "Recall Creator" },
+                                                text = profile.displayName.ifBlank { "Magin Creator" },
                                                 style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                             if (isSelf) {
                                                 Surface(
-                                                    color = CyanGlowPrimary.copy(alpha = 0.2f),
+                                                    color = YtBlue.copy(alpha = 0.2f),
                                                     shape = RoundedCornerShape(6.dp)
                                                 ) {
                                                     Text(
                                                         text = "You",
                                                         style = MaterialTheme.typography.labelSmall,
-                                                        color = CyanGlowPrimary,
+                                                        color = YtBlue,
                                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                     )
                                                 }
@@ -244,20 +245,20 @@ fun DiscoverUsersScreen(
                                                 Icon(
                                                     imageVector = Icons.Rounded.Verified,
                                                     contentDescription = null,
-                                                    tint = YouTubeRed,
+                                                    tint = YtRed,
                                                     modifier = Modifier.size(14.dp)
                                                 )
                                                 Text(
                                                     text = profile.youtubeChannel,
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = YouTubeRed,
+                                                    color = YtRed,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         } else {
                                             Text(
-                                                text = "Active Recall Community Member",
+                                                text = "Active Community Member",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -269,7 +270,7 @@ fun DiscoverUsersScreen(
                                     Button(
                                         onClick = { onConnectUser(profile) },
                                         colors = ButtonDefaults.buttonColors(
-                                            containerColor = IndigoAiTertiary,
+                                            containerColor = YtEmerald,
                                             contentColor = Color.White
                                         ),
                                         shape = RoundedCornerShape(14.dp),
@@ -281,7 +282,7 @@ fun DiscoverUsersScreen(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Collaborate", fontWeight = FontWeight.Bold)
+                                        Text("Share", fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }

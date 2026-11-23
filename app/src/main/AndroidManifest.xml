@@ -27,15 +27,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <!-- CHRONOINK: WebView shell around app/src/main/assets/index.html -->
-        <activity
-            android:name=".ChronoInkActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|uiMode"
-            android:exported="true"
-            android:label="@string/chronoink_title"
-            android:theme="@style/Theme.ChronoInk"
-            android:windowSoftInputMode="adjustResize" />
     </application>
 
 </manifest>

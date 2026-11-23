@@ -1,14 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-
     <style name="Theme.MyApplication" parent="android:Theme.DeviceDefault.NoActionBar">
         <item name="android:windowBackground">@color/splash_dark_bg</item>
-    </style>
-
-    <!-- CHRONOINK WebView shell: newsprint background, no action bar. -->
-    <style name="Theme.ChronoInk" parent="android:Theme.DeviceDefault.NoActionBar">
-        <item name="android:windowBackground">@color/chronoink_bone</item>
-        <item name="android:colorBackground">@color/chronoink_bone</item>
-        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

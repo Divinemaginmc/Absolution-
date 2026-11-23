@@ -8,6 +8,8 @@ import com.example.model.AppThemeMode
 import com.example.model.MemoryCategory
 import com.example.model.MemoryItem
 import com.example.model.SearchEngineOption
+import com.example.model.SharedList
+import com.example.model.SpaceCategory
 import com.example.model.YouTubeUtils
 import com.example.util.WebSearchUtils
 import kotlinx.coroutines.flow.toList
@@ -112,5 +114,31 @@ class ExampleRobolectricTest {
     assertTrue(defaults.aiAutoOrganize)
     assertTrue(defaults.aiProactiveReminders)
     assertEquals(SearchEngineOption.GOOGLE, defaults.searchEngine)
+  }
+
+  @Test
+  fun `local search ranks matching memories and space category maps cleanly`() {
+    val memories = listOf(
+      MemoryItem(
+        id = "p1",
+        title = "Sunset garden photo",
+        content = "Golden hour picture by the patio",
+        category = MemoryCategory.PHOTOS.name,
+        photoUri = "content://media/external/images/media/42"
+      ),
+      MemoryItem(
+        id = "t1",
+        title = "Tomato pasta idea",
+        content = "Roast cherry tomatoes with garlic",
+        category = MemoryCategory.IDEAS.name,
+        tags = listOf("cooking", "tomato")
+      )
+    )
+
+    val results = RecallAiService.searchMemoriesLocally("tomato photo", memories)
+    assertEquals(2, results.size)
+    assertEquals(SpaceCategory.CREATIVE, SpaceCategory.fromRaw("CREATIVE"))
+    val space = SharedList(id = "s1", name = "Kitchen", category = SpaceCategory.PROJECTS.name)
+    assertEquals(SpaceCategory.PROJECTS, space.categoryEnum)
   }
 }

@@ -71,6 +71,7 @@ import coil.request.ImageRequest
 import com.example.model.AppSettings
 import com.example.model.MemoriesLayoutMode
 import com.example.model.MemoryItem
+import com.example.model.SharedList
 import com.example.model.UserProfile
 import com.example.ui.RecallViewModel
 import com.example.ui.UiState
@@ -110,6 +111,7 @@ fun RecallHomeScreen(
     val aiEnabled by viewModel.aiAutoOrganizeEnabled.collectAsStateWithLifecycle()
     val isCapturing by viewModel.isCapturing.collectAsStateWithLifecycle()
     val pendingReminderMillis by viewModel.pendingReminderMillis.collectAsStateWithLifecycle()
+    val pendingSpace by viewModel.pendingSpace.collectAsStateWithLifecycle()
     val pendingPhotoUri by viewModel.pendingPhotoUri.collectAsStateWithLifecycle()
     val pendingYouTubeUrl by viewModel.pendingYouTubeUrl.collectAsStateWithLifecycle()
     val briefingText by viewModel.briefingText.collectAsStateWithLifecycle()
@@ -261,11 +263,13 @@ fun RecallHomeScreen(
                                 settings = settings,
                                 memoriesState = memoriesState,
                                 filteredMemories = filteredMemories,
+                                spaces = spaces,
                                 filters = filters,
                                 captureText = captureText,
                                 aiEnabled = aiEnabled,
                                 isCapturing = isCapturing,
                                 pendingReminderMillis = pendingReminderMillis,
+                                pendingSpace = pendingSpace,
                                 pendingPhotoUri = pendingPhotoUri,
                                 pendingYouTubeUrl = pendingYouTubeUrl,
                                 briefingText = briefingText,
@@ -295,11 +299,13 @@ fun RecallHomeScreen(
                                     settings = settings,
                                     memoriesState = memoriesState,
                                     filteredMemories = filteredMemories,
+                                    spaces = spaces,
                                     filters = filters,
                                     captureText = captureText,
                                     aiEnabled = aiEnabled,
                                     isCapturing = isCapturing,
                                     pendingReminderMillis = pendingReminderMillis,
+                                    pendingSpace = pendingSpace,
                                     pendingPhotoUri = pendingPhotoUri,
                                     pendingYouTubeUrl = pendingYouTubeUrl,
                                     briefingText = briefingText,
@@ -615,11 +621,13 @@ private fun TabContent(
     settings: AppSettings,
     memoriesState: UiState<List<MemoryItem>>,
     filteredMemories: List<MemoryItem>,
+    spaces: List<SharedList>,
     filters: com.example.ui.WorkspaceFilters,
     captureText: String,
     aiEnabled: Boolean,
     isCapturing: Boolean,
     pendingReminderMillis: Long?,
+    pendingSpace: SharedList?,
     pendingPhotoUri: String?,
     pendingYouTubeUrl: String?,
     briefingText: String?,
@@ -636,6 +644,8 @@ private fun TabContent(
             pendingPhotoUri = pendingPhotoUri,
             pendingYouTubeUrl = pendingYouTubeUrl,
             pendingReminderMillis = pendingReminderMillis,
+            spaces = spaces,
+            pendingSpace = pendingSpace,
             aiAutoOrganizeEnabled = aiEnabled,
             isCapturing = isCapturing,
             settings = settings,
@@ -645,6 +655,8 @@ private fun TabContent(
             onTextChange = viewModel::onCaptureTextChange,
             onPhotoPicked = viewModel::setPendingPhotoUri,
             onYouTubeUrlChange = viewModel::setPendingYouTubeUrl,
+            onSelectSpace = viewModel::setPendingSpace,
+            onCreateSpace = viewModel::createSharedList,
             onToggleAi = viewModel::toggleAiAutoOrganize,
             onSelectReminderPreset = viewModel::setPendingReminderPreset,
             onSelectReminderMillis = viewModel::setPendingReminderMillis,
@@ -670,12 +682,14 @@ private fun TabContent(
         RecallTab.MEMORIES -> MemoriesScreen(
             memoriesState = memoriesState,
             filteredMemories = filteredMemories,
+            spaces = spaces,
             filters = filters,
             briefingText = briefingText,
             settings = settings,
             onSearchQueryChange = viewModel::updateSearchQuery,
             onSelectCategory = viewModel::selectCategoryFilter,
             onSelectReminderFilter = viewModel::selectReminderFilter,
+            onSelectSpaceFilter = viewModel::selectSpaceFilter,
             onToggleLayout = {
                 val next = if (settings.memoriesLayout == MemoriesLayoutMode.GRID) {
                     MemoriesLayoutMode.FEED

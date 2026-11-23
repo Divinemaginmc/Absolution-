@@ -76,25 +76,6 @@ jobs:
             echo "::warning::app/google-services.json not found. Build will still succeed, but Firebase features require GOOGLE_SERVICES_JSON secret or app/google-services.json."
           fi
 
-      - name: Prepare .env secrets
-        env:
-          BAZAARLINK_API_KEY: ${{ secrets.BAZAARLINK_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: |
-          if [ -n "$BAZAARLINK_API_KEY" ] || [ -n "$GEMINI_API_KEY" ]; then
-            : > .env
-            if [ -n "$BAZAARLINK_API_KEY" ]; then
-              printf 'BAZAARLINK_API_KEY=%s\n' "$BAZAARLINK_API_KEY" >> .env
-              echo "Configured BAZAARLINK_API_KEY in .env"
-            fi
-            if [ -n "$GEMINI_API_KEY" ]; then
-              printf 'GEMINI_API_KEY=%s\n' "$GEMINI_API_KEY" >> .env
-              echo "Configured GEMINI_API_KEY in .env"
-            fi
-          else
-            echo "::warning::Neither BAZAARLINK_API_KEY nor GEMINI_API_KEY GitHub secret is set; using .env.example defaults."
-          fi
-
       - name: Run unit tests and build signed APK
         run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon
 

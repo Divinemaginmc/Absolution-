@@ -29,15 +29,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,6 +54,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +73,9 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.model.AppSettings
+import com.example.model.SharedList
+import com.example.model.SpaceAccent
+import com.example.model.SpaceCategory
 import com.example.ui.components.ReminderPickerDialog
 import com.example.ui.theme.YtBlue
 import com.example.ui.theme.YtEmerald
@@ -84,6 +91,8 @@ fun AddMemoryScreen(
     pendingPhotoUri: String?,
     pendingYouTubeUrl: String?,
     pendingReminderMillis: Long?,
+    spaces: List<SharedList>,
+    pendingSpace: SharedList?,
     aiAutoOrganizeEnabled: Boolean,
     isCapturing: Boolean,
     settings: AppSettings,
@@ -91,6 +100,8 @@ fun AddMemoryScreen(
     onTextChange: (String) -> Unit,
     onPhotoPicked: (String?) -> Unit,
     onYouTubeUrlChange: (String?) -> Unit,
+    onSelectSpace: (SharedList?) -> Unit,
+    onCreateSpace: (name: String, description: String, accent: SpaceAccent, category: SpaceCategory, collaboratorUid: String?) -> Unit,
     onToggleAi: () -> Unit,
     onSelectReminderPreset: (ReminderPreset?) -> Unit,
     onSelectReminderMillis: (Long?) -> Unit,
@@ -99,6 +110,7 @@ fun AddMemoryScreen(
 ) {
     val context = LocalContext.current
     var showReminderDialog by remember { mutableStateOf(false) }
+    var showCreateSpaceDialog by remember { mutableStateOf(false) }
     var showYouTubeField by remember(pendingYouTubeUrl) { mutableStateOf(!pendingYouTubeUrl.isNullOrBlank()) }
     var youtubeInput by remember(pendingYouTubeUrl) { mutableStateOf(pendingYouTubeUrl.orEmpty()) }
 
@@ -402,6 +414,79 @@ fun AddMemoryScreen(
                 }
             }
 
+            // Album / Space Selector Row
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderShared,
+                                contentDescription = null,
+                                tint = YtBlue,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Album / Shared Space",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = pendingSpace?.name ?: "Personal",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = YtBlue
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = pendingSpace == null,
+                            onClick = { onSelectSpace(null) },
+                            label = { Text("Personal") },
+                            modifier = Modifier.testTag("add_space_personal_chip")
+                        )
+                        spaces.forEach { space ->
+                            FilterChip(
+                                selected = pendingSpace?.id == space.id,
+                                onClick = {
+                                    onSelectSpace(if (pendingSpace?.id == space.id) null else space)
+                                },
+                                label = { Text(space.name) }
+                            )
+                        }
+                        FilterChip(
+                            selected = false,
+                            onClick = { showCreateSpaceDialog = true },
+                            label = { Text("New Space") },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                            },
+                            modifier = Modifier.testTag("add_space_new_chip")
+                        )
+                    }
+                }
+            }
+
             // Local AI Toggle + Live Research & Organization Preview
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -562,4 +647,121 @@ fun AddMemoryScreen(
             onDismiss = { showReminderDialog = false }
         )
     }
+
+    if (showCreateSpaceDialog) {
+        CreateSpaceDialog(
+            onCreate = { name, description, accent, category, collaboratorUid ->
+                onCreateSpace(name, description, accent, category, collaboratorUid)
+                showCreateSpaceDialog = false
+            },
+            onDismiss = { showCreateSpaceDialog = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CreateSpaceDialog(
+    onCreate: (name: String, description: String, accent: SpaceAccent, category: SpaceCategory, collaboratorUid: String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var collaboratorUid by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf(SpaceCategory.PERSONAL) }
+    var selectedAccent by remember { mutableStateOf(SpaceAccent.FOREST) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New Album / Space", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Space name") },
+                    placeholder = { Text("e.g. Family Recipes, Trip Photos") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("create_space_name_input")
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Description (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = "Category",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    SpaceCategory.entries.forEach { cat ->
+                        FilterChip(
+                            selected = selectedCategory == cat,
+                            onClick = { selectedCategory = cat },
+                            label = { Text(cat.displayName) }
+                        )
+                    }
+                }
+                Text(
+                    text = "Accent",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    SpaceAccent.entries.forEach { accent ->
+                        FilterChip(
+                            selected = selectedAccent == accent,
+                            onClick = { selectedAccent = accent },
+                            label = { Text(accent.displayName) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = collaboratorUid,
+                    onValueChange = { collaboratorUid = it },
+                    label = { Text("Collaborator User ID (optional)") },
+                    placeholder = { Text("Paste friend's User ID from Settings") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onCreate(
+                        name.trim(),
+                        description.trim(),
+                        selectedAccent,
+                        selectedCategory,
+                        collaboratorUid.trim().ifBlank { null }
+                    )
+                },
+                enabled = name.trim().isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(containerColor = YtRed, contentColor = Color.White),
+                modifier = Modifier.testTag("create_space_confirm_btn")
+            ) {
+                Text("Create")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
