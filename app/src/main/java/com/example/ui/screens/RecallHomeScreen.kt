@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.pointer.pointerInput
-import kotlinx.coroutines.delay
+
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.PersonOutline
@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Badge
@@ -140,14 +141,7 @@ fun RecallHomeScreen(
     var showCommunityDialog by remember { mutableStateOf(false) }
     var showTimerSheet by remember { mutableStateOf(false) }
 
-    var showFloatingBars by rememberSaveable(currentTab) { mutableStateOf(currentTab != RecallTab.YOUTUBE) }
-
-    LaunchedEffect(showFloatingBars, currentTab) {
-        if (showFloatingBars) {
-            delay(4000L)
-            showFloatingBars = false
-        }
-    }
+    var showFloatingBars by rememberSaveable { mutableStateOf(true) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val allMemories = (memoriesState as? UiState.Success)?.data ?: emptyList()
@@ -239,6 +233,9 @@ fun RecallHomeScreen(
                                 onClick = {
                                     youtubeOpenSavedFlag = false
                                     currentTab = dest.route
+                                    if (dest.route == RecallTab.YOUTUBE) {
+                                        showFloatingBars = false
+                                    }
                                 },
                                 icon = {
                                     val icon = if (selected) dest.selectedIcon else dest.unselectedIcon
@@ -270,14 +267,7 @@ fun RecallHomeScreen(
                 ) {
                     // Main Content Full-Screen
                     Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clickable(
-                                indication = null,
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                            ) {
-                                showFloatingBars = !showFloatingBars
-                            }
+                        modifier = Modifier.fillMaxSize()
                     ) {
                         if (settings.reducedMotion) {
                             TabContent(
@@ -302,14 +292,21 @@ fun RecallHomeScreen(
                                 trendingSuggestions = trendingSuggestions,
                                 userProfile = userProfile,
                                 youtubeOpenSavedFlag = youtubeOpenSavedFlag,
-                                onNavigateToTab = { currentTab = it },
+                                onNavigateToTab = {
+                                    currentTab = it
+                                    if (it == RecallTab.YOUTUBE) {
+                                        showFloatingBars = false
+                                    }
+                                },
                                 onOpenYouTubeSaved = {
                                     youtubeOpenSavedFlag = true
                                     currentTab = RecallTab.YOUTUBE
+                                    showFloatingBars = false
                                 },
                                 onOpenRecalls = {
                                     viewModel.selectReminderFilter(ReminderFilter.HAS_REMINDER)
                                     currentTab = RecallTab.MEMORIES
+                                    showFloatingBars = true
                                 },
                                 onSelectMemory = { selectedMemoryId = it.id },
                                 onOpenReminderPicker = { reminderTargetMemory = it },
@@ -354,14 +351,21 @@ fun RecallHomeScreen(
                                     trendingSuggestions = trendingSuggestions,
                                     userProfile = userProfile,
                                     youtubeOpenSavedFlag = youtubeOpenSavedFlag,
-                                    onNavigateToTab = { currentTab = it },
+                                    onNavigateToTab = {
+                                        currentTab = it
+                                        if (it == RecallTab.YOUTUBE) {
+                                            showFloatingBars = false
+                                        }
+                                    },
                                     onOpenYouTubeSaved = {
                                         youtubeOpenSavedFlag = true
                                         currentTab = RecallTab.YOUTUBE
+                                        showFloatingBars = false
                                     },
                                     onOpenRecalls = {
                                         viewModel.selectReminderFilter(ReminderFilter.HAS_REMINDER)
                                         currentTab = RecallTab.MEMORIES
+                                        showFloatingBars = true
                                     },
                                     onSelectMemory = { selectedMemoryId = it.id },
                                     onOpenReminderPicker = { reminderTargetMemory = it },
@@ -380,24 +384,6 @@ fun RecallHomeScreen(
                                 )
                             }
                         }
-                    }
-
-                    // Floating Top Bar
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = showFloatingBars && (currentTab == RecallTab.ADD || currentTab == RecallTab.MEMORIES),
-                        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { -it },
-                        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { -it },
-                        modifier = Modifier.align(Alignment.TopCenter)
-                    ) {
-                        MaginTopBar(
-                            userProfile = userProfile,
-                            displayName = activeName,
-                            avatarUri = activeAvatar,
-                            onJumpToSearch = { currentTab = RecallTab.MEMORIES },
-                            onOpenAssistant = { showAssistantSheet = true },
-                            onOpenAccount = { currentTab = RecallTab.ACCOUNT },
-                            onOpenSettings = { showSettingsSheet = true }
-                        )
                     }
 
                     // Floating Bottom Nav & Timer Bar
@@ -420,6 +406,9 @@ fun RecallHomeScreen(
                                 onSelect = {
                                     youtubeOpenSavedFlag = false
                                     currentTab = it
+                                    if (it == RecallTab.YOUTUBE) {
+                                        showFloatingBars = false
+                                    }
                                 }
                             )
                         }
@@ -441,6 +430,33 @@ fun RecallHomeScreen(
                                 }
                                 .clickable { showFloatingBars = true }
                         )
+                    }
+
+                    // Small Corner Floating Toggle Icon
+                    Surface(
+                        onClick = { showFloatingBars = !showFloatingBars },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                        shadowElevation = 3.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .statusBarsPadding()
+                            .padding(top = 8.dp, end = 12.dp)
+                            .size(36.dp)
+                            .testTag("toggle_floating_bars_btn")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Icon(
+                                imageVector = if (showFloatingBars) Icons.Rounded.Close else Icons.Rounded.Menu,
+                                contentDescription = if (showFloatingBars) "Hide Floating Tabs" else "Show Floating Tabs",
+                                tint = if (showFloatingBars) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -590,135 +606,6 @@ fun RecallHomeScreen(
     )
 }
 
-@Composable
-private fun MaginTopBar(
-    userProfile: UserProfile?,
-    displayName: String,
-    avatarUri: String?,
-    onJumpToSearch: () -> Unit,
-    onOpenAssistant: () -> Unit,
-    onOpenAccount: () -> Unit,
-    onOpenSettings: () -> Unit
-) {
-    val context = LocalContext.current
-    Surface(
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                GlowingBrandLogo(size = 32.dp, cornerRadius = 9.dp)
-                Column {
-                    Text(
-                        text = "Absolute Magin",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Memories • YouTube • Local AI",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable(onClick = onOpenAssistant)
-                        .testTag("topbar_ask_ai_button")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = "Ask Local AI",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Ask AI",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-
-                IconButton(
-                    onClick = onJumpToSearch,
-                    modifier = Modifier.testTag("topbar_search_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "Search Memories",
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("topbar_settings_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Settings",
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer)
-                        .clickable(onClick = onOpenAccount)
-                        .testTag("topbar_avatar_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (!avatarUri.isNullOrBlank()) {
-                        AsyncImage(
-                            model = remember(avatarUri, context) {
-                                ImageRequest.Builder(context).data(avatarUri).build()
-                            },
-                            contentDescription = "Account",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Text(
-                            text = displayName.take(1).uppercase().ifBlank { "M" },
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun TabContent(

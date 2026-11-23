@@ -87,6 +87,7 @@ import com.example.model.SharedList
 import com.example.model.SpaceAccent
 import com.example.model.SpaceCategory
 import com.example.model.TrendingSuggestion
+import com.example.ui.components.DailyConsistencyCard
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.GoogleGLogo
 import com.example.ui.components.GoogleImageSearchSheet
@@ -240,6 +241,8 @@ fun AddMemoryScreen(
                     }
                 }
             }
+
+            DailyConsistencyCard(consecutiveDays = 5, weeklyGoalDays = 7)
 
             // CapCut-Inspired Dual Hero Tiles: Add Memory & Add Picture
             Row(
