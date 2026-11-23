@@ -1,8 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -33,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -41,40 +36,40 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.MemoryCategory
 import com.example.model.MemoryItem
-import com.example.ui.theme.CyanGlowPrimary
-import com.example.ui.theme.EmberSecondary
-import com.example.ui.theme.IndigoAiTertiary
-import com.example.ui.theme.ObsidianGlassElevated
-import com.example.ui.theme.ObsidianSurface
+import com.example.model.MemoryStatus
+import com.example.ui.theme.YtBlue
+import com.example.ui.theme.YtEmerald
+import com.example.ui.theme.YtEmeraldContainer
+import com.example.ui.theme.YtRed
+import com.example.ui.theme.YtRedContainer
 
 @Composable
 fun ProactiveBriefingCard(
     memories: List<MemoryItem>,
     briefingText: String?,
+    nowMillis: Long,
     onRefreshBriefing: () -> Unit,
     onStartFocusTimer: (MemoryItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val now = System.currentTimeMillis()
-    val overdueItems = memories.filter { it.isOverdue(now) }
-    val urgentItems = memories.filter { it.categoryEnum == MemoryCategory.URGENT && it.status == "ACTIVE" }
-    val topPriority = overdueItems.firstOrNull() ?: urgentItems.firstOrNull() ?: memories.firstOrNull { it.actionableTask && it.status == "ACTIVE" }
+    val overdueItems = memories.filter { it.isOverdue(nowMillis) }
+    val reminderItems = memories.filter { it.reminderAtMillis != null && it.statusEnum == MemoryStatus.ACTIVE }
+    val photoCount = memories.count { !it.photoUri.isNullOrBlank() || it.categoryEnum == MemoryCategory.PHOTOS }
+    val topRecall = overdueItems.firstOrNull() ?: reminderItems.firstOrNull()
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
             .testTag("proactive_briefing_card"),
-        color = ObsidianSurface,
-        border = BorderStroke(1.dp, Color(0xFF3F4147)),
-        shadowElevation = 4.dp
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp)
+                .padding(16.dp)
         ) {
-            // Top Header: Label + Refresh Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -85,25 +80,23 @@ fun ProactiveBriefingCard(
                         modifier = Modifier
                             .size(28.dp)
                             .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(listOf(CyanGlowPrimary, IndigoAiTertiary))
-                            ),
+                            .background(YtBlue.copy(alpha = 0.18f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = YtBlue,
                             modifier = Modifier.size(16.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "DAILY FOCUS & BRIEFING",
+                        text = "LOCAL AI MEMORY RECALL",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 1.5.sp,
-                        color = CyanGlowPrimary
+                        letterSpacing = 1.2.sp,
+                        color = YtBlue
                     )
                 }
 
@@ -115,60 +108,53 @@ fun ProactiveBriefingCard(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Refresh Advice",
+                        contentDescription = "Refresh Local Recall",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // AI Insight Quote
             Text(
-                text = briefingText ?: "Reviewing your active priorities and reminders...",
+                text = briefingText ?: "Your local AI indexes photos, notes, and self-reminders automatically.",
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
-                lineHeight = 22.sp
+                lineHeight = 20.sp
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Status Metric Pills
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (overdueItems.isNotEmpty()) {
                     StatusPill(
-                        text = "${overdueItems.size} Overdue",
-                        badgeColor = Color(0xFFF23F43),
-                        containerColor = Color(0xFF4A181A)
+                        text = "${overdueItems.size} Waiting",
+                        badgeColor = YtRed,
+                        containerColor = YtRedContainer
                     )
                 }
-                if (urgentItems.isNotEmpty()) {
-                    StatusPill(
-                        text = "${urgentItems.size} Urgent",
-                        badgeColor = EmberSecondary,
-                        containerColor = Color(0xFF3F3510)
-                    )
-                }
-                val activeCount = memories.count { it.status == "ACTIVE" }
                 StatusPill(
-                    text = "$activeCount Active",
-                    badgeColor = IndigoAiTertiary,
-                    containerColor = Color(0xFF133821)
+                    text = "$photoCount Photos",
+                    badgeColor = YtBlue,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                )
+                StatusPill(
+                    text = "${memories.size} Saved",
+                    badgeColor = YtEmerald,
+                    containerColor = YtEmeraldContainer
                 )
             }
 
-            // Quick Focus Call to Action
-            if (topPriority != null) {
-                Spacer(modifier = Modifier.height(14.dp))
+            if (topRecall != null) {
+                Spacer(modifier = Modifier.height(12.dp))
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = ObsidianGlassElevated,
-                    border = BorderStroke(1.dp, Color(0xFF35373C)),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -180,15 +166,14 @@ fun ProactiveBriefingCard(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "RECOMMENDED ACTION",
+                                text = "SELF-REMINDER",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontSize = 9.sp,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                letterSpacing = 1.sp
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = topPriority.title,
+                                text = topRecall.title,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -197,9 +182,9 @@ fun ProactiveBriefingCard(
                         }
 
                         Button(
-                            onClick = { onStartFocusTimer(topPriority) },
+                            onClick = { onStartFocusTimer(topRecall) },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = CyanGlowPrimary,
+                                containerColor = YtRed,
                                 contentColor = Color.White
                             ),
                             shape = RoundedCornerShape(8.dp),
@@ -211,7 +196,7 @@ fun ProactiveBriefingCard(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Focus 25m", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("Timer", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

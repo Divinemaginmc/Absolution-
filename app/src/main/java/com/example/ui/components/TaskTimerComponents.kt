@@ -142,7 +142,7 @@ fun TaskTimerSheet(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Focus Task Timer",
+                            text = "Memory Recall Timer",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -569,7 +569,7 @@ fun AlarmRingingDialog(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Mark Task Completed", fontWeight = FontWeight.Bold)
+                            Text("Mark Memory Done", fontWeight = FontWeight.Bold)
                         }
                     }
 

@@ -6,17 +6,23 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.RecallAiService
 import com.example.data.RecallRepository
+import com.example.data.SettingsRepository
 import com.example.model.AlarmSoundPreference
+import com.example.model.AppSettings
+import com.example.model.AppThemeMode
 import com.example.model.AssistantMessage
+import com.example.model.MemoriesLayoutMode
 import com.example.model.MemoryCategory
 import com.example.model.MemoryItem
 import com.example.model.MemoryStatus
 import com.example.model.ReminderFilter
+import com.example.model.SearchEngineOption
 import com.example.model.SharedList
 import com.example.model.SpaceAccent
 import com.example.model.SpaceCategory
 import com.example.model.TaskTimerState
 import com.example.model.UserProfile
+import com.example.model.YouTubePlaybackMode
 import com.example.model.YouTubeUtils
 import com.example.util.AlarmSoundPlayer
 import com.example.util.NotificationHelper
@@ -24,8 +30,8 @@ import com.example.util.ReminderPreset
 import com.example.util.TimeUtils
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -33,6 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -51,13 +58,6 @@ sealed interface AssistantUiState {
     data class Error(val message: String) : AssistantUiState
 }
 
-sealed interface SemanticSearchState {
-    data object Idle : SemanticSearchState
-    data object Loading : SemanticSearchState
-    data class Results(val hits: List<Pair<MemoryItem, String>>) : SemanticSearchState
-    data class Error(val message: String) : SemanticSearchState
-}
-
 data class WorkspaceFilters(
     val searchQuery: String = "",
     val selectedCategory: MemoryCategory? = null,
@@ -69,9 +69,17 @@ data class WorkspaceFilters(
 class RecallViewModel(
     private val repository: RecallRepository,
     private val aiService: RecallAiService,
+    private val settingsRepository: SettingsRepository,
     val currentUserId: String,
     val currentDisplayName: String
 ) : ViewModel() {
+
+    val settings: StateFlow<AppSettings> = settingsRepository.settingsFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = AppSettings()
+        )
 
     private val _filters = MutableStateFlow(WorkspaceFilters())
     val filters: StateFlow<WorkspaceFilters> = _filters.asStateFlow()
@@ -94,9 +102,12 @@ class RecallViewModel(
     private val _pendingPhotoUri = MutableStateFlow<String?>(null)
     val pendingPhotoUri: StateFlow<String?> = _pendingPhotoUri.asStateFlow()
 
+    private val _pendingYouTubeUrl = MutableStateFlow<String?>(null)
+    val pendingYouTubeUrl: StateFlow<String?> = _pendingYouTubeUrl.asStateFlow()
+
     private val _taskTimerState = MutableStateFlow(TaskTimerState())
     val taskTimerState: StateFlow<TaskTimerState> = _taskTimerState.asStateFlow()
-    private var timerJob: kotlinx.coroutines.Job? = null
+    private var timerJob: Job? = null
 
     private val _briefingText = MutableStateFlow<String?>(null)
     val briefingText: StateFlow<String?> = _briefingText.asStateFlow()
@@ -106,6 +117,13 @@ class RecallViewModel(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = null
+        )
+
+    val allUsers: StateFlow<List<UserProfile>> = repository.observeAllUsers()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
         )
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
@@ -146,7 +164,7 @@ class RecallViewModel(
             if (firestoreError == null && error is CancellationException) throw error
             val rootError = firestoreError ?: error
             Log.w(TAG, "Error observing shared lists", rootError)
-            emit(UiState.Error(rootError.localizedMessage ?: "Failed to load shared spaces."))
+            emit(UiState.Error(rootError.localizedMessage ?: "Failed to load albums."))
         }
         .stateIn(
             scope = viewModelScope,
@@ -160,11 +178,12 @@ class RecallViewModel(
     ) { state, activeFilters ->
         val all = (state as? UiState.Success)?.data ?: emptyList()
         val now = System.currentTimeMillis()
+        val query = activeFilters.searchQuery.trim()
         all.filter { item ->
-            val matchesQuery = activeFilters.searchQuery.isBlank() ||
-                item.title.contains(activeFilters.searchQuery, ignoreCase = true) ||
-                item.content.contains(activeFilters.searchQuery, ignoreCase = true) ||
-                item.tags.any { it.contains(activeFilters.searchQuery, ignoreCase = true) }
+            val matchesQuery = query.isBlank() ||
+                item.title.contains(query, ignoreCase = true) ||
+                item.content.contains(query, ignoreCase = true) ||
+                item.tags.any { it.contains(query, ignoreCase = true) }
 
             val matchesCategory = activeFilters.selectedCategory == null ||
                 item.categoryEnum == activeFilters.selectedCategory
@@ -188,57 +207,119 @@ class RecallViewModel(
                 { it.statusEnum == MemoryStatus.COMPLETED },
                 { it.statusEnum == MemoryStatus.SNOOZED },
                 { !it.isOverdue(now) },
-                { it.categoryEnum != MemoryCategory.URGENT },
                 { it.reminderAtMillis ?: Long.MAX_VALUE }
             ).thenByDescending { it.createdAt?.seconds ?: 0L }
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = emptyList()
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
 
     init {
-        // Load persisted preferences once the profile arrives from Firestore.
         viewModelScope.launch {
-            repository.observeUserProfile(currentUserId).collect { profile ->
-                if (profile == null) return@collect
-                _aiAutoOrganizeEnabled.value = profile.aiAutoOrganize
-                _taskTimerState.value = _taskTimerState.value.copy(
-                    soundPreference = AlarmSoundPreference.fromRaw(profile.alarmSound)
-                )
-            }
-        }
-
-        viewModelScope.launch {
-            val seedResult = repository.ensureUserProfileAndSeedSamples(
+            repository.ensureUserProfileAndSeedSamples(
                 userId = currentUserId,
                 displayName = currentDisplayName
-            )
-            seedResult.onFailure { err ->
-                _snackbarMessage.value = "Could not initialize workspace: ${err.localizedMessage ?: "Unknown error"}"
+            ).onFailure { err ->
+                _snackbarMessage.value = "Could not initialize profile: ${err.localizedMessage ?: "Unknown error"}"
             }
-            refreshBriefing()
+        }
+        viewModelScope.launch {
+            settings.collect { appSettings ->
+                _aiAutoOrganizeEnabled.value = appSettings.aiAutoOrganize
+                _taskTimerState.value = _taskTimerState.value.copy(soundPreference = appSettings.alarmSound)
+            }
+        }
+        viewModelScope.launch {
+            memoriesState.collect { state ->
+                if (state is UiState.Success) {
+                    val result = aiService.generateBriefingText(state.data)
+                    result.onSuccess { _briefingText.value = it }
+                }
+            }
         }
     }
 
+    // --- Settings Actions ---
+    fun setThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch { settingsRepository.setThemeMode(mode) }
+    }
+
+    fun setReducedMotion(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setReducedMotion(enabled) }
+    }
+
+    fun setMemoriesLayout(layout: MemoriesLayoutMode) {
+        viewModelScope.launch { settingsRepository.setMemoriesLayout(layout) }
+    }
+
+    fun setAiAutoOrganizeSetting(enabled: Boolean) {
+        _aiAutoOrganizeEnabled.value = enabled
+        viewModelScope.launch { settingsRepository.setAiAutoOrganize(enabled) }
+    }
+
+    fun setAiProactiveReminders(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setAiProactiveReminders(enabled) }
+    }
+
+    fun setSearchEngine(engine: SearchEngineOption) {
+        viewModelScope.launch { settingsRepository.setSearchEngine(engine) }
+    }
+
+    fun setYouTubePlaybackMode(mode: YouTubePlaybackMode) {
+        viewModelScope.launch { settingsRepository.setYouTubePlaybackMode(mode) }
+    }
+
+    fun setAlarmSoundPreference(preference: AlarmSoundPreference) {
+        _taskTimerState.value = _taskTimerState.value.copy(soundPreference = preference)
+        viewModelScope.launch { settingsRepository.setAlarmSound(preference) }
+    }
+
+    fun updateDisplayName(newName: String) {
+        val clean = newName.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            repository.updateUserProfile(
+                userId = currentUserId,
+                displayName = clean
+            ).onSuccess {
+                _snackbarMessage.value = "Display name updated"
+            }.onFailure { err ->
+                _snackbarMessage.value = "Failed to update name: ${err.localizedMessage ?: "Error"}"
+            }
+        }
+    }
+
+    fun clearAllMemories() {
+        viewModelScope.launch {
+            repository.clearAllUserMemories(currentUserId)
+                .onSuccess { count ->
+                    _snackbarMessage.value = if (count > 0) "Cleared $count memories" else "Vault is already empty"
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = "Could not clear vault: ${err.localizedMessage ?: "Error"}"
+                }
+        }
+    }
+
+    // --- Capture & Add Tab Actions ---
     fun onCaptureTextChange(text: String) {
         _captureText.value = text
     }
 
     fun toggleAiAutoOrganize() {
-        val enabled = !_aiAutoOrganizeEnabled.value
-        _aiAutoOrganizeEnabled.value = enabled
-        viewModelScope.launch {
-            repository.updatePreferences(currentUserId, aiAutoOrganize = enabled)
-                .onFailure { err ->
-                    _snackbarMessage.value = "Could not save setting: ${err.localizedMessage ?: "Error"}"
-                }
-        }
+        setAiAutoOrganizeSetting(!_aiAutoOrganizeEnabled.value)
     }
 
     fun setPendingPhotoUri(uri: String?) {
         _pendingPhotoUri.value = uri
+    }
+
+    fun setPendingYouTubeUrl(url: String?) {
+        _pendingYouTubeUrl.value = YouTubeUtils.normalizeVideoUrl(url) ?: url?.trim()?.takeIf { it.isNotBlank() }
     }
 
     fun setPendingReminderPreset(preset: ReminderPreset?) {
@@ -295,57 +376,75 @@ class RecallViewModel(
         _snackbarMessage.value = message
     }
 
-    fun captureMemory() {
+    fun previewLocalAiOrganization(rawText: String, hasPhoto: Boolean, youtubeUrl: String?) =
+        RecallAiService.inferLocally(
+            rawText = rawText,
+            hasPhoto = hasPhoto,
+            youtubeUrl = youtubeUrl
+        )
+
+    fun captureMemory(onSaved: (() -> Unit)? = null) {
         val raw = _captureText.value.trim()
         val attachedPhoto = _pendingPhotoUri.value
-        if (raw.isBlank() && attachedPhoto == null) return
+        val attachedYoutube = _pendingYouTubeUrl.value ?: YouTubeUtils.findFirstYouTubeUrl(raw)
+        if (raw.isBlank() && attachedPhoto == null && attachedYoutube == null) return
         if (_isCapturing.value) return
 
         val manualReminder = _pendingReminderMillis.value
         val targetSpace = _pendingSpace.value
         val useAi = _aiAutoOrganizeEnabled.value
-        val detectedYoutube = YouTubeUtils.findFirstYouTubeUrl(raw)
 
         viewModelScope.launch {
             _isCapturing.value = true
             try {
-                var title = raw.lineSequence().firstOrNull()?.take(72) ?: if (attachedPhoto != null) "Photo Memory" else raw.take(72)
+                var title = raw.lineSequence().firstOrNull()?.take(72)
+                    ?: when {
+                        attachedPhoto != null -> "Saved Photo"
+                        attachedYoutube != null -> "Saved YouTube Video"
+                        else -> raw.take(72)
+                    }
                 var category = when {
+                    attachedYoutube != null -> MemoryCategory.YOUTUBE
+                    attachedPhoto != null -> MemoryCategory.PHOTOS
                     manualReminder != null -> MemoryCategory.REMINDERS
-                    attachedPhoto != null -> MemoryCategory.PHOTOS_AND_WRITINGS
                     else -> MemoryCategory.PERSONAL
                 }
                 var actionable = manualReminder != null
                 var tags = emptyList<String>()
-                var subtasks = emptyList<String>()
                 var reminderMillis = manualReminder
                 var aiOrganized = false
                 var aiNote: String? = null
-                var aiWarning: String? = null
 
-                if (useAi && raw.isNotBlank()) {
-                    val aiResult = aiService.organizeMemory(raw)
+                if (useAi) {
+                    val aiResult = aiService.organizeMemory(
+                        rawText = raw,
+                        hasPhoto = attachedPhoto != null,
+                        youtubeUrl = attachedYoutube
+                    )
                     aiResult.onSuccess { organized ->
                         title = organized.title
-                        category = if (attachedPhoto != null && organized.category == MemoryCategory.PERSONAL) {
-                            MemoryCategory.PHOTOS_AND_WRITINGS
-                        } else {
-                            organized.category
+                        category = when {
+                            attachedPhoto != null && organized.category == MemoryCategory.PERSONAL -> MemoryCategory.PHOTOS
+                            attachedYoutube != null -> MemoryCategory.YOUTUBE
+                            else -> organized.category
                         }
                         actionable = organized.actionableTask || manualReminder != null
                         tags = organized.tags
-                        subtasks = organized.subtasks
                         if (reminderMillis == null && organized.suggestedReminderMillis != null) {
                             reminderMillis = organized.suggestedReminderMillis
                         }
                         aiOrganized = true
                         aiNote = organized.aiNote
-                    }.onFailure { err ->
-                        aiWarning = "AI organizer unavailable (${err.localizedMessage ?: "error"}); saved note directly."
                     }
                 }
 
-                val finalContent = raw.ifBlank { "Photo memory" }
+                val finalContent = raw.ifBlank {
+                    when {
+                        attachedPhoto != null -> "Saved picture memory"
+                        attachedYoutube != null -> "Saved YouTube video: $attachedYoutube"
+                        else -> title
+                    }
+                }
                 val createResult = repository.createMemory(
                     title = title,
                     content = finalContent,
@@ -353,13 +452,13 @@ class RecallViewModel(
                     status = MemoryStatus.ACTIVE,
                     actionableTask = actionable,
                     tags = tags,
-                    subtasks = subtasks,
+                    subtasks = emptyList(),
                     sharedListId = targetSpace?.id,
                     sharedListName = targetSpace?.name ?: "Personal",
                     memberUids = targetSpace?.memberUids,
                     reminderAtMillis = reminderMillis,
                     photoUri = attachedPhoto,
-                    youtubeUrl = detectedYoutube,
+                    youtubeUrl = attachedYoutube,
                     aiOrganized = aiOrganized,
                     aiNote = aiNote
                 )
@@ -367,12 +466,14 @@ class RecallViewModel(
                 createResult.onSuccess {
                     _captureText.value = ""
                     _pendingPhotoUri.value = null
+                    _pendingYouTubeUrl.value = null
                     _pendingReminderMillis.value = null
-                    _snackbarMessage.value = aiWarning ?: if (aiOrganized) {
-                        "Captured & organized under ${category.displayName}"
+                    _snackbarMessage.value = if (aiOrganized) {
+                        "Saved & organized under ${category.displayName}"
                     } else {
                         "Memory saved"
                     }
+                    onSaved?.invoke()
                 }.onFailure { err ->
                     _snackbarMessage.value = "Failed to save: ${err.localizedMessage ?: "Firestore error"}"
                 }
@@ -382,33 +483,62 @@ class RecallViewModel(
         }
     }
 
+    fun saveYouTubeNoteToMemories(videoUrl: String, note: String, reminderMillis: Long? = null) {
+        val normalized = YouTubeUtils.normalizeVideoUrl(videoUrl) ?: videoUrl.trim()
+        if (normalized.isBlank()) return
+        viewModelScope.launch {
+            val aiResult = aiService.organizeMemory(
+                rawText = note.ifBlank { "YouTube clip $normalized" },
+                hasPhoto = false,
+                youtubeUrl = normalized
+            ).getOrNull()
+
+            repository.createMemory(
+                title = aiResult?.title ?: "Saved YouTube Clip",
+                content = note.ifBlank { "Saved from YouTube tab: $normalized" },
+                category = MemoryCategory.YOUTUBE,
+                status = MemoryStatus.ACTIVE,
+                actionableTask = reminderMillis != null || aiResult?.actionableTask == true,
+                tags = aiResult?.tags ?: listOf("youtube"),
+                reminderAtMillis = reminderMillis ?: aiResult?.suggestedReminderMillis,
+                youtubeUrl = normalized,
+                aiOrganized = true,
+                aiNote = aiResult?.aiNote
+            ).onSuccess {
+                _snackbarMessage.value = "Video memory saved"
+            }.onFailure { err ->
+                _snackbarMessage.value = "Could not save video memory: ${err.localizedMessage ?: "Error"}"
+            }
+        }
+    }
+
     fun reorganizeWithAi(memory: MemoryItem) {
         if (_reorganizingMemoryId.value != null) return
         viewModelScope.launch {
             _reorganizingMemoryId.value = memory.id
             try {
-                val aiResult = aiService.organizeMemory(memory.content)
+                val aiResult = aiService.organizeMemory(
+                    rawText = memory.content,
+                    hasPhoto = !memory.photoUri.isNullOrBlank(),
+                    youtubeUrl = memory.youtubeUrl
+                )
                 aiResult.onSuccess { organized ->
                     val nextReminder = memory.reminderAtMillis ?: organized.suggestedReminderMillis
-                    val mergedSubtasks = if (organized.subtasks.isNotEmpty()) organized.subtasks else memory.subtasks
                     val updateResult = repository.updateMemory(
                         memory = memory,
                         title = organized.title,
                         category = organized.category,
                         actionableTask = organized.actionableTask,
                         tags = if (organized.tags.isNotEmpty()) organized.tags else memory.tags,
-                        subtasks = mergedSubtasks,
                         reminderAtMillis = nextReminder,
                         aiOrganized = true,
                         aiNote = organized.aiNote
                     )
                     updateResult.onSuccess {
-                        _snackbarMessage.value = "Re-organized under ${organized.category.displayName}"
+                        _snackbarMessage.value = "Local AI updated under ${organized.category.displayName}"
                     }.onFailure { err ->
                         _snackbarMessage.value = "Update failed: ${err.localizedMessage ?: "Error"}"
                     }
-                }.onFailure { err ->
-                    _snackbarMessage.value = "AI organize failed: ${err.localizedMessage ?: "Check connection"}"
                 }
             } finally {
                 _reorganizingMemoryId.value = null
@@ -460,7 +590,7 @@ class RecallViewModel(
                 completedSubtasks = updatedCompleted
             )
             result.onFailure { err ->
-                _snackbarMessage.value = "Failed to update step: ${err.localizedMessage ?: "Error"}"
+                _snackbarMessage.value = "Failed to update note item: ${err.localizedMessage ?: "Error"}"
             }
         }
     }
@@ -480,7 +610,7 @@ class RecallViewModel(
             )
             result.onSuccess {
                 _snackbarMessage.value = if (reminderMillis != null) {
-                    "Reminder set for ${TimeUtils.formatReminderRelative(reminderMillis)}"
+                    "Self-reminder set for ${TimeUtils.formatReminderRelative(reminderMillis)}"
                 } else {
                     "Reminder cleared"
                 }
@@ -522,7 +652,7 @@ class RecallViewModel(
                 }
             )
             result.onSuccess {
-                _snackbarMessage.value = "Changes saved"
+                _snackbarMessage.value = "Memory updated"
             }.onFailure { err ->
                 _snackbarMessage.value = "Could not save changes: ${err.localizedMessage ?: "Error"}"
             }
@@ -542,7 +672,7 @@ class RecallViewModel(
     fun addCollaboratorToMemory(memory: MemoryItem, collaboratorUid: String) {
         val clean = collaboratorUid.trim()
         if (clean.isBlank()) {
-            _snackbarMessage.value = "Enter a valid Recall User ID"
+            _snackbarMessage.value = "Enter a valid User ID"
             return
         }
         viewModelScope.launch {
@@ -573,15 +703,15 @@ class RecallViewModel(
         name: String,
         description: String,
         accent: SpaceAccent,
-        category: SpaceCategory = SpaceCategory.PROJECTS,
+        category: SpaceCategory = SpaceCategory.PERSONAL,
         collaboratorUid: String?
     ) {
         viewModelScope.launch {
             repository.createSharedList(name, description, accent, category, collaboratorUid)
                 .onSuccess {
-                    _snackbarMessage.value = "Created space \"$name\""
+                    _snackbarMessage.value = "Created album \"$name\""
                 }.onFailure { err ->
-                    _snackbarMessage.value = "Failed to create space: ${err.localizedMessage ?: "Error"}"
+                    _snackbarMessage.value = "Failed to create album: ${err.localizedMessage ?: "Error"}"
                 }
         }
     }
@@ -592,7 +722,7 @@ class RecallViewModel(
                 userId = currentUserId,
                 avatarUri = uri
             ).onSuccess {
-                _snackbarMessage.value = "Profile photo updated"
+                _snackbarMessage.value = "Profile picture updated"
             }.onFailure { err ->
                 _snackbarMessage.value = "Failed to update photo: ${err.localizedMessage ?: "Error"}"
             }
@@ -603,32 +733,39 @@ class RecallViewModel(
         viewModelScope.launch {
             repository.updateUserProfile(
                 userId = currentUserId,
-                youtubeChannel = handle
+                youtubeChannel = handle.trim()
             ).onSuccess {
-                _snackbarMessage.value = "YouTube channel updated"
+                _snackbarMessage.value = "YouTube channel saved"
             }.onFailure { err ->
                 _snackbarMessage.value = "Failed to update channel: ${err.localizedMessage ?: "Error"}"
             }
         }
     }
 
-    fun addSavedVideo(url: String) {
-        val cleanUrl = url.trim()
-        if (cleanUrl.isBlank()) return
+    fun addSavedVideo(urlOrId: String) {
+        val normalized = YouTubeUtils.normalizeVideoUrl(urlOrId)
+        if (normalized == null) {
+            _snackbarMessage.value = "Paste a valid YouTube link or 11-character video ID"
+            return
+        }
         val current = userProfile.value?.savedVideos ?: emptyList()
-        if (cleanUrl in current) {
-            _snackbarMessage.value = "Video already in showcase"
+        val videoId = YouTubeUtils.extractVideoId(normalized)
+        val alreadyExists = current.any {
+            it == normalized || (videoId != null && YouTubeUtils.extractVideoId(it) == videoId)
+        }
+        if (alreadyExists) {
+            _snackbarMessage.value = "Video is already saved"
             return
         }
         viewModelScope.launch {
-            val updated = current + cleanUrl
+            val updated = listOf(normalized) + current
             repository.updateUserProfile(
                 userId = currentUserId,
                 savedVideos = updated
             ).onSuccess {
-                _snackbarMessage.value = "Video added to showcase"
+                _snackbarMessage.value = "YouTube video saved"
             }.onFailure { err ->
-                _snackbarMessage.value = "Failed to add video: ${err.localizedMessage ?: "Error"}"
+                _snackbarMessage.value = "Failed to save video: ${err.localizedMessage ?: "Error"}"
             }
         }
     }
@@ -648,6 +785,7 @@ class RecallViewModel(
         }
     }
 
+    // --- Reminder Alarm / Focus Timer Actions ---
     fun startTaskTimer(
         taskId: String?,
         taskTitle: String,
@@ -658,12 +796,12 @@ class RecallViewModel(
         AlarmSoundPlayer.stopAlarm(context)
         _taskTimerState.value = TaskTimerState(
             taskId = taskId,
-            taskTitle = taskTitle.ifBlank { "Quick Focus" },
+            taskTitle = taskTitle.ifBlank { "Memory Focus" },
             totalDurationSeconds = durationSeconds,
             remainingSeconds = durationSeconds,
             isRunning = true,
             isRinging = false,
-            soundPreference = _taskTimerState.value.soundPreference
+            soundPreference = settings.value.alarmSound
         )
         runTimerTicker(context)
     }
@@ -690,16 +828,6 @@ class RecallViewModel(
             isRunning = false,
             isRinging = false
         )
-    }
-
-    fun setAlarmSoundPreference(preference: AlarmSoundPreference) {
-        _taskTimerState.value = _taskTimerState.value.copy(soundPreference = preference)
-        viewModelScope.launch {
-            repository.updatePreferences(currentUserId, alarmSound = preference.name)
-                .onFailure { err ->
-                    _snackbarMessage.value = "Could not save alarm sound: ${err.localizedMessage ?: "Error"}"
-                }
-        }
     }
 
     fun previewAlarmSound(context: Context, preference: AlarmSoundPreference) {
@@ -756,9 +884,7 @@ class RecallViewModel(
         val currentMemories = (memoriesState.value as? UiState.Success)?.data ?: emptyList()
         viewModelScope.launch {
             val result = aiService.generateBriefingText(currentMemories)
-            result.onSuccess {
-                _briefingText.value = it
-            }
+            result.onSuccess { _briefingText.value = it }
         }
     }
 
@@ -768,7 +894,7 @@ class RecallViewModel(
                 .onSuccess {
                     _snackbarMessage.value = "Added collaborator to ${space.name}"
                 }.onFailure { err ->
-                    _snackbarMessage.value = "Failed to share space: ${err.localizedMessage ?: "Error"}"
+                    _snackbarMessage.value = "Failed to share album: ${err.localizedMessage ?: "Error"}"
                 }
         }
     }
@@ -806,56 +932,22 @@ class RecallViewModel(
                     _assistantMessages.value = _assistantMessages.value + AssistantMessage(
                         id = UUID.randomUUID().toString(),
                         isUser = false,
-                        text = finalResponse
+                        text = finalResponse,
+                        suggestedQuery = trimmed
                     )
                     _assistantState.value = AssistantUiState.Idle
                 } else {
-                    _assistantState.value = AssistantUiState.Error("Assistant returned an empty response.")
+                    _assistantState.value = AssistantUiState.Error("Local AI returned an empty response.")
                 }
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Assistant request timed out", e)
-                _assistantState.value = AssistantUiState.Error("Request timed out. Please try again.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Assistant request failed", e)
+                Log.e(TAG, "Local AI assistant error", e)
                 _assistantState.value = AssistantUiState.Error(
-                    e.localizedMessage ?: "Unable to reach Recall Assistant right now."
+                    e.localizedMessage ?: "Unable to answer right now."
                 )
             }
         }
-    }
-
-    private val _semanticState = MutableStateFlow<SemanticSearchState>(SemanticSearchState.Idle)
-    val semanticState: StateFlow<SemanticSearchState> = _semanticState.asStateFlow()
-
-    /** AI-ranked search: matches by meaning, not just keywords. */
-    fun runSemanticSearch(query: String) {
-        val trimmed = query.trim()
-        if (trimmed.isBlank()) {
-            _semanticState.value = SemanticSearchState.Idle
-            return
-        }
-        val memories = (memoriesState.value as? UiState.Success)?.data ?: emptyList()
-        _semanticState.value = SemanticSearchState.Loading
-        viewModelScope.launch {
-            aiService.semanticSearch(trimmed, memories)
-                .onSuccess { hits ->
-                    val byId = memories.associateBy { it.id }
-                    _semanticState.value = SemanticSearchState.Results(
-                        hits.mapNotNull { hit -> byId[hit.memoryId]?.let { it to hit.reason } }
-                    )
-                }
-                .onFailure { err ->
-                    _semanticState.value = SemanticSearchState.Error(
-                        err.localizedMessage ?: "Search failed"
-                    )
-                }
-        }
-    }
-
-    fun clearSemanticSearch() {
-        _semanticState.value = SemanticSearchState.Idle
     }
 
     fun clearAssistantError() {

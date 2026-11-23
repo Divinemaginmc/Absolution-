@@ -1,6 +1,6 @@
 {
   "name": "Absolute Magin",
-  "description": "A calm, AI-powered smart memory, reminder, and auto-organizing task companion with conversational recall and collaboration-ready lists.",
+  "description": "A fast, YouTube-inspired memory vault for saving photos, writings, YouTube clips, and self-reminders with 100% local on-device AI, Google Images search, and fact-checking.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

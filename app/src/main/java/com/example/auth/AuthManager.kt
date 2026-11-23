@@ -324,18 +324,18 @@ fun AuthScreen(
                     ) {
                         AuthFeatureRow(
                             icon = Icons.Rounded.AutoAwesome,
-                            title = "AI Auto-Organizer",
-                            subtitle = "Automatically tags, categorizes, and extracts subtasks from natural notes."
+                            title = "100% Local On-Device AI",
+                            subtitle = "Automatically tags photos and writings, suggests tips, and recalls your memories privately."
                         )
                         AuthFeatureRow(
                             icon = Icons.Rounded.NotificationsActive,
-                            title = "Smart Reminders",
-                            subtitle = "Clear upcoming vs. overdue cues with flexible snooze and presets."
+                            title = "Self-Reminders & Alarms",
+                            subtitle = "Save what matters and get reminded on your schedule with custom alarm sounds."
                         )
                         AuthFeatureRow(
                             icon = Icons.Rounded.Group,
-                            title = "Collaboration Ready",
-                            subtitle = "Sync securely across devices and share spaces with collaborators."
+                            title = "YouTube & Shared Memories",
+                            subtitle = "Save YouTube clips, look up Google Images or fact-checks, and share memories with friends."
                         )
                     }
                 }

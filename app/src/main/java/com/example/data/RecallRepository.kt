@@ -122,29 +122,26 @@ class RecallRepository(
         )
     }
 
-    /** Persists per-user preferences. Uses merge so it also works before the profile doc exists. */
-    suspend fun updatePreferences(
-        userId: String,
-        aiAutoOrganize: Boolean? = null,
-        alarmSound: String? = null
-    ): Result<Unit> {
-        val path = "users/$userId"
-        return try {
-            val uid = requireUserId()
-            check(uid == userId) { "Signed-in user mismatch." }
-            val updates = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
-            aiAutoOrganize?.let { updates["aiAutoOrganize"] = it }
-            alarmSound?.let { updates["alarmSound"] = it.take(40) }
-            db.collection("users").document(userId)
-                .set(updates, com.google.firebase.firestore.SetOptions.merge())
-                .await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
+    fun observeAllUsers(): Flow<List<UserProfile>> = flow {
+        val path = "users"
+        emitAll(
+            db.collection("users")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.documents.mapNotNull { it.toObject(UserProfile::class.java) }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
     }
 
     suspend fun updateUserProfile(
@@ -189,17 +186,10 @@ class RecallRepository(
             check(uid == userId) { "Signed-in user mismatch." }
             val userRef = db.collection("users").document(uid)
             val snapshot = userRef.get().await()
-            val alreadySeeded = snapshot.exists() && snapshot.getBoolean("samplesSeeded") == true
-            if (alreadySeeded) {
-                return Result.success(Unit)
-            }
-
-            val safeName = displayName.trim().ifBlank { "Recall User" }.take(80)
-            val batch = db.batch()
+            val safeName = displayName.trim().ifBlank { "Magin User" }.take(80)
 
             if (!snapshot.exists()) {
-                batch.set(
-                    userRef,
+                userRef.set(
                     mapOf(
                         "userId" to uid,
                         "displayName" to safeName,
@@ -207,169 +197,46 @@ class RecallRepository(
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
-                )
-            } else {
-                batch.update(
-                    userRef,
+                ).await()
+            } else if (snapshot.getString("displayName").isNullOrBlank()) {
+                userRef.update(
                     mapOf(
                         "displayName" to safeName,
-                        "samplesSeeded" to true,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
-                )
+                ).await()
             }
-
-            // Seed two collaboration-ready spaces
-            val personalListRef = db.collection("shared_lists").document()
-            val workListRef = db.collection("shared_lists").document()
-            batch.set(
-                personalListRef,
-                mapOf(
-                    "ownerId" to uid,
-                    "memberUids" to listOf(uid),
-                    "name" to "Personal",
-                    "description" to "Daily thoughts, errands, and personal reminders",
-                    "accentKey" to SpaceAccent.FOREST.name,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.set(
-                workListRef,
-                mapOf(
-                    "ownerId" to uid,
-                    "memberUids" to listOf(uid),
-                    "name" to "Work & Study",
-                    "description" to "Project sprints, deadlines, and shared notes",
-                    "accentKey" to SpaceAccent.SLATE.name,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-
-            val now = System.currentTimeMillis()
-            val samples = listOf(
-                buildMemoryCreateMap(
-                    ownerId = uid,
-                    memberUids = listOf(uid),
-                    title = "Submit quarterly design review notes",
-                    content = "Send final accessibility checklist and prototype feedback to Maya before EOD.",
-                    category = MemoryCategory.URGENT,
-                    status = MemoryStatus.ACTIVE,
-                    actionableTask = true,
-                    tags = listOf("design", "deadline", "review"),
-                    subtasks = listOf("Export contrast audit", "Attach screen recordings", "Ping Maya"),
-                    completedSubtasks = listOf("Export contrast audit"),
-                    sharedListId = workListRef.id,
-                    sharedListName = "Work & Study",
-                    reminderAtMillis = now - TimeUnit.HOURS.toMillis(2),
-                    snoozedUntilMillis = null,
-                    aiOrganized = true,
-                    aiNote = "Flagged Urgent due to deadline language; extracted 3 steps."
-                ),
-                buildMemoryCreateMap(
-                    ownerId = uid,
-                    memberUids = listOf(uid),
-                    title = "Pick up oat milk & fresh sourdough",
-                    content = "Stop by the corner bakery on the way home around 5:30 PM.",
-                    category = MemoryCategory.REMINDERS,
-                    status = MemoryStatus.ACTIVE,
-                    actionableTask = true,
-                    tags = listOf("groceries", "errands"),
-                    subtasks = listOf("Oat milk", "Sourdough loaf", "Sparkling water"),
-                    completedSubtasks = emptyList(),
-                    sharedListId = personalListRef.id,
-                    sharedListName = "Personal",
-                    reminderAtMillis = now + TimeUnit.HOURS.toMillis(4),
-                    snoozedUntilMillis = null,
-                    aiOrganized = true,
-                    aiNote = "Scheduled reminder for later today based on 5:30 PM cue."
-                ),
-                buildMemoryCreateMap(
-                    ownerId = uid,
-                    memberUids = listOf(uid),
-                    title = "Book dental checkup for next week",
-                    content = "Call Dr. Patel's clinic tomorrow morning to confirm Thursday slot.",
-                    category = MemoryCategory.PERSONAL,
-                    status = MemoryStatus.ACTIVE,
-                    actionableTask = true,
-                    tags = listOf("health", "call"),
-                    subtasks = listOf("Check insurance card", "Confirm Thursday 10 AM"),
-                    completedSubtasks = emptyList(),
-                    sharedListId = personalListRef.id,
-                    sharedListName = "Personal",
-                    reminderAtMillis = now + TimeUnit.DAYS.toMillis(1),
-                    snoozedUntilMillis = null,
-                    aiOrganized = true,
-                    aiNote = "Detected follow-up phone call scheduled for tomorrow."
-                ),
-                buildMemoryCreateMap(
-                    ownerId = uid,
-                    memberUids = listOf(uid),
-                    title = "Weekend cabin packing & recipe idea",
-                    content = "Try making rosemary focaccia in cast iron. Bring wool blankets, pour-over dripper, and offline trail map.",
-                    category = MemoryCategory.IDEAS,
-                    status = MemoryStatus.ACTIVE,
-                    actionableTask = false,
-                    tags = listOf("weekend", "cooking", "travel"),
-                    subtasks = listOf("Download offline map", "Pack pour-over kit"),
-                    completedSubtasks = emptyList(),
-                    sharedListId = personalListRef.id,
-                    sharedListName = "Personal",
-                    reminderAtMillis = null,
-                    snoozedUntilMillis = null,
-                    aiOrganized = true,
-                    aiNote = "Saved under Ideas with 2 prep reminders extracted."
-                ),
-                buildMemoryCreateMap(
-                    ownerId = uid,
-                    memberUids = listOf(uid),
-                    title = "Renew cloud domain & SSL cert",
-                    content = "Verify auto-renewal billing card on registrar before month-end.",
-                    category = MemoryCategory.WORK,
-                    status = MemoryStatus.SNOOZED,
-                    actionableTask = true,
-                    tags = listOf("infra", "billing"),
-                    subtasks = listOf("Check registrar billing"),
-                    completedSubtasks = emptyList(),
-                    sharedListId = workListRef.id,
-                    sharedListName = "Work & Study",
-                    reminderAtMillis = now + TimeUnit.DAYS.toMillis(3),
-                    snoozedUntilMillis = now + TimeUnit.DAYS.toMillis(2),
-                    aiOrganized = true,
-                    aiNote = "Snoozed until later this week."
-                ),
-                buildMemoryCreateMap(
-                    ownerId = uid,
-                    memberUids = listOf(uid),
-                    title = "Read Chapter 4 on distributed caches",
-                    content = "Finished summarizing write-behind vs write-through trade-offs for study group.",
-                    category = MemoryCategory.WORK,
-                    status = MemoryStatus.COMPLETED,
-                    actionableTask = true,
-                    tags = listOf("study", "reading"),
-                    subtasks = listOf("Highlight key diagrams", "Post summary"),
-                    completedSubtasks = listOf("Highlight key diagrams", "Post summary"),
-                    sharedListId = workListRef.id,
-                    sharedListName = "Work & Study",
-                    reminderAtMillis = null,
-                    snoozedUntilMillis = null,
-                    aiOrganized = true,
-                    aiNote = "All study steps completed."
-                )
-            )
-
-            samples.forEach { payload ->
-                val memRef = db.collection("memories").document()
-                batch.set(memRef, payload)
-            }
-
-            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, userPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun clearAllUserMemories(userId: String): Result<Int> {
+        val path = "memories"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch." }
+            val snapshot = db.collection(path)
+                .whereEqualTo("ownerId", uid)
+                .get()
+                .await()
+            var deleted = 0
+            val chunks = snapshot.documents.chunked(400)
+            for (chunk in chunks) {
+                val batch = db.batch()
+                chunk.forEach { doc -> batch.delete(doc.reference) }
+                batch.commit().await()
+                deleted += chunk.size
+            }
+            Result.success(deleted)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
