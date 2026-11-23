@@ -172,6 +172,12 @@ fun YouTubeScreen(
 
     fun handleStarAction() {
         val activeUrl = currentWebUrl
+        val isSearchPage = activeUrl.contains("results?", ignoreCase = true) || activeUrl.contains("/results", ignoreCase = true)
+        if (isSearchPage) {
+            onMessage("Cannot save search results—star a video or @channel instead")
+            return
+        }
+
         val isSaveable = YouTubeUtils.extractVideoId(activeUrl) != null ||
             YouTubeUtils.isYouTubeChannelUrl(activeUrl) ||
             activeUrl.contains("youtube.com", ignoreCase = true)

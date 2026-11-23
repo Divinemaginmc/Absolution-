@@ -43,6 +43,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.ai.RecallAiService
 import com.example.auth.AuthScreen
 import com.example.auth.LaunchWelcomeOverlay
+import com.example.auth.NeonInkWelcomeOverlay
 import com.example.auth.NeonManifestoScreen
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOut
@@ -317,12 +318,11 @@ fun AppContent() {
                 )
 
                 if (showLaunchWelcome && appSettings.showWelcomeOnLaunch) {
-                    LaunchWelcomeOverlay(
+                    NeonInkWelcomeOverlay(
                         displayName = activeName,
                         avatarUri = activeAvatar,
-                        memoriesCount = memoriesCount,
-                        onPickPhoto = { uri -> viewModel.updateProfileAvatar(uri) },
-                        onContinue = { showLaunchWelcome = false }
+                        settings = appSettings,
+                        onComplete = { showLaunchWelcome = false }
                     )
                 }
             }

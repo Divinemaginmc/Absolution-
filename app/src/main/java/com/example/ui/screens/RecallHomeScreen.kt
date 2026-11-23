@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,6 +22,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.delay
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.PersonOutline
@@ -137,6 +140,15 @@ fun RecallHomeScreen(
     var showCommunityDialog by remember { mutableStateOf(false) }
     var showTimerSheet by remember { mutableStateOf(false) }
 
+    var showFloatingBars by rememberSaveable(currentTab) { mutableStateOf(currentTab != RecallTab.YOUTUBE) }
+
+    LaunchedEffect(showFloatingBars, currentTab) {
+        if (showFloatingBars) {
+            delay(4000L)
+            showFloatingBars = false
+        }
+    }
+
     val snackbarHostState = remember { SnackbarHostState() }
     val allMemories = (memoriesState as? UiState.Success)?.data ?: emptyList()
     val spaces = (spacesState as? UiState.Success)?.data ?: emptyList()
@@ -198,7 +210,17 @@ fun RecallHomeScreen(
     }
 
     AtmosphericBackdrop(settings = settings, modifier = modifier) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures { _, dragAmount ->
+                        if (dragAmount < -12f) {
+                            showFloatingBars = true
+                        }
+                    }
+                }
+        ) {
             val useRail = maxWidth >= 760.dp
 
             Row(modifier = Modifier.fillMaxSize()) {
@@ -241,46 +263,21 @@ fun RecallHomeScreen(
                     }
                 }
 
-                Scaffold(
-                    containerColor = Color.Transparent,
-                    snackbarHost = { SnackbarHost(snackbarHostState) },
-                    topBar = {
-                        if (currentTab == RecallTab.ADD || currentTab == RecallTab.MEMORIES) {
-                            MaginTopBar(
-                                userProfile = userProfile,
-                                displayName = activeName,
-                                avatarUri = activeAvatar,
-                                onJumpToSearch = { currentTab = RecallTab.MEMORIES },
-                                onOpenAssistant = { showAssistantSheet = true },
-                                onOpenAccount = { currentTab = RecallTab.ACCOUNT },
-                                onOpenSettings = { showSettingsSheet = true }
-                            )
-                        }
-                    },
-                    bottomBar = {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            FloatingMiniTimerBar(
-                                timerState = taskTimerState,
-                                onExpand = { showTimerSheet = true }
-                            )
-                            if (!useRail) {
-                                FloatingGlassNavBar(
-                                    destinations = destinations,
-                                    currentRoute = currentTab,
-                                    onSelect = {
-                                        youtubeOpenSavedFlag = false
-                                        currentTab = it
-                                    }
-                                )
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                ) {
+                    // Main Content Full-Screen
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(innerPadding)
+                            .clickable(
+                                indication = null,
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                            ) {
+                                showFloatingBars = !showFloatingBars
+                            }
                     ) {
                         if (settings.reducedMotion) {
                             TabContent(
@@ -383,6 +380,67 @@ fun RecallHomeScreen(
                                 )
                             }
                         }
+                    }
+
+                    // Floating Top Bar
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showFloatingBars && (currentTab == RecallTab.ADD || currentTab == RecallTab.MEMORIES),
+                        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { -it },
+                        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { -it },
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    ) {
+                        MaginTopBar(
+                            userProfile = userProfile,
+                            displayName = activeName,
+                            avatarUri = activeAvatar,
+                            onJumpToSearch = { currentTab = RecallTab.MEMORIES },
+                            onOpenAssistant = { showAssistantSheet = true },
+                            onOpenAccount = { currentTab = RecallTab.ACCOUNT },
+                            onOpenSettings = { showSettingsSheet = true }
+                        )
+                    }
+
+                    // Floating Bottom Nav & Timer Bar
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showFloatingBars && !useRail,
+                        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it },
+                        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { it },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 8.dp)
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            FloatingMiniTimerBar(
+                                timerState = taskTimerState,
+                                onExpand = { showTimerSheet = true }
+                            )
+                            FloatingGlassNavBar(
+                                destinations = destinations,
+                                currentRoute = currentTab,
+                                onSelect = {
+                                    youtubeOpenSavedFlag = false
+                                    currentTab = it
+                                }
+                            )
+                        }
+                    }
+
+                    // Invisible bottom edge swipe-up trigger area when bars are hidden
+                    if (!showFloatingBars && !useRail) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(28.dp)
+                                .align(Alignment.BottomCenter)
+                                .pointerInput(Unit) {
+                                    detectVerticalDragGestures { _, dragAmount ->
+                                        if (dragAmount < -8f) {
+                                            showFloatingBars = true
+                                        }
+                                    }
+                                }
+                                .clickable { showFloatingBars = true }
+                        )
                     }
                 }
             }
