@@ -123,24 +123,13 @@ class RecallRepository(
     }
 
     fun observeAllUsers(): Flow<List<UserProfile>> = flow {
-        val path = "users"
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            emit(emptyList())
+            return@flow
+        }
         emitAll(
-            db.collection("users")
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.documents.mapNotNull { it.toObject(UserProfile::class.java) }
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
+            observeUserProfile(uid).map { profile -> listOfNotNull(profile) }
         )
     }
 
@@ -156,17 +145,36 @@ class RecallRepository(
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user mismatch." }
             val docRef = db.collection("users").document(userId)
-            val updates = mutableMapOf<String, Any>(
-                "updatedAt" to FieldValue.serverTimestamp()
-            ).apply {
-                displayName?.trim()?.takeIf { it.isNotBlank() }?.let { put("displayName", it.take(80)) }
-                avatarUri?.trim()?.let { put("avatarUri", it.take(2000)) }
-                youtubeChannel?.trim()?.let { put("youtubeChannel", it.take(200)) }
-                savedVideos?.let { list ->
-                    put("savedVideos", list.map { it.trim().take(500) }.filter { it.isNotBlank() }.distinct().take(30))
+            val snapshot = docRef.get().await()
+            val safeSaved = savedVideos?.map { it.trim().take(500) }
+                ?.filter { it.isNotBlank() }
+                ?.distinct()
+                ?.take(60)
+
+            if (!snapshot.exists()) {
+                val createPayload = mutableMapOf<String, Any>(
+                    "userId" to uid,
+                    "displayName" to (displayName?.trim()?.ifBlank { null } ?: "Creator").take(80),
+                    "samplesSeeded" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).apply {
+                    avatarUri?.trim()?.takeIf { it.isNotBlank() }?.let { put("avatarUri", it.take(2000)) }
+                    youtubeChannel?.trim()?.takeIf { it.isNotBlank() }?.let { put("youtubeChannel", it.take(200)) }
+                    safeSaved?.let { put("savedVideos", it) }
                 }
+                docRef.set(createPayload).await()
+            } else {
+                val updates = mutableMapOf<String, Any>(
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).apply {
+                    displayName?.trim()?.takeIf { it.isNotBlank() }?.let { put("displayName", it.take(80)) }
+                    avatarUri?.trim()?.takeIf { it.isNotBlank() }?.let { put("avatarUri", it.take(2000)) }
+                    youtubeChannel?.trim()?.let { put("youtubeChannel", it.take(200)) }
+                    safeSaved?.let { put("savedVideos", it) }
+                }
+                docRef.update(updates).await()
             }
-            docRef.update(updates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

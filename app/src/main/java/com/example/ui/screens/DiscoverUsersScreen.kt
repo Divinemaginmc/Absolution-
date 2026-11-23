@@ -1,10 +1,5 @@
 package com.example.ui.screens
 
-import android.content.Intent
-import android.net.Uri
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,26 +20,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PlayCircle
-import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +42,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -74,7 +64,7 @@ fun DiscoverUsersScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var expandedUserId by remember { mutableStateOf<String?>(null) }
+    val isGuest = currentUserId == "local_guest"
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -85,7 +75,6 @@ fun DiscoverUsersScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.widthIn(max = 760.dp)
         ) {
-            // Header
             item {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -96,13 +85,13 @@ fun DiscoverUsersScreen(
                         modifier = Modifier
                             .size(50.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(YtBlue.copy(alpha = 0.16f)),
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Explore,
                             contentDescription = null,
-                            tint = YtBlue,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(26.dp)
                         )
                     }
@@ -111,13 +100,13 @@ fun DiscoverUsersScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
-                            text = "COMMUNITY DISCOVER",
+                            text = "COLLABORATORS",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = YtBlue
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Connected Creators & Collaborators",
+                            text = "Share Memories & Starred Clips",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground
@@ -126,7 +115,32 @@ fun DiscoverUsersScreen(
                 }
             }
 
-            if (users.isEmpty()) {
+            if (isGuest) {
+                item {
+                    GlassSurface(
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(28.dp)
+                        ) {
+                            Text(
+                                text = "Local Mode Active",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "You tapped Sign in later, so your memories stay 100% private on this device. Connect your Google Account from Account or Settings anytime to sync and share albums with friends.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            } else if (users.isEmpty()) {
                 item {
                     GlassSurface(
                         shape = RoundedCornerShape(20.dp),
@@ -138,15 +152,15 @@ fun DiscoverUsersScreen(
                             modifier = Modifier.padding(32.dp)
                         ) {
                             Text(
-                                text = "No other active members found yet",
+                                text = "Share Memories Privately by ID",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "As users log in and set up profiles, they will appear here in your community feed for collaboration.",
+                                text = "Paste a friend's User ID directly inside any Memory or Album to collaborate securely.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
@@ -154,15 +168,10 @@ fun DiscoverUsersScreen(
             } else {
                 items(users, key = { it.userId.ifBlank { it.id } }) { profile ->
                     val isSelf = profile.userId == currentUserId || profile.id == currentUserId
-                    val isExpanded = expandedUserId == profile.userId
 
                     GlassSurface(
                         shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                expandedUserId = if (isExpanded) null else profile.userId
-                            }
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
@@ -181,7 +190,7 @@ fun DiscoverUsersScreen(
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        border = BorderStroke(1.5.dp, if (isSelf) YtBlue else MaterialTheme.colorScheme.outline),
+                                        border = BorderStroke(1.5.dp, if (isSelf) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
                                         modifier = Modifier.size(50.dp)
                                     ) {
                                         if (!profile.avatarUri.isNullOrBlank()) {
@@ -205,7 +214,7 @@ fun DiscoverUsersScreen(
                                                     text = profile.displayName.take(1).uppercase().ifBlank { "U" },
                                                     style = MaterialTheme.typography.titleMedium,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = YtBlue
+                                                    color = MaterialTheme.colorScheme.primary
                                                 )
                                             }
                                         }
@@ -224,45 +233,28 @@ fun DiscoverUsersScreen(
                                             )
                                             if (isSelf) {
                                                 Surface(
-                                                    color = YtBlue.copy(alpha = 0.2f),
+                                                    color = MaterialTheme.colorScheme.primaryContainer,
                                                     shape = RoundedCornerShape(6.dp)
                                                 ) {
                                                     Text(
                                                         text = "You",
                                                         style = MaterialTheme.typography.labelSmall,
-                                                        color = YtBlue,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                     )
                                                 }
                                             }
                                         }
-
-                                        if (!profile.youtubeChannel.isNullOrBlank()) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Verified,
-                                                    contentDescription = null,
-                                                    tint = YtRed,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                                Text(
-                                                    text = profile.youtubeChannel,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = YtRed,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
+                                        Text(
+                                            text = "ID: ${profile.userId}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.clickable {
+                                                onCopiedMessage("User ID: ${profile.userId}")
                                             }
-                                        } else {
-                                            Text(
-                                                text = "Active Community Member",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
+                                        )
                                     }
                                 }
 
@@ -287,11 +279,10 @@ fun DiscoverUsersScreen(
                                 }
                             }
 
-                            // YouTube Showcase Videos if available
                             if (profile.savedVideos.isNotEmpty()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
-                                        text = "Featured Videos (${profile.savedVideos.size})",
+                                        text = "Starred YouTube (${profile.savedVideos.size})",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -301,56 +292,55 @@ fun DiscoverUsersScreen(
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        profile.savedVideos.forEach { videoUrl ->
-                                            val videoId = YouTubeUtils.extractVideoId(videoUrl)
-                                            val thumbUrl = YouTubeUtils.getThumbnailUrl(videoUrl)
+                                        profile.savedVideos.take(6).forEach { ytUrl ->
+                                            val isChannel = YouTubeUtils.isYouTubeChannelUrl(ytUrl)
+                                            val videoId = YouTubeUtils.extractVideoId(ytUrl)
+                                            val thumbUrl = YouTubeUtils.getThumbnailUrl(ytUrl)
 
                                             Surface(
                                                 shape = RoundedCornerShape(12.dp),
                                                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                                 modifier = Modifier
-                                                    .width(150.dp)
+                                                    .width(148.dp)
                                                     .clickable {
-                                                        YouTubeUtils.openExternalUrl(context, videoUrl)
+                                                        YouTubeUtils.openExternalUrl(context, ytUrl)
                                                     }
                                             ) {
                                                 Column {
                                                     Box(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
-                                                            .height(84.dp)
+                                                            .height(78.dp)
+                                                            .background(Color.Black),
+                                                        contentAlignment = Alignment.Center
                                                     ) {
                                                         if (thumbUrl != null) {
-                                                            val req = remember(thumbUrl, context) {
-                                                                ImageRequest.Builder(context)
-                                                                    .data(thumbUrl)
-                                                                    .crossfade(false)
-                                                                    .build()
-                                                            }
                                                             AsyncImage(
-                                                                model = req,
-                                                                contentDescription = "Video thumbnail",
+                                                                model = remember(thumbUrl, context) {
+                                                                    ImageRequest.Builder(context)
+                                                                        .data(thumbUrl)
+                                                                        .crossfade(false)
+                                                                        .build()
+                                                                },
+                                                                contentDescription = "Thumbnail",
                                                                 contentScale = ContentScale.Crop,
                                                                 modifier = Modifier.fillMaxSize()
                                                             )
                                                         }
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .fillMaxSize()
-                                                                .background(Color.Black.copy(alpha = 0.3f)),
-                                                            contentAlignment = Alignment.Center
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = Icons.Rounded.PlayCircle,
-                                                                contentDescription = "Play",
-                                                                tint = Color.White,
-                                                                modifier = Modifier.size(32.dp)
-                                                            )
-                                                        }
+                                                        Icon(
+                                                            imageVector = if (isChannel) Icons.Rounded.Subscriptions else Icons.Rounded.PlayCircle,
+                                                            contentDescription = "Open",
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(28.dp)
+                                                        )
                                                     }
                                                     Text(
-                                                        text = videoId ?: "YouTube Video",
+                                                        text = when {
+                                                            isChannel -> YouTubeUtils.extractChannelDisplayLabel(ytUrl) ?: "Channel"
+                                                            videoId != null -> videoId
+                                                            else -> "YouTube"
+                                                        },
                                                         style = MaterialTheme.typography.labelSmall,
                                                         fontWeight = FontWeight.SemiBold,
                                                         color = MaterialTheme.colorScheme.onSurface,
@@ -369,7 +359,7 @@ fun DiscoverUsersScreen(
                 }
             }
 
-            item { Spacer(Modifier.height(128.dp)) }
+            item { Spacer(Modifier.height(40.dp)) }
         }
     }
 }

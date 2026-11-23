@@ -557,7 +557,7 @@ fun AlarmRingingDialog(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Mark Memory Done", fontWeight = FontWeight.Bold)
+                            Text("Archive Memory", fontWeight = FontWeight.Bold)
                         }
                     }
 

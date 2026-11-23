@@ -15,9 +15,9 @@ import java.net.URLEncoder
 enum class MemoryCategory(val displayName: String) {
     PHOTOS("Photos"),
     WRITINGS("Writings"),
-    REMINDERS("Reminders"),
+    REMINDERS("Recalls"),
     IDEAS("Ideas"),
-    YOUTUBE("YouTube"),
+    YOUTUBE("Starred YT"),
     PERSONAL("Personal");
 
     companion object {
@@ -35,8 +35,8 @@ enum class MemoryCategory(val displayName: String) {
 
 enum class MemoryStatus(val displayName: String) {
     ACTIVE("Saved"),
-    COMPLETED("Done"),
-    SNOOZED("Snoozed");
+    COMPLETED("Archived"),
+    SNOOZED("Snoozed Recall");
 
     companion object {
         fun fromRaw(raw: String?): MemoryStatus {
@@ -46,10 +46,10 @@ enum class MemoryStatus(val displayName: String) {
 }
 
 enum class SpaceAccent(val displayName: String) {
-    FOREST("Forest"),
-    TERRACOTTA("Terracotta"),
+    FOREST("Sky"),
+    TERRACOTTA("Coral"),
     SLATE("Slate"),
-    OCHRE("Ochre");
+    OCHRE("Amber");
 
     companion object {
         fun fromRaw(raw: String?): SpaceAccent {
@@ -75,7 +75,7 @@ enum class ReminderFilter(val displayName: String) {
     ALL("All"),
     UPCOMING("Upcoming"),
     OVERDUE("Needs Recall"),
-    HAS_REMINDER("With Reminder")
+    HAS_REMINDER("With Recall")
 }
 
 enum class AlarmSoundPreference(val displayName: String, val description: String) {
@@ -93,24 +93,64 @@ enum class AlarmSoundPreference(val displayName: String, val description: String
 }
 
 enum class AppThemeMode(val displayName: String) {
+    CLEAN_LIGHT("Clean Light"),
+    ICHIGO_NEON("Ichigo Neon"),
     YOUTUBE_DARK("YouTube Dark"),
     AMOLED_BLACK("AMOLED Black"),
-    CLEAN_LIGHT("Clean Light");
+    SYSTEM("Follow System");
 
     companion object {
         fun fromRaw(raw: String?): AppThemeMode {
-            return entries.firstOrNull { it.name == raw } ?: YOUTUBE_DARK
+            return entries.firstOrNull { it.name == raw } ?: CLEAN_LIGHT
+        }
+    }
+}
+
+enum class BackdropMode(val displayName: String) {
+    CLEAN_SURFACE("Clean Studio"),
+    ICHIGO_ARTWORK("Ichigo Artwork"),
+    CUSTOM_PHOTO("Custom Photo");
+
+    companion object {
+        fun fromRaw(raw: String?): BackdropMode {
+            return entries.firstOrNull { it.name == raw } ?: CLEAN_SURFACE
+        }
+    }
+}
+
+enum class AccentPalette(val displayName: String) {
+    SKY_BLUE("CapCut Sky"),
+    NEON_CYAN("Neon Cyan"),
+    YOUTUBE_RED("YouTube Red"),
+    AMBER_GOLD("Hollow Gold"),
+    VIOLET_PULSE("Spirit Violet");
+
+    companion object {
+        fun fromRaw(raw: String?): AccentPalette {
+            return entries.firstOrNull { it.name == raw } ?: SKY_BLUE
+        }
+    }
+}
+
+enum class FontScalePreset(val displayName: String, val scaleFactor: Float) {
+    COMPACT("Compact", 0.92f),
+    STANDARD("Standard", 1.0f),
+    LARGE("Large", 1.12f);
+
+    companion object {
+        fun fromRaw(raw: String?): FontScalePreset {
+            return entries.firstOrNull { it.name == raw } ?: STANDARD
         }
     }
 }
 
 enum class MemoriesLayoutMode(val displayName: String) {
-    FEED("Feed"),
-    GRID("Photo Grid");
+    GRID("Photo Grid"),
+    FEED("Feed");
 
     companion object {
         fun fromRaw(raw: String?): MemoriesLayoutMode {
-            return entries.firstOrNull { it.name == raw } ?: FEED
+            return entries.firstOrNull { it.name == raw } ?: GRID
         }
     }
 }
@@ -128,8 +168,8 @@ enum class SearchEngineOption(val displayName: String) {
 }
 
 enum class YouTubePlaybackMode(val displayName: String) {
-    IN_APP("In-App Player"),
-    EXTERNAL_APP("YouTube App / Browser");
+    IN_APP("In-App Browser"),
+    EXTERNAL_APP("YouTube App");
 
     companion object {
         fun fromRaw(raw: String?): YouTubePlaybackMode {
@@ -138,15 +178,65 @@ enum class YouTubePlaybackMode(val displayName: String) {
     }
 }
 
+enum class YouTubeStarBehavior(val displayName: String, val description: String) {
+    SAVE_MEMORY_AND_FAVORITES(
+        "Memories + Favorites",
+        "Save to Memories vault and your Starred YouTube Favorites"
+    ),
+    SAVE_IMMEDIATELY(
+        "Save Immediately",
+        "One-tap instant save straight into Memories"
+    ),
+    ASK_NOTE_FIRST(
+        "Ask Note First",
+        "Prompt for a short memory note before saving"
+    );
+
+    companion object {
+        fun fromRaw(raw: String?): YouTubeStarBehavior {
+            return entries.firstOrNull { it.name == raw } ?: SAVE_MEMORY_AND_FAVORITES
+        }
+    }
+}
+
+@Immutable
+data class TrendingSuggestion(
+    val id: String,
+    val badge: String,
+    val title: String,
+    val body: String,
+    val suggestedTag: String,
+    val suggestedCategory: MemoryCategory,
+    val imageQuery: String
+)
+
 @Immutable
 data class AppSettings(
-    val themeMode: AppThemeMode = AppThemeMode.YOUTUBE_DARK,
+    val themeMode: AppThemeMode = AppThemeMode.CLEAN_LIGHT,
+    val accentPalette: AccentPalette = AccentPalette.SKY_BLUE,
+    val backdropMode: BackdropMode = BackdropMode.CLEAN_SURFACE,
+    val customBackdropUri: String? = null,
+    val backdropBlurDp: Float = 0f,
+    val backdropDimAlpha: Float = 0.28f,
+    val cardOpacity: Float = 0.94f,
+    val watermarkEnabled: Boolean = true,
+    val watermarkText: String = "ABSOLUTION",
+    val watermarkOpacity: Float = 0.08f,
+    val fontScalePreset: FontScalePreset = FontScalePreset.STANDARD,
     val reducedMotion: Boolean = false,
-    val memoriesLayout: MemoriesLayoutMode = MemoriesLayoutMode.FEED,
+    val hasSeenManifesto: Boolean = false,
+    val showWelcomeOnLaunch: Boolean = true,
+    val showWelcomeBanner: Boolean = true,
+    val guestModeEnabled: Boolean = false,
+    val guestDisplayName: String = "Creator",
+    val guestAvatarUri: String? = null,
+    val memoriesLayout: MemoriesLayoutMode = MemoriesLayoutMode.GRID,
     val aiAutoOrganize: Boolean = true,
+    val aiTrendingSuggestions: Boolean = true,
     val aiProactiveReminders: Boolean = true,
     val searchEngine: SearchEngineOption = SearchEngineOption.GOOGLE,
     val youtubePlaybackMode: YouTubePlaybackMode = YouTubePlaybackMode.IN_APP,
+    val youtubeStarBehavior: YouTubeStarBehavior = YouTubeStarBehavior.SAVE_MEMORY_AND_FAVORITES,
     val alarmSound: AlarmSoundPreference = AlarmSoundPreference.ZEN_BELL
 )
 
@@ -155,7 +245,7 @@ data class AppSettings(
 @IgnoreExtraProperties
 data class TaskTimerState(
     val taskId: String? = null,
-    val taskTitle: String = "Memory Focus",
+    val taskTitle: String = "Memory Recall",
     val totalDurationSeconds: Int = 25 * 60,
     val remainingSeconds: Int = 25 * 60,
     val isRunning: Boolean = false,
@@ -296,6 +386,10 @@ object YouTubeUtils {
     private val YOUTUBE_PATH_REGEX = Regex(
         "(?:https?://)?(?:www\\.|m\\.|music\\.)?(?:youtube\\.com/(?:watch\\?(?:.*&)?v=|shorts/|embed/|live/|v/)|youtu\\.be/)([a-zA-Z0-9_-]{11})"
     )
+    private val CHANNEL_REGEX = Regex(
+        "(?:https?://)?(?:www\\.|m\\.)?youtube\\.com/(?:@[a-zA-Z0-9_.-]+|channel/[a-zA-Z0-9_-]+|c/[a-zA-Z0-9_.-]+|user/[a-zA-Z0-9_.-]+).*",
+        RegexOption.IGNORE_CASE
+    )
 
     fun extractVideoId(input: String?): String? {
         if (input.isNullOrBlank()) return null
@@ -303,6 +397,22 @@ object YouTubeUtils {
         if (RAW_ID_REGEX.matches(trimmed)) return trimmed
         val match = YOUTUBE_PATH_REGEX.find(trimmed) ?: return null
         return match.groupValues.getOrNull(1)
+    }
+
+    fun isYouTubeChannelUrl(input: String?): Boolean {
+        if (input.isNullOrBlank()) return false
+        val trimmed = input.trim()
+        return trimmed.startsWith("@") || (CHANNEL_REGEX.matches(trimmed) && extractVideoId(trimmed) == null)
+    }
+
+    fun extractChannelDisplayLabel(input: String?): String? {
+        if (input.isNullOrBlank()) return null
+        val trimmed = input.trim()
+        val atMatch = Regex("/(@[a-zA-Z0-9_.-]+)").find(trimmed)
+        if (atMatch != null) return atMatch.groupValues[1]
+        val cMatch = Regex("/(?:channel|c|user)/([a-zA-Z0-9_.-]+)").find(trimmed)
+        if (cMatch != null) return cMatch.groupValues[1]
+        return if (trimmed.startsWith("@")) trimmed else null
     }
 
     fun normalizeVideoUrl(input: String?): String? {
@@ -317,6 +427,26 @@ object YouTubeUtils {
         } else {
             null
         }
+    }
+
+    fun normalizeStarTarget(input: String?): String? {
+        if (input.isNullOrBlank()) return null
+        val trimmed = input.trim()
+        val videoId = extractVideoId(trimmed)
+        if (videoId != null) {
+            return "https://www.youtube.com/watch?v=$videoId"
+        }
+        if (trimmed.startsWith("@")) {
+            return "https://www.youtube.com/$trimmed"
+        }
+        if (trimmed.contains("youtube.com", ignoreCase = true) || trimmed.contains("youtu.be", ignoreCase = true)) {
+            return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                trimmed.replace("://m.youtube.com", "://www.youtube.com")
+            } else {
+                "https://$trimmed"
+            }
+        }
+        return null
     }
 
     fun getEmbedUrl(input: String?): String? {
@@ -340,16 +470,23 @@ object YouTubeUtils {
         }
     }
 
+    fun buildMobileHomeUrl(): String = "https://m.youtube.com"
+
     fun buildSearchUrl(query: String): String {
         val encoded = URLEncoder.encode(query.trim(), "UTF-8")
         return "https://www.youtube.com/results?search_query=$encoded"
+    }
+
+    fun buildMobileSearchUrl(query: String): String {
+        val encoded = URLEncoder.encode(query.trim(), "UTF-8")
+        return "https://m.youtube.com/results?search_query=$encoded"
     }
 
     fun findFirstYouTubeUrl(text: String): String? {
         val words = text.split("\\s+".toRegex())
         return words.firstOrNull {
             it.contains("youtube.com", ignoreCase = true) || it.contains("youtu.be", ignoreCase = true)
-        }?.let { normalizeVideoUrl(it) }
+        }?.let { normalizeStarTarget(it) }
     }
 
     fun openExternalUrl(context: Context, url: String): Boolean {

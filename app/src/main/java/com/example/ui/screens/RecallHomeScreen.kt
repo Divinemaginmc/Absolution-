@@ -19,16 +19,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -71,7 +72,9 @@ import coil.request.ImageRequest
 import com.example.model.AppSettings
 import com.example.model.MemoriesLayoutMode
 import com.example.model.MemoryItem
+import com.example.model.ReminderFilter
 import com.example.model.SharedList
+import com.example.model.TrendingSuggestion
 import com.example.model.UserProfile
 import com.example.ui.RecallViewModel
 import com.example.ui.UiState
@@ -86,18 +89,19 @@ import com.example.ui.components.MemoryDetailSheet
 import com.example.ui.components.ReminderPickerDialog
 import com.example.ui.components.SettingsSheet
 import com.example.ui.components.TaskTimerSheet
-import com.example.ui.theme.YtBlue
 import com.example.ui.theme.YtRed
 
 enum class RecallTab(val label: String) {
     ADD("Add"),
+    MEMORIES("Memories"),
     YOUTUBE("YouTube"),
-    MEMORIES("Memories")
+    ACCOUNT("Account")
 }
 
 @Composable
 fun RecallHomeScreen(
     viewModel: RecallViewModel,
+    onConnectGoogle: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -115,6 +119,7 @@ fun RecallHomeScreen(
     val pendingPhotoUri by viewModel.pendingPhotoUri.collectAsStateWithLifecycle()
     val pendingYouTubeUrl by viewModel.pendingYouTubeUrl.collectAsStateWithLifecycle()
     val briefingText by viewModel.briefingText.collectAsStateWithLifecycle()
+    val trendingSuggestions by viewModel.trendingSuggestions.collectAsStateWithLifecycle()
     val taskTimerState by viewModel.taskTimerState.collectAsStateWithLifecycle()
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
     val allUsers by viewModel.allUsers.collectAsStateWithLifecycle()
@@ -124,6 +129,7 @@ fun RecallHomeScreen(
     val assistantState by viewModel.assistantState.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(RecallTab.ADD) }
+    var youtubeOpenSavedFlag by rememberSaveable { mutableStateOf(false) }
     var selectedMemoryId by remember { mutableStateOf<String?>(null) }
     var reminderTargetMemory by remember { mutableStateOf<MemoryItem?>(null) }
     var showAssistantSheet by remember { mutableStateOf(false) }
@@ -143,6 +149,9 @@ fun RecallHomeScreen(
         val now = System.currentTimeMillis()
         allMemories.count { it.isOverdue(now) }
     }
+
+    val activeName = userProfile?.displayName?.ifBlank { viewModel.currentDisplayName } ?: viewModel.currentDisplayName
+    val activeAvatar = userProfile?.avatarUri ?: settings.guestAvatarUri
 
     LaunchedEffect(snackbarMessage) {
         val msg = snackbarMessage ?: return@LaunchedEffect
@@ -164,6 +173,14 @@ fun RecallHomeScreen(
                 testTag = "nav_tab_add"
             ),
             FloatingNavDestination(
+                route = RecallTab.MEMORIES,
+                label = RecallTab.MEMORIES.label,
+                selectedIcon = Icons.Rounded.PhotoLibrary,
+                unselectedIcon = Icons.Outlined.PhotoLibrary,
+                badgeCount = overdueCount,
+                testTag = "nav_tab_memories"
+            ),
+            FloatingNavDestination(
                 route = RecallTab.YOUTUBE,
                 label = RecallTab.YOUTUBE.label,
                 selectedIcon = Icons.Rounded.PlayCircle,
@@ -171,24 +188,23 @@ fun RecallHomeScreen(
                 testTag = "nav_tab_youtube"
             ),
             FloatingNavDestination(
-                route = RecallTab.MEMORIES,
-                label = RecallTab.MEMORIES.label,
-                selectedIcon = Icons.Rounded.PhotoLibrary,
-                unselectedIcon = Icons.Outlined.PhotoLibrary,
-                badgeCount = overdueCount,
-                testTag = "nav_tab_memories"
+                route = RecallTab.ACCOUNT,
+                label = RecallTab.ACCOUNT.label,
+                selectedIcon = Icons.Rounded.Person,
+                unselectedIcon = Icons.Outlined.PersonOutline,
+                testTag = "nav_tab_account"
             )
         )
     }
 
-    AtmosphericBackdrop(modifier = modifier) {
+    AtmosphericBackdrop(settings = settings, modifier = modifier) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 760.dp
 
             Row(modifier = Modifier.fillMaxSize()) {
                 if (useRail) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                         modifier = Modifier.fillMaxHeight()
                     ) {
                         Spacer(Modifier.height(14.dp))
@@ -198,7 +214,10 @@ fun RecallHomeScreen(
                             val selected = currentTab == dest.route
                             NavigationRailItem(
                                 selected = selected,
-                                onClick = { currentTab = dest.route },
+                                onClick = {
+                                    youtubeOpenSavedFlag = false
+                                    currentTab = dest.route
+                                },
                                 icon = {
                                     val icon = if (selected) dest.selectedIcon else dest.unselectedIcon
                                     if (dest.badgeCount > 0) {
@@ -226,13 +245,17 @@ fun RecallHomeScreen(
                     containerColor = Color.Transparent,
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     topBar = {
-                        YouTubeTopBar(
-                            userProfile = userProfile,
-                            displayName = viewModel.currentDisplayName,
-                            onJumpToSearch = { currentTab = RecallTab.MEMORIES },
-                            onOpenAssistant = { showAssistantSheet = true },
-                            onOpenSettings = { showSettingsSheet = true }
-                        )
+                        if (currentTab == RecallTab.ADD || currentTab == RecallTab.MEMORIES) {
+                            MaginTopBar(
+                                userProfile = userProfile,
+                                displayName = activeName,
+                                avatarUri = activeAvatar,
+                                onJumpToSearch = { currentTab = RecallTab.MEMORIES },
+                                onOpenAssistant = { showAssistantSheet = true },
+                                onOpenAccount = { currentTab = RecallTab.ACCOUNT },
+                                onOpenSettings = { showSettingsSheet = true }
+                            )
+                        }
                     },
                     bottomBar = {
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -244,7 +267,10 @@ fun RecallHomeScreen(
                                 FloatingGlassNavBar(
                                     destinations = destinations,
                                     currentRoute = currentTab,
-                                    onSelect = { currentTab = it }
+                                    onSelect = {
+                                        youtubeOpenSavedFlag = false
+                                        currentTab = it
+                                    }
                                 )
                             }
                         }
@@ -260,9 +286,12 @@ fun RecallHomeScreen(
                             TabContent(
                                 currentTab = currentTab,
                                 viewModel = viewModel,
+                                activeName = activeName,
+                                activeAvatar = activeAvatar,
                                 settings = settings,
                                 memoriesState = memoriesState,
                                 filteredMemories = filteredMemories,
+                                allMemories = allMemories,
                                 spaces = spaces,
                                 filters = filters,
                                 captureText = captureText,
@@ -273,8 +302,18 @@ fun RecallHomeScreen(
                                 pendingPhotoUri = pendingPhotoUri,
                                 pendingYouTubeUrl = pendingYouTubeUrl,
                                 briefingText = briefingText,
+                                trendingSuggestions = trendingSuggestions,
                                 userProfile = userProfile,
+                                youtubeOpenSavedFlag = youtubeOpenSavedFlag,
                                 onNavigateToTab = { currentTab = it },
+                                onOpenYouTubeSaved = {
+                                    youtubeOpenSavedFlag = true
+                                    currentTab = RecallTab.YOUTUBE
+                                },
+                                onOpenRecalls = {
+                                    viewModel.selectReminderFilter(ReminderFilter.HAS_REMINDER)
+                                    currentTab = RecallTab.MEMORIES
+                                },
                                 onSelectMemory = { selectedMemoryId = it.id },
                                 onOpenReminderPicker = { reminderTargetMemory = it },
                                 onStartTimer = { item ->
@@ -285,20 +324,26 @@ fun RecallHomeScreen(
                                     )
                                     showTimerSheet = true
                                 },
-                                onOpenAssistant = { showAssistantSheet = true }
+                                onOpenAssistant = { showAssistantSheet = true },
+                                onOpenSettings = { showSettingsSheet = true },
+                                onOpenCommunity = { showCommunityDialog = true },
+                                onConnectGoogle = onConnectGoogle
                             )
                         } else {
                             Crossfade(
                                 targetState = currentTab,
-                                animationSpec = tween(durationMillis = 160),
+                                animationSpec = tween(durationMillis = 150),
                                 label = "tab_switch"
                             ) { tab ->
                                 TabContent(
                                     currentTab = tab,
                                     viewModel = viewModel,
+                                    activeName = activeName,
+                                    activeAvatar = activeAvatar,
                                     settings = settings,
                                     memoriesState = memoriesState,
                                     filteredMemories = filteredMemories,
+                                    allMemories = allMemories,
                                     spaces = spaces,
                                     filters = filters,
                                     captureText = captureText,
@@ -309,8 +354,18 @@ fun RecallHomeScreen(
                                     pendingPhotoUri = pendingPhotoUri,
                                     pendingYouTubeUrl = pendingYouTubeUrl,
                                     briefingText = briefingText,
+                                    trendingSuggestions = trendingSuggestions,
                                     userProfile = userProfile,
+                                    youtubeOpenSavedFlag = youtubeOpenSavedFlag,
                                     onNavigateToTab = { currentTab = it },
+                                    onOpenYouTubeSaved = {
+                                        youtubeOpenSavedFlag = true
+                                        currentTab = RecallTab.YOUTUBE
+                                    },
+                                    onOpenRecalls = {
+                                        viewModel.selectReminderFilter(ReminderFilter.HAS_REMINDER)
+                                        currentTab = RecallTab.MEMORIES
+                                    },
                                     onSelectMemory = { selectedMemoryId = it.id },
                                     onOpenReminderPicker = { reminderTargetMemory = it },
                                     onStartTimer = { item ->
@@ -321,7 +376,10 @@ fun RecallHomeScreen(
                                         )
                                         showTimerSheet = true
                                     },
-                                    onOpenAssistant = { showAssistantSheet = true }
+                                    onOpenAssistant = { showAssistantSheet = true },
+                                    onOpenSettings = { showSettingsSheet = true },
+                                    onOpenCommunity = { showCommunityDialog = true },
+                                    onConnectGoogle = onConnectGoogle
                                 )
                             }
                         }
@@ -361,7 +419,7 @@ fun RecallHomeScreen(
         )
     }
 
-    // Quick Reminder Picker for existing Memory Card
+    // Quick Reminder Picker
     reminderTargetMemory?.let { target ->
         ReminderPickerDialog(
             initialMillis = target.reminderAtMillis,
@@ -383,21 +441,23 @@ fun RecallHomeScreen(
         )
     }
 
-    // Settings Panel
+    // Transformative Studio Settings Panel
     if (showSettingsSheet) {
         SettingsSheet(
             userProfile = userProfile,
-            displayName = viewModel.currentDisplayName,
+            displayName = activeName,
             userId = viewModel.currentUserId,
+            isGuestMode = viewModel.isGuestMode,
             settings = settings,
             viewModel = viewModel,
             onOpenCommunity = { showCommunityDialog = true },
+            onConnectGoogle = onConnectGoogle,
             onSignOut = onSignOut,
             onDismiss = { showSettingsSheet = false }
         )
     }
 
-    // Community / Collaborators Browser Dialog (accessible from Settings)
+    // Community / Collaborators Dialog
     if (showCommunityDialog) {
         Dialog(
             onDismissRequest = { showCommunityDialog = false },
@@ -419,7 +479,7 @@ fun RecallHomeScreen(
                             .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = "Connected Users",
+                            text = "Connected Friends",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
@@ -447,7 +507,7 @@ fun RecallHomeScreen(
         }
     }
 
-    // Focus / Self-Reminder Alarm Sheet
+    // Self-Reminder Alarm / Timer Sheet
     if (showTimerSheet) {
         TaskTimerSheet(
             viewModel = viewModel,
@@ -473,16 +533,18 @@ fun RecallHomeScreen(
 }
 
 @Composable
-private fun YouTubeTopBar(
+private fun MaginTopBar(
     userProfile: UserProfile?,
     displayName: String,
+    avatarUri: String?,
     onJumpToSearch: () -> Unit,
     onOpenAssistant: () -> Unit,
+    onOpenAccount: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -498,20 +560,7 @@ private fun YouTubeTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Surface(
-                    color = YtRed,
-                    shape = RoundedCornerShape(9.dp),
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "Absolute Magin",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
+                GlowingBrandLogo(size = 32.dp, cornerRadius = 9.dp)
                 Column {
                     Text(
                         text = "Absolute Magin",
@@ -532,7 +581,7 @@ private fun YouTubeTopBar(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Surface(
-                    color = YtBlue.copy(alpha = 0.16f),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .clip(RoundedCornerShape(18.dp))
@@ -547,14 +596,14 @@ private fun YouTubeTopBar(
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
                             contentDescription = "Ask Local AI",
-                            tint = YtBlue,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = "Ask AI",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = YtBlue
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -581,13 +630,12 @@ private fun YouTubeTopBar(
                     )
                 }
 
-                val avatarUri = userProfile?.avatarUri
                 Box(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primaryContainer)
-                        .clickable(onClick = onOpenSettings)
+                        .clickable(onClick = onOpenAccount)
                         .testTag("topbar_avatar_button"),
                     contentAlignment = Alignment.Center
                 ) {
@@ -596,13 +644,13 @@ private fun YouTubeTopBar(
                             model = remember(avatarUri, context) {
                                 ImageRequest.Builder(context).data(avatarUri).build()
                             },
-                            contentDescription = "Profile",
+                            contentDescription = "Account",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
                         Text(
-                            text = (userProfile?.displayName?.ifBlank { displayName } ?: displayName).take(1).uppercase(),
+                            text = displayName.take(1).uppercase().ifBlank { "M" },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -618,9 +666,12 @@ private fun YouTubeTopBar(
 private fun TabContent(
     currentTab: RecallTab,
     viewModel: RecallViewModel,
+    activeName: String,
+    activeAvatar: String?,
     settings: AppSettings,
     memoriesState: UiState<List<MemoryItem>>,
     filteredMemories: List<MemoryItem>,
+    allMemories: List<MemoryItem>,
     spaces: List<SharedList>,
     filters: com.example.ui.WorkspaceFilters,
     captureText: String,
@@ -631,15 +682,24 @@ private fun TabContent(
     pendingPhotoUri: String?,
     pendingYouTubeUrl: String?,
     briefingText: String?,
+    trendingSuggestions: List<TrendingSuggestion>,
     userProfile: UserProfile?,
+    youtubeOpenSavedFlag: Boolean,
     onNavigateToTab: (RecallTab) -> Unit,
+    onOpenYouTubeSaved: () -> Unit,
+    onOpenRecalls: () -> Unit,
     onSelectMemory: (MemoryItem) -> Unit,
     onOpenReminderPicker: (MemoryItem) -> Unit,
     onStartTimer: (MemoryItem) -> Unit,
-    onOpenAssistant: () -> Unit
+    onOpenAssistant: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenCommunity: () -> Unit,
+    onConnectGoogle: () -> Unit
 ) {
     when (currentTab) {
         RecallTab.ADD -> AddMemoryScreen(
+            displayName = activeName,
+            avatarUri = activeAvatar,
             captureText = captureText,
             pendingPhotoUri = pendingPhotoUri,
             pendingYouTubeUrl = pendingYouTubeUrl,
@@ -649,6 +709,7 @@ private fun TabContent(
             aiAutoOrganizeEnabled = aiEnabled,
             isCapturing = isCapturing,
             settings = settings,
+            trendingSuggestions = trendingSuggestions,
             previewInsightProvider = { txt, hasPhoto, yt ->
                 viewModel.previewLocalAiOrganization(txt, hasPhoto, yt)
             },
@@ -660,23 +721,13 @@ private fun TabContent(
             onToggleAi = viewModel::toggleAiAutoOrganize,
             onSelectReminderPreset = viewModel::setPendingReminderPreset,
             onSelectReminderMillis = viewModel::setPendingReminderMillis,
+            onApplyTrendingSuggestion = viewModel::applyTrendingSuggestion,
             onSaveMemory = {
                 viewModel.captureMemory(onSaved = {
                     onNavigateToTab(RecallTab.MEMORIES)
                 })
-            }
-        )
-
-        RecallTab.YOUTUBE -> YouTubeScreen(
-            userProfile = userProfile,
-            settings = settings,
-            onUpdateChannel = viewModel::updateYoutubeChannel,
-            onAddVideo = viewModel::addSavedVideo,
-            onRemoveVideo = viewModel::removeSavedVideo,
-            onSaveNoteToMemories = { url, note ->
-                viewModel.saveYouTubeNoteToMemories(url, note)
             },
-            onMessage = viewModel::showMessage
+            onUpdateAvatar = viewModel::updateProfileAvatar
         )
 
         RecallTab.MEMORIES -> MemoriesScreen(
@@ -705,6 +756,36 @@ private fun TabContent(
             onOpenReminderPicker = onOpenReminderPicker,
             onStartTimer = onStartTimer,
             onGoToAddTab = { onNavigateToTab(RecallTab.ADD) }
+        )
+
+        RecallTab.YOUTUBE -> YouTubeScreen(
+            userProfile = userProfile,
+            settings = settings,
+            initialSubTabSaved = youtubeOpenSavedFlag,
+            onStarYouTube = viewModel::starYouTubeItem,
+            onRemoveVideo = viewModel::removeSavedVideo,
+            onMessage = viewModel::showMessage
+        )
+
+        RecallTab.ACCOUNT -> AccountScreen(
+            displayName = activeName,
+            userProfile = userProfile,
+            isGuestMode = viewModel.isGuestMode,
+            memories = allMemories,
+            spaces = spaces,
+            settings = settings,
+            onPickProfileAvatar = viewModel::updateProfileAvatar,
+            onPickMemoryPhotoAndGoAdd = { uri ->
+                viewModel.setPendingPhotoUri(uri)
+                onNavigateToTab(RecallTab.ADD)
+            },
+            onCreateSpace = viewModel::createSharedList,
+            onOpenSettings = onOpenSettings,
+            onOpenStarredYouTube = onOpenYouTubeSaved,
+            onOpenRecalls = onOpenRecalls,
+            onOpenAssistant = onOpenAssistant,
+            onOpenCommunity = onOpenCommunity,
+            onConnectGoogle = onConnectGoogle
         )
     }
 }

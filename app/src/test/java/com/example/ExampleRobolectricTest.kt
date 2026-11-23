@@ -11,10 +11,19 @@ import com.example.model.SearchEngineOption
 import com.example.model.SharedList
 import com.example.model.SpaceCategory
 import com.example.model.YouTubeUtils
+import com.example.data.LocalVaultStore
+import com.example.model.AccentPalette
+import com.example.model.BackdropMode
+import com.example.model.MemoriesLayoutMode
+import com.example.model.MemoryStatus
+import com.example.model.SpaceAccent
+import com.example.model.YouTubeStarBehavior
 import com.example.util.WebSearchUtils
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -79,7 +88,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `youtube utils extracts all url forms and normalizes channels`() {
+  fun `youtube utils extracts video ids, channels, and star targets`() {
     val id = "dQw4w9WgXcQ"
     assertEquals(id, YouTubeUtils.extractVideoId("https://www.youtube.com/watch?v=$id"))
     assertEquals(id, YouTubeUtils.extractVideoId("https://youtu.be/$id"))
@@ -93,6 +102,19 @@ class ExampleRobolectricTest {
     assertEquals("https://img.youtube.com/vi/$id/hqdefault.jpg", YouTubeUtils.getThumbnailUrl(id))
     assertEquals("https://www.youtube.com/@mkbhd", YouTubeUtils.normalizeChannelUrl("mkbhd"))
     assertEquals("https://www.youtube.com/@mkbhd", YouTubeUtils.normalizeChannelUrl("@mkbhd"))
+
+    assertTrue(YouTubeUtils.isYouTubeChannelUrl("https://m.youtube.com/@veritasium"))
+    assertTrue(YouTubeUtils.isYouTubeChannelUrl("@mkbhd"))
+    assertFalse(YouTubeUtils.isYouTubeChannelUrl("https://www.youtube.com/watch?v=$id"))
+    assertEquals("@veritasium", YouTubeUtils.extractChannelDisplayLabel("https://m.youtube.com/@veritasium/videos"))
+    assertEquals(
+      "https://www.youtube.com/@veritasium",
+      YouTubeUtils.normalizeStarTarget("https://m.youtube.com/@veritasium")
+    )
+    assertEquals(
+      "https://www.youtube.com/watch?v=$id",
+      YouTubeUtils.normalizeStarTarget("https://m.youtube.com/shorts/$id")
+    )
   }
 
   @Test
@@ -108,12 +130,82 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `default app settings match youtube dark and local ai defaults`() {
+  fun `default app settings match clean light, photo grid, watermark, and local ai defaults`() {
     val defaults = AppSettings()
-    assertEquals(AppThemeMode.YOUTUBE_DARK, defaults.themeMode)
+    assertEquals(AppThemeMode.CLEAN_LIGHT, defaults.themeMode)
+    assertEquals(AccentPalette.SKY_BLUE, defaults.accentPalette)
+    assertEquals(BackdropMode.CLEAN_SURFACE, defaults.backdropMode)
+    assertEquals(MemoriesLayoutMode.GRID, defaults.memoriesLayout)
+    assertTrue(defaults.watermarkEnabled)
+    assertEquals("ABSOLUTION", defaults.watermarkText)
     assertTrue(defaults.aiAutoOrganize)
+    assertTrue(defaults.aiTrendingSuggestions)
     assertTrue(defaults.aiProactiveReminders)
+    assertEquals(YouTubeStarBehavior.SAVE_MEMORY_AND_FAVORITES, defaults.youtubeStarBehavior)
     assertEquals(SearchEngineOption.GOOGLE, defaults.searchEngine)
+    assertFalse(defaults.hasSeenManifesto)
+    assertTrue(defaults.showWelcomeOnLaunch)
+    assertTrue(defaults.showWelcomeBanner)
+  }
+
+  @Test
+  fun `local ai trending suggestions adapts when user has saved memories`() {
+    val emptySuggestions = RecallAiService.generateTrendingSuggestions(emptyList())
+    assertTrue(emptySuggestions.isNotEmpty())
+
+    val populated = listOf(
+      MemoryItem(id = "m1", title = "Kyoto shrine evening lights", content = "Warm lanterns", category = MemoryCategory.PHOTOS.name, photoUri = "content://img/1"),
+      MemoryItem(id = "m2", title = "Matcha whisking technique", content = "Use 175F water", category = MemoryCategory.IDEAS.name)
+    )
+    val echoSuggestions = RecallAiService.generateTrendingSuggestions(populated)
+    assertEquals("trend_recall_recent", echoSuggestions.first().id)
+    assertTrue(echoSuggestions.first().title.contains("Kyoto shrine"))
+  }
+
+  @Test
+  fun `local vault store persists memories, spaces, and starred youtube items`() = runTest {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val vault = LocalVaultStore(context)
+    vault.clearAfterCloudSync()
+
+    val memId = vault.createMemory(
+      ownerId = "local_guest",
+      title = "Sunset Reference",
+      content = "Golden hour palette",
+      category = MemoryCategory.PHOTOS,
+      status = MemoryStatus.ACTIVE,
+      actionableTask = false,
+      tags = listOf("lighting"),
+      subtasks = emptyList(),
+      sharedListId = null,
+      sharedListName = "Personal",
+      reminderAtMillis = null,
+      photoUri = "content://photo/1",
+      youtubeUrl = null,
+      aiOrganized = true,
+      aiNote = "Saved locally"
+    )
+    val spaceId = vault.createSpace(
+      ownerId = "local_guest",
+      name = "Studio Moodboard",
+      description = "Visual shots",
+      accent = SpaceAccent.FOREST,
+      category = SpaceCategory.CREATIVE
+    )
+    vault.setSavedVideos(listOf("https://www.youtube.com/@mkbhd"))
+
+    val (memories, spaces, videos) = vault.snapshotAllForSync()
+    assertEquals(1, memories.size)
+    assertEquals(memId, memories.first().id)
+    assertEquals("Sunset Reference", memories.first().title)
+    assertEquals(1, spaces.size)
+    assertEquals(spaceId, spaces.first().id)
+    assertEquals(listOf("https://www.youtube.com/@mkbhd"), videos)
+
+    val cleared = vault.clearAllMemories()
+    assertEquals(1, cleared)
+    assertTrue(vault.memoriesFlow.first().isEmpty())
+    vault.clearAfterCloudSync()
   }
 
   @Test

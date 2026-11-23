@@ -1,40 +1,47 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import com.example.model.AccentPalette
 import com.example.model.AppThemeMode
+import com.example.model.FontScalePreset
 
-private val LightColorScheme = lightColorScheme(
-    primary = ForestPrimary,
-    onPrimary = ForestOnPrimary,
-    primaryContainer = SageContainer,
-    onPrimaryContainer = SageOnContainer,
-    secondary = TerracottaSecondary,
-    onSecondary = TerracottaOnSecondary,
+private val CleanLightColorScheme = lightColorScheme(
+    primary = CapCutPrimaryBlue,
+    onPrimary = Color.White,
+    primaryContainer = CapCutPrimaryBlueContainer,
+    onPrimaryContainer = Color(0xFF00204A),
+    secondary = YtRed,
+    onSecondary = Color.White,
     secondaryContainer = TerracottaContainer,
     onSecondaryContainer = TerracottaOnContainer,
     tertiary = SlateTertiary,
     onTertiary = SlateOnTertiary,
     tertiaryContainer = SlateContainer,
     onTertiaryContainer = SlateOnContainer,
-    background = LinenBackground,
-    onBackground = CharcoalInk,
-    surface = WarmPaperSurface,
-    onSurface = CharcoalInk,
-    surfaceVariant = WarmStoneSurfaceVariant,
-    onSurfaceVariant = MutedMossOnSurfaceVariant,
-    surfaceContainerLowest = ElevatedIvorySurface,
-    surfaceContainerLow = Color(0xFFF5F5F5),
-    surfaceContainer = Color(0xFFEEEEEE),
-    surfaceContainerHigh = Color(0xFFE5E5E5),
-    outline = HairlineOutline,
-    outlineVariant = SubtleOutlineVariant,
+    background = CapCutBackground,
+    onBackground = CapCutInk,
+    surface = CapCutSurface,
+    onSurface = CapCutInk,
+    surfaceVariant = CapCutSurfaceVariant,
+    onSurfaceVariant = CapCutMutedInk,
+    surfaceContainerLowest = CapCutSurface,
+    surfaceContainerLow = CapCutSurfaceLow,
+    surfaceContainer = CapCutSurfaceVariant,
+    surfaceContainerHigh = Color(0xFFDCE4EE),
+    outline = CapCutOutline,
+    outlineVariant = CapCutOutlineVariant,
     error = OverdueError,
     onError = Color.White,
     errorContainer = OverdueErrorContainer,
@@ -72,6 +79,37 @@ private val YouTubeDarkColorScheme = darkColorScheme(
     onErrorContainer = OnErrorContainerDark
 )
 
+private val IchigoNeonColorScheme = darkColorScheme(
+    primary = IchigoCyan,
+    onPrimary = Color(0xFF002026),
+    primaryContainer = IchigoCyanContainer,
+    onPrimaryContainer = Color(0xFFBDF7FF),
+    secondary = IchigoCrimson,
+    onSecondary = Color.White,
+    secondaryContainer = IchigoCrimsonContainer,
+    onSecondaryContainer = Color(0xFFFFD6DC),
+    tertiary = IchigoGold,
+    onTertiary = Color(0xFF2B1C00),
+    tertiaryContainer = IchigoGoldContainer,
+    onTertiaryContainer = Color(0xFFFFEAC2),
+    background = IchigoObsidian,
+    onBackground = Color(0xFFF3F7FF),
+    surface = IchigoSurface,
+    onSurface = Color(0xFFF3F7FF),
+    surfaceVariant = Color(0xFF20283A),
+    onSurfaceVariant = Color(0xFF9FB0CA),
+    surfaceContainerLowest = IchigoSurface,
+    surfaceContainerLow = IchigoSurfaceElevated,
+    surfaceContainer = Color(0xFF212B3F),
+    surfaceContainerHigh = Color(0xFF2C3852),
+    outline = Color(0xFF33415C),
+    outlineVariant = Color(0xFF232D42),
+    error = IchigoCrimson,
+    onError = Color.White,
+    errorContainer = IchigoCrimsonContainer,
+    onErrorContainer = Color(0xFFFFD6DC)
+)
+
 private val AmoledDarkColorScheme = YouTubeDarkColorScheme.copy(
     background = YtAmoledBackground,
     surface = Color(0xFF0A0A0A),
@@ -88,22 +126,89 @@ val RecallShapes = Shapes(
     extraLarge = RoundedCornerShape(24.dp)
 )
 
+private fun TextUnit.scaled(factor: Float): TextUnit =
+    if (this == TextUnit.Unspecified) this else this * factor
+
+private fun TextStyle.scaled(factor: Float): TextStyle =
+    if (factor == 1f) this else copy(
+        fontSize = fontSize.scaled(factor),
+        lineHeight = lineHeight.scaled(factor)
+    )
+
+private fun scaledTypography(base: Typography, factor: Float): Typography {
+    if (factor == 1f) return base
+    return Typography(
+        displaySmall = base.displaySmall.scaled(factor),
+        headlineMedium = base.headlineMedium.scaled(factor),
+        headlineSmall = base.headlineSmall.scaled(factor),
+        titleLarge = base.titleLarge.scaled(factor),
+        titleMedium = base.titleMedium.scaled(factor),
+        titleSmall = base.titleSmall.scaled(factor),
+        bodyLarge = base.bodyLarge.scaled(factor),
+        bodyMedium = base.bodyMedium.scaled(factor),
+        bodySmall = base.bodySmall.scaled(factor),
+        labelLarge = base.labelLarge.scaled(factor),
+        labelMedium = base.labelMedium.scaled(factor),
+        labelSmall = base.labelSmall.scaled(factor)
+    )
+}
+
 @Composable
 fun RecallTheme(
-    themeMode: AppThemeMode = AppThemeMode.YOUTUBE_DARK,
-    darkTheme: Boolean = true,
+    themeMode: AppThemeMode = AppThemeMode.CLEAN_LIGHT,
+    accentPalette: AccentPalette = AccentPalette.SKY_BLUE,
+    fontScalePreset: FontScalePreset = FontScalePreset.STANDARD,
+    darkTheme: Boolean? = null,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        !darkTheme -> LightColorScheme
-        themeMode == AppThemeMode.CLEAN_LIGHT -> LightColorScheme
+    val systemDark = isSystemInDarkTheme()
+    val useDark = darkTheme ?: when (themeMode) {
+        AppThemeMode.CLEAN_LIGHT -> false
+        AppThemeMode.SYSTEM -> systemDark
+        AppThemeMode.ICHIGO_NEON,
+        AppThemeMode.YOUTUBE_DARK,
+        AppThemeMode.AMOLED_BLACK -> true
+    }
+
+    val baseScheme = when {
+        !useDark -> CleanLightColorScheme
+        themeMode == AppThemeMode.ICHIGO_NEON -> IchigoNeonColorScheme
         themeMode == AppThemeMode.AMOLED_BLACK -> AmoledDarkColorScheme
         else -> YouTubeDarkColorScheme
     }
 
+    val colorScheme = remember(baseScheme, accentPalette, useDark) {
+        when (accentPalette) {
+            AccentPalette.SKY_BLUE -> baseScheme.copy(
+                primary = if (useDark) YtBlue else CapCutPrimaryBlue,
+                primaryContainer = if (useDark) YtBlueContainer else CapCutPrimaryBlueContainer
+            )
+            AccentPalette.NEON_CYAN -> baseScheme.copy(
+                primary = if (useDark) IchigoCyan else Color(0xFF008FA8),
+                primaryContainer = if (useDark) IchigoCyanContainer else Color(0xFFD0F6FC)
+            )
+            AccentPalette.YOUTUBE_RED -> baseScheme.copy(
+                primary = YtRed,
+                primaryContainer = if (useDark) YtRedContainer else Color(0xFFFFE4E8)
+            )
+            AccentPalette.AMBER_GOLD -> baseScheme.copy(
+                primary = if (useDark) IchigoGold else Color(0xFFD97706),
+                primaryContainer = if (useDark) IchigoGoldContainer else Color(0xFFFEF3C7)
+            )
+            AccentPalette.VIOLET_PULSE -> baseScheme.copy(
+                primary = if (useDark) IchigoViolet else Color(0xFF7C3AED),
+                primaryContainer = if (useDark) IchigoVioletContainer else Color(0xFFEDE9FE)
+            )
+        }
+    }
+
+    val typography = remember(fontScalePreset) {
+        scaledTypography(RecallTypography, fontScalePreset.scaleFactor)
+    }
+
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = RecallTypography,
+        typography = typography,
         shapes = RecallShapes,
         content = content
     )

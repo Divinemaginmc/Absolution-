@@ -13,13 +13,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -32,7 +32,9 @@ import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,6 +56,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -67,6 +70,7 @@ import com.example.model.SharedList
 import com.example.model.YouTubeUtils
 import com.example.ui.UiState
 import com.example.ui.WorkspaceFilters
+import com.example.ui.components.GlassSurface
 import com.example.ui.components.MemoryCard
 import com.example.ui.components.MemorySkeletonList
 import com.example.ui.components.ProactiveBriefingCard
@@ -101,6 +105,11 @@ fun MemoriesScreen(
     val nowMillis = remember(filteredMemories.size) { System.currentTimeMillis() }
     val allMemories = (memoriesState as? UiState.Success)?.data ?: emptyList()
 
+    val showBriefing = settings.aiProactiveReminders &&
+        filters.searchQuery.isBlank() &&
+        filters.selectedCategory == null &&
+        filters.selectedSpaceName == null
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -125,7 +134,7 @@ fun MemoriesScreen(
                     OutlinedTextField(
                         value = filters.searchQuery,
                         onValueChange = onSearchQueryChange,
-                        placeholder = { Text("Search photos, writings, #tags…") },
+                        placeholder = { Text("Search memories, photos, #tags…") },
                         singleLine = true,
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                         trailingIcon = {
@@ -164,18 +173,17 @@ fun MemoriesScreen(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(YtBlue.copy(alpha = 0.16f))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
                             .testTag("open_local_ai_btn")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
                             contentDescription = "Ask Local AI",
-                            tint = YtBlue
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
 
-                // Quick Google Images / Fact Check chips when user searches
                 if (filters.searchQuery.isNotBlank()) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -202,7 +210,7 @@ fun MemoriesScreen(
                     }
                 }
 
-                // Category Filter Chips (YouTube-style high-contrast pill strip)
+                // Category Filter Chips
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -230,7 +238,7 @@ fun MemoriesScreen(
                         onClick = { onSelectReminderFilter(ReminderFilter.OVERDUE) }
                     )
                     YtPillChip(
-                        label = "With Reminder",
+                        label = "With Recall",
                         selected = filters.selectedReminderFilter == ReminderFilter.HAS_REMINDER,
                         onClick = { onSelectReminderFilter(ReminderFilter.HAS_REMINDER) }
                     )
@@ -310,7 +318,7 @@ fun MemoriesScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.PhotoLibrary,
                                     contentDescription = null,
-                                    tint = YtBlue,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(48.dp)
                                 )
                                 Text(
@@ -320,18 +328,21 @@ fun MemoriesScreen(
                                 )
                                 Text(
                                     text = if (allMemories.isEmpty()) {
-                                        "Save pictures, writings, recipes, or self-reminders in the Add tab. No preset templates cluttering your space."
+                                        "Keep pictures, writings, recipes, image discoveries, and Starred YouTube favorites here—AI reminds you when you need them."
                                     } else {
                                         "Try clearing a filter or searching with another keyword."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    textAlign = TextAlign.Center
                                 )
                                 if (allMemories.isEmpty()) {
                                     Button(
                                         onClick = onGoToAddTab,
-                                        colors = ButtonDefaults.buttonColors(containerColor = YtRed, contentColor = Color.White),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = Color.White
+                                        ),
                                         shape = RoundedCornerShape(12.dp)
                                     ) {
                                         Text("Add First Memory", fontWeight = FontWeight.Bold)
@@ -347,6 +358,22 @@ fun MemoriesScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
+                            if (showBriefing) {
+                                item(
+                                    key = "proactive_briefing_grid",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                    contentType = "briefing"
+                                ) {
+                                    ProactiveBriefingCard(
+                                        memories = allMemories,
+                                        briefingText = briefingText,
+                                        nowMillis = nowMillis,
+                                        onRefreshBriefing = onRefreshBriefing,
+                                        onStartFocusTimer = onStartTimer
+                                    )
+                                }
+                            }
+
                             items(
                                 items = filteredMemories,
                                 key = { it.id },
@@ -365,11 +392,7 @@ fun MemoriesScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            if (settings.aiProactiveReminders &&
-                                filters.searchQuery.isBlank() &&
-                                filters.selectedCategory == null &&
-                                filters.selectedSpaceName == null
-                            ) {
+                            if (showBriefing) {
                                 item(key = "proactive_briefing", contentType = "briefing") {
                                     ProactiveBriefingCard(
                                         memories = allMemories,
@@ -414,30 +437,64 @@ private fun MemoryGridTile(
     val mediaUrl = remember(item.photoUri, item.youtubeUrl) {
         item.photoUri?.takeIf { it.isNotBlank() } ?: YouTubeUtils.getThumbnailUrl(item.youtubeUrl)
     }
+    val isYtChannel = remember(item.youtubeUrl) { YouTubeUtils.isYouTubeChannelUrl(item.youtubeUrl) }
 
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+    GlassSurface(
+        shape = RoundedCornerShape(16.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        borderColor = MaterialTheme.colorScheme.outlineVariant,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column {
             if (!mediaUrl.isNullOrBlank()) {
                 val req = remember(mediaUrl, context) {
                     ImageRequest.Builder(context).data(mediaUrl).crossfade(false).build()
                 }
-                AsyncImage(
-                    model = req,
-                    contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(4f / 3f)
-                )
+                ) {
+                    AsyncImage(
+                        model = req,
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (item.photoUri.isNullOrBlank() && !item.youtubeUrl.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayCircle,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+                    }
+                }
+            } else if (isYtChannel) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(YtRed.copy(alpha = 0.12f))
+                        .padding(vertical = 18.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Subscriptions,
+                        contentDescription = "YouTube Channel",
+                        tint = YtRed,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
             }
+
             Column(
                 modifier = Modifier.padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -445,7 +502,7 @@ private fun MemoryGridTile(
                 Text(
                     text = item.categoryEnum.displayName,
                     style = MaterialTheme.typography.labelSmall,
-                    color = YtBlue,
+                    color = if (item.categoryEnum == MemoryCategory.YOUTUBE) YtRed else MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
                 )
                 Text(

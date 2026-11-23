@@ -3,34 +3,49 @@ package com.example.auth
 import android.app.Activity
 import android.content.Context
 import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,23 +57,38 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.R
+import com.example.model.AppSettings
 import com.example.ui.components.AtmosphericBackdrop
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.GlowingBrandLogo
+import com.example.ui.theme.IchigoCrimson
+import com.example.ui.theme.IchigoCyan
+import com.example.ui.theme.IchigoGold
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -89,8 +119,13 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
 ) {
-    if (Firebase.auth.currentUser != null) {
-        onAuthSuccess()
+    try {
+        if (Firebase.auth.currentUser != null) {
+            onAuthSuccess()
+            return
+        }
+    } catch (_: Exception) {
+        onUnauthenticated()
         return
     }
     val clientId = resolveDefaultWebClientId(context)
@@ -133,7 +168,7 @@ fun onGoogleSignInClicked(
 ) {
     val clientId = resolveDefaultWebClientId(context)
     if (clientId == null) {
-        onAuthError("Google Sign-In configuration missing: add app/google-services.json (or GOOGLE_SERVICES_JSON secret in GitHub Actions) and rebuild.")
+        onAuthError("Google Sign-In configuration missing: tap \"Sign in later\" to use Local Mode right away.")
         return
     }
 
@@ -159,7 +194,7 @@ fun onGoogleSignInClicked(
             onAuthCancelled()
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed. Please try again.")
+            onAuthError(e.localizedMessage ?: "Sign in failed. You can also tap Sign in later.")
         }
     }
 }
@@ -176,7 +211,10 @@ fun signOut(
             } catch (e: Exception) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                try {
+                    Firebase.auth.signOut()
+                } catch (_: Exception) {
+                }
                 onSignOutComplete()
             }
         }
@@ -187,6 +225,7 @@ fun signOut(
 fun GoogleSignInButton(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
+    label: String = "Sign in with Google",
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -227,14 +266,14 @@ fun GoogleSignInButton(
         },
         enabled = !isLoading,
         interactionSource = interactionSource,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary
+            contentColor = Color.White
         ),
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(54.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -244,105 +283,208 @@ fun GoogleSignInButton(
         if (isLoading) {
             CircularProgressIndicator(
                 modifier = Modifier.size(22.dp),
-                color = MaterialTheme.colorScheme.onPrimary,
+                color = Color.White,
                 strokeWidth = 2.5.dp
             )
         } else {
             Text(
-                text = "Sign in with Google",
+                text = label,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Bold
             )
         }
     }
 }
 
+/**
+ * First-launch onboarding gate offering Google Sign-In OR immediate "Sign in later"
+ * with personalized Name + Profile Photo setup.
+ */
 @Composable
 fun AuthScreen(
-    onAuthSuccess: () -> Unit,
+    settings: AppSettings,
+    onAuthSuccess: (preferredName: String, preferredAvatarUri: String?) -> Unit,
+    onContinueAsGuest: (displayName: String, avatarUri: String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var nameInput by remember(settings.guestDisplayName) {
+        mutableStateOf(if (settings.guestDisplayName == "Creator") "" else settings.guestDisplayName)
+    }
+    var pickedAvatarUri by remember(settings.guestAvatarUri) { mutableStateOf(settings.guestAvatarUri) }
+
+    val avatarPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            pickedAvatarUri = uri.toString()
+        }
+    }
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
+            onAuthSuccess = { onAuthSuccess(nameInput.trim(), pickedAvatarUri) },
             onUnauthenticated = {},
             scope = scope
         )
     }
 
-    AtmosphericBackdrop(modifier = modifier) {
+    AtmosphericBackdrop(settings = settings, modifier = modifier) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .safeDrawingPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 32.dp),
+                .padding(horizontal = 24.dp, vertical = 28.dp),
             contentAlignment = Alignment.Center
         ) {
             Column(
                 modifier = Modifier.widthIn(max = 480.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(24.dp)
+                verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 GlowingBrandLogo(
-                    size = 136.dp,
-                    cornerRadius = 30.dp,
+                    size = 96.dp,
+                    cornerRadius = 24.dp,
                     glowIntensity = 0.42f
                 )
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = "Absolute Magin",
                         style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "A calm space for thoughts, smart reminders, and effortless recall.",
-                        style = MaterialTheme.typography.bodyLarge,
+                        text = "Personal Memory Vault • Live YouTube • 100% Local AI",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
                 }
 
+                // Personalize Name & Photo Card
                 GlassSurface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(18.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(76.dp)
+                                .clickable {
+                                    avatarPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                            contentAlignment = Alignment.BottomEnd
+                        ) {
+                            if (!pickedAvatarUri.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = remember(pickedAvatarUri, context) {
+                                        ImageRequest.Builder(context).data(pickedAvatarUri).build()
+                                    },
+                                    contentDescription = "Chosen profile picture",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(76.dp)
+                                        .clip(CircleShape)
+                                        .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(76.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = nameInput.trim().take(1).uppercase().ifBlank { "M" },
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CameraAlt,
+                                    contentDescription = "Choose picture",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "Tap photo to pick your profile picture",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        OutlinedTextField(
+                            value = nameInput,
+                            onValueChange = { nameInput = it },
+                            label = { Text("What should we call you?") },
+                            placeholder = { Text("Enter your name…") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("onboarding_name_input")
+                        )
+                    }
+                }
+
+                GlassSurface(
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         AuthFeatureRow(
                             icon = Icons.Rounded.AutoAwesome,
-                            title = "100% Local On-Device AI",
-                            subtitle = "Automatically tags photos and writings, suggests tips, and recalls your memories privately."
+                            title = "100% Local AI Memory Recall",
+                            subtitle = "Save photos, writings & insights; get smart suggestions and timely recalls offline."
+                        )
+                        AuthFeatureRow(
+                            icon = Icons.Rounded.PlayCircle,
+                            title = "Live YouTube & Star (★) Save",
+                            subtitle = "Browse official YouTube inside the app and Star videos or channels straight to Memories."
                         )
                         AuthFeatureRow(
                             icon = Icons.Rounded.NotificationsActive,
-                            title = "Self-Reminders & Alarms",
-                            subtitle = "Save what matters and get reminded on your schedule with custom alarm sounds."
-                        )
-                        AuthFeatureRow(
-                            icon = Icons.Rounded.Group,
-                            title = "YouTube & Shared Memories",
-                            subtitle = "Save YouTube clips, look up Google Images or fact-checks, and share memories with friends."
+                            title = "No Paywalls, Zero Clutter",
+                            subtitle = "Start immediately on-device with Sign in later, or connect Google anytime to sync."
                         )
                     }
                 }
 
                 errorMessage?.let { msg ->
                     GlassSurface(
-                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
+                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.9f),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -350,18 +492,375 @@ fun AuthScreen(
                             text = msg,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(16.dp)
+                            modifier = Modifier.padding(14.dp)
                         )
                     }
                 }
 
-                GoogleSignInButton(
-                    onAuthSuccess = {
-                        errorMessage = null
-                        onAuthSuccess()
-                    },
-                    onAuthError = { msg -> errorMessage = msg }
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    GoogleSignInButton(
+                        onAuthSuccess = {
+                            errorMessage = null
+                            onAuthSuccess(nameInput.trim(), pickedAvatarUri)
+                        },
+                        onAuthError = { msg -> errorMessage = msg }
+                    )
+
+                    OutlinedButton(
+                        onClick = {
+                            val chosenName = nameInput.trim().ifBlank { "Creator" }
+                            onContinueAsGuest(chosenName, pickedAvatarUri)
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("sign_in_later_button")
+                    ) {
+                        Text(
+                            text = "Sign in later",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * First-Launch Neon Manifesto Screen displaying "Welcome 🙏, <Name>" + avatar + the signature statement
+ * over the Ichigo Neon artwork backdrop and faint ABSOLUTION watermark.
+ */
+@Composable
+fun NeonManifestoScreen(
+    displayName: String,
+    avatarUri: String?,
+    onPickPhoto: (String) -> Unit,
+    onContinue: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val avatarPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onPickPhoto(uri.toString())
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color(0xFF06080E))
+            .testTag("neon_manifesto_screen")
+    ) {
+        // Ichigo Artwork Background + Neon Scrim
+        Image(
+            painter = painterResource(id = R.drawable.bg_ichigo_neon),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xB806080E),
+                            Color(0xD9070B14),
+                            Color(0xEE05070C)
+                        )
+                    )
                 )
+        )
+
+        // Faint diagonal ABSOLUTION watermark
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(0.09f),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "ABSOLUTION",
+                fontSize = 46.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 12.sp,
+                color = IchigoCyan,
+                modifier = Modifier.rotate(-22f)
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp, vertical = 28.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier.widthIn(max = 520.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                // Welcome 🙏 + Chosen Photo Header
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(IchigoCyan.copy(alpha = 0.16f))
+                            .border(2.dp, IchigoCyan, CircleShape)
+                            .clickable {
+                                avatarPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (!avatarUri.isNullOrBlank()) {
+                            AsyncImage(
+                                model = remember(avatarUri, context) {
+                                    ImageRequest.Builder(context).data(avatarUri).build()
+                                },
+                                contentDescription = "Your photo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.CameraAlt,
+                                contentDescription = "Pick profile photo",
+                                tint = IchigoCyan,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Welcome 🙏",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = IchigoCyan,
+                            letterSpacing = 1.sp
+                        )
+                        Text(
+                            text = displayName.ifBlank { "Creator" },
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Black,
+                            color = Color.White
+                        )
+                    }
+                }
+
+                // Neon Framed Manifesto Card
+                Surface(
+                    color = Color(0xCC0D121E),
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(
+                        width = 1.5.dp,
+                        brush = Brush.linearGradient(
+                            colors = listOf(IchigoCyan, IchigoCrimson, IchigoGold)
+                        )
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier.padding(22.dp)
+                    ) {
+                        Text(
+                            text = "ABSOLUTION · RAW SPEED",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 2.sp,
+                            color = IchigoCrimson
+                        )
+
+                        Text(
+                            text = "Absolute Magins doesn't just compete—it completely clears the field. While other apps trap you behind paywalls, bloated menus, and rigid templates, Absolute Magins delivers raw speed, frictionless control, and a zero-nonsense experience built for people who actually get things done.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFF0F9FF),
+                            lineHeight = 24.sp
+                        )
+
+                        HorizontalDivider(color = IchigoCyan.copy(alpha = 0.25f))
+
+                        Text(
+                            text = "Every tap feels intentional, every feature pulls its weight, and nothing gets in the way of your workflow. No credit walls, no lag, no compromises—just pure utility and clean execution that makes every alternative feel outdated the second you open it.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = IchigoCyan.copy(alpha = 0.94f),
+                            lineHeight = 24.sp
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = onContinue,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = IchigoCyan,
+                        contentColor = Color(0xFF041418)
+                    ),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("manifesto_enter_button")
+                ) {
+                    Text(
+                        text = "Enter Absolute Magin",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Returning-launch "Welcome 🙏" greeting banner modal displaying the user's name & photo.
+ */
+@Composable
+fun LaunchWelcomeOverlay(
+    displayName: String,
+    avatarUri: String?,
+    memoriesCount: Int,
+    onPickPhoto: (String) -> Unit,
+    onContinue: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val avatarPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) onPickPhoto(uri.toString())
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.52f))
+            .clickable(onClick = onContinue)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shadowElevation = 12.dp,
+            modifier = Modifier
+                .widthIn(max = 400.dp)
+                .fillMaxWidth()
+                .clickable(enabled = false) {}
+                .testTag("launch_welcome_card")
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.padding(24.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clickable {
+                            avatarPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                    contentAlignment = Alignment.BottomEnd
+                ) {
+                    if (!avatarUri.isNullOrBlank()) {
+                        AsyncImage(
+                            model = remember(avatarUri, context) {
+                                ImageRequest.Builder(context).data(avatarUri).build()
+                            },
+                            contentDescription = "Your picture",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(84.dp)
+                                .clip(CircleShape)
+                                .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(84.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = displayName.take(1).uppercase().ifBlank { "M" },
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CameraAlt,
+                            contentDescription = "Change picture",
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Welcome 🙏",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = displayName.ifBlank { "Creator" },
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "$memoriesCount saved memories ready • 100% Local AI",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Button(
+                    onClick = onContinue,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("launch_welcome_continue_btn")
+                ) {
+                    Text("Open Vault", fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
@@ -379,19 +878,19 @@ private fun AuthFeatureRow(
     ) {
         Surface(
             color = MaterialTheme.colorScheme.primaryContainer,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.size(40.dp)
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.size(38.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,

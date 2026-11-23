@@ -110,6 +110,79 @@ class RecallAiService {
             "when", "where", "how", "why", "about", "from", "save", "saved", "remember", "note"
         )
 
+        fun generateTrendingSuggestions(memories: List<MemoryItem>): List<com.example.model.TrendingSuggestion> {
+            val base = mutableListOf(
+                com.example.model.TrendingSuggestion(
+                    id = "trend_tomato",
+                    badge = "AI Culinary Discovery",
+                    title = "Roasted Heirloom Tomato & Garlic Oil",
+                    body = "Slow-roast halved tomatoes at 400°F with smashed garlic, sea salt, and basil—save the note with a dinner recall.",
+                    suggestedTag = "cooking",
+                    suggestedCategory = MemoryCategory.IDEAS,
+                    imageQuery = "roasted heirloom tomato garlic oil"
+                ),
+                com.example.model.TrendingSuggestion(
+                    id = "trend_visual",
+                    badge = "Visual Reference",
+                    title = "Capture A Golden-Hour Snapshot",
+                    body = "Attach a gallery photo with who, where, and why it stood out so Local AI indexes it for instant recall.",
+                    suggestedTag = "photography",
+                    suggestedCategory = MemoryCategory.PHOTOS,
+                    imageQuery = "golden hour portrait lighting"
+                ),
+                com.example.model.TrendingSuggestion(
+                    id = "trend_fact",
+                    badge = "Spaced Recall Tip",
+                    title = "Turn Highlights Into 48-Hour Recalls",
+                    body = "Summarize 2 key facts from an article or YouTube channel in your own words and schedule a gentle recall.",
+                    suggestedTag = "study",
+                    suggestedCategory = MemoryCategory.WRITINGS,
+                    imageQuery = "minimalist study desk flatlay"
+                ),
+                com.example.model.TrendingSuggestion(
+                    id = "trend_yt",
+                    badge = "YouTube Breakdown",
+                    title = "Save Channel Tutorials & Timestamp Notes",
+                    body = "Star any YouTube video or creator channel in the YouTube tab to archive techniques without losing them in watch history.",
+                    suggestedTag = "youtube",
+                    suggestedCategory = MemoryCategory.YOUTUBE,
+                    imageQuery = "creative editing studio setup"
+                ),
+                com.example.model.TrendingSuggestion(
+                    id = "trend_story",
+                    badge = "Evening Journal",
+                    title = "One Detail Worth Remembering Today",
+                    body = "Jot down a quote, conversation, or unexpected inspiration before it fades—no templates, just your voice.",
+                    suggestedTag = "journal",
+                    suggestedCategory = MemoryCategory.PERSONAL,
+                    imageQuery = "aesthetic dark neon cityscape"
+                )
+            )
+
+            // Contextually float personalized recall prompts if the user already saved matching topics
+            val hasCooking = memories.any { it.tags.contains("cooking") || it.content.contains("cook", ignoreCase = true) }
+            val hasPhotos = memories.any { !it.photoUri.isNullOrBlank() || it.categoryEnum == MemoryCategory.PHOTOS }
+            if (hasCooking && !hasPhotos) {
+                return base
+            }
+            if (memories.size >= 2) {
+                val recent = memories.first()
+                base.add(
+                    0,
+                    com.example.model.TrendingSuggestion(
+                        id = "trend_recall_recent",
+                        badge = "Memory Echo",
+                        title = "Revisit \"${recent.title.take(36)}\"",
+                        body = "Add a fresh follow-up thought, visual reference from Google Images, or self-reminder based on your recent memory.",
+                        suggestedTag = recent.tags.firstOrNull() ?: "memory",
+                        suggestedCategory = recent.categoryEnum,
+                        imageQuery = recent.title.take(40)
+                    )
+                )
+            }
+            return base
+        }
+
         @VisibleForTesting
         internal fun inferLocally(
             rawText: String,

@@ -45,7 +45,7 @@ service cloud.firestore {
         data.samplesSeeded is bool &&
         (!('avatarUri' in data) || (data.avatarUri is string && data.avatarUri.size() <= 2000)) &&
         (!('youtubeChannel' in data) || (data.youtubeChannel is string && data.youtubeChannel.size() <= 200)) &&
-        (!('savedVideos' in data) || isStringList(data.savedVideos, 30)) &&
+        (!('savedVideos' in data) || isStringList(data.savedVideos, 60)) &&
         (!('aiAutoOrganize' in data) || data.aiAutoOrganize is bool) &&
         (!('alarmSound' in data) || (data.alarmSound is string && data.alarmSound.size() <= 40));
     }
@@ -55,7 +55,7 @@ service cloud.firestore {
         isValidMemberList(data.memberUids, data.ownerId) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
         data.content is string && data.content.size() >= 1 && data.content.size() <= 2500 &&
-        data.category is string && data.category in ['URGENT', 'WORK', 'PERSONAL', 'IDEAS', 'REMINDERS', 'PHOTOS_AND_WRITINGS'] &&
+        data.category is string && data.category in ['PHOTOS', 'WRITINGS', 'REMINDERS', 'IDEAS', 'YOUTUBE', 'PERSONAL', 'URGENT', 'WORK', 'PHOTOS_AND_WRITINGS'] &&
         data.status is string && data.status in ['ACTIVE', 'COMPLETED', 'SNOOZED'] &&
         data.actionableTask is bool &&
         isStringList(data.tags, 8) &&

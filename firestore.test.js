@@ -90,6 +90,16 @@ test("User profile is strictly isolated to owner", async () => {
     })
   );
 
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      savedVideos: [
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "https://www.youtube.com/@mkbhd"
+      ],
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).get());
   await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
   await assertFails(
@@ -103,9 +113,25 @@ test("User profile is strictly isolated to owner", async () => {
 test("Memories: owner create, filtered query, partial update, and security bounds", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
 
-  // Valid create (mirrors Kotlin MemoryRepository map without @DocumentId 'id')
+  // Valid creates with PHOTOS, YOUTUBE, and WRITINGS categories (mirrors Kotlin MemoryRepository map)
   await assertSucceeds(
-    aliceDb.collection("memories").doc("mem_1").set(validMemoryPayload(ALICE_UID))
+    aliceDb.collection("memories").doc("mem_1").set(validMemoryPayload(ALICE_UID, [ALICE_UID], { category: "WRITINGS" }))
+  );
+  await assertSucceeds(
+    aliceDb.collection("memories").doc("mem_yt").set(
+      validMemoryPayload(ALICE_UID, [ALICE_UID], {
+        category: "YOUTUBE",
+        youtubeUrl: "https://www.youtube.com/@mkbhd",
+      })
+    )
+  );
+  await assertSucceeds(
+    aliceDb.collection("memories").doc("mem_photo").set(
+      validMemoryPayload(ALICE_UID, [ALICE_UID], {
+        category: "PHOTOS",
+        photoUri: "content://media/picker/1001",
+      })
+    )
   );
 
   // Filtered query matching Kotlin observeMemories()

@@ -2,34 +2,69 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Clean Light Palette (optional theme in Settings)
-val ForestPrimary = Color(0xFFCC0000)          // Crisp YouTube Red for Light mode
-val ForestOnPrimary = Color(0xFFFFFFFF)
-val SageContainer = Color(0xFFFFE5E8)
-val SageOnContainer = Color(0xFF410008)
+// CapCut Clean Light Palette (Default Studio Theme)
+val CapCutBackground = Color(0xFFF7F9FC)
+val CapCutSurface = Color(0xFFFFFFFF)
+val CapCutSurfaceLow = Color(0xFFF1F5F9)
+val CapCutSurfaceVariant = Color(0xFFE8EEF5)
+val CapCutSkyWashTop = Color(0xFFCFE6FF)
+val CapCutSkyWashMid = Color(0xFFEAF3FF)
+val CapCutHeroCardSky = Color(0xFFE1F2FE)
+val CapCutPrimaryBlue = Color(0xFF007AFF)
+val CapCutPrimaryBlueContainer = Color(0xFFDCEEFF)
+val CapCutCyanAccent = Color(0xFF00CAE0)
+val CapCutInk = Color(0xFF0F172A)
+val CapCutMutedInk = Color(0xFF64748B)
+val CapCutOutline = Color(0xFFCBD5E1)
+val CapCutOutlineVariant = Color(0xFFE2E8F0)
 
-val TerracottaSecondary = Color(0xFF065FD4)      // YouTube Link Blue Light
+// Ichigo Neon Dark Palette
+val IchigoObsidian = Color(0xFF080B12)
+val IchigoSurface = Color(0xFF111622)
+val IchigoSurfaceElevated = Color(0xFF192030)
+val IchigoCyan = Color(0xFF00E5FF)
+val IchigoCyanContainer = Color(0xFF062C38)
+val IchigoCrimson = Color(0xFFFF2E4C)
+val IchigoCrimsonContainer = Color(0xFF3E0B15)
+val IchigoGold = Color(0xFFFFB020)
+val IchigoGoldContainer = Color(0xFF382707)
+val IchigoViolet = Color(0xFFA855F7)
+val IchigoVioletContainer = Color(0xFF2B1347)
+
+// Google 4-color brand tones for the small "G" Search emblem
+val GoogleBlue = Color(0xFF4285F4)
+val GoogleRed = Color(0xFFEA4335)
+val GoogleYellow = Color(0xFFFBBC05)
+val GoogleGreen = Color(0xFF34A853)
+
+// Legacy / Semantic Light Tokens
+val ForestPrimary = CapCutPrimaryBlue
+val ForestOnPrimary = Color(0xFFFFFFFF)
+val SageContainer = CapCutPrimaryBlueContainer
+val SageOnContainer = Color(0xFF001F3F)
+
+val TerracottaSecondary = Color(0xFFCC0000)
 val TerracottaOnSecondary = Color(0xFFFFFFFF)
-val TerracottaContainer = Color(0xFFDDE9FF)
-val TerracottaOnContainer = Color(0xFF001C3B)
+val TerracottaContainer = Color(0xFFFFE5E8)
+val TerracottaOnContainer = Color(0xFF410008)
 
 val SlateTertiary = Color(0xFF0F7B48)
 val SlateOnTertiary = Color(0xFFFFFFFF)
 val SlateContainer = Color(0xFFD7F3E3)
 val SlateOnContainer = Color(0xFF002111)
 
-val LinenBackground = Color(0xFFF9F9F9)
-val CharcoalInk = Color(0xFF0F0F0F)
-val WarmPaperSurface = Color(0xFFFFFFFF)
-val ElevatedIvorySurface = Color(0xFFFFFFFF)
-val WarmStoneSurfaceVariant = Color(0xFFF2F2F2)
-val MutedMossOnSurfaceVariant = Color(0xFF606060)
-val HairlineOutline = Color(0xFFD9D9D9)
-val SubtleOutlineVariant = Color(0xFFE5E5E5)
+val LinenBackground = CapCutBackground
+val CharcoalInk = CapCutInk
+val WarmPaperSurface = CapCutSurface
+val ElevatedIvorySurface = CapCutSurface
+val WarmStoneSurfaceVariant = CapCutSurfaceVariant
+val MutedMossOnSurfaceVariant = CapCutMutedInk
+val HairlineOutline = CapCutOutline
+val SubtleOutlineVariant = CapCutOutlineVariant
 
-val OverdueError = Color(0xFFCC0000)
-val OverdueErrorContainer = Color(0xFFFCE2DF)
-val OnOverdueErrorContainer = Color(0xFF4E0E08)
+val OverdueError = Color(0xFFDC2626)
+val OverdueErrorContainer = Color(0xFFFEE2E2)
+val OnOverdueErrorContainer = Color(0xFF7F1D1D)
 
 // YouTube-Inspired Ambient Void & Elevated Surfaces
 val YtVoidBackground = Color(0xFF0F0F0F)
@@ -51,7 +86,7 @@ val YtAmberContainer = Color(0xFF3D3000)
 val YtTextPrimary = Color(0xFFF1F1F1)
 val YtTextSecondary = Color(0xFFAAAAAA)
 
-// Backward-compatible semantic aliases (mapped to YouTube-inspired dark tokens for crisp consistency)
+// Backward-compatible semantic aliases
 val ObsidianVoidBackground = YtVoidBackground
 val ObsidianSurface = YtSurface
 val ObsidianGlassCard = YtSurface
@@ -85,11 +120,11 @@ val ErrorContainerDark = Color(0xFF4A1311)
 val OnErrorContainerDark = Color(0xFFFFD8D6)
 
 // Memory Category Accents
-val PhotosBadgeDark = Color(0xFFFFB74D)
+val PhotosBadgeDark = Color(0xFFF59E0B)
 val PhotosContainerDark = Color(0xFF38270D)
 val WritingsBadgeDark = Color(0xFF3EA6FF)
 val WritingsContainerDark = Color(0xFF0E2942)
-val IdeasBadgeDark = Color(0xFFFFD54F)
+val IdeasBadgeDark = Color(0xFFEAB308)
 val IdeasContainerDark = Color(0xFF362D0C)
 val RemindersBadgeDark = Color(0xFFFF4E45)
 val RemindersContainerDark = Color(0xFF401210)

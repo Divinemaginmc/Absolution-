@@ -6,14 +6,19 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AccentPalette
 import com.example.model.AlarmSoundPreference
 import com.example.model.AppSettings
 import com.example.model.AppThemeMode
+import com.example.model.BackdropMode
+import com.example.model.FontScalePreset
 import com.example.model.MemoriesLayoutMode
 import com.example.model.SearchEngineOption
 import com.example.model.YouTubePlaybackMode
+import com.example.model.YouTubeStarBehavior
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -26,12 +31,30 @@ private val Context.maginSettingsDataStore: DataStore<Preferences> by preference
 class SettingsRepository(private val context: Context) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val ACCENT_PALETTE = stringPreferencesKey("accent_palette")
+        val BACKDROP_MODE = stringPreferencesKey("backdrop_mode")
+        val CUSTOM_BACKDROP_URI = stringPreferencesKey("custom_backdrop_uri")
+        val BACKDROP_BLUR_DP = floatPreferencesKey("backdrop_blur_dp")
+        val BACKDROP_DIM_ALPHA = floatPreferencesKey("backdrop_dim_alpha")
+        val CARD_OPACITY = floatPreferencesKey("card_opacity")
+        val WATERMARK_ENABLED = booleanPreferencesKey("watermark_enabled")
+        val WATERMARK_TEXT = stringPreferencesKey("watermark_text")
+        val WATERMARK_OPACITY = floatPreferencesKey("watermark_opacity")
+        val FONT_SCALE_PRESET = stringPreferencesKey("font_scale_preset")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
+        val HAS_SEEN_MANIFESTO = booleanPreferencesKey("has_seen_manifesto")
+        val SHOW_WELCOME_ON_LAUNCH = booleanPreferencesKey("show_welcome_on_launch")
+        val SHOW_WELCOME_BANNER = booleanPreferencesKey("show_welcome_banner")
+        val GUEST_MODE_ENABLED = booleanPreferencesKey("guest_mode_enabled")
+        val GUEST_DISPLAY_NAME = stringPreferencesKey("guest_display_name")
+        val GUEST_AVATAR_URI = stringPreferencesKey("guest_avatar_uri")
         val MEMORIES_LAYOUT = stringPreferencesKey("memories_layout")
         val AI_AUTO_ORGANIZE = booleanPreferencesKey("ai_auto_organize")
+        val AI_TRENDING_SUGGESTIONS = booleanPreferencesKey("ai_trending_suggestions")
         val AI_PROACTIVE_REMINDERS = booleanPreferencesKey("ai_proactive_reminders")
         val SEARCH_ENGINE = stringPreferencesKey("search_engine")
         val YOUTUBE_PLAYBACK_MODE = stringPreferencesKey("youtube_playback_mode")
+        val YOUTUBE_STAR_BEHAVIOR = stringPreferencesKey("youtube_star_behavior")
         val ALARM_SOUND = stringPreferencesKey("alarm_sound")
     }
 
@@ -42,22 +65,133 @@ class SettingsRepository(private val context: Context) {
         .map { prefs ->
             AppSettings(
                 themeMode = AppThemeMode.fromRaw(prefs[Keys.THEME_MODE]),
+                accentPalette = AccentPalette.fromRaw(prefs[Keys.ACCENT_PALETTE]),
+                backdropMode = BackdropMode.fromRaw(prefs[Keys.BACKDROP_MODE]),
+                customBackdropUri = prefs[Keys.CUSTOM_BACKDROP_URI]?.takeIf { it.isNotBlank() },
+                backdropBlurDp = (prefs[Keys.BACKDROP_BLUR_DP] ?: 0f).coerceIn(0f, 24f),
+                backdropDimAlpha = (prefs[Keys.BACKDROP_DIM_ALPHA] ?: 0.28f).coerceIn(0f, 0.85f),
+                cardOpacity = (prefs[Keys.CARD_OPACITY] ?: 0.94f).coerceIn(0.55f, 1.0f),
+                watermarkEnabled = prefs[Keys.WATERMARK_ENABLED] ?: true,
+                watermarkText = prefs[Keys.WATERMARK_TEXT]?.ifBlank { "ABSOLUTION" } ?: "ABSOLUTION",
+                watermarkOpacity = (prefs[Keys.WATERMARK_OPACITY] ?: 0.08f).coerceIn(0.02f, 0.35f),
+                fontScalePreset = FontScalePreset.fromRaw(prefs[Keys.FONT_SCALE_PRESET]),
                 reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false,
+                hasSeenManifesto = prefs[Keys.HAS_SEEN_MANIFESTO] ?: false,
+                showWelcomeOnLaunch = prefs[Keys.SHOW_WELCOME_ON_LAUNCH] ?: true,
+                showWelcomeBanner = prefs[Keys.SHOW_WELCOME_BANNER] ?: true,
+                guestModeEnabled = prefs[Keys.GUEST_MODE_ENABLED] ?: false,
+                guestDisplayName = prefs[Keys.GUEST_DISPLAY_NAME]?.ifBlank { "Creator" } ?: "Creator",
+                guestAvatarUri = prefs[Keys.GUEST_AVATAR_URI]?.takeIf { it.isNotBlank() },
                 memoriesLayout = MemoriesLayoutMode.fromRaw(prefs[Keys.MEMORIES_LAYOUT]),
                 aiAutoOrganize = prefs[Keys.AI_AUTO_ORGANIZE] ?: true,
+                aiTrendingSuggestions = prefs[Keys.AI_TRENDING_SUGGESTIONS] ?: true,
                 aiProactiveReminders = prefs[Keys.AI_PROACTIVE_REMINDERS] ?: true,
                 searchEngine = SearchEngineOption.fromRaw(prefs[Keys.SEARCH_ENGINE]),
                 youtubePlaybackMode = YouTubePlaybackMode.fromRaw(prefs[Keys.YOUTUBE_PLAYBACK_MODE]),
+                youtubeStarBehavior = YouTubeStarBehavior.fromRaw(prefs[Keys.YOUTUBE_STAR_BEHAVIOR]),
                 alarmSound = AlarmSoundPreference.fromRaw(prefs[Keys.ALARM_SOUND])
             )
         }
 
     suspend fun setThemeMode(mode: AppThemeMode) {
-        context.maginSettingsDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+        context.maginSettingsDataStore.edit { prefs ->
+            prefs[Keys.THEME_MODE] = mode.name
+            if (mode == AppThemeMode.ICHIGO_NEON && prefs[Keys.BACKDROP_MODE] != BackdropMode.CUSTOM_PHOTO.name) {
+                prefs[Keys.BACKDROP_MODE] = BackdropMode.ICHIGO_ARTWORK.name
+            }
+        }
+    }
+
+    suspend fun setAccentPalette(palette: AccentPalette) {
+        context.maginSettingsDataStore.edit { it[Keys.ACCENT_PALETTE] = palette.name }
+    }
+
+    suspend fun setBackdropMode(mode: BackdropMode) {
+        context.maginSettingsDataStore.edit { it[Keys.BACKDROP_MODE] = mode.name }
+    }
+
+    suspend fun setCustomBackdropUri(uri: String?) {
+        context.maginSettingsDataStore.edit { prefs ->
+            if (uri.isNullOrBlank()) {
+                prefs.remove(Keys.CUSTOM_BACKDROP_URI)
+            } else {
+                prefs[Keys.CUSTOM_BACKDROP_URI] = uri
+                prefs[Keys.BACKDROP_MODE] = BackdropMode.CUSTOM_PHOTO.name
+            }
+        }
+    }
+
+    suspend fun setBackdropBlurDp(blurDp: Float) {
+        context.maginSettingsDataStore.edit { it[Keys.BACKDROP_BLUR_DP] = blurDp.coerceIn(0f, 24f) }
+    }
+
+    suspend fun setBackdropDimAlpha(dimAlpha: Float) {
+        context.maginSettingsDataStore.edit { it[Keys.BACKDROP_DIM_ALPHA] = dimAlpha.coerceIn(0f, 0.85f) }
+    }
+
+    suspend fun setCardOpacity(opacity: Float) {
+        context.maginSettingsDataStore.edit { it[Keys.CARD_OPACITY] = opacity.coerceIn(0.55f, 1.0f) }
+    }
+
+    suspend fun setWatermarkEnabled(enabled: Boolean) {
+        context.maginSettingsDataStore.edit { it[Keys.WATERMARK_ENABLED] = enabled }
+    }
+
+    suspend fun setWatermarkText(text: String) {
+        context.maginSettingsDataStore.edit {
+            it[Keys.WATERMARK_TEXT] = text.trim().ifBlank { "ABSOLUTION" }.take(28)
+        }
+    }
+
+    suspend fun setWatermarkOpacity(opacity: Float) {
+        context.maginSettingsDataStore.edit { it[Keys.WATERMARK_OPACITY] = opacity.coerceIn(0.02f, 0.35f) }
+    }
+
+    suspend fun setFontScalePreset(preset: FontScalePreset) {
+        context.maginSettingsDataStore.edit { it[Keys.FONT_SCALE_PRESET] = preset.name }
     }
 
     suspend fun setReducedMotion(enabled: Boolean) {
         context.maginSettingsDataStore.edit { it[Keys.REDUCED_MOTION] = enabled }
+    }
+
+    suspend fun setHasSeenManifesto(seen: Boolean) {
+        context.maginSettingsDataStore.edit { it[Keys.HAS_SEEN_MANIFESTO] = seen }
+    }
+
+    suspend fun setShowWelcomeOnLaunch(show: Boolean) {
+        context.maginSettingsDataStore.edit { it[Keys.SHOW_WELCOME_ON_LAUNCH] = show }
+    }
+
+    suspend fun setShowWelcomeBanner(show: Boolean) {
+        context.maginSettingsDataStore.edit { it[Keys.SHOW_WELCOME_BANNER] = show }
+    }
+
+    suspend fun enterGuestMode(displayName: String, avatarUri: String?) {
+        context.maginSettingsDataStore.edit { prefs ->
+            prefs[Keys.GUEST_MODE_ENABLED] = true
+            prefs[Keys.GUEST_DISPLAY_NAME] = displayName.trim().ifBlank { "Creator" }.take(80)
+            if (avatarUri.isNullOrBlank()) {
+                prefs.remove(Keys.GUEST_AVATAR_URI)
+            } else {
+                prefs[Keys.GUEST_AVATAR_URI] = avatarUri
+            }
+        }
+    }
+
+    suspend fun setGuestModeEnabled(enabled: Boolean) {
+        context.maginSettingsDataStore.edit { it[Keys.GUEST_MODE_ENABLED] = enabled }
+    }
+
+    suspend fun updateGuestProfile(displayName: String? = null, avatarUri: String? = null) {
+        context.maginSettingsDataStore.edit { prefs ->
+            displayName?.trim()?.takeIf { it.isNotBlank() }?.let {
+                prefs[Keys.GUEST_DISPLAY_NAME] = it.take(80)
+            }
+            avatarUri?.trim()?.takeIf { it.isNotBlank() }?.let {
+                prefs[Keys.GUEST_AVATAR_URI] = it.take(2000)
+            }
+        }
     }
 
     suspend fun setMemoriesLayout(layout: MemoriesLayoutMode) {
@@ -66,6 +200,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAiAutoOrganize(enabled: Boolean) {
         context.maginSettingsDataStore.edit { it[Keys.AI_AUTO_ORGANIZE] = enabled }
+    }
+
+    suspend fun setAiTrendingSuggestions(enabled: Boolean) {
+        context.maginSettingsDataStore.edit { it[Keys.AI_TRENDING_SUGGESTIONS] = enabled }
     }
 
     suspend fun setAiProactiveReminders(enabled: Boolean) {
@@ -78,6 +216,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setYouTubePlaybackMode(mode: YouTubePlaybackMode) {
         context.maginSettingsDataStore.edit { it[Keys.YOUTUBE_PLAYBACK_MODE] = mode.name }
+    }
+
+    suspend fun setYouTubeStarBehavior(behavior: YouTubeStarBehavior) {
+        context.maginSettingsDataStore.edit { it[Keys.YOUTUBE_STAR_BEHAVIOR] = behavior.name }
     }
 
     suspend fun setAlarmSound(sound: AlarmSoundPreference) {

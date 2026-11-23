@@ -23,7 +23,7 @@
         },
         "savedVideos": {
           "type": "array",
-          "description": "Optional list of YouTube video URLs."
+          "description": "Optional list of starred YouTube video and channel URLs."
         },
         "samplesSeeded": {
           "type": "boolean",
@@ -44,7 +44,7 @@
     },
     "MemoryItem": {
       "title": "MemoryItem",
-      "description": "Collaboration-ready smart memory, reminder, creative writing, or auto-organized task item.",
+      "description": "Collaboration-ready smart memory, photo, writing, or YouTube highlight.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -61,12 +61,12 @@
         },
         "content": {
           "type": "string",
-          "description": "Original captured memory, thought, writing, or task text."
+          "description": "Original captured memory, thought, writing, or highlight text."
         },
         "category": {
           "type": "string",
-          "enum": ["URGENT", "WORK", "PERSONAL", "IDEAS", "REMINDERS", "PHOTOS_AND_WRITINGS"],
-          "description": "Auto-organized or user category."
+          "enum": ["PHOTOS", "WRITINGS", "REMINDERS", "IDEAS", "YOUTUBE", "PERSONAL", "URGENT", "WORK", "PHOTOS_AND_WRITINGS"],
+          "description": "Auto-organized or user memory category."
         },
         "status": {
           "type": "string",

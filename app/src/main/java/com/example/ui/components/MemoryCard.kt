@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,13 +20,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,11 +42,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -55,20 +56,9 @@ import com.example.model.MemoryItem
 import com.example.model.MemoryStatus
 import com.example.model.SearchEngineOption
 import com.example.model.YouTubeUtils
-import com.example.ui.theme.IdeasBadgeDark
-import com.example.ui.theme.IdeasContainerDark
-import com.example.ui.theme.PersonalBadgeDark
-import com.example.ui.theme.PersonalContainerDark
-import com.example.ui.theme.PhotosBadgeDark
-import com.example.ui.theme.PhotosContainerDark
-import com.example.ui.theme.RemindersBadgeDark
-import com.example.ui.theme.RemindersContainerDark
-import com.example.ui.theme.WritingsBadgeDark
-import com.example.ui.theme.WritingsContainerDark
-import com.example.ui.theme.YouTubeRed
-import com.example.ui.theme.YouTubeRedContainer
 import com.example.ui.theme.YtBlue
 import com.example.ui.theme.YtEmerald
+import com.example.ui.theme.YtRed
 import com.example.util.TimeUtils
 import com.example.util.WebSearchUtils
 
@@ -85,18 +75,21 @@ fun MemoryCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val isCompleted = item.statusEnum == MemoryStatus.COMPLETED
+    val isArchived = item.statusEnum == MemoryStatus.COMPLETED
     val isOverdue = item.isOverdue(nowMillis)
     val ytThumb = remember(item.youtubeUrl) { YouTubeUtils.getThumbnailUrl(item.youtubeUrl) }
+    val isYtChannel = remember(item.youtubeUrl) { YouTubeUtils.isYouTubeChannelUrl(item.youtubeUrl) }
+    val channelLabel = remember(item.youtubeUrl) { YouTubeUtils.extractChannelDisplayLabel(item.youtubeUrl) }
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
 
-    val (catColor, catContainer) = remember(item.category) {
+    val (catColor, catContainer) = remember(item.category, isLight) {
         when (item.categoryEnum) {
-            MemoryCategory.PHOTOS -> PhotosBadgeDark to PhotosContainerDark
-            MemoryCategory.WRITINGS -> WritingsBadgeDark to WritingsContainerDark
-            MemoryCategory.REMINDERS -> RemindersBadgeDark to RemindersContainerDark
-            MemoryCategory.IDEAS -> IdeasBadgeDark to IdeasContainerDark
-            MemoryCategory.YOUTUBE -> YouTubeRed to YouTubeRedContainer
-            MemoryCategory.PERSONAL -> PersonalBadgeDark to PersonalContainerDark
+            MemoryCategory.PHOTOS -> Color(0xFFD97706) to if (isLight) Color(0xFFFEF3C7) else Color(0xFF38270D)
+            MemoryCategory.WRITINGS -> YtBlue to if (isLight) Color(0xFFE0F2FE) else Color(0xFF0E2942)
+            MemoryCategory.REMINDERS -> Color(0xFFDC2626) to if (isLight) Color(0xFFFEE2E2) else Color(0xFF401210)
+            MemoryCategory.IDEAS -> Color(0xFFCA8A04) to if (isLight) Color(0xFFFEF9C3) else Color(0xFF362D0C)
+            MemoryCategory.YOUTUBE -> YtRed to if (isLight) Color(0xFFFFE4E8) else Color(0xFF3D000D)
+            MemoryCategory.PERSONAL -> YtEmerald to if (isLight) Color(0xFFDCFCE7) else Color(0xFF103316)
         }
     }
 
@@ -106,18 +99,17 @@ fun MemoryCard(
         MaterialTheme.colorScheme.outlineVariant
     }
 
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, borderColor),
+    GlassSurface(
+        shape = RoundedCornerShape(18.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        borderColor = borderColor,
+        onClick = onCardClick,
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onCardClick)
             .testTag("memory_card_${item.id}")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Hero Media: User Photo OR YouTube Thumbnail (16:9)
+            // Hero Media: User Photo, YouTube Thumbnail, OR YouTube Channel Card
             if (!item.photoUri.isNullOrBlank()) {
                 val imageRequest = remember(item.photoUri, context) {
                     ImageRequest.Builder(context)
@@ -174,6 +166,49 @@ fun MemoryCard(
                         )
                     }
                 }
+            } else if (isYtChannel && !item.youtubeUrl.isNullOrBlank()) {
+                Surface(
+                    color = if (isLight) Color(0xFFFFF1F2) else Color(0xFF280B10),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            YouTubeUtils.openExternalUrl(context, item.youtubeUrl)
+                        }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(YtRed),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Subscriptions,
+                                contentDescription = "YouTube Channel",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = channelLabel ?: "Starred YouTube Channel",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Tap to visit channel on YouTube",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = YtRed
+                            )
+                        }
+                    }
+                }
             }
 
             Column(
@@ -182,7 +217,7 @@ fun MemoryCard(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Top Metadata Row: Category Pill + Reminder Status + Quick Done Toggle
+                // Top Metadata Row: Category Pill + Reminder Status + Archive Bookmark Toggle (No task checkbox!)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -190,7 +225,8 @@ fun MemoryCard(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
                         Surface(
                             color = catContainer,
@@ -203,6 +239,20 @@ fun MemoryCard(
                                 color = catColor,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
+                        }
+
+                        if (isArchived) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = "Archived",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
                         }
 
                         if (item.reminderAtMillis != null) {
@@ -225,7 +275,7 @@ fun MemoryCard(
                                     Icon(
                                         imageVector = if (isOverdue) Icons.Rounded.NotificationsActive else Icons.Rounded.Schedule,
                                         contentDescription = null,
-                                        tint = if (isOverdue) MaterialTheme.colorScheme.error else YtBlue,
+                                        tint = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(12.dp)
                                     )
                                     Text(
@@ -242,24 +292,23 @@ fun MemoryCard(
                         onClick = onToggleCompleted,
                         modifier = Modifier
                             .size(36.dp)
-                            .testTag("toggle_done_${item.id}")
+                            .testTag("toggle_archive_${item.id}")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = if (isCompleted) "Mark saved" else "Mark recalled",
-                            tint = if (isCompleted) YtEmerald else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                            imageVector = if (isArchived) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            contentDescription = if (isArchived) "Unarchive memory" else "Archive memory",
+                            tint = if (isArchived) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                             modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
-                // Title
+                // Memory Title (never crossed out with task strikethrough)
                 Text(
                     text = item.title.ifBlank { "Saved Memory" },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    textDecoration = if (isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -290,7 +339,7 @@ fun MemoryCard(
                             Icon(
                                 imageVector = Icons.Rounded.AutoAwesome,
                                 contentDescription = null,
-                                tint = YtBlue,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .padding(top = 2.dp)
                                     .size(15.dp)
@@ -316,7 +365,7 @@ fun MemoryCard(
                             Text(
                                 text = "#$tag",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = YtBlue
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }

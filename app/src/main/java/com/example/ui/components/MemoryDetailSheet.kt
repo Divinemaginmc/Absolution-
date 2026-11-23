@@ -25,8 +25,11 @@ import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PersonRemove
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -49,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -61,6 +65,8 @@ import com.example.model.MemoryItem
 import com.example.model.MemoryStatus
 import com.example.model.SearchEngineOption
 import com.example.model.SharedList
+import com.example.model.YouTubeUtils
+import com.example.ui.theme.YtRed
 import com.example.util.TimeUtils
 import com.example.util.WebSearchUtils
 
@@ -146,7 +152,8 @@ fun MemoryDetailContent(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val isOwner = item.ownerId == currentUserId
+    val isGuest = currentUserId == "local_guest"
+    val isOwner = isGuest || item.ownerId == currentUserId
 
     var title by remember(item.id, item.title) { mutableStateOf(item.title) }
     var content by remember(item.id, item.content) { mutableStateOf(item.content) }
@@ -217,6 +224,24 @@ fun MemoryDetailContent(
             )
         }
 
+        if (!item.youtubeUrl.isNullOrBlank()) {
+            Button(
+                onClick = { YouTubeUtils.openExternalUrl(context, item.youtubeUrl) },
+                colors = ButtonDefaults.buttonColors(containerColor = YtRed, contentColor = Color.White),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (YouTubeUtils.isYouTubeChannelUrl(item.youtubeUrl)) "Open YouTube Channel" else "Open on YouTube",
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+            }
+        }
+
         if (!item.aiNote.isNullOrBlank()) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -244,7 +269,6 @@ fun MemoryDetailContent(
             }
         }
 
-        // Google Images & Fact Check Buttons
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth()
@@ -291,7 +315,7 @@ fun MemoryDetailContent(
         )
 
         Text(
-            text = "Status",
+            text = "Memory State",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -392,77 +416,92 @@ fun MemoryDetailContent(
 
         HorizontalDivider()
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Shared With (${item.memberUids.size})",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
-            )
+        if (isGuest) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Local Mode active — sign in with Google from the Account tab anytime to sync and share this memory with friends.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Shared With (${item.memberUids.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
 
-            item.memberUids.forEach { uid ->
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                item.memberUids.forEach { uid ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (uid == currentUserId) "You ($uid)" else uid,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = if (uid == item.ownerId) "Owner" else "Collaborator",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        if (isOwner && uid != item.ownerId) {
-                            IconButton(onClick = { onRemoveCollaborator(uid) }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PersonRemove,
-                                    contentDescription = "Remove collaborator",
-                                    tint = MaterialTheme.colorScheme.error
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (uid == currentUserId) "You ($uid)" else uid,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium
                                 )
+                                Text(
+                                    text = if (uid == item.ownerId) "Owner" else "Collaborator",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            if (isOwner && uid != item.ownerId) {
+                                IconButton(onClick = { onRemoveCollaborator(uid) }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PersonRemove,
+                                        contentDescription = "Remove collaborator",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            if (isOwner) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    OutlinedTextField(
-                        value = collaboratorInput,
-                        onValueChange = { collaboratorInput = it },
-                        placeholder = { Text("Paste friend's User ID to share…") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilledTonalButton(
-                        onClick = {
-                            if (collaboratorInput.isNotBlank()) {
-                                onAddCollaborator(collaboratorInput.trim())
-                                collaboratorInput = ""
-                            }
-                        },
-                        enabled = collaboratorInput.isNotBlank()
+                if (isOwner) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.GroupAdd,
-                            contentDescription = "Share memory",
-                            modifier = Modifier.size(18.dp)
+                        OutlinedTextField(
+                            value = collaboratorInput,
+                            onValueChange = { collaboratorInput = it },
+                            placeholder = { Text("Paste friend's User ID to share…") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
                         )
+                        FilledTonalButton(
+                            onClick = {
+                                if (collaboratorInput.isNotBlank()) {
+                                    onAddCollaborator(collaboratorInput.trim())
+                                    collaboratorInput = ""
+                                }
+                            },
+                            enabled = collaboratorInput.isNotBlank()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GroupAdd,
+                                contentDescription = "Share memory",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
