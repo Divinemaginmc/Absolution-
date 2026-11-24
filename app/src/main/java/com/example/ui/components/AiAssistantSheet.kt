@@ -2,6 +2,8 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -9,16 +11,19 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,18 +36,15 @@ import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,12 +53,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.model.AssistantMessage
 import com.example.model.SearchEngineOption
 import com.example.ui.AssistantUiState
@@ -64,7 +72,6 @@ import com.example.ui.theme.YtBlue
 import com.example.ui.theme.YtRed
 import com.example.util.WebSearchUtils
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AiAssistantSheet(
     messages: List<AssistantMessage>,
@@ -73,30 +80,41 @@ fun AiAssistantSheet(
     onAsk: (String) -> Unit,
     onResetChat: () -> Unit,
     onClearError: () -> Unit,
+    onSaveImageToMemory: (imageUrl: String, query: String) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     BackHandler(onBack = onDismiss)
 
-    ModalBottomSheet(
+    Dialog(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = MaterialTheme.colorScheme.surface
-    ) {
-        AiAssistantContent(
-            messages = messages,
-            assistantState = assistantState,
-            searchEngine = searchEngine,
-            onAsk = onAsk,
-            onResetChat = onResetChat,
-            onClearError = onClearError,
-            onDismiss = onDismiss,
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.84f)
-                .navigationBarsPadding()
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
         )
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.background,
+            shape = RoundedCornerShape(0.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("ai_assistant_fullscreen")
+        ) {
+            AiAssistantContent(
+                messages = messages,
+                assistantState = assistantState,
+                searchEngine = searchEngine,
+                onAsk = onAsk,
+                onResetChat = onResetChat,
+                onClearError = onClearError,
+                onSaveImageToMemory = onSaveImageToMemory,
+                onDismiss = onDismiss,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
+            )
+        }
     }
 }
 
@@ -109,11 +127,13 @@ fun AiAssistantContent(
     onAsk: (String) -> Unit,
     onResetChat: () -> Unit,
     onClearError: () -> Unit,
+    onSaveImageToMemory: (imageUrl: String, query: String) -> Unit = { _, _ -> },
     onDismiss: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var promptInput by remember { mutableStateOf("") }
+    var activeGoogleImageQuery by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val isBusy = assistantState is AssistantUiState.Loading || assistantState is AssistantUiState.Streaming
 
@@ -130,7 +150,7 @@ fun AiAssistantContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(horizontal = 20.dp, vertical = 10.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -150,13 +170,13 @@ fun AiAssistantContent(
                 }
                 Column {
                     Text(
-                        text = "Ask Magin (Local AI)",
+                        text = "Ask Magin AI",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "On-device recall • Instant • Google Search & Images",
+                        text = "Memory recall • Live web lookup • Image finder",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -195,15 +215,15 @@ fun AiAssistantContent(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            text = "Ask about your saved photos, notes, self-reminders, or any topic—100% private & offline, with one-tap Google Images and Fact Check.",
+                            text = "Ask about your saved photos and memories, look up real facts on the web, or request images on any topic.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         val quickPrompts = listOf(
-                            "What reminders do I have?",
-                            "How should I cook tomatoes?",
+                            "Bring images of golden sunset mountains",
+                            "What is the James Webb Space Telescope?",
                             "Show my saved photos",
-                            "What did I save recently?"
+                            "What reminders do I have?"
                         )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -225,8 +245,12 @@ fun AiAssistantContent(
                     text = msg.text,
                     isUser = msg.isUser,
                     suggestedQuery = msg.suggestedQuery,
-                    onGoogleImages = { q -> WebSearchUtils.openGoogleImages(context, q) },
-                    onFactCheck = { q -> WebSearchUtils.openFactCheck(context, q, searchEngine) }
+                    imageThumbnails = msg.imageThumbnails,
+                    onGoogleImages = { q -> activeGoogleImageQuery = q },
+                    onFactCheck = { q -> WebSearchUtils.openFactCheck(context, q, searchEngine) },
+                    onSaveImage = { imgUrl ->
+                        onSaveImageToMemory(imgUrl, msg.suggestedQuery ?: "AI Assistant Image")
+                    }
                 )
             }
 
@@ -240,7 +264,7 @@ fun AiAssistantContent(
                         ) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             Text(
-                                text = "Searching your memories locally…",
+                                text = "Thinking & searching web + memories…",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -253,8 +277,10 @@ fun AiAssistantContent(
                             text = assistantState.text,
                             isUser = false,
                             suggestedQuery = null,
+                            imageThumbnails = emptyList(),
                             onGoogleImages = {},
-                            onFactCheck = {}
+                            onFactCheck = {},
+                            onSaveImage = {}
                         )
                     }
                 }
@@ -297,7 +323,7 @@ fun AiAssistantContent(
             OutlinedTextField(
                 value = promptInput,
                 onValueChange = { promptInput = it },
-                placeholder = { Text("Ask local AI or check a fact…") },
+                placeholder = { Text("Ask anything, or ask for images…") },
                 singleLine = true,
                 enabled = !isBusy,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -309,7 +335,7 @@ fun AiAssistantContent(
                         }
                     }
                 ),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .weight(1f)
                     .testTag("assistant_prompt_input")
@@ -338,6 +364,16 @@ fun AiAssistantContent(
             }
         }
     }
+
+    activeGoogleImageQuery?.let { query ->
+        GoogleImageSearchSheet(
+            initialQuery = query,
+            searchEngine = searchEngine,
+            onAttachReferenceToMemory = { _, _ -> },
+            onSaveImageToMemory = onSaveImageToMemory,
+            onDismiss = { activeGoogleImageQuery = null }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -346,9 +382,12 @@ private fun AssistantBubble(
     text: String,
     isUser: Boolean,
     suggestedQuery: String?,
+    imageThumbnails: List<String>,
     onGoogleImages: (String) -> Unit,
-    onFactCheck: (String) -> Unit
+    onFactCheck: (String) -> Unit,
+    onSaveImage: (String) -> Unit
 ) {
+    val context = LocalContext.current
     Row(
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
         modifier = Modifier.fillMaxWidth()
@@ -373,13 +412,49 @@ private fun AssistantBubble(
         ) {
             Column(
                 modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
                     text = text,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+
+                if (!isUser && imageThumbnails.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .testTag("assistant_image_gallery")
+                    ) {
+                        imageThumbnails.forEach { imageUrl ->
+                            val req = remember(imageUrl, context) {
+                                ImageRequest.Builder(context).data(imageUrl).build()
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .size(width = 136.dp, height = 96.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSaveImage(imageUrl) }
+                            ) {
+                                AsyncImage(
+                                    model = req,
+                                    contentDescription = "Tap to save image to Memories",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "Tap any image above to save it to Memories",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
 
                 if (!isUser && !suggestedQuery.isNullOrBlank()) {
                     FlowRow(

@@ -1192,6 +1192,70 @@ class RecallViewModel(
         }
     }
 
+    fun saveImageDiscoveryMemory(
+        imageUrl: String,
+        query: String,
+        onSaved: (() -> Unit)? = null
+    ) {
+        val cleanUrl = imageUrl.trim()
+        if (cleanUrl.isBlank()) return
+        val cleanQuery = query.trim().ifBlank { "Google Image Discovery" }
+        val title = cleanQuery.replaceFirstChar { it.uppercase() }.take(76)
+        val content = "Saved image from Google Search: $cleanQuery"
+        val queryTags = cleanQuery.lowercase()
+            .split(Regex("[^a-z0-9]+"))
+            .filter { it.length >= 3 }
+            .take(2)
+        val tags = (listOf("google", "image") + queryTags).distinct()
+
+        viewModelScope.launch {
+            val result = if (isGuestMode || repository == null) {
+                localVault.createMemory(
+                    ownerId = currentUserId,
+                    title = title,
+                    content = content,
+                    category = MemoryCategory.PHOTOS,
+                    status = MemoryStatus.ACTIVE,
+                    actionableTask = false,
+                    tags = tags,
+                    subtasks = emptyList(),
+                    sharedListId = null,
+                    sharedListName = "Personal",
+                    reminderAtMillis = null,
+                    photoUri = cleanUrl,
+                    youtubeUrl = null,
+                    aiOrganized = true,
+                    aiNote = "Saved from full-screen Google Image Search."
+                )
+                Result.success("local")
+            } else {
+                repository.createMemory(
+                    title = title,
+                    content = content,
+                    category = MemoryCategory.PHOTOS,
+                    status = MemoryStatus.ACTIVE,
+                    actionableTask = false,
+                    tags = tags,
+                    subtasks = emptyList(),
+                    sharedListId = null,
+                    sharedListName = "Personal",
+                    reminderAtMillis = null,
+                    photoUri = cleanUrl,
+                    youtubeUrl = null,
+                    aiOrganized = true,
+                    aiNote = "Saved from full-screen Google Image Search."
+                )
+            }
+
+            result.onSuccess {
+                _snackbarMessage.value = "Saved image to Memories"
+                onSaved?.invoke()
+            }.onFailure { err ->
+                _snackbarMessage.value = "Failed to save image: ${err.localizedMessage ?: "Error"}"
+            }
+        }
+    }
+
     fun askAssistant(question: String) {
         val trimmed = question.trim()
         if (trimmed.isBlank()) return
@@ -1210,32 +1274,42 @@ class RecallViewModel(
 
         viewModelScope.launch {
             _assistantState.value = AssistantUiState.Loading
-            var finalResponse = ""
             try {
-                aiService.askAssistantStream(
+                val (fullAnswer, images) = aiService.askAssistantSmart(
                     question = trimmed,
                     memories = currentMemories,
                     recentHistory = historySnapshot
-                ).collect { accumulated ->
-                    finalResponse = accumulated
-                    _assistantState.value = AssistantUiState.Streaming(accumulated)
+                )
+
+                val words = fullAnswer.split(" ")
+                if (words.size > 16) {
+                    val builder = StringBuilder()
+                    val chunkSize = 8
+                    for (i in words.indices step chunkSize) {
+                        val end = minOf(i + chunkSize, words.size)
+                        if (builder.isNotEmpty()) builder.append(' ')
+                        builder.append(words.subList(i, end).joinToString(" "))
+                        _assistantState.value = AssistantUiState.Streaming(builder.toString())
+                        if (end < words.size) delay(16L)
+                    }
                 }
 
-                if (finalResponse.isNotBlank()) {
+                if (fullAnswer.isNotBlank()) {
                     _assistantMessages.value = _assistantMessages.value + AssistantMessage(
                         id = UUID.randomUUID().toString(),
                         isUser = false,
-                        text = finalResponse,
-                        suggestedQuery = trimmed
+                        text = fullAnswer,
+                        suggestedQuery = trimmed,
+                        imageThumbnails = images
                     )
                     _assistantState.value = AssistantUiState.Idle
                 } else {
-                    _assistantState.value = AssistantUiState.Error("Local AI returned an empty response.")
+                    _assistantState.value = AssistantUiState.Error("AI assistant returned an empty response.")
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Local AI assistant error", e)
+                Log.e(TAG, "AI assistant error", e)
                 _assistantState.value = AssistantUiState.Error(
                     e.localizedMessage ?: "Unable to answer right now."
                 )

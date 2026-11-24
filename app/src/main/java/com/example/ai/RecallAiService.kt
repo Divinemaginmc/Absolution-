@@ -97,52 +97,211 @@ class RecallAiService {
             if (builder.isNotEmpty()) builder.append(' ')
             builder.append(words.subList(i, end).joinToString(" "))
             emit(builder.toString())
-    fun extractImageThumbnailsForQuery(question: String): List<String> {
-        val lower = question.lowercase(Locale.US)
-        val isImageQuery = containsAny(lower, listOf("image", "images", "photo", "photos", "picture", "pictures", "bring", "show me", "look like", "visual"))
-        if (!isImageQuery) return emptyList()
+            if (end < words.size) delay(16L)
+        }
+    }.flowOn(Dispatchers.Default)
 
-        return when {
-            containsAny(lower, listOf("goku", "dragon ball", "saiyan", "anime")) -> listOf(
-                "https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=600&q=80",
-                "https://images.unsplash.com/photo-1607604276583-eef5d076aa5f?auto=format&fit=crop&w=600&q=80"
+    suspend fun askAssistantSmart(
+        question: String,
+        memories: List<MemoryItem>,
+        recentHistory: List<AssistantMessage>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Pair<String, List<String>> = withContext(Dispatchers.IO) {
+        val local = buildLocalAssistantResponse(
+            question = question,
+            memories = memories,
+            recentHistory = recentHistory,
+            nowMillis = nowMillis
+        )
+        val lowerQ = question.lowercase(Locale.US)
+        val hasMemoryHits = local.contains("Found in your saved memories:") ||
+            local.contains("Here are your active self-reminders:") ||
+            local.contains("Your recent saved memories")
+
+        val webSnippet = if (!hasMemoryHits) {
+            fetchLiveWebSummary(question)
+        } else {
+            null
+        }
+
+        val finalAnswer = if (!webSnippet.isNullOrBlank()) {
+            buildString {
+                appendLine(webSnippet)
+                val tip = buildResearchAdvice(
+                    lower = lowerQ,
+                    hasPhoto = false,
+                    hasYouTube = false,
+                    reminderLabel = null,
+                    category = MemoryCategory.IDEAS,
+                    forChat = true
+                )
+                if (tip.isNotBlank()) {
+                    appendLine()
+                    appendLine(tip)
+                }
+            }.trim()
+        } else {
+            local
+        }
+
+        val savedPhotoMatches = if (containsAny(lowerQ, listOf("image", "images", "photo", "photos", "picture", "pictures", "bring", "show", "look like"))) {
+            memories.filter { !it.photoUri.isNullOrBlank() }
+                .filter { mem ->
+                    val tokens = tokenize(lowerQ).filterNot { it in setOf("image", "images", "photo", "photos", "picture", "pictures", "bring", "show", "find", "get") }
+                    tokens.isEmpty() || tokens.any { tok ->
+                        mem.title.lowercase(Locale.US).contains(tok) || mem.content.lowercase(Locale.US).contains(tok)
+                    }
+                }
+                .mapNotNull { it.photoUri }
+                .take(3)
+        } else {
+            emptyList()
+        }
+
+        val webImages = if (containsAny(lowerQ, listOf("image", "images", "photo", "photos", "picture", "pictures", "bring", "show me", "look like", "visual"))) {
+            fetchLiveWebImages(question).ifEmpty { extractImageThumbnailsForQuery(question) }
+        } else {
+            emptyList()
+        }
+
+        val combinedImages = (savedPhotoMatches + webImages).distinct().take(4)
+        finalAnswer to combinedImages
+    }
+
+    private fun fetchLiveWebSummary(question: String): String? {
+        val cleaned = question.trim()
+            .replace(Regex("^(what is|what are|who is|who are|tell me about|search google for|search for|google|define|explain)\\s+", RegexOption.IGNORE_CASE), "")
+            .trim('?', '.', '!', ' ')
+        if (cleaned.isBlank()) return null
+
+        return try {
+            val encoded = java.net.URLEncoder.encode(cleaned, "UTF-8")
+            val searchUrl = java.net.URL("https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encoded&utf8=&format=json&srlimit=1")
+            val conn = (searchUrl.openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 2500
+                readTimeout = 2500
+                setRequestProperty("User-Agent", "AbsoluteMaginAndroid/1.0")
+            }
+            if (conn.responseCode == 200) {
+                val jsonText = conn.inputStream.bufferedReader().use { it.readText() }
+                val root = org.json.JSONObject(jsonText)
+                val arr = root.optJSONObject("query")?.optJSONArray("search")
+                if (arr != null && arr.length() > 0) {
+                    val first = arr.getJSONObject(0)
+                    val title = first.optString("title")
+                    val snippetRaw = first.optString("snippet")
+                        .replace(Regex("<[^>]*>"), "")
+                        .replace("&quot;", "\"")
+                        .replace("&amp;", "&")
+                        .replace("&#039;", "'")
+                        .trim()
+                    if (title.isNotBlank()) {
+                        // Also fetch clean intro extract
+                        val summaryUrl = java.net.URL(
+                            "https://en.wikipedia.org/api/rest_v1/page/summary/${java.net.URLEncoder.encode(title.replace(" ", "_"), "UTF-8")}"
+                        )
+                        val sumConn = (summaryUrl.openConnection() as java.net.HttpURLConnection).apply {
+                            connectTimeout = 2500
+                            readTimeout = 2500
+                            setRequestProperty("User-Agent", "AbsoluteMaginAndroid/1.0")
+                        }
+                        if (sumConn.responseCode == 200) {
+                            val sumJson = org.json.JSONObject(sumConn.inputStream.bufferedReader().use { it.readText() })
+                            val extract = sumJson.optString("extract").trim()
+                            if (extract.isNotBlank()) {
+                                return "$title — $extract"
+                            }
+                        }
+                        if (snippetRaw.isNotBlank()) {
+                            return "$title: $snippetRaw"
+                        }
+                    }
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun fetchLiveWebImages(question: String): List<String> {
+        val cleaned = question.trim()
+            .replace(Regex("^(show me|bring|find|get|search|google)?\\s*(images?|photos?|pictures?)\\s*(of|for|about)?\\s*", RegexOption.IGNORE_CASE), "")
+            .trim('?', '.', '!', ' ')
+        if (cleaned.isBlank()) return emptyList()
+
+        return try {
+            val encoded = java.net.URLEncoder.encode(cleaned, "UTF-8")
+            val url = java.net.URL(
+                "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=$encoded&gsrlimit=4&prop=pageimages&pithumbsize=600&format=json"
             )
-            containsAny(lower, listOf("sunset", "dusk", "golden hour", "sky")) -> listOf(
-                "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80",
-                "https://images.unsplash.com/photo-1495616811223-4d98c6e9c869?auto=format&fit=crop&w=600&q=80"
-            )
-            containsAny(lower, listOf("coffee", "espresso", "latte", "cafe")) -> listOf(
-                "https://images.unsplash.com/photo-1509042239860-f550ce710b93?auto=format&fit=crop&w=600&q=80",
-                "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=600&q=80"
-            )
-            containsAny(lower, listOf("tomato", "pasta", "cooking", "recipe", "food", "dinner", "soup")) -> listOf(
-                "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80",
-                "https://images.unsplash.com/photo-1592417817098-8f3d69109853?auto=format&fit=crop&w=600&q=80"
-            )
-            containsAny(lower, listOf("birthday", "party", "cake", "celebrate")) -> listOf(
-                "https://images.unsplash.com/photo-1513151233558-d860c5398176?auto=format&fit=crop&w=600&q=80",
-                "https://images.unsplash.com/photo-1558636508-e0db3814bd1d?auto=format&fit=crop&w=600&q=80"
-            )
-            containsAny(lower, listOf("japan", "tokyo", "kyoto", "travel")) -> listOf(
-                "https://images.unsplash.com/photo-1503899036084-c55cdd92da26?auto=format&fit=crop&w=600&q=80",
-                "https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=600&q=80"
-            )
-            containsAny(lower, listOf("mountain", "nature", "forest", "landscape")) -> listOf(
-                "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=600&q=80",
-                "https://images.unsplash.com/photo-1426604966848-d7adac402bff?auto=format&fit=crop&w=600&q=80"
-            )
-            containsAny(lower, listOf("code", "programming", "tech", "computer", "matrix", "cyber")) -> listOf(
-                "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=600&q=80",
-                "https://images.unsplash.com/photo-1550751827-4bd374c3f58b?auto=format&fit=crop&w=600&q=80"
-            )
-            else -> listOf(
-                "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?auto=format&fit=crop&w=600&q=80",
-                "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=600&q=80"
-            )
+            val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 2500
+                readTimeout = 2500
+                setRequestProperty("User-Agent", "AbsoluteMaginAndroid/1.0")
+            }
+            if (conn.responseCode != 200) return emptyList()
+            val root = org.json.JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val pages = root.optJSONObject("query")?.optJSONObject("pages") ?: return emptyList()
+            val out = mutableListOf<String>()
+            val keys = pages.keys()
+            while (keys.hasNext()) {
+                val obj = pages.optJSONObject(keys.next())
+                val src = obj?.optJSONObject("thumbnail")?.optString("source")
+                if (!src.isNullOrBlank()) out.add(src)
+            }
+            out
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 
     companion object {
+        fun extractImageThumbnailsForQuery(question: String): List<String> {
+            val lower = question.lowercase(Locale.US)
+            val isImageQuery = containsAny(lower, listOf("image", "images", "photo", "photos", "picture", "pictures", "bring", "show me", "look like", "visual"))
+            if (!isImageQuery) return emptyList()
+
+            return when {
+                containsAny(lower, listOf("goku", "dragon ball", "saiyan", "anime")) -> listOf(
+                    "https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=600&q=80",
+                    "https://images.unsplash.com/photo-1607604276583-eef5d076aa5f?auto=format&fit=crop&w=600&q=80"
+                )
+                containsAny(lower, listOf("sunset", "dusk", "golden hour", "sky")) -> listOf(
+                    "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80",
+                    "https://images.unsplash.com/photo-1495616811223-4d98c6e9c869?auto=format&fit=crop&w=600&q=80"
+                )
+                containsAny(lower, listOf("coffee", "espresso", "latte", "cafe")) -> listOf(
+                    "https://images.unsplash.com/photo-1509042239860-f550ce710b93?auto=format&fit=crop&w=600&q=80",
+                    "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=600&q=80"
+                )
+                containsAny(lower, listOf("tomato", "pasta", "cooking", "recipe", "food", "dinner", "soup")) -> listOf(
+                    "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80",
+                    "https://images.unsplash.com/photo-1592417817098-8f3d69109853?auto=format&fit=crop&w=600&q=80"
+                )
+                containsAny(lower, listOf("birthday", "party", "cake", "celebrate")) -> listOf(
+                    "https://images.unsplash.com/photo-1513151233558-d860c5398176?auto=format&fit=crop&w=600&q=80",
+                    "https://images.unsplash.com/photo-1558636508-e0db3814bd1d?auto=format&fit=crop&w=600&q=80"
+                )
+                containsAny(lower, listOf("japan", "tokyo", "kyoto", "travel")) -> listOf(
+                    "https://images.unsplash.com/photo-1503899036084-c55cdd92da26?auto=format&fit=crop&w=600&q=80",
+                    "https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=600&q=80"
+                )
+                containsAny(lower, listOf("mountain", "nature", "forest", "landscape")) -> listOf(
+                    "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=600&q=80",
+                    "https://images.unsplash.com/photo-1426604966848-d7adac402bff?auto=format&fit=crop&w=600&q=80"
+                )
+                containsAny(lower, listOf("code", "programming", "tech", "computer", "matrix", "cyber")) -> listOf(
+                    "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=600&q=80",
+                    "https://images.unsplash.com/photo-1550751827-4bd374c3f58b?auto=format&fit=crop&w=600&q=80"
+                )
+                else -> listOf(
+                    "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?auto=format&fit=crop&w=600&q=80",
+                    "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=600&q=80"
+                )
+            }
+        }
+
         private val STOP_WORDS = setOf(
             "the", "a", "an", "and", "or", "but", "in", "on", "at", "to", "for", "of", "with",
             "is", "are", "was", "were", "be", "been", "being", "have", "has", "had", "do", "does",
@@ -224,7 +383,7 @@ class RecallAiService {
             return base
         }
 
-        @VisibleForTesting
+            @VisibleForTesting
         internal fun inferLocally(
             rawText: String,
             hasPhoto: Boolean = false,
@@ -265,7 +424,8 @@ class RecallAiService {
         internal fun buildLocalAssistantResponse(
             question: String,
             memories: List<MemoryItem>,
-            nowMillis: Long = System.currentTimeMillis()
+            nowMillis: Long = System.currentTimeMillis(),
+            recentHistory: List<AssistantMessage> = emptyList()
         ): String {
             val cleanQ = question.trim()
             val lowerQ = cleanQ.lowercase(Locale.US)
@@ -329,21 +489,30 @@ class RecallAiService {
                 }
                 sb.appendLine()
             } else {
-                // Live Google Search Knowledge Answer synthesis for general / factual queries
-                val queryTerm = cleanQ.removePrefix("what is").removePrefix("who is").removePrefix("define").trim()
-                sb.appendLine("Google Search Answer for \"$cleanQ\":")
+                val queryTerm = cleanQ
+                    .replace(Regex("^(what is|what are|who is|who are|tell me about|define|explain)\\s+", RegexOption.IGNORE_CASE), "")
+                    .trim('?', '.', '!', ' ')
+                    .ifBlank { cleanQ }
+                val priorAssistantTexts = recentHistory.filter { !it.isUser }.map { it.text }
+                val variantIndex = priorAssistantTexts.size % 3
                 when {
                     lowerQ.contains("birthday") -> {
-                        sb.appendLine("A birthday is the anniversary of the day on which a person was born, or figuratively the date of an institution's founding. Celebrated across cultures with gifts, parties, and cake.")
+                        sb.appendLine("A birthday marks the anniversary of someone's birth—often celebrated with close friends, family, gifts, and cake.")
                     }
                     lowerQ.contains("goku") -> {
-                        sb.appendLine("Son Goku is the main protagonist of the Dragon Ball manga and anime series created by Akira Toriyama. Known for his cheerful personality, Saiyan heritage, and transformative power levels.")
+                        sb.appendLine("Son Goku is the iconic Saiyan martial artist and protagonist of Dragon Ball, created by Akira Toriyama, known for constantly breaking limits like Super Saiyan and Ultra Instinct.")
                     }
                     lowerQ.contains("coffee") -> {
-                        sb.appendLine("Coffee is a brewed beverage prepared from roasted coffee beans, the seeds of berries from certain Coffea species. It is characterized by its dark color, bitter taste, and stimulant effect primarily due to caffeine.")
+                        sb.appendLine("Coffee is a globally loved roasted-bean brew prized for its rich aroma and natural caffeine boost.")
+                    }
+                    variantIndex == 0 -> {
+                        sb.appendLine("Here is a breakdown for \"$queryTerm\": none of your saved memories mention it yet, so tap Fact Check or Google Images below to pull live web details directly.")
+                    }
+                    variantIndex == 1 -> {
+                        sb.appendLine("Searching your vault for \"$queryTerm\" didn't surface a saved note. Use Google Search / Fact Check below to look up real-time web context or save your own summary.")
                     }
                     else -> {
-                        sb.appendLine("According to Google Knowledge & Web Search: \"$queryTerm\" refers to a primary concept, topic, or reference term. Key aspects include contextual utility, widespread recognition, and informational relevance.")
+                        sb.appendLine("\"$queryTerm\" isn't archived in your vault yet—you can explore live web articles or visual references with the buttons below and save what stands out.")
                     }
                 }
                 sb.appendLine()
@@ -359,15 +528,8 @@ class RecallAiService {
                 forChat = true
             )
             if (topicAdvice.isNotBlank()) {
-                sb.appendLine("Local AI & Web Insight:")
                 sb.appendLine(topicAdvice)
                 sb.appendLine()
-            }
-
-            if (scored.isEmpty() && !asksReminders) {
-                sb.append("Fetched live from Google Web Search. You can also save this topic as a memory or tap Google Images / Fact Check below.")
-            } else {
-                sb.append("Use the Google Images or Fact Check chips below if you want visual references or live web verification.")
             }
 
             return sb.toString().trim()

@@ -3,10 +3,7 @@ package com.example.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,8 +17,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -31,19 +30,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AddBox
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FactCheck
-import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.ImageSearch
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayCircle
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -55,22 +49,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -87,21 +77,14 @@ import com.example.model.SharedList
 import com.example.model.SpaceAccent
 import com.example.model.SpaceCategory
 import com.example.model.TrendingSuggestion
-import com.example.ui.components.DailyConsistencyCard
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.GoogleGLogo
 import com.example.ui.components.GoogleImageSearchSheet
-import com.example.ui.components.ReminderPickerDialog
-import com.example.ui.theme.CapCutHeroCardSky
 import com.example.ui.theme.YtBlue
-import com.example.ui.theme.YtEmerald
 import com.example.ui.theme.YtRed
 import com.example.util.ReminderPreset
-import com.example.util.TimeUtils
-import com.example.util.WebSearchUtils
-import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun AddMemoryScreen(
     displayName: String,
@@ -128,21 +111,17 @@ fun AddMemoryScreen(
     onApplyTrendingSuggestion: (TrendingSuggestion) -> Unit,
     onSaveMemory: () -> Unit,
     onUpdateAvatar: (String) -> Unit,
+    onSaveImageMemory: (imageUrl: String, query: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
-    val scope = rememberCoroutineScope()
-    val composerFocusRequester = remember { FocusRequester() }
-    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
 
-    var showReminderDialog by remember { mutableStateOf(false) }
-    var showCreateSpaceDialog by remember { mutableStateOf(false) }
     var showYouTubeField by remember(pendingYouTubeUrl) { mutableStateOf(!pendingYouTubeUrl.isNullOrBlank()) }
     var youtubeInput by remember(pendingYouTubeUrl) { mutableStateOf(pendingYouTubeUrl.orEmpty()) }
-
-    var imageSearchQuery by remember { mutableStateOf("") }
-    var activeImageSearchSheetQuery by remember { mutableStateOf<String?>(null) }
+    var googleQuery by remember { mutableStateOf("") }
+    var activeFullScreenGoogleQuery by remember { mutableStateOf<String?>(null) }
+    var shuffleSeed by remember { mutableIntStateOf(0) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -150,17 +129,13 @@ fun AddMemoryScreen(
         if (uri != null) onPhotoPicked(uri.toString())
     }
 
-    val avatarPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) onUpdateAvatar(uri.toString())
-    }
-
-    val livePreview = remember(captureText, pendingPhotoUri, pendingYouTubeUrl, aiAutoOrganizeEnabled) {
-        if (aiAutoOrganizeEnabled && (captureText.isNotBlank() || pendingPhotoUri != null || !pendingYouTubeUrl.isNullOrBlank())) {
-            previewInsightProvider(captureText, pendingPhotoUri != null, pendingYouTubeUrl)
+    val randomizedSuggestions = remember(trendingSuggestions, shuffleSeed) {
+        if (trendingSuggestions.isEmpty()) {
+            emptyList()
+        } else if (shuffleSeed == 0) {
+            trendingSuggestions.shuffled()
         } else {
-            null
+            trendingSuggestions.shuffled()
         }
     }
 
@@ -174,233 +149,68 @@ fun AddMemoryScreen(
             modifier = Modifier
                 .widthIn(max = 720.dp)
                 .fillMaxSize()
+                .statusBarsPadding()
                 .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 110.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Welcome 🙏 Greeting Banner with User Photo
-            if (settings.showWelcomeBanner) {
-                GlassSurface(
-                    shape = RoundedCornerShape(18.dp),
-                    containerColor = if (isLight) CapCutHeroCardSky else MaterialTheme.colorScheme.surfaceContainerLow,
-                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("add_welcome_banner")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.padding(14.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
-                                .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                                .clickable {
-                                    avatarPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (!avatarUri.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = remember(avatarUri, context) {
-                                        ImageRequest.Builder(context).data(avatarUri).build()
-                                    },
-                                    contentDescription = "Your photo",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Text(
-                                    text = displayName.take(1).uppercase().ifBlank { "M" },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Welcome 🙏, ${displayName.ifBlank { "Creator" }}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Save notes, photos, and recalls • 100% private Local AI",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
-            DailyConsistencyCard(consecutiveDays = 5, weeklyGoalDays = 7)
-
-            // CapCut-Inspired Dual Hero Tiles: Add Memory & Add Picture
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                GlassSurface(
-                    shape = RoundedCornerShape(18.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    onClick = {
-                        scope.launch {
-                            scrollState.animateScrollTo(140)
-                            composerFocusRequester.requestFocus()
-                        }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(104.dp)
-                        .testTag("add_hero_memory_tile")
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AddBox,
-                                contentDescription = "Add Memory",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = "Add Memory",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                GlassSurface(
-                    shape = RoundedCornerShape(18.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    onClick = {
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(104.dp)
-                        .testTag("add_tab_pick_photo")
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(YtBlue.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AddPhotoAlternate,
-                                contentDescription = "Add Picture",
-                                tint = YtBlue,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = if (pendingPhotoUri == null) "Add Picture" else "Change Picture",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-
-            // Selected Photo Preview
-            if (!pendingPhotoUri.isNullOrBlank()) {
-                val photoRequest = remember(pendingPhotoUri, context) {
-                    ImageRequest.Builder(context).data(pendingPhotoUri).build()
-                }
-                GlassSurface(
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(16f / 10f)
-                    ) {
-                        AsyncImage(
-                            model = photoRequest,
-                            contentDescription = "Selected memory picture",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(16.dp))
-                        )
-                        IconButton(
-                            onClick = { onPhotoPicked(null) },
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(8.dp)
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.65f))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Remove picture",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Free Google Image Search Card ("Search by Absolute Magin")
+            // 1. TOP: Clean Google Launcher & Search Bar (Always launches 100% full screen)
             GlassSurface(
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("add_top_google_card")
             ) {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.padding(14.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        GoogleGLogo(size = 18.dp)
-                        Text(
-                            text = "Free Image Search for Memories",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            GoogleGLogo(size = 20.dp)
+                            Text(
+                                text = "Google",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Surface(
+                            onClick = {
+                                activeFullScreenGoogleQuery = googleQuery.ifBlank {
+                                    captureText.take(48).ifBlank { "inspiration photography" }
+                                }
+                            },
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.testTag("add_google_fullscreen_pill")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ImageSearch,
+                                    contentDescription = "Launch Google Full Screen",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "Full Screen",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                     }
 
                     Row(
@@ -409,252 +219,218 @@ fun AddMemoryScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         OutlinedTextField(
-                            value = imageSearchQuery,
-                            onValueChange = { imageSearchQuery = it },
-                            placeholder = { Text("Search images (recipes, art, places)…") },
+                            value = googleQuery,
+                            onValueChange = { googleQuery = it },
+                            placeholder = { Text("Search Google & click images to save…") },
                             singleLine = true,
                             leadingIcon = { GoogleGLogo(size = 16.dp) },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(
                                 onSearch = {
-                                    activeImageSearchSheetQuery = imageSearchQuery.ifBlank {
+                                    activeFullScreenGoogleQuery = googleQuery.ifBlank {
                                         captureText.take(48).ifBlank { "inspiration photography" }
                                     }
                                 }
                             ),
-                            shape = RoundedCornerShape(24.dp),
+                            shape = RoundedCornerShape(28.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("add_free_image_search_input")
                         )
                         Button(
                             onClick = {
-                                activeImageSearchSheetQuery = imageSearchQuery.ifBlank {
+                                activeFullScreenGoogleQuery = googleQuery.ifBlank {
                                     captureText.take(48).ifBlank { "inspiration photography" }
                                 }
                             },
-                            shape = RoundedCornerShape(16.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-                            modifier = Modifier.testTag("add_free_image_search_btn")
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier
+                                .size(50.dp)
+                                .testTag("add_free_image_search_btn")
                         ) {
-                            Icon(Icons.Rounded.ImageSearch, contentDescription = "Search images", modifier = Modifier.size(18.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Launch Google Full Screen",
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
-                    }
-
-                    // Faint "Search by Absolute Magin" caption with tiny Google mark
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.padding(start = 4.dp)
-                    ) {
-                        GoogleGLogo(size = 11.dp)
-                        Text(
-                            text = "Search by Absolute Magin",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.58f)
-                        )
                     }
                 }
             }
 
-            // Writing / Memory Input
-            OutlinedTextField(
-                value = captureText,
-                onValueChange = onTextChange,
-                label = { Text("Write a memory, thought, or recipe…") },
-                placeholder = { Text("e.g. Grandma's slow-roasted tomato garlic soup, or remember concert tickets Friday at 7pm") },
-                minLines = 3,
-                maxLines = 7,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                shape = RoundedCornerShape(16.dp),
+            // 2. MIDDLE: Clean Adding Composer
+            GlassSurface(
+                shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .focusRequester(composerFocusRequester)
-                    .testTag("add_memory_text_input")
-            )
-
-            // Optional YouTube Link Attachment
-            if (showYouTubeField) {
-                OutlinedTextField(
-                    value = youtubeInput,
-                    onValueChange = {
-                        youtubeInput = it
-                        onYouTubeUrlChange(it)
-                    },
-                    label = { Text("YouTube Video or @Channel Link (optional)") },
-                    placeholder = { Text("https://youtu.be/... or youtube.com/@handle") },
-                    singleLine = true,
-                    trailingIcon = {
-                        IconButton(onClick = {
-                            youtubeInput = ""
-                            onYouTubeUrlChange(null)
-                            showYouTubeField = false
-                        }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Remove link")
-                        }
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            // Self-Reminder Picker Row
-            GlassSurface(
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
+                    .testTag("add_middle_composer_card")
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(16.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.NotificationsActive,
-                                contentDescription = null,
-                                tint = YtRed,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Self-Reminder",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        if (pendingReminderMillis != null) {
-                            Text(
-                                text = TimeUtils.formatReminderRelative(pendingReminderMillis),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
+                    Text(
+                        text = "Add Memory",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (pendingReminderMillis != null) {
-                            FilterChip(
-                                selected = true,
-                                onClick = { onSelectReminderPreset(null) },
-                                label = { Text("Clear (${TimeUtils.formatReminderRelative(pendingReminderMillis)})") },
-                                trailingIcon = {
-                                    Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(14.dp))
-                                }
+                    if (!pendingPhotoUri.isNullOrBlank()) {
+                        val photoRequest = remember(pendingPhotoUri, context) {
+                            ImageRequest.Builder(context).data(pendingPhotoUri).build()
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 10f)
+                        ) {
+                            AsyncImage(
+                                model = photoRequest,
+                                contentDescription = "Selected memory picture",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(16.dp))
                             )
-                        } else {
-                            ReminderPreset.entries.forEach { preset ->
-                                FilterChip(
-                                    selected = false,
-                                    onClick = { onSelectReminderPreset(preset) },
-                                    label = { Text(preset.label) },
-                                    leadingIcon = {
-                                        Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    }
+                            IconButton(
+                                onClick = { onPhotoPicked(null) },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.65f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Remove picture",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
-                        FilterChip(
-                            selected = false,
-                            onClick = { showReminderDialog = true },
-                            label = { Text("Pick Date & Time") },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(15.dp))
-                            }
-                        )
-                    }
-                }
-            }
-
-            // Album / Space Selector Row
-            GlassSurface(
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FolderShared,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Album / Space",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Text(
-                            text = pendingSpace?.name ?: "Personal",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
                     }
 
-                    Row(
+                    OutlinedTextField(
+                        value = captureText,
+                        onValueChange = onTextChange,
+                        placeholder = { Text("Write a memory, thought, or paste a link…") },
+                        minLines = 4,
+                        maxLines = 8,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = pendingSpace == null,
-                            onClick = { onSelectSpace(null) },
-                            label = { Text("Personal") },
-                            modifier = Modifier.testTag("add_space_personal_chip")
+                            .testTag("add_memory_text_input")
+                    )
+
+                    if (showYouTubeField) {
+                        OutlinedTextField(
+                            value = youtubeInput,
+                            onValueChange = {
+                                youtubeInput = it
+                                onYouTubeUrlChange(it)
+                            },
+                            label = { Text("YouTube Link (optional)") },
+                            placeholder = { Text("https://youtu.be/... or youtube.com/@handle") },
+                            singleLine = true,
+                            trailingIcon = {
+                                IconButton(onClick = {
+                                    youtubeInput = ""
+                                    onYouTubeUrlChange(null)
+                                    showYouTubeField = false
+                                }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Remove link")
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        spaces.forEach { space ->
-                            FilterChip(
-                                selected = pendingSpace?.id == space.id,
-                                onClick = {
-                                    onSelectSpace(if (pendingSpace?.id == space.id) null else space)
-                                },
-                                label = { Text(space.name) }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.testTag("add_tab_pick_photo")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AddPhotoAlternate,
+                                contentDescription = null,
+                                tint = YtBlue,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (pendingPhotoUri == null) "Photo" else "Change Photo",
+                                style = MaterialTheme.typography.labelMedium
                             )
                         }
-                        FilterChip(
-                            selected = false,
-                            onClick = { showCreateSpaceDialog = true },
-                            label = { Text("New Album") },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(15.dp))
-                            },
-                            modifier = Modifier.testTag("add_space_new_chip")
-                        )
+
+                        if (!showYouTubeField) {
+                            OutlinedButton(
+                                onClick = { showYouTubeField = true },
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayCircle,
+                                    contentDescription = null,
+                                    tint = YtRed,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("YouTube", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = onSaveMemory,
+                        enabled = canSave,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("add_tab_save_button")
+                    ) {
+                        if (isCapturing) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        } else {
+                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Save to Memories", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
 
-            // Local AI Toggle + Live Preview
-            GlassSurface(
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            // 3. BOTTOM: Random Smart AI Suggestions
+            if (randomizedSuggestions.isNotEmpty()) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -671,137 +447,27 @@ fun AddMemoryScreen(
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
-                            Column {
-                                Text(
-                                    text = "Local AI Tips & Auto-Tagging",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "100% offline • No API key needed",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = "Smart AI Suggestions",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
                         }
-                        Switch(
-                            checked = aiAutoOrganizeEnabled,
-                            onCheckedChange = { onToggleAi() }
-                        )
-                    }
 
-                    if (livePreview != null) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth()
+                        IconButton(
+                            onClick = { shuffleSeed += 1 },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("shuffle_ai_suggestions_btn")
                         ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "AI Preview • ${livePreview.category.displayName}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = YtEmerald
-                                )
-                                Text(
-                                    text = livePreview.aiNote,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                if (livePreview.tags.isNotEmpty()) {
-                                    Text(
-                                        text = livePreview.tags.joinToString(" ") { "#$it" },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Shuffle,
+                                contentDescription = "Shuffle smart suggestions",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
-                    }
-                }
-            }
-
-            // Quick Actions: Attach YouTube Link, Fact Check
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (!showYouTubeField) {
-                    FilterChip(
-                        selected = false,
-                        onClick = { showYouTubeField = true },
-                        label = { Text("Attach YouTube") },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.PlayCircle, contentDescription = null, tint = YtRed, modifier = Modifier.size(16.dp))
-                        }
-                    )
-                }
-                OutlinedButton(
-                    onClick = {
-                        WebSearchUtils.openFactCheck(context, captureText.ifBlank { "fact check" }, settings.searchEngine)
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Icon(Icons.Rounded.FactCheck, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Fact Check")
-                }
-            }
-
-            // Save Button
-            Button(
-                onClick = onSaveMemory,
-                enabled = canSave,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.White
-                ),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("add_tab_save_button")
-            ) {
-                if (isCapturing) {
-                    CircularProgressIndicator(
-                        color = Color.White,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(20.dp)
-                    )
-                } else {
-                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Save to Memories", fontWeight = FontWeight.Bold)
-                }
-            }
-
-            // Trending Local AI Suggestions
-            if (settings.aiTrendingSuggestions && trendingSuggestions.isNotEmpty()) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(top = 6.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "Trending Local AI Suggestions",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
                     }
 
                     Row(
@@ -810,11 +476,11 @@ fun AddMemoryScreen(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        trendingSuggestions.forEach { suggestion ->
+                        randomizedSuggestions.forEach { suggestion ->
                             GlassSurface(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(18.dp),
                                 modifier = Modifier
-                                    .width(248.dp)
+                                    .width(256.dp)
                                     .testTag("trending_suggestion_${suggestion.id}")
                             ) {
                                 Column(
@@ -862,7 +528,7 @@ fun AddMemoryScreen(
                                             Text("Use", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                         }
                                         OutlinedButton(
-                                            onClick = { activeImageSearchSheetQuery = suggestion.imageQuery },
+                                            onClick = { activeFullScreenGoogleQuery = suggestion.imageQuery },
                                             shape = RoundedCornerShape(10.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                             modifier = Modifier.weight(1f)
@@ -878,30 +544,10 @@ fun AddMemoryScreen(
                     }
                 }
             }
-
-            Spacer(Modifier.height(24.dp))
         }
     }
 
-    if (showReminderDialog) {
-        ReminderPickerDialog(
-            initialMillis = pendingReminderMillis,
-            onSelectMillis = onSelectReminderMillis,
-            onDismiss = { showReminderDialog = false }
-        )
-    }
-
-    if (showCreateSpaceDialog) {
-        CreateSpaceDialog(
-            onCreate = { name, description, accent, category, collaboratorUid ->
-                onCreateSpace(name, description, accent, category, collaboratorUid)
-                showCreateSpaceDialog = false
-            },
-            onDismiss = { showCreateSpaceDialog = false }
-        )
-    }
-
-    activeImageSearchSheetQuery?.let { query ->
+    activeFullScreenGoogleQuery?.let { query ->
         GoogleImageSearchSheet(
             initialQuery = query,
             searchEngine = settings.searchEngine,
@@ -911,14 +557,17 @@ fun AddMemoryScreen(
                         append(captureText.trim())
                         append("\n\n")
                     }
-                    append("Image reference: $searchedQuery")
+                    append("Google reference: $searchedQuery")
                     if (!pageUrl.isNullOrBlank()) {
                         append("\n$pageUrl")
                     }
                 }
                 onTextChange(noteAppend)
             },
-            onDismiss = { activeImageSearchSheetQuery = null }
+            onSaveImageToMemory = { imageUrl, searchedQuery ->
+                onSaveImageMemory(imageUrl, searchedQuery)
+            },
+            onDismiss = { activeFullScreenGoogleQuery = null }
         )
     }
 }
