@@ -8,7 +8,11 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -27,6 +31,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -62,12 +69,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -170,6 +180,24 @@ fun YouTubeScreen(
         loadUrlInBrowser(targetUrl)
     }
 
+    val scope = rememberCoroutineScope()
+    var starAnimTrigger by remember { mutableIntStateOf(0) }
+    val starScale = remember { Animatable(1f) }
+    val starRotation = remember { Animatable(0f) }
+
+    fun triggerAnimeStarAnimation() {
+        starAnimTrigger++
+        scope.launch {
+            starScale.animateTo(1.5f, tween(180, easing = FastOutSlowInEasing))
+            starScale.animateTo(0.88f, tween(120))
+            starScale.animateTo(1f, tween(160))
+        }
+        scope.launch {
+            starRotation.snapTo(0f)
+            starRotation.animateTo(360f, tween(500, easing = FastOutSlowInEasing))
+        }
+    }
+
     fun handleStarAction() {
         val activeUrl = currentWebUrl
         val isSearchPage = activeUrl.contains("results?", ignoreCase = true) || activeUrl.contains("/results", ignoreCase = true)
@@ -185,6 +213,8 @@ fun YouTubeScreen(
             onMessage("Open any YouTube video or @channel first, then tap Star ★")
             return
         }
+
+        triggerAnimeStarAnimation()
 
         when (settings.youtubeStarBehavior) {
             YouTubeStarBehavior.SAVE_IMMEDIATELY -> {
@@ -219,259 +249,119 @@ fun YouTubeScreen(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 920.dp)
-                .fillMaxSize()
-        ) {
-            // YouTube-Identical Search & Sub-navigation Header
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Surface(
-                            color = YtRed,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clickable {
-                                    selectedTopic = "Home"
-                                    loadUrlInBrowser(YouTubeUtils.buildMobileHomeUrl())
-                                }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = "YouTube Home",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
+        if (showSavedLibrary) {
+            SavedYouTubeLibrary(
+                savedItems = savedItems,
+                onOpenInBrowser = { targetUrl ->
+                    loadUrlInBrowser(targetUrl.replace("://www.youtube.com", "://m.youtube.com"))
+                },
+                onOpenExternal = { url -> YouTubeUtils.openExternalUrl(context, url) },
+                onRemove = onRemoveVideo,
+                onBackToYouTube = { showSavedLibrary = false },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(modifier = Modifier.fillMaxSize()) {
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            this@apply.getSettings().apply {
+                                javaScriptEnabled = true
+                                domStorageEnabled = true
+                                allowFileAccess = false
+                                mediaPlaybackRequiresUserGesture = false
+                                loadWithOverviewMode = true
+                                useWideViewPort = true
+                                cacheMode = WebSettings.LOAD_DEFAULT
                             }
-                        }
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                    webProgress = newProgress
+                                }
 
-                        OutlinedTextField(
-                            value = searchInput,
-                            onValueChange = { searchInput = it },
-                            placeholder = { Text("Search YouTube…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            singleLine = true,
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                            trailingIcon = {
-                                if (searchInput.isNotEmpty()) {
-                                    IconButton(onClick = { searchInput = "" }) {
-                                        Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                                override fun onReceivedTitle(view: WebView?, title: String?) {
+                                    if (!title.isNullOrBlank()) {
+                                        currentWebTitle = title
                                     }
                                 }
-                            },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { submitYouTubeSearch() }),
-                            shape = RoundedCornerShape(24.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("youtube_search_or_paste_input")
-                        )
-
-                        // Toggle between Live Browser and Starred Saved Items
-                        Surface(
-                            color = if (showSavedLibrary) YtRed else MaterialTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { showSavedLibrary = !showSavedLibrary }
-                                .testTag("youtube_saved_toggle_btn")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Star,
-                                    contentDescription = "Starred YouTube",
-                                    tint = if (showSavedLibrary) Color.White else YtAmber,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "${savedItems.size}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (showSavedLibrary) Color.White else MaterialTheme.colorScheme.onSurface
-                                )
                             }
-                        }
-                    }
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: WebResourceRequest?
+                                ): Boolean = false
 
-                    // Horizontal Topic & Browser Controls Strip
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                override fun doUpdateVisitedHistory(
+                                    view: WebView?,
+                                    url: String?,
+                                    isReload: Boolean
+                                ) {
+                                    if (!url.isNullOrBlank()) {
+                                        currentWebUrl = url
+                                    }
+                                    canGoBack = view?.canGoBack() == true
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    if (!url.isNullOrBlank()) {
+                                        currentWebUrl = url
+                                    }
+                                    if (!view?.title.isNullOrBlank()) {
+                                        currentWebTitle = view?.title ?: currentWebTitle
+                                    }
+                                    canGoBack = view?.canGoBack() == true
+                                }
+                            }
+                            loadUrl(currentWebUrl)
+                            webViewRef = this
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("youtube_live_webview")
+                )
+
+                if (webProgress in 1..99) {
+                    LinearProgressIndicator(
+                        progress = { webProgress / 100f },
+                        color = YtRed,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                    ) {
-                        if (!showSavedLibrary) {
-                            IconButton(
-                                onClick = { if (canGoBack) webViewRef?.goBack() },
-                                enabled = canGoBack,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", modifier = Modifier.size(18.dp))
-                            }
-                            IconButton(
-                                onClick = { loadUrlInBrowser(YouTubeUtils.buildMobileHomeUrl()) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Rounded.Home, contentDescription = "YouTube Home", modifier = Modifier.size(18.dp))
-                            }
-                            IconButton(
-                                onClick = { webViewRef?.reload() },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = "Reload", modifier = Modifier.size(18.dp))
-                            }
-                        }
-
-                        YT_EXPLORE_PILLS.forEach { (label, query) ->
-                            val selected = !showSavedLibrary && selectedTopic == label
-                            Surface(
-                                color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        selectedTopic = label
-                                        if (query == null) {
-                                            loadUrlInBrowser(YouTubeUtils.buildMobileHomeUrl())
-                                        } else {
-                                            loadUrlInBrowser(YouTubeUtils.buildMobileSearchUrl(query))
-                                        }
-                                    }
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-                    }
+                            .height(2.5.dp)
+                            .align(Alignment.TopCenter)
+                    )
                 }
-            }
 
-            if (!showSavedLibrary && webProgress in 1..99) {
-                LinearProgressIndicator(
-                    progress = { webProgress / 100f },
-                    color = YtRed,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            // Body: Saved ★ Library OR Live Official YouTube WebView
-            if (showSavedLibrary) {
-                SavedYouTubeLibrary(
-                    savedItems = savedItems,
-                    onOpenInBrowser = { targetUrl ->
-                        loadUrlInBrowser(targetUrl.replace("://www.youtube.com", "://m.youtube.com"))
-                    },
-                    onOpenExternal = { url -> YouTubeUtils.openExternalUrl(context, url) },
-                    onRemove = onRemoveVideo,
-                    onBackToYouTube = { showSavedLibrary = false },
-                    modifier = Modifier.weight(1f)
-                )
-            } else {
-                Box(modifier = Modifier.weight(1f)) {
-                    AndroidView(
-                        factory = { ctx ->
-                            WebView(ctx).apply {
-                                layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                                this@apply.getSettings().apply {
-                                    javaScriptEnabled = true
-                                    domStorageEnabled = true
-                                    allowFileAccess = false
-                                    mediaPlaybackRequiresUserGesture = false
-                                    loadWithOverviewMode = true
-                                    useWideViewPort = true
-                                    cacheMode = WebSettings.LOAD_DEFAULT
-                                }
-                                webChromeClient = object : WebChromeClient() {
-                                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                        webProgress = newProgress
-                                    }
-
-                                    override fun onReceivedTitle(view: WebView?, title: String?) {
-                                        if (!title.isNullOrBlank()) {
-                                            currentWebTitle = title
-                                        }
-                                    }
-                                }
-                                webViewClient = object : WebViewClient() {
-                                    override fun shouldOverrideUrlLoading(
-                                        view: WebView?,
-                                        request: WebResourceRequest?
-                                    ): Boolean = false
-
-                                    override fun doUpdateVisitedHistory(
-                                        view: WebView?,
-                                        url: String?,
-                                        isReload: Boolean
-                                    ) {
-                                        if (!url.isNullOrBlank()) {
-                                            currentWebUrl = url
-                                        }
-                                        canGoBack = view?.canGoBack() == true
-                                    }
-
-                                    override fun onPageFinished(view: WebView?, url: String?) {
-                                        if (!url.isNullOrBlank()) {
-                                            currentWebUrl = url
-                                        }
-                                        if (!view?.title.isNullOrBlank()) {
-                                            currentWebTitle = view?.title ?: currentWebTitle
-                                        }
-                                        canGoBack = view?.canGoBack() == true
-                                    }
-                                }
-                                loadUrl(currentWebUrl)
-                                webViewRef = this
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("youtube_live_webview")
+                // Blended, Semi-Transparent Floating Star HUD with Anime Burst Animation
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = 28.dp)
+                ) {
+                    AnimeStarParticleBurst(
+                        trigger = starAnimTrigger,
+                        modifier = Modifier.align(Alignment.Center)
                     )
 
-                    // Pinned Star (★) Save Button + Open App pill
-                    FloatingActionButton(
+                    Surface(
                         onClick = { handleStarAction() },
-                        containerColor = YtRed,
-                        contentColor = Color.White,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color(0x99121217),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                        shadowElevation = 6.dp,
                         modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 16.dp, bottom = 18.dp)
+                            .scale(starScale.value)
+                            .rotate(starRotation.value)
                             .testTag("youtube_star_fab")
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(horizontal = 16.dp)
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Star,
@@ -481,8 +371,9 @@ fun YouTubeScreen(
                             )
                             Text(
                                 text = "Star",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.ExtraBold
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White.copy(alpha = 0.92f)
                             )
                         }
                     }
@@ -739,5 +630,49 @@ private fun SavedYouTubeLibrary(
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+fun AnimeStarParticleBurst(
+    trigger: Int,
+    modifier: Modifier = Modifier
+) {
+    if (trigger == 0) return
+    val animProgress = remember(trigger) { Animatable(0f) }
+
+    LaunchedEffect(trigger) {
+        animProgress.snapTo(0f)
+        animProgress.animateTo(1f, tween(600, easing = FastOutSlowInEasing))
+    }
+
+    val progress = animProgress.value
+    if (progress >= 1f) return
+
+    val numParticles = 12
+    Canvas(modifier = modifier.size(160.dp)) {
+        val centerX = size.width / 2f
+        val centerY = size.height / 2f
+        val maxDist = size.width * 0.44f
+        val alpha = (1f - progress).coerceIn(0f, 1f)
+
+        for (i in 0 until numParticles) {
+            val angleDeg = (i * (360f / numParticles)) + (progress * 45f)
+            val rad = Math.toRadians(angleDeg.toDouble())
+            val dist = progress * maxDist * (0.8f + (i % 3) * 0.15f)
+            val px = centerX + (dist * kotlin.math.cos(rad)).toFloat()
+            val py = centerY + (dist * kotlin.math.sin(rad)).toFloat()
+            val sparkSize = ((1f - progress * 0.7f) * 9.dp.toPx()).coerceAtLeast(2f)
+            val color = if (i % 2 == 0) YtAmber.copy(alpha = alpha) else Color(0xFF44D7EC).copy(alpha = alpha)
+
+            val path = Path().apply {
+                moveTo(px, py - sparkSize)
+                lineTo(px + sparkSize * 0.35f, py)
+                lineTo(px, py + sparkSize)
+                lineTo(px - sparkSize * 0.35f, py)
+                close()
+            }
+            drawPath(path, color)
+        }
     }
 }

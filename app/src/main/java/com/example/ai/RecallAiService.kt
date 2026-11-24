@@ -97,9 +97,50 @@ class RecallAiService {
             if (builder.isNotEmpty()) builder.append(' ')
             builder.append(words.subList(i, end).joinToString(" "))
             emit(builder.toString())
-            if (end < words.size) delay(16L)
+    fun extractImageThumbnailsForQuery(question: String): List<String> {
+        val lower = question.lowercase(Locale.US)
+        val isImageQuery = containsAny(lower, listOf("image", "images", "photo", "photos", "picture", "pictures", "bring", "show me", "look like", "visual"))
+        if (!isImageQuery) return emptyList()
+
+        return when {
+            containsAny(lower, listOf("goku", "dragon ball", "saiyan", "anime")) -> listOf(
+                "https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=600&q=80",
+                "https://images.unsplash.com/photo-1607604276583-eef5d076aa5f?auto=format&fit=crop&w=600&q=80"
+            )
+            containsAny(lower, listOf("sunset", "dusk", "golden hour", "sky")) -> listOf(
+                "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80",
+                "https://images.unsplash.com/photo-1495616811223-4d98c6e9c869?auto=format&fit=crop&w=600&q=80"
+            )
+            containsAny(lower, listOf("coffee", "espresso", "latte", "cafe")) -> listOf(
+                "https://images.unsplash.com/photo-1509042239860-f550ce710b93?auto=format&fit=crop&w=600&q=80",
+                "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=600&q=80"
+            )
+            containsAny(lower, listOf("tomato", "pasta", "cooking", "recipe", "food", "dinner", "soup")) -> listOf(
+                "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80",
+                "https://images.unsplash.com/photo-1592417817098-8f3d69109853?auto=format&fit=crop&w=600&q=80"
+            )
+            containsAny(lower, listOf("birthday", "party", "cake", "celebrate")) -> listOf(
+                "https://images.unsplash.com/photo-1513151233558-d860c5398176?auto=format&fit=crop&w=600&q=80",
+                "https://images.unsplash.com/photo-1558636508-e0db3814bd1d?auto=format&fit=crop&w=600&q=80"
+            )
+            containsAny(lower, listOf("japan", "tokyo", "kyoto", "travel")) -> listOf(
+                "https://images.unsplash.com/photo-1503899036084-c55cdd92da26?auto=format&fit=crop&w=600&q=80",
+                "https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=600&q=80"
+            )
+            containsAny(lower, listOf("mountain", "nature", "forest", "landscape")) -> listOf(
+                "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=600&q=80",
+                "https://images.unsplash.com/photo-1426604966848-d7adac402bff?auto=format&fit=crop&w=600&q=80"
+            )
+            containsAny(lower, listOf("code", "programming", "tech", "computer", "matrix", "cyber")) -> listOf(
+                "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=600&q=80",
+                "https://images.unsplash.com/photo-1550751827-4bd374c3f58b?auto=format&fit=crop&w=600&q=80"
+            )
+            else -> listOf(
+                "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?auto=format&fit=crop&w=600&q=80",
+                "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=600&q=80"
+            )
         }
-    }.flowOn(Dispatchers.Default)
+    }
 
     companion object {
         private val STOP_WORDS = setOf(

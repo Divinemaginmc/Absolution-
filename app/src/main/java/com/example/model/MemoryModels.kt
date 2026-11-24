@@ -378,6 +378,7 @@ data class AssistantMessage(
     val isUser: Boolean,
     val text: String,
     val suggestedQuery: String? = null,
+    val imageThumbnails: List<String> = emptyList(),
     val timestampMillis: Long = System.currentTimeMillis()
 )
 

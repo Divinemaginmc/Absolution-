@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -393,7 +394,8 @@ fun RecallHomeScreen(
                         exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { it },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 8.dp)
+                            .navigationBarsPadding()
+                            .padding(bottom = 6.dp)
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             FloatingMiniTimerBar(
