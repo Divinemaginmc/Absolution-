@@ -136,7 +136,6 @@ fun AddMemoryScreen(
     onApplyTrendingSuggestion: (TrendingSuggestion) -> Unit,
     onSaveMemory: () -> Unit,
     onGoToMemTab: () -> Unit,
-    onOpenAssistant: () -> Unit = {},
     onUpdateAvatar: (String) -> Unit,
     onSaveImageMemory: (imageUrl: String, query: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
@@ -442,44 +441,13 @@ fun AddMemoryScreen(
                             }
                         }
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (pendingReminderMillis != null) {
-                                Text(
-                                    text = "⏰ ${TimeUtils.formatReminderRelative(pendingReminderMillis)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-
-                            Surface(
-                                onClick = onOpenAssistant,
-                                shape = RoundedCornerShape(50),
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                modifier = Modifier.testTag("plus_open_fullscreen_ai_btn")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = "Full AI",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                        contentDescription = "Open Full-Screen Gemini AI",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                }
-                            }
+                        if (pendingReminderMillis != null) {
+                            Text(
+                                text = "⏰ ${TimeUtils.formatReminderRelative(pendingReminderMillis)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }

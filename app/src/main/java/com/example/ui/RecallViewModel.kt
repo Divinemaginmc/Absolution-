@@ -945,13 +945,11 @@ class RecallViewModel(
                             aiOrganized = true,
                             aiNote = organized.aiNote
                         ).onSuccess {
-                            _snackbarMessage.value = "Gemini AI updated under ${organized.category.displayName}"
+                            _snackbarMessage.value = "Local AI updated under ${organized.category.displayName}"
                         }.onFailure { err ->
                             _snackbarMessage.value = "Update failed: ${err.localizedMessage ?: "Error"}"
                         }
                     }
-                }.onFailure { err ->
-                    _snackbarMessage.value = "Gemini AI failed: ${err.localizedMessage ?: "Check connection"}"
                 }
             } finally {
                 _reorganizingMemoryId.value = null
@@ -1337,70 +1335,62 @@ class RecallViewModel(
         }
     }
 
-    fun askAssistant(
-        question: String,
-        attachedImageUri: String? = null,
-        context: Context? = null
-    ) {
+    fun askAssistant(question: String) {
         val trimmed = question.trim()
-        if (trimmed.isBlank() && attachedImageUri.isNullOrBlank()) return
-        val effectiveQuestion = trimmed.ifBlank { "Analyze this attached image and describe what is important." }
+        if (trimmed.isBlank()) return
         if (_assistantState.value is AssistantUiState.Loading || _assistantState.value is AssistantUiState.Streaming) {
             return
         }
 
         val currentMemories = (memoriesState.value as? UiState.Success)?.data ?: emptyList()
         val historySnapshot = _assistantMessages.value
-        val userDisplay = if (!attachedImageUri.isNullOrBlank()) {
-            "[Photo attached] $effectiveQuestion"
-        } else {
-            effectiveQuestion
-        }
         val userMsg = AssistantMessage(
             id = UUID.randomUUID().toString(),
             isUser = true,
-            text = userDisplay
+            text = trimmed
         )
         _assistantMessages.value = historySnapshot + userMsg
 
         viewModelScope.launch {
             _assistantState.value = AssistantUiState.Loading
             try {
-                var finalAnswer = ""
-                var finalImages: List<String> = emptyList()
-                aiService.streamAssistantSmart(
-                    question = effectiveQuestion,
+                val (fullAnswer, images) = aiService.askAssistantSmart(
+                    question = trimmed,
                     memories = currentMemories,
-                    recentHistory = historySnapshot,
-                    attachedImageUri = attachedImageUri,
-                    context = context?.applicationContext
-                ).collect { chunk ->
-                    if (chunk.isFinal) {
-                        finalAnswer = chunk.partialText
-                        finalImages = chunk.imageThumbnails
-                    } else if (chunk.partialText.isNotBlank()) {
-                        _assistantState.value = AssistantUiState.Streaming(chunk.partialText)
+                    recentHistory = historySnapshot
+                )
+
+                val words = fullAnswer.split(" ")
+                if (words.size > 16) {
+                    val builder = StringBuilder()
+                    val chunkSize = 8
+                    for (i in words.indices step chunkSize) {
+                        val end = minOf(i + chunkSize, words.size)
+                        if (builder.isNotEmpty()) builder.append(' ')
+                        builder.append(words.subList(i, end).joinToString(" "))
+                        _assistantState.value = AssistantUiState.Streaming(builder.toString())
+                        if (end < words.size) delay(16L)
                     }
                 }
 
-                if (finalAnswer.isNotBlank()) {
+                if (fullAnswer.isNotBlank()) {
                     _assistantMessages.value = _assistantMessages.value + AssistantMessage(
                         id = UUID.randomUUID().toString(),
                         isUser = false,
-                        text = finalAnswer,
-                        suggestedQuery = effectiveQuestion,
-                        imageThumbnails = finalImages
+                        text = fullAnswer,
+                        suggestedQuery = trimmed,
+                        imageThumbnails = images
                     )
                     _assistantState.value = AssistantUiState.Idle
                 } else {
-                    _assistantState.value = AssistantUiState.Error("Gemini AI returned an empty response.")
+                    _assistantState.value = AssistantUiState.Error("AI assistant returned an empty response.")
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Gemini AI assistant error", e)
+                Log.e(TAG, "AI assistant error", e)
                 _assistantState.value = AssistantUiState.Error(
-                    e.localizedMessage ?: "Unable to reach Gemini AI right now."
+                    e.localizedMessage ?: "Unable to answer right now."
                 )
             }
         }

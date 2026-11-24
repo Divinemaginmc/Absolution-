@@ -472,20 +472,6 @@ fun RecallHomeScreen(
                 }
             }
 
-            // Full-Screen Gemini AI Overlay (rendered in-window so imePadding & bottom input bar work smoothly)
-            if (showAssistantSheet) {
-                AiAssistantSheet(
-                    messages = assistantMessages,
-                    assistantState = assistantState,
-                    searchEngine = settings.searchEngine,
-                    onAsk = { q, imgUri -> viewModel.askAssistant(q, imgUri, context) },
-                    onResetChat = { viewModel.resetAssistantChat() },
-                    onClearError = { viewModel.clearAssistantError() },
-                    onSaveImageToMemory = { imgUrl, q -> viewModel.saveImageDiscoveryMemory(imgUrl, q) },
-                    onDismiss = { showAssistantSheet = false }
-                )
-            }
-
             // Center Neon Ichigo Logo + Ink-Written HUD (non-blocking across main canvas)
             if (!showSettingsSheet) {
                 NeonIchigoActionHud(
@@ -555,6 +541,20 @@ fun RecallHomeScreen(
             initialMillis = target.reminderAtMillis,
             onSelectMillis = { millis -> viewModel.updateReminder(target, millis) },
             onDismiss = { reminderTargetMemory = null }
+        )
+    }
+
+    // Local AI Recall Assistant
+    if (showAssistantSheet) {
+        AiAssistantSheet(
+            messages = assistantMessages,
+            assistantState = assistantState,
+            searchEngine = settings.searchEngine,
+            onAsk = { viewModel.askAssistant(it) },
+            onResetChat = { viewModel.resetAssistantChat() },
+            onClearError = { viewModel.clearAssistantError() },
+            onSaveImageToMemory = { imgUrl, q -> viewModel.saveImageDiscoveryMemory(imgUrl, q) },
+            onDismiss = { showAssistantSheet = false }
         )
     }
 
@@ -717,7 +717,6 @@ private fun TabContent(
                 })
             },
             onGoToMemTab = { onNavigateToTab(RecallTab.MEMORIES) },
-            onOpenAssistant = onOpenAssistant,
             onUpdateAvatar = viewModel::updateProfileAvatar,
             onSaveImageMemory = { imgUrl, q -> viewModel.saveImageDiscoveryMemory(imgUrl, q) }
         )
