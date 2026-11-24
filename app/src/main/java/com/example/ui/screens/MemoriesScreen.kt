@@ -113,6 +113,7 @@ fun MemoriesScreen(
     onOpenReminderPicker: (MemoryItem) -> Unit,
     onStartTimer: (MemoryItem) -> Unit,
     onGoToAddTab: () -> Unit,
+    onOpenYouTube: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -458,7 +459,8 @@ fun MemoriesScreen(
                                     onCardClick = { onMemoryClick(item) },
                                     onToggleCompleted = { onToggleCompleted(item) },
                                     onOpenReminderPicker = { onOpenReminderPicker(item) },
-                                    onStartTimer = { onStartTimer(item) }
+                                    onStartTimer = { onStartTimer(item) },
+                                    onOpenYouTube = onOpenYouTube
                                 )
                             }
                         }

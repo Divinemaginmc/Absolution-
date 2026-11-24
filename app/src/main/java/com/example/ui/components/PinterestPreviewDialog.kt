@@ -96,6 +96,7 @@ fun PinterestPinDetailDialog(
     onOpenComplexSettings: (MemoryItem) -> Unit,
     onToggleArchive: (MemoryItem) -> Unit,
     onOpenReminderPicker: (MemoryItem) -> Unit,
+    onOpenYouTube: ((String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -307,7 +308,14 @@ fun PinterestPinDetailDialog(
                                     .aspectRatio(16f / 11f)
                                     .background(Color.Black)
                                     .clickable {
-                                        item.youtubeUrl?.let { YouTubeUtils.openExternalUrl(context, it) }
+                                        item.youtubeUrl?.let { yt ->
+                                            if (onOpenYouTube != null) {
+                                                onDismiss()
+                                                onOpenYouTube(yt)
+                                            } else {
+                                                YouTubeUtils.openExternalUrl(context, yt)
+                                            }
+                                        }
                                     },
                                 contentAlignment = Alignment.Center
                             ) {

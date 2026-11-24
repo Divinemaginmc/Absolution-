@@ -52,6 +52,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -72,6 +74,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.model.AssistantMessage
@@ -99,10 +102,14 @@ fun AiAssistantSheet(
 ) {
     BackHandler(onBack = onDismiss)
 
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val solidBg = if (isDark) Color(0xFF0A0D12) else Color(0xFFF8FAFC)
+
     Surface(
-        color = MaterialTheme.colorScheme.background,
+        color = solidBg,
         modifier = Modifier
             .fillMaxSize()
+            .zIndex(99f)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -176,14 +183,19 @@ fun AiAssistantContent(
         }
     }
 
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val solidBg = if (isDark) Color(0xFF0A0D12) else Color(0xFFF8FAFC)
+
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = solidBg,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(solidBg)
                     .statusBarsPadding()
+                    .padding(top = 8.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -323,6 +335,13 @@ fun AiAssistantContent(
                             placeholder = { Text("Ask Gemini AI anything or analyze a photo…") },
                             maxLines = 4,
                             enabled = !isBusy,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                            ),
                             keyboardOptions = KeyboardOptions(
                                 capitalization = KeyboardCapitalization.Sentences,
                                 imeAction = ImeAction.Send

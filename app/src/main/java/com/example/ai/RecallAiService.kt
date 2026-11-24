@@ -208,7 +208,41 @@ class RecallAiService(
             return@flow
         }
 
+        val lowerQ = question.lowercase(Locale.US)
+        val isReminderQuery = containsAny(lowerQ, listOf("remind", "reminder", "reminders", "overdue", "due", "what do i have", "schedule"))
+        val isMemorySearchQuery = containsAny(lowerQ, listOf("search my memories", "search memories", "my memories", "search memory", "what did i save", "saved memories"))
+
+        if (isReminderQuery) {
+            val overdue = memories.filter { it.isOverdue(nowMillis) }
+            val upcoming = memories.filter { it.isUpcoming(nowMillis) }.sortedBy { it.reminderAtMillis }
+            val answer = if (overdue.isEmpty() && upcoming.isEmpty()) {
+                "You currently have 0 active self-reminders in your vault. You can schedule a recall anytime from the Plus tab or by tapping 'Remind Tomorrow' on any saved memory."
+            } else {
+                buildString {
+                    appendLine("Here are your active self-reminders:")
+                    overdue.forEach {
+                        appendLine("• [Needs Recall] ${it.title} (${TimeUtils.formatReminderRelative(it.reminderAtMillis!!, nowMillis)})")
+                    }
+                    upcoming.forEach {
+                        appendLine("• ${it.title} — ${TimeUtils.formatReminderRelative(it.reminderAtMillis!!, nowMillis)}")
+                    }
+                }.trim()
+            }
+            emit(AssistantStreamChunk(partialText = answer, isFinal = true, imageThumbnails = emptyList()))
+            return@flow
+        }
+
         val memoryMatches = searchMemoriesLocally(question, memories).take(6)
+        if (isMemorySearchQuery && memoryMatches.isEmpty()) {
+            val emptyMsg = if (memories.isEmpty()) {
+                "Your vault is currently empty (0 saved memories). Tap the Plus tab anytime to capture notes, photos, or YouTube clips."
+            } else {
+                "No saved memories in your vault matched \"${question.trim()}\". You have ${memories.size} total saved items in your vault."
+            }
+            emit(AssistantStreamChunk(partialText = emptyMsg, isFinal = true, imageThumbnails = emptyList()))
+            return@flow
+        }
+
         val overdue = memories.filter { it.isOverdue(nowMillis) }.take(4)
         val upcoming = memories.filter { it.isUpcoming(nowMillis) }.sortedBy { it.reminderAtMillis }.take(4)
 
@@ -340,6 +374,9 @@ class RecallAiService(
 
     private fun collectRelevantImages(question: String, memories: List<MemoryItem>): List<String> {
         val lowerQ = question.lowercase(Locale.US)
+        if (containsAny(lowerQ, listOf("remind", "reminder", "overdue", "due", "schedule", "search my memories", "my memories", "what did i save"))) {
+            return emptyList()
+        }
         val wantsImages = containsAny(
             lowerQ,
             listOf("image", "images", "photo", "photos", "picture", "pictures", "bring", "show me", "look like", "visual")

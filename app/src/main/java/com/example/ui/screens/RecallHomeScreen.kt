@@ -123,9 +123,16 @@ fun RecallHomeScreen(
     val assistantMessages by viewModel.assistantMessages.collectAsStateWithLifecycle()
     val assistantState by viewModel.assistantState.collectAsStateWithLifecycle()
     val actionPulse by viewModel.actionPulse.collectAsStateWithLifecycle()
+    val activeYouTubeUrl by viewModel.activeYouTubeUrl.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(RecallTab.ADD) }
     var youtubeOpenSavedFlag by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(activeYouTubeUrl) {
+        if (!activeYouTubeUrl.isNullOrBlank()) {
+            currentTab = RecallTab.YOUTUBE
+        }
+    }
 
     // Distinguish Pinterest Pin Detail Preview vs `•••` Complex Edit Settings Sheet
     var previewMemoryId by remember { mutableStateOf<String?>(null) }
@@ -283,6 +290,7 @@ fun RecallHomeScreen(
                             trendingSuggestions = trendingSuggestions,
                             userProfile = userProfile,
                             youtubeOpenSavedFlag = youtubeOpenSavedFlag,
+                            activeYouTubeUrl = activeYouTubeUrl,
                             onNavigateToTab = {
                                 youtubeOpenSavedFlag = false
                                 currentTab = it
@@ -332,6 +340,7 @@ fun RecallHomeScreen(
                                 trendingSuggestions = trendingSuggestions,
                                 userProfile = userProfile,
                                 youtubeOpenSavedFlag = youtubeOpenSavedFlag,
+                                activeYouTubeUrl = activeYouTubeUrl,
                                 onNavigateToTab = {
                                     youtubeOpenSavedFlag = false
                                     currentTab = it
@@ -530,6 +539,7 @@ fun RecallHomeScreen(
                 viewModel.triggerActionPulse("Pin Updated", target.title.take(36).ifBlank { "Memory" })
             },
             onOpenReminderPicker = { target -> reminderTargetMemory = target },
+            onOpenYouTube = viewModel::openYouTubeVideoInApp,
             onDismiss = { previewMemoryId = null }
         )
     }
@@ -563,7 +573,8 @@ fun RecallHomeScreen(
                 viewModel.deleteMemory(item.id)
             },
             onAddCollaborator = { uid -> viewModel.addCollaboratorToMemory(item, uid) },
-            onRemoveCollaborator = { uid -> viewModel.removeCollaboratorFromMemory(item, uid) }
+            onRemoveCollaborator = { uid -> viewModel.removeCollaboratorFromMemory(item, uid) },
+            onOpenYouTube = viewModel::openYouTubeVideoInApp
         )
     }
 
@@ -693,6 +704,7 @@ private fun TabContent(
     trendingSuggestions: List<TrendingSuggestion>,
     userProfile: UserProfile?,
     youtubeOpenSavedFlag: Boolean,
+    activeYouTubeUrl: String?,
     onNavigateToTab: (RecallTab) -> Unit,
     onPreviewMemory: (MemoryItem) -> Unit,
     onOpenMoreOptions: (MemoryItem) -> Unit,
@@ -766,13 +778,15 @@ private fun TabContent(
             onToggleCompleted = viewModel::toggleCompleted,
             onOpenReminderPicker = onOpenReminderPicker,
             onStartTimer = onStartTimer,
-            onGoToAddTab = { onNavigateToTab(RecallTab.ADD) }
+            onGoToAddTab = { onNavigateToTab(RecallTab.ADD) },
+            onOpenYouTube = viewModel::openYouTubeVideoInApp
         )
 
         RecallTab.YOUTUBE -> YouTubeScreen(
             userProfile = userProfile,
             settings = settings,
             initialSubTabSaved = youtubeOpenSavedFlag,
+            targetUrlToLoad = activeYouTubeUrl,
             onStarYouTube = viewModel::starYouTubeItem,
             onRemoveVideo = viewModel::removeSavedVideo,
             onMessage = viewModel::showMessage

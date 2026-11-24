@@ -93,7 +93,8 @@ fun MemoryDetailSheet(
     onReorganizeWithAi: () -> Unit,
     onDelete: () -> Unit,
     onAddCollaborator: (String) -> Unit,
-    onRemoveCollaborator: (String) -> Unit
+    onRemoveCollaborator: (String) -> Unit,
+    onOpenYouTube: ((String) -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     BackHandler(onBack = onDismiss)
@@ -116,6 +117,7 @@ fun MemoryDetailSheet(
             onDelete = onDelete,
             onAddCollaborator = onAddCollaborator,
             onRemoveCollaborator = onRemoveCollaborator,
+            onOpenYouTube = onOpenYouTube,
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
@@ -149,6 +151,7 @@ fun MemoryDetailContent(
     onDelete: () -> Unit,
     onAddCollaborator: (String) -> Unit,
     onRemoveCollaborator: (String) -> Unit,
+    onOpenYouTube: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -253,7 +256,15 @@ fun MemoryDetailContent(
 
         if (!item.youtubeUrl.isNullOrBlank()) {
             Button(
-                onClick = { YouTubeUtils.openExternalUrl(context, item.youtubeUrl) },
+                onClick = {
+                    val yt = item.youtubeUrl
+                    if (onOpenYouTube != null && yt.isNotBlank()) {
+                        onDismiss?.invoke()
+                        onOpenYouTube(yt)
+                    } else {
+                        YouTubeUtils.openExternalUrl(context, yt)
+                    }
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = YtRed, contentColor = Color.White),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()

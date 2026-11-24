@@ -118,6 +118,9 @@ class RecallViewModel(
     private val _pendingYouTubeUrl = MutableStateFlow<String?>(null)
     val pendingYouTubeUrl: StateFlow<String?> = _pendingYouTubeUrl.asStateFlow()
 
+    private val _activeYouTubeUrl = MutableStateFlow<String?>(null)
+    val activeYouTubeUrl: StateFlow<String?> = _activeYouTubeUrl.asStateFlow()
+
     private val _actionPulse = MutableStateFlow<ActionPulseEvent?>(null)
     val actionPulse: StateFlow<ActionPulseEvent?> = _actionPulse.asStateFlow()
 
@@ -396,6 +399,15 @@ class RecallViewModel(
         if (_actionPulse.value?.id == id) {
             _actionPulse.value = null
         }
+    }
+
+    fun openYouTubeVideoInApp(url: String) {
+        _activeYouTubeUrl.value = url
+        triggerMajorHud("Opening YouTube", "Streaming memory in player")
+    }
+
+    fun clearActiveYouTubeUrl() {
+        _activeYouTubeUrl.value = null
     }
 
     // --- Transformative Settings Actions ---

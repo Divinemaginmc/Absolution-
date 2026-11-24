@@ -72,6 +72,7 @@ fun MemoryCard(
     onToggleCompleted: () -> Unit,
     onOpenReminderPicker: () -> Unit,
     onStartTimer: () -> Unit,
+    onOpenYouTube: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -143,7 +144,13 @@ fun MemoryCard(
                         .aspectRatio(16f / 9f)
                         .background(Color.Black)
                         .clickable {
-                            item.youtubeUrl?.let { YouTubeUtils.openExternalUrl(context, it) }
+                            item.youtubeUrl?.let { yt ->
+                                if (onOpenYouTube != null) {
+                                    onOpenYouTube(yt)
+                                } else {
+                                    YouTubeUtils.openExternalUrl(context, yt)
+                                }
+                            }
                         }
                 ) {
                     AsyncImage(
@@ -172,7 +179,12 @@ fun MemoryCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            YouTubeUtils.openExternalUrl(context, item.youtubeUrl)
+                            val yt = item.youtubeUrl
+                            if (onOpenYouTube != null) {
+                                onOpenYouTube(yt)
+                            } else {
+                                YouTubeUtils.openExternalUrl(context, yt)
+                            }
                         }
                 ) {
                     Row(

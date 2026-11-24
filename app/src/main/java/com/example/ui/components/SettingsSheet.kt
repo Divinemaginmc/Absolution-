@@ -560,6 +560,112 @@ fun SettingsSheet(
                                         onCheckedChange = { viewModel.setReducedMotion(it) }
                                     )
 
+                                    ExpandableBranchCard(
+                                        id = "hud_transition_pacing",
+                                        title = "HUD & Transition Pacing",
+                                        summary = "Major ${settings.hudDurationSeconds}s · Minor ${settings.minorHudDurationSeconds}s",
+                                        description = "Adjust the display duration of the neon Ichigo crest, ink titles, and rotating Codex entries on tab switches and actions.",
+                                        isExpanded = expandedItemId == "hud_transition_pacing",
+                                        onToggleExpand = {
+                                            expandedItemId = if (expandedItemId == "hud_transition_pacing") null else "hud_transition_pacing"
+                                        }
+                                    ) {
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                                        ) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text(
+                                                        text = "Major Action Transition",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Text(
+                                                        text = "${settings.hudDurationSeconds}s (Opaque Black)",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "Full opaque black background, neon crest, and 3 cycling Codex entries on tab switches, settings, and key saves.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Slider(
+                                                    value = settings.hudDurationSeconds.toFloat(),
+                                                    onValueChange = { viewModel.setHudDurationSeconds(it.roundToInt().coerceIn(1, 10)) },
+                                                    valueRange = 1f..10f,
+                                                    steps = 8,
+                                                    modifier = Modifier.fillMaxWidth().testTag("settings_major_hud_duration_slider")
+                                                )
+                                            }
+
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text(
+                                                        text = "Minor Action Feedback",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Text(
+                                                        text = "${settings.minorHudDurationSeconds}s (Transparent)",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "Floating non-opaque HUD for toggles and minor status updates without covering your work.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Slider(
+                                                    value = settings.minorHudDurationSeconds.toFloat(),
+                                                    onValueChange = { viewModel.setMinorHudDurationSeconds(it.roundToInt().coerceIn(1, 10)) },
+                                                    valueRange = 1f..10f,
+                                                    steps = 8,
+                                                    modifier = Modifier.fillMaxWidth().testTag("settings_minor_hud_duration_slider")
+                                                )
+                                            }
+
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                                    Text(
+                                                        text = "Allow Tap-to-Skip on Minor Actions",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Text(
+                                                        text = "Major transitions can always be tapped to skip early. Enable this to also dismiss minor floating HUDs early.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                Switch(
+                                                    checked = settings.minorHudDismissable,
+                                                    onCheckedChange = { viewModel.setMinorHudDismissable(it) },
+                                                    modifier = Modifier.testTag("settings_minor_hud_dismissable_switch")
+                                                )
+                                            }
+                                        }
+                                    }
+
                                     OutlinedButton(
                                         onClick = {
                                             onDismiss()

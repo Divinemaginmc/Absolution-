@@ -122,6 +122,7 @@ fun YouTubeScreen(
     userProfile: UserProfile?,
     settings: AppSettings,
     initialSubTabSaved: Boolean = false,
+    targetUrlToLoad: String? = null,
     onStarYouTube: (
         url: String,
         pageTitle: String?,
@@ -139,7 +140,7 @@ fun YouTubeScreen(
     var showSavedLibrary by rememberSaveable(initialSubTabSaved) { mutableStateOf(initialSubTabSaved) }
     var searchInput by remember { mutableStateOf("") }
     var selectedTopic by remember { mutableStateOf("Home") }
-    var currentWebUrl by remember { mutableStateOf(YouTubeUtils.buildMobileHomeUrl()) }
+    var currentWebUrl by remember { mutableStateOf(targetUrlToLoad?.replace("://www.youtube.com", "://m.youtube.com") ?: YouTubeUtils.buildMobileHomeUrl()) }
     var currentWebTitle by remember { mutableStateOf("YouTube") }
     var webProgress by remember { mutableIntStateOf(0) }
     var canGoBack by remember { mutableStateOf(false) }
@@ -149,6 +150,9 @@ fun YouTubeScreen(
     var useSoftwareLayer by remember { mutableStateOf(false) }
     var webViewUnavailable by remember { mutableStateOf(false) }
 
+    var customFullscreenView by remember { mutableStateOf<View?>(null) }
+    var customFullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+
     // For ASK_NOTE_FIRST behavior
     var pendingStarDialogUrl by remember { mutableStateOf<String?>(null) }
     var pendingStarDialogTitle by remember { mutableStateOf<String?>(null) }
@@ -156,7 +160,13 @@ fun YouTubeScreen(
     var starSaveMemories by remember { mutableStateOf(true) }
     var starSaveFavorites by remember { mutableStateOf(true) }
 
-    BackHandler(enabled = !showSavedLibrary && canGoBack) {
+    BackHandler(enabled = customFullscreenView != null) {
+        customFullscreenCallback?.onCustomViewHidden()
+        customFullscreenView = null
+        customFullscreenCallback = null
+    }
+
+    BackHandler(enabled = customFullscreenView == null && !showSavedLibrary && canGoBack) {
         webViewRef?.goBack()
     }
 
@@ -164,6 +174,13 @@ fun YouTubeScreen(
         showSavedLibrary = false
         currentWebUrl = url
         webViewRef?.loadUrl(url)
+    }
+
+    LaunchedEffect(targetUrlToLoad) {
+        if (!targetUrlToLoad.isNullOrBlank()) {
+            val target = targetUrlToLoad.replace("://www.youtube.com", "://m.youtube.com")
+            loadUrlInBrowser(target)
+        }
     }
 
     fun submitYouTubeSearch() {
@@ -362,6 +379,18 @@ fun YouTubeScreen(
                                                     currentWebTitle = title
                                                 }
                                             }
+
+                                            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                                customFullscreenCallback?.onCustomViewHidden()
+                                                customFullscreenView = view
+                                                customFullscreenCallback = callback
+                                            }
+
+                                            override fun onHideCustomView() {
+                                                customFullscreenCallback?.onCustomViewHidden()
+                                                customFullscreenView = null
+                                                customFullscreenCallback = null
+                                            }
                                         }
                                         webViewClient = object : WebViewClient() {
                                             override fun shouldOverrideUrlLoading(
@@ -489,6 +518,39 @@ fun YouTubeScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        if (customFullscreenView != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                AndroidView(
+                    factory = { _ ->
+                        customFullscreenView ?: FrameLayout(context)
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+                IconButton(
+                    onClick = {
+                        customFullscreenCallback?.onCustomViewHidden()
+                        customFullscreenView = null
+                        customFullscreenCallback = null
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(16.dp)
+                        .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Exit Fullscreen",
+                        tint = Color.White
+                    )
                 }
             }
         }
