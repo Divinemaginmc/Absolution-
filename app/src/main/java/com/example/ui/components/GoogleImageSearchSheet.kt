@@ -3,15 +3,18 @@ package com.example.ui.components
 import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -46,9 +49,11 @@ import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,8 +63,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +80,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -87,6 +93,7 @@ import com.example.model.SearchEngineOption
 import com.example.model.YouTubeUtils
 import com.example.ui.theme.YtEmerald
 import com.example.util.WebSearchUtils
+import com.example.util.WebViewSafety
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -174,6 +181,10 @@ fun GoogleImageSearchSheet(
     var progress by remember { mutableIntStateOf(0) }
     var canGoBack by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var webViewInstanceKey by remember { mutableIntStateOf(0) }
+    var rendererCrashCount by remember { mutableIntStateOf(0) }
+    var useSoftwareLayer by remember { mutableStateOf(false) }
+    var webViewUnavailable by remember { mutableStateOf(false) }
 
     var selectedImageUrl by remember { mutableStateOf<String?>(null) }
     var isSavingImage by remember { mutableStateOf(false) }
@@ -186,14 +197,6 @@ fun GoogleImageSearchSheet(
             webViewRef?.goBack()
         } else {
             onDismiss()
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            webViewRef?.stopLoading()
-            webViewRef?.destroy()
-            webViewRef = null
         }
     }
 
@@ -330,75 +333,174 @@ fun GoogleImageSearchSheet(
 
                 // Full-screen WebView + Floating Shrunken Corner Image Saver
                 Box(modifier = Modifier.weight(1f)) {
-                    AndroidView(
-                        factory = { ctx ->
-                            WebView(ctx).apply {
-                                layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                                isNestedScrollingEnabled = true
-                                overScrollMode = View.OVER_SCROLL_ALWAYS
-                                setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.allowFileAccess = false
-                                settings.loadWithOverviewMode = true
-                                settings.useWideViewPort = true
-                                settings.cacheMode = WebSettings.LOAD_DEFAULT
-                                addJavascriptInterface(
-                                    ImageClickJsBridge { imgUrl ->
-                                        selectedImageUrl = imgUrl
-                                    },
-                                    "MaginImageBridge"
-                                )
-                                setOnTouchListener { v, event ->
-                                    v.parent?.requestDisallowInterceptTouchEvent(true)
-                                    if (event.action == MotionEvent.ACTION_UP) {
-                                        val hit = (v as WebView).hitTestResult
-                                        if (hit.type == WebView.HitTestResult.IMAGE_TYPE ||
-                                            hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                    if (webViewUnavailable) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(24.dp)
+                        ) {
+                            GlassSurface(
+                                shape = RoundedCornerShape(22.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.padding(24.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(36.dp)
+                                    )
+                                    Text(
+                                        text = "Search Renderer Paused",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "The embedded web renderer stopped on this device. Reload in safe software mode or open in your browser.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        FilledTonalButton(
+                                            onClick = {
+                                                rendererCrashCount = 0
+                                                useSoftwareLayer = true
+                                                webViewUnavailable = false
+                                                webViewInstanceKey++
+                                            },
+                                            modifier = Modifier.weight(1f)
                                         ) {
-                                            val extraUrl = hit.extra?.trim()
-                                            if (!extraUrl.isNullOrBlank() &&
-                                                (extraUrl.startsWith("http") || extraUrl.startsWith("data:image"))
-                                            ) {
-                                                selectedImageUrl = extraUrl
-                                            }
+                                            Text("Reload Safe")
+                                        }
+                                        Button(
+                                            onClick = { YouTubeUtils.openExternalUrl(context, currentWebUrl) },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Open Browser")
                                         }
                                     }
-                                    false
                                 }
-                                webChromeClient = object : WebChromeClient() {
-                                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                        progress = newProgress
-                                    }
-                                }
-                                webViewClient = object : WebViewClient() {
-                                    override fun shouldOverrideUrlLoading(
-                                        view: WebView?,
-                                        request: WebResourceRequest?
-                                    ): Boolean = false
-
-                                    override fun onPageFinished(view: WebView?, url: String?) {
-                                        currentWebUrl = url ?: currentWebUrl
-                                        canGoBack = view?.canGoBack() == true
-                                        view?.evaluateJavascript(IMAGE_CLICK_INJECT_JS, null)
-                                    }
-
-                                    override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
-                                        super.doUpdateVisitedHistory(view, url, isReload)
-                                        currentWebUrl = url ?: currentWebUrl
-                                        canGoBack = view?.canGoBack() == true
-                                        view?.evaluateJavascript(IMAGE_CLICK_INJECT_JS, null)
-                                    }
-                                }
-                                loadUrl(activeUrl)
-                                webViewRef = this
                             }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                        }
+                    } else {
+                        key(webViewInstanceKey) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    try {
+                                        WebView(ctx).apply {
+                                            layoutParams = ViewGroup.LayoutParams(
+                                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                                ViewGroup.LayoutParams.MATCH_PARENT
+                                            )
+                                            isNestedScrollingEnabled = true
+                                            overScrollMode = View.OVER_SCROLL_ALWAYS
+                                            WebViewSafety.configureLayerAndRenderer(this, useSoftwareLayer)
+                                            settings.javaScriptEnabled = true
+                                            settings.domStorageEnabled = true
+                                            settings.allowFileAccess = false
+                                            settings.loadWithOverviewMode = true
+                                            settings.useWideViewPort = true
+                                            settings.cacheMode = WebSettings.LOAD_DEFAULT
+                                            addJavascriptInterface(
+                                                ImageClickJsBridge { imgUrl ->
+                                                    selectedImageUrl = imgUrl
+                                                },
+                                                "MaginImageBridge"
+                                            )
+                                            setOnTouchListener { v, event ->
+                                                v.parent?.requestDisallowInterceptTouchEvent(true)
+                                                if (event.action == MotionEvent.ACTION_UP) {
+                                                    val hit = (v as WebView).hitTestResult
+                                                    if (hit.type == WebView.HitTestResult.IMAGE_TYPE ||
+                                                        hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                                                    ) {
+                                                        val extraUrl = hit.extra?.trim()
+                                                        if (!extraUrl.isNullOrBlank() &&
+                                                            (extraUrl.startsWith("http") || extraUrl.startsWith("data:image"))
+                                                        ) {
+                                                            selectedImageUrl = extraUrl
+                                                        }
+                                                    }
+                                                }
+                                                false
+                                            }
+                                            webChromeClient = object : WebChromeClient() {
+                                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                                    progress = newProgress
+                                                }
+                                            }
+                                            webViewClient = object : WebViewClient() {
+                                                override fun shouldOverrideUrlLoading(
+                                                    view: WebView?,
+                                                    request: WebResourceRequest?
+                                                ): Boolean = false
+
+                                                override fun onPageFinished(view: WebView?, url: String?) {
+                                                    currentWebUrl = url ?: currentWebUrl
+                                                    canGoBack = view?.canGoBack() == true
+                                                    view?.evaluateJavascript(IMAGE_CLICK_INJECT_JS, null)
+                                                }
+
+                                                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                                                    super.doUpdateVisitedHistory(view, url, isReload)
+                                                    currentWebUrl = url ?: currentWebUrl
+                                                    canGoBack = view?.canGoBack() == true
+                                                    view?.evaluateJavascript(IMAGE_CLICK_INJECT_JS, null)
+                                                }
+
+                                                override fun onRenderProcessGone(
+                                                    view: WebView?,
+                                                    detail: RenderProcessGoneDetail?
+                                                ): Boolean {
+                                                    val crashed = WebViewSafety.didRenderProcessCrash(detail)
+                                                    Log.e(
+                                                        "GoogleImageSearch",
+                                                        "WebView renderer process gone (didCrash=$crashed, crashCount=$rendererCrashCount)"
+                                                    )
+                                                    WebViewSafety.destroyWebViewSafely(view, "MaginImageBridge")
+                                                    if (webViewRef === view) {
+                                                        webViewRef = null
+                                                    }
+                                                    if (rendererCrashCount < 2) {
+                                                        rendererCrashCount += 1
+                                                        useSoftwareLayer = true
+                                                        webViewInstanceKey += 1
+                                                    } else {
+                                                        webViewUnavailable = true
+                                                    }
+                                                    return true
+                                                }
+                                            }
+                                            loadUrl(activeUrl)
+                                            webViewRef = this
+                                        }
+                                    } catch (t: Throwable) {
+                                        Log.e("GoogleImageSearch", "Failed to initialize WebView", t)
+                                        webViewUnavailable = true
+                                        FrameLayout(ctx)
+                                    }
+                                },
+                                onRelease = { view ->
+                                    (view as? WebView)?.let { wv ->
+                                        WebViewSafety.destroyWebViewSafely(wv, "MaginImageBridge")
+                                        if (webViewRef === wv) {
+                                            webViewRef = null
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
 
                     // Floating Shrunken Clicked Image at the Top Corner -> Tap to Spin & Save to Memories
                     androidx.compose.animation.AnimatedVisibility(

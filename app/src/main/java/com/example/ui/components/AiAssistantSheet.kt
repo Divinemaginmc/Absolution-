@@ -1,16 +1,22 @@
 package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,16 +26,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.ImageSearch
@@ -43,6 +52,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,9 +70,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.model.AssistantMessage
@@ -72,12 +81,17 @@ import com.example.ui.theme.YtBlue
 import com.example.ui.theme.YtRed
 import com.example.util.WebSearchUtils
 
+/**
+ * Full-Screen Gemini AI Overlay rendered directly in the main Activity window
+ * so imePadding() and the pinned bottom prompt input bar always remain visible
+ * and adjust smoothly above the soft keyboard.
+ */
 @Composable
 fun AiAssistantSheet(
     messages: List<AssistantMessage>,
     assistantState: AssistantUiState,
     searchEngine: SearchEngineOption,
-    onAsk: (String) -> Unit,
+    onAsk: (question: String, attachedImageUri: String?) -> Unit,
     onResetChat: () -> Unit,
     onClearError: () -> Unit,
     onSaveImageToMemory: (imageUrl: String, query: String) -> Unit = { _, _ -> },
@@ -85,21 +99,20 @@ fun AiAssistantSheet(
 ) {
     BackHandler(onBack = onDismiss)
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+            .testTag("ai_assistant_fullscreen")
     ) {
-        ImmersiveDialogSystemBarsEffect()
-
-        Surface(
-            color = MaterialTheme.colorScheme.background,
-            shape = RoundedCornerShape(0.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("ai_assistant_fullscreen")
+        Box(
+            contentAlignment = Alignment.TopCenter,
+            modifier = Modifier.fillMaxSize()
         ) {
             AiAssistantContent(
                 messages = messages,
@@ -111,8 +124,8 @@ fun AiAssistantSheet(
                 onSaveImageToMemory = onSaveImageToMemory,
                 onDismiss = onDismiss,
                 modifier = Modifier
+                    .widthIn(max = 760.dp)
                     .fillMaxSize()
-                    .imePadding()
             )
         }
     }
@@ -124,7 +137,7 @@ fun AiAssistantContent(
     messages: List<AssistantMessage>,
     assistantState: AssistantUiState,
     searchEngine: SearchEngineOption,
-    onAsk: (String) -> Unit,
+    onAsk: (question: String, attachedImageUri: String?) -> Unit,
     onResetChat: () -> Unit,
     onClearError: () -> Unit,
     onSaveImageToMemory: (imageUrl: String, query: String) -> Unit = { _, _ -> },
@@ -133,9 +146,18 @@ fun AiAssistantContent(
 ) {
     val context = LocalContext.current
     var promptInput by remember { mutableStateOf("") }
+    var attachedImageUri by remember { mutableStateOf<String?>(null) }
     var activeGoogleImageQuery by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val isBusy = assistantState is AssistantUiState.Loading || assistantState is AssistantUiState.Streaming
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            attachedImageUri = uri.toString()
+        }
+    }
 
     LaunchedEffect(messages.size, assistantState) {
         val total = messages.size + if (assistantState !is AssistantUiState.Idle) 1 else 0
@@ -144,86 +166,219 @@ fun AiAssistantContent(
         }
     }
 
-    Column(modifier = modifier) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    color = YtBlue.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = YtBlue,
-                        modifier = Modifier.padding(8.dp)
-                    )
-                }
-                Column {
-                    Text(
-                        text = "Ask Magin AI",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Memory recall • Live web lookup • Image finder",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+    val sendAction = {
+        if ((promptInput.isNotBlank() || !attachedImageUri.isNullOrBlank()) && !isBusy) {
+            val q = promptInput
+            val img = attachedImageUri
+            promptInput = ""
+            attachedImageUri = null
+            onAsk(q, img)
+        }
+    }
 
-            Row {
-                IconButton(onClick = onResetChat) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "New conversation"
-                    )
-                }
-                if (onDismiss != null) {
-                    IconButton(onClick = onDismiss) {
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (onDismiss != null) {
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.testTag("assistant_back_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Back"
+                                )
+                            }
+                        }
+
+                        Surface(
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            shape = CircleShape,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                GeminiSparkleBotIcon(size = 19.dp)
+                            }
+                        }
+
+                        Column {
+                            Text(
+                                text = "Magin Gemini AI",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Gemini 3.8 Flash • Vault recall • Vision",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    IconButton(onClick = onResetChat) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close assistant"
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "New conversation"
                         )
                     }
                 }
+                HorizontalDivider()
             }
-        }
+        },
+        bottomBar = {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                tonalElevation = 3.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .testTag("assistant_bottom_input_bar")
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider()
 
-        HorizontalDivider()
+                    if (!attachedImageUri.isNullOrBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context).data(attachedImageUri).build(),
+                                contentDescription = "Attached image preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                            Text(
+                                text = "Photo ready for Gemini Vision",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { attachedImageUri = null },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Remove attached photo",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
 
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                imagePickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            enabled = !isBusy,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("assistant_attach_image_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AddPhotoAlternate,
+                                contentDescription = "Attach photo for Gemini Vision",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = promptInput,
+                            onValueChange = { promptInput = it },
+                            placeholder = { Text("Ask Gemini AI anything or analyze a photo…") },
+                            maxLines = 4,
+                            enabled = !isBusy,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Send
+                            ),
+                            keyboardActions = KeyboardActions(onSend = { sendAction() }),
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("assistant_prompt_input")
+                        )
+
+                        IconButton(
+                            onClick = sendAction,
+                            enabled = (promptInput.isNotBlank() || !attachedImageUri.isNullOrBlank()) && !isBusy,
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = Color.White,
+                                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("assistant_send_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = "Send prompt"
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        modifier = modifier
+    ) { innerPadding ->
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
+                .padding(innerPadding)
         ) {
             if (messages.isEmpty() && assistantState is AssistantUiState.Idle) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            text = "Ask about your saved photos and memories, look up real facts on the web, or request images on any topic.",
+                            text = "Ask anything with real Gemini 3.8 Flash — summarize your saved photos & notes, answer questions, brainstorm ideas, or attach a photo to analyze.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         val quickPrompts = listOf(
-                            "Bring images of golden sunset mountains",
-                            "What is the James Webb Space Telescope?",
-                            "Show my saved photos",
-                            "What reminders do I have?"
+                            "Summarize my recent saved memories",
+                            "What reminders do I have coming up?",
+                            "Help me brainstorm a creative story concept",
+                            "Bring images of golden sunset mountains"
                         )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -231,7 +386,7 @@ fun AiAssistantContent(
                         ) {
                             quickPrompts.forEach { sample ->
                                 AssistChip(
-                                    onClick = { onAsk(sample) },
+                                    onClick = { onAsk(sample, null) },
                                     label = { Text(sample) }
                                 )
                             }
@@ -264,7 +419,7 @@ fun AiAssistantContent(
                         ) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             Text(
-                                text = "Thinking & searching web + memories…",
+                                text = "Gemini is thinking…",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -308,59 +463,6 @@ fun AiAssistantContent(
                     }
                 }
                 AssistantUiState.Idle -> Unit
-            }
-        }
-
-        HorizontalDivider()
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-        ) {
-            OutlinedTextField(
-                value = promptInput,
-                onValueChange = { promptInput = it },
-                placeholder = { Text("Ask anything, or ask for images…") },
-                singleLine = true,
-                enabled = !isBusy,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(
-                    onSend = {
-                        if (promptInput.isNotBlank() && !isBusy) {
-                            onAsk(promptInput)
-                            promptInput = ""
-                        }
-                    }
-                ),
-                shape = RoundedCornerShape(24.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("assistant_prompt_input")
-            )
-
-            IconButton(
-                onClick = {
-                    if (promptInput.isNotBlank()) {
-                        onAsk(promptInput)
-                        promptInput = ""
-                    }
-                },
-                enabled = promptInput.isNotBlank() && !isBusy,
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = YtRed,
-                    contentColor = Color.White
-                ),
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("assistant_send_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                    contentDescription = "Send prompt"
-                )
             }
         }
     }

@@ -217,6 +217,7 @@ fun PinterestPinDetailDialog(
                     when {
                         !item.videoUri.isNullOrBlank() -> {
                             var isPlayingVideo by remember(item.videoUri) { mutableStateOf(true) }
+                            var hasVideoError by remember(item.videoUri) { mutableStateOf(false) }
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -224,32 +225,61 @@ fun PinterestPinDetailDialog(
                                     .background(Color.Black),
                                 contentAlignment = Alignment.Center
                             ) {
-                                AndroidView(
-                                    factory = { ctx ->
-                                        VideoView(ctx).apply {
-                                            layoutParams = ViewGroup.LayoutParams(
-                                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                                ViewGroup.LayoutParams.MATCH_PARENT
-                                            )
-                                            val controller = MediaController(ctx)
-                                            controller.setAnchorView(this)
-                                            setMediaController(controller)
-                                            setVideoURI(Uri.parse(item.videoUri))
-                                            setOnPreparedListener { mp ->
-                                                mp.isLooping = true
-                                                if (isPlayingVideo) start()
+                                if (hasVideoError) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(20.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayCircle,
+                                            contentDescription = null,
+                                            tint = Color.White.copy(alpha = 0.8f),
+                                            modifier = Modifier.size(44.dp)
+                                        )
+                                        Text(
+                                            text = "Video preview unavailable on this device",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color.White.copy(alpha = 0.85f)
+                                        )
+                                    }
+                                } else {
+                                    AndroidView(
+                                        factory = { ctx ->
+                                            VideoView(ctx).apply {
+                                                layoutParams = ViewGroup.LayoutParams(
+                                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                                )
+                                                val controller = MediaController(ctx)
+                                                controller.setAnchorView(this)
+                                                setMediaController(controller)
+                                                setOnErrorListener { _, _, _ ->
+                                                    hasVideoError = true
+                                                    true
+                                                }
+                                                setOnPreparedListener { mp ->
+                                                    mp.isLooping = true
+                                                    if (isPlayingVideo) start()
+                                                }
+                                                setVideoURI(Uri.parse(item.videoUri))
                                             }
-                                        }
-                                    },
-                                    update = { vv ->
-                                        if (isPlayingVideo && !vv.isPlaying) {
-                                            vv.start()
-                                        } else if (!isPlayingVideo && vv.isPlaying) {
-                                            vv.pause()
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxSize()
-                                )
+                                        },
+                                        update = { vv ->
+                                            if (!hasVideoError) {
+                                                if (isPlayingVideo && !vv.isPlaying) {
+                                                    vv.start()
+                                                } else if (!isPlayingVideo && vv.isPlaying) {
+                                                    vv.pause()
+                                                }
+                                            }
+                                        },
+                                        onRelease = { vv ->
+                                            runCatching { vv.stopPlayback() }
+                                        },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
                             }
                         }
 

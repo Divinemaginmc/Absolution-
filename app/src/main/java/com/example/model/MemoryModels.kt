@@ -168,10 +168,20 @@ enum class GoogleSearchMode {
 }
 
 @Immutable
+data class CodexEntryHighlight(
+    val chapterRoman: String,
+    val chapterTitle: String,
+    val subsectionTitle: String,
+    val summary: String
+)
+
+@Immutable
 data class ActionPulseEvent(
     val id: Long,
     val titleAbove: String,
-    val messageBelow: String
+    val messageBelow: String,
+    val isMajorTransition: Boolean = true,
+    val codexEntries: List<CodexEntryHighlight> = emptyList()
 )
 
 enum class MemoriesLayoutMode(val displayName: String) {
@@ -268,7 +278,10 @@ data class AppSettings(
     val searchEngine: SearchEngineOption = SearchEngineOption.GOOGLE,
     val youtubePlaybackMode: YouTubePlaybackMode = YouTubePlaybackMode.IN_APP,
     val youtubeStarBehavior: YouTubeStarBehavior = YouTubeStarBehavior.SAVE_MEMORY_AND_FAVORITES,
-    val alarmSound: AlarmSoundPreference = AlarmSoundPreference.ZEN_BELL
+    val alarmSound: AlarmSoundPreference = AlarmSoundPreference.ZEN_BELL,
+    val hudDurationSeconds: Int = 5,
+    val minorHudDurationSeconds: Int = 5,
+    val minorHudDismissable: Boolean = false
 )
 
 @Immutable

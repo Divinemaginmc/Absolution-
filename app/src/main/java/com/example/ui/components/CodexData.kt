@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.runtime.Immutable
+import com.example.model.CodexEntryHighlight
 
 @Immutable
 data class CodexSubsection(
@@ -113,4 +114,49 @@ object AbsoluteMaginCodex {
             )
         )
     )
+
+    fun selectCodexTriadForAction(actionTitle: String): List<CodexEntryHighlight> {
+        val lower = actionTitle.lowercase()
+        val allSubsections = chapters.flatMap { ch ->
+            ch.subsections.map { sub ->
+                CodexEntryHighlight(
+                    chapterRoman = ch.roman,
+                    chapterTitle = ch.title,
+                    subsectionTitle = sub.title,
+                    summary = sub.summary
+                )
+            }
+        }
+
+        return when {
+            lower.contains("youtube") || lower.contains("video") || lower.contains("image") || lower.contains("search") || lower.contains("visual") -> {
+                listOf(
+                    CodexEntryHighlight("II", "The Aesthetic of Luminous Majesty", "Luminous Stillness in Motion", "Visual grandeur expressed not through noise, but total composure."),
+                    CodexEntryHighlight("V", "The Eternal Allure of the Unbound Mind", "Fiction's Brightest Mirror of Imagination", "Thought meeting canvas without friction, turning fragments into living worlds."),
+                    CodexEntryHighlight("II", "The Aesthetic of Luminous Majesty", "The Grammar of Cosmic Presence", "Why a single quiet gesture outweighs armies of lesser spells.")
+                )
+            }
+            lower.contains("memory") || lower.contains("saved") || lower.contains("album") || lower.contains("space") || lower.contains("pin") || lower.contains("crystallized") -> {
+                listOf(
+                    CodexEntryHighlight("III", "The Burden of Omnipotence", "Keeper of Forgotten Constellations", "Preserving fleeting human moments, recipes, and melodies inside eternity."),
+                    CodexEntryHighlight("I", "The Architecture of Unconditional Sovereignty", "The Collapse of Duality Between Caster and Spell", "Intent is decree: memories crystallize directly into living architecture."),
+                    CodexEntryHighlight("III", "The Burden of Omnipotence", "When Restraint Becomes the True Test", "Strength without limit shifts conflict inward toward ethics, empathy, and remembrance.")
+                )
+            }
+            lower.contains("reminder") || lower.contains("recall") || lower.contains("due") || lower.contains("timer") -> {
+                listOf(
+                    CodexEntryHighlight("III", "The Burden of Omnipotence", "When Restraint Becomes the True Test", "Strength without limit shifts conflict inward toward patience and empathy."),
+                    CodexEntryHighlight("III", "The Burden of Omnipotence", "Keeper of Forgotten Constellations", "Preserving fragile sparks because meaning lives in every finite detail."),
+                    CodexEntryHighlight("V", "The Eternal Allure of the Unbound Mind", "Fiction's Brightest Mirror of Imagination", "A celebration of the mind refusing to shrink before complexity.")
+                )
+            }
+            else -> {
+                listOf(
+                    CodexEntryHighlight("I", "The Architecture of Unconditional Sovereignty", "Beyond Incantation and Conduit", "Pure ontological authority where the practitioner becomes the source of magic itself."),
+                    CodexEntryHighlight("II", "The Aesthetic of Luminous Majesty", "Luminous Stillness in Motion", "Radiating like starlight bending around an event horizon—sharp and deliberate."),
+                    CodexEntryHighlight("IV", "Universality Across Genres and Eras", "From Mythic Sages to Cosmic Architects", "Every era reimagines the sovereign mind with its highest vocabulary.")
+                )
+            }
+        }
+    }
 }

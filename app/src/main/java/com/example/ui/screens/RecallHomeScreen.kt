@@ -225,6 +225,9 @@ fun RecallHomeScreen(
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = {
+                                    if (!selected) {
+                                        viewModel.triggerMajorHud("Opening ${dest.label}", "Navigating absolute vault space")
+                                    }
                                     youtubeOpenSavedFlag = false
                                     currentTab = dest.route
                                 },
@@ -372,6 +375,14 @@ fun RecallHomeScreen(
                                 destinations = destinations,
                                 currentRoute = currentTab,
                                 onSelect = { selectedTab ->
+                                    if (currentTab != selectedTab) {
+                                        val lbl = when (selectedTab) {
+                                            RecallTab.ADD -> "Plus"
+                                            RecallTab.MEMORIES -> "Saved Memories"
+                                            RecallTab.YOUTUBE -> "YouTube"
+                                        }
+                                        viewModel.triggerMajorHud("Opening $lbl", "Navigating absolute vault space")
+                                    }
                                     youtubeOpenSavedFlag = false
                                     currentTab = selectedTab
                                 }
@@ -390,7 +401,10 @@ fun RecallHomeScreen(
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
-                                    onClick = { showSettingsSheet = true }
+                                    onClick = {
+                                        viewModel.triggerMajorHud("Opening Settings", "Customizing themes, HUD & preferences")
+                                        showSettingsSheet = true
+                                    }
                                 )
                                 .testTag("plus_top_left_settings_btn")
                         ) {
@@ -414,12 +428,12 @@ fun RecallHomeScreen(
 
                     // Top-Right Very Small Corner Control:
                     // - On Plus Tab: toggles 3-second Pinterest bottom bar
-                    // - On YouTube / Memories: turns into a sleek Back button returning to Plus Tab
+                    // - On YouTube / Memories: turns into a sleek Back button returning to Plus Tab (lowered below search bar)
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(end = 6.dp, top = 6.dp)
+                            .padding(end = 6.dp, top = if (currentTab == RecallTab.ADD) 6.dp else 62.dp)
                             .minimumInteractiveComponentSize()
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -430,6 +444,7 @@ fun RecallHomeScreen(
                                         showFloatingBars = next
                                         if (next) barRevealNonce++
                                     } else {
+                                        viewModel.triggerMajorHud("Opening Plus", "Returning to capture vault")
                                         currentTab = RecallTab.ADD
                                         showFloatingBars = true
                                         barRevealNonce++
@@ -472,11 +487,28 @@ fun RecallHomeScreen(
                 }
             }
 
+            // Full-Screen Gemini AI Overlay (rendered in-window so imePadding & bottom input bar work smoothly)
+            if (showAssistantSheet) {
+                AiAssistantSheet(
+                    messages = assistantMessages,
+                    assistantState = assistantState,
+                    searchEngine = settings.searchEngine,
+                    onAsk = { q, imgUri -> viewModel.askAssistant(q, imgUri, context) },
+                    onResetChat = { viewModel.resetAssistantChat() },
+                    onClearError = { viewModel.clearAssistantError() },
+                    onSaveImageToMemory = { imgUrl, q -> viewModel.saveImageDiscoveryMemory(imgUrl, q) },
+                    onDismiss = { showAssistantSheet = false }
+                )
+            }
+
             // Center Neon Ichigo Logo + Ink-Written HUD (non-blocking across main canvas)
             if (!showSettingsSheet) {
                 NeonIchigoActionHud(
                     event = actionPulse,
                     reducedMotion = settings.reducedMotion,
+                    majorDurationSeconds = settings.hudDurationSeconds,
+                    minorDurationSeconds = settings.minorHudDurationSeconds,
+                    minorDismissable = settings.minorHudDismissable,
                     onFinished = viewModel::clearActionPulse
                 )
             }
@@ -541,20 +573,6 @@ fun RecallHomeScreen(
             initialMillis = target.reminderAtMillis,
             onSelectMillis = { millis -> viewModel.updateReminder(target, millis) },
             onDismiss = { reminderTargetMemory = null }
-        )
-    }
-
-    // Local AI Recall Assistant
-    if (showAssistantSheet) {
-        AiAssistantSheet(
-            messages = assistantMessages,
-            assistantState = assistantState,
-            searchEngine = settings.searchEngine,
-            onAsk = { viewModel.askAssistant(it) },
-            onResetChat = { viewModel.resetAssistantChat() },
-            onClearError = { viewModel.clearAssistantError() },
-            onSaveImageToMemory = { imgUrl, q -> viewModel.saveImageDiscoveryMemory(imgUrl, q) },
-            onDismiss = { showAssistantSheet = false }
         )
     }
 
@@ -717,6 +735,7 @@ private fun TabContent(
                 })
             },
             onGoToMemTab = { onNavigateToTab(RecallTab.MEMORIES) },
+            onOpenAssistant = onOpenAssistant,
             onUpdateAvatar = viewModel::updateProfileAvatar,
             onSaveImageMemory = { imgUrl, q -> viewModel.saveImageDiscoveryMemory(imgUrl, q) }
         )

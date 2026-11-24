@@ -58,6 +58,9 @@ class SettingsRepository(private val context: Context) {
         val YOUTUBE_PLAYBACK_MODE = stringPreferencesKey("youtube_playback_mode")
         val YOUTUBE_STAR_BEHAVIOR = stringPreferencesKey("youtube_star_behavior")
         val ALARM_SOUND = stringPreferencesKey("alarm_sound")
+        val HUD_DURATION_SECONDS = androidx.datastore.preferences.core.intPreferencesKey("hud_duration_seconds")
+        val MINOR_HUD_DURATION_SECONDS = androidx.datastore.preferences.core.intPreferencesKey("minor_hud_duration_seconds")
+        val MINOR_HUD_DISMISSABLE = booleanPreferencesKey("minor_hud_dismissable")
     }
 
     val settingsFlow: Flow<AppSettings> = context.maginSettingsDataStore.data
@@ -92,7 +95,10 @@ class SettingsRepository(private val context: Context) {
                 searchEngine = SearchEngineOption.fromRaw(prefs[Keys.SEARCH_ENGINE]),
                 youtubePlaybackMode = YouTubePlaybackMode.fromRaw(prefs[Keys.YOUTUBE_PLAYBACK_MODE]),
                 youtubeStarBehavior = YouTubeStarBehavior.fromRaw(prefs[Keys.YOUTUBE_STAR_BEHAVIOR]),
-                alarmSound = AlarmSoundPreference.fromRaw(prefs[Keys.ALARM_SOUND])
+                alarmSound = AlarmSoundPreference.fromRaw(prefs[Keys.ALARM_SOUND]),
+                hudDurationSeconds = (prefs[Keys.HUD_DURATION_SECONDS] ?: 5).coerceIn(1, 10),
+                minorHudDurationSeconds = (prefs[Keys.MINOR_HUD_DURATION_SECONDS] ?: 5).coerceIn(1, 10),
+                minorHudDismissable = prefs[Keys.MINOR_HUD_DISMISSABLE] ?: false
             )
         }
 
@@ -231,5 +237,17 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAlarmSound(sound: AlarmSoundPreference) {
         context.maginSettingsDataStore.edit { it[Keys.ALARM_SOUND] = sound.name }
+    }
+
+    suspend fun setHudDurationSeconds(seconds: Int) {
+        context.maginSettingsDataStore.edit { it[Keys.HUD_DURATION_SECONDS] = seconds.coerceIn(1, 10) }
+    }
+
+    suspend fun setMinorHudDurationSeconds(seconds: Int) {
+        context.maginSettingsDataStore.edit { it[Keys.MINOR_HUD_DURATION_SECONDS] = seconds.coerceIn(1, 10) }
+    }
+
+    suspend fun setMinorHudDismissable(dismissable: Boolean) {
+        context.maginSettingsDataStore.edit { it[Keys.MINOR_HUD_DISMISSABLE] = dismissable }
     }
 }

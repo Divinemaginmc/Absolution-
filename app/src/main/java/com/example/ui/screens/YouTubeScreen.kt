@@ -1,13 +1,16 @@
 package com.example.ui.screens
 
 import android.annotation.SuppressLint
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -69,9 +72,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,6 +105,7 @@ import com.example.ui.components.GlassSurface
 import com.example.ui.theme.YtAmber
 import com.example.ui.theme.YtBlue
 import com.example.ui.theme.YtRed
+import com.example.util.WebViewSafety
 
 private val YT_EXPLORE_PILLS = listOf(
     "Home" to null,
@@ -140,6 +144,10 @@ fun YouTubeScreen(
     var webProgress by remember { mutableIntStateOf(0) }
     var canGoBack by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var webViewInstanceKey by remember { mutableIntStateOf(0) }
+    var rendererCrashCount by remember { mutableIntStateOf(0) }
+    var useSoftwareLayer by remember { mutableStateOf(false) }
+    var webViewUnavailable by remember { mutableStateOf(false) }
 
     // For ASK_NOTE_FIRST behavior
     var pendingStarDialogUrl by remember { mutableStateOf<String?>(null) }
@@ -150,14 +158,6 @@ fun YouTubeScreen(
 
     BackHandler(enabled = !showSavedLibrary && canGoBack) {
         webViewRef?.goBack()
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            webViewRef?.stopLoading()
-            webViewRef?.destroy()
-            webViewRef = null
-        }
     }
 
     fun loadUrlInBrowser(url: String) {
@@ -263,76 +263,179 @@ fun YouTubeScreen(
             )
         } else {
             Box(modifier = Modifier.fillMaxSize()) {
-                AndroidView(
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                            )
-                            isNestedScrollingEnabled = true
-                            overScrollMode = View.OVER_SCROLL_ALWAYS
-                            isVerticalScrollBarEnabled = true
-                            setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                            setOnTouchListener { v, _ ->
-                                v.parent?.requestDisallowInterceptTouchEvent(true)
-                                false
-                            }
-                            this@apply.getSettings().apply {
-                                javaScriptEnabled = true
-                                domStorageEnabled = true
-                                allowFileAccess = false
-                                mediaPlaybackRequiresUserGesture = false
-                                loadWithOverviewMode = true
-                                useWideViewPort = true
-                                cacheMode = WebSettings.LOAD_DEFAULT
-                            }
-                            webChromeClient = object : WebChromeClient() {
-                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                    webProgress = newProgress
-                                }
-
-                                override fun onReceivedTitle(view: WebView?, title: String?) {
-                                    if (!title.isNullOrBlank()) {
-                                        currentWebTitle = title
-                                    }
-                                }
-                            }
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(
-                                    view: WebView?,
-                                    request: WebResourceRequest?
-                                ): Boolean = false
-
-                                override fun doUpdateVisitedHistory(
-                                    view: WebView?,
-                                    url: String?,
-                                    isReload: Boolean
+                if (webViewUnavailable) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp)
+                    ) {
+                        GlassSurface(
+                            shape = RoundedCornerShape(22.dp),
+                            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth()
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.padding(24.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    tint = YtRed,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Text(
+                                    text = "Browser Renderer Paused",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "The embedded page renderer stopped on this device. You can reload in safe software mode or open YouTube externally.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    if (!url.isNullOrBlank()) {
-                                        currentWebUrl = url
+                                    FilledTonalButton(
+                                        onClick = {
+                                            rendererCrashCount = 0
+                                            useSoftwareLayer = true
+                                            webViewUnavailable = false
+                                            webViewInstanceKey++
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Reload Safe")
                                     }
-                                    canGoBack = view?.canGoBack() == true
-                                }
-
-                                override fun onPageFinished(view: WebView?, url: String?) {
-                                    if (!url.isNullOrBlank()) {
-                                        currentWebUrl = url
+                                    Button(
+                                        onClick = { YouTubeUtils.openExternalUrl(context, currentWebUrl) },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = YtRed,
+                                            contentColor = Color.White
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Open YouTube")
                                     }
-                                    if (!view?.title.isNullOrBlank()) {
-                                        currentWebTitle = view?.title ?: currentWebTitle
-                                    }
-                                    canGoBack = view?.canGoBack() == true
                                 }
                             }
-                            loadUrl(currentWebUrl)
-                            webViewRef = this
                         }
-                    },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("youtube_live_webview")
-                )
+                    }
+                } else {
+                    key(webViewInstanceKey) {
+                        AndroidView(
+                            factory = { ctx ->
+                                try {
+                                    WebView(ctx).apply {
+                                        layoutParams = ViewGroup.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.MATCH_PARENT
+                                        )
+                                        isNestedScrollingEnabled = true
+                                        overScrollMode = View.OVER_SCROLL_ALWAYS
+                                        isVerticalScrollBarEnabled = true
+                                        WebViewSafety.configureLayerAndRenderer(this, useSoftwareLayer)
+                                        setOnTouchListener { v, _ ->
+                                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                                            false
+                                        }
+                                        this@apply.getSettings().apply {
+                                            javaScriptEnabled = true
+                                            domStorageEnabled = true
+                                            allowFileAccess = false
+                                            mediaPlaybackRequiresUserGesture = false
+                                            loadWithOverviewMode = true
+                                            useWideViewPort = true
+                                            cacheMode = WebSettings.LOAD_DEFAULT
+                                        }
+                                        webChromeClient = object : WebChromeClient() {
+                                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                                webProgress = newProgress
+                                            }
+
+                                            override fun onReceivedTitle(view: WebView?, title: String?) {
+                                                if (!title.isNullOrBlank()) {
+                                                    currentWebTitle = title
+                                                }
+                                            }
+                                        }
+                                        webViewClient = object : WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(
+                                                view: WebView?,
+                                                request: WebResourceRequest?
+                                            ): Boolean = false
+
+                                            override fun doUpdateVisitedHistory(
+                                                view: WebView?,
+                                                url: String?,
+                                                isReload: Boolean
+                                            ) {
+                                                if (!url.isNullOrBlank()) {
+                                                    currentWebUrl = url
+                                                }
+                                                canGoBack = view?.canGoBack() == true
+                                            }
+
+                                            override fun onPageFinished(view: WebView?, url: String?) {
+                                                if (!url.isNullOrBlank()) {
+                                                    currentWebUrl = url
+                                                }
+                                                if (!view?.title.isNullOrBlank()) {
+                                                    currentWebTitle = view?.title ?: currentWebTitle
+                                                }
+                                                canGoBack = view?.canGoBack() == true
+                                            }
+
+                                            override fun onRenderProcessGone(
+                                                view: WebView?,
+                                                detail: RenderProcessGoneDetail?
+                                            ): Boolean {
+                                                val crashed = WebViewSafety.didRenderProcessCrash(detail)
+                                                Log.e(
+                                                    "YouTubeScreen",
+                                                    "WebView renderer process gone (didCrash=$crashed, crashCount=$rendererCrashCount)"
+                                                )
+                                                WebViewSafety.destroyWebViewSafely(view)
+                                                if (webViewRef === view) {
+                                                    webViewRef = null
+                                                }
+                                                if (rendererCrashCount < 2) {
+                                                    rendererCrashCount += 1
+                                                    useSoftwareLayer = true
+                                                    webViewInstanceKey += 1
+                                                } else {
+                                                    webViewUnavailable = true
+                                                }
+                                                return true
+                                            }
+                                        }
+                                        loadUrl(currentWebUrl)
+                                        webViewRef = this
+                                    }
+                                } catch (t: Throwable) {
+                                    Log.e("YouTubeScreen", "Failed to initialize WebView", t)
+                                    webViewUnavailable = true
+                                    FrameLayout(ctx)
+                                }
+                            },
+                            onRelease = { view ->
+                                (view as? WebView)?.let { wv ->
+                                    WebViewSafety.destroyWebViewSafely(wv)
+                                    if (webViewRef === wv) {
+                                        webViewRef = null
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("youtube_live_webview")
+                        )
+                    }
+                }
 
                 if (webProgress in 1..99) {
                     LinearProgressIndicator(

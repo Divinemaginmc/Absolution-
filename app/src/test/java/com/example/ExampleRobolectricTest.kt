@@ -249,4 +249,13 @@ class ExampleRobolectricTest {
     assertTrue(AbsoluteMaginCodex.chapters.size >= 3)
     assertTrue(AbsoluteMaginCodex.preface.contains("Absolute Magin"))
   }
+
+  @Test
+  fun `webview safety handles null teardown and layer mode safely`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val dummyView = android.view.View(context)
+    assertEquals(android.view.View.LAYER_TYPE_NONE, dummyView.layerType)
+    com.example.util.WebViewSafety.destroyWebViewSafely(null)
+    assertFalse(com.example.util.WebViewSafety.didRenderProcessCrash(null))
+  }
 }
