@@ -55,7 +55,7 @@ class ExampleRobolectricTest {
 
   @Test
   fun `local ai infers tomato culinary tip and natural reminder without api key`() = runTest {
-    val service = RecallAiService()
+    val service = RecallAiService(enableCloudAi = false)
     val result = service.organizeMemory(
       rawText = "Today I should cook tomato pasta tomorrow at 5pm",
       hasPhoto = false
@@ -68,7 +68,7 @@ class ExampleRobolectricTest {
 
   @Test
   fun `local ai assistant searches saved memories and streams answer locally`() = runTest {
-    val service = RecallAiService()
+    val service = RecallAiService(enableCloudAi = false)
     val memories = listOf(
       MemoryItem(
         id = "m1",
