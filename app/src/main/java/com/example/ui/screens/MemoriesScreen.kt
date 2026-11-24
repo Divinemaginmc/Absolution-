@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -118,6 +119,7 @@ fun MemoriesScreen(
             modifier = Modifier
                 .widthIn(max = 820.dp)
                 .fillMaxSize()
+                .statusBarsPadding()
         ) {
             // Search + AI Assistant + Layout Toggle Header
             Column(
@@ -353,7 +355,7 @@ fun MemoriesScreen(
                     } else if (settings.memoriesLayout == MemoriesLayoutMode.GRID) {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 165.dp),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 110.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize()
@@ -388,7 +390,7 @@ fun MemoriesScreen(
                         }
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 110.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
@@ -512,6 +514,15 @@ private fun MemoryGridTile(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (item.content.isNotBlank() && item.content != item.title) {
+                    Text(
+                        text = item.content,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 if (item.reminderAtMillis != null) {
                     Text(
                         text = TimeUtils.formatReminderRelative(item.reminderAtMillis, nowMillis),

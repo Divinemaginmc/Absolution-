@@ -132,8 +132,6 @@ fun AddMemoryScreen(
     val randomizedSuggestions = remember(trendingSuggestions, shuffleSeed) {
         if (trendingSuggestions.isEmpty()) {
             emptyList()
-        } else if (shuffleSeed == 0) {
-            trendingSuggestions.shuffled()
         } else {
             trendingSuggestions.shuffled()
         }

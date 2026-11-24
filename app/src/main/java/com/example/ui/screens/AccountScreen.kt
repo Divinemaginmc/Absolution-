@@ -100,6 +100,7 @@ fun AccountScreen(
     onOpenAssistant: () -> Unit,
     onOpenCommunity: () -> Unit,
     onConnectGoogle: () -> Unit,
+    onSaveImageMemory: (imageUrl: String, query: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -420,7 +421,7 @@ fun AccountScreen(
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(100.dp))
         }
     }
 
@@ -438,9 +439,8 @@ fun AccountScreen(
         GoogleImageSearchSheet(
             initialQuery = "inspiration photography",
             searchEngine = settings.searchEngine,
-            onAttachReferenceToMemory = { query, _ ->
-                // No-op attachment when launched from Account quick action
-            },
+            onAttachReferenceToMemory = { _, _ -> },
+            onSaveImageToMemory = onSaveImageMemory,
             onDismiss = { showImageSearchDialog = false }
         )
     }

@@ -383,7 +383,7 @@ fun GoogleImageSearchSheet(
                     )
 
                     // Floating Shrunken Clicked Image at the Top Corner -> Tap to Spin & Save to Memories
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = !selectedImageUrl.isNullOrBlank(),
                         enter = fadeIn() + scaleIn(),
                         exit = fadeOut() + scaleOut(),

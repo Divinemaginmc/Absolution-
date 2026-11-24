@@ -513,6 +513,7 @@ fun RecallHomeScreen(
             onAsk = { viewModel.askAssistant(it) },
             onResetChat = { viewModel.resetAssistantChat() },
             onClearError = { viewModel.clearAssistantError() },
+            onSaveImageToMemory = { imgUrl, q -> viewModel.saveImageDiscoveryMemory(imgUrl, q) },
             onDismiss = { showAssistantSheet = false }
         )
     }
@@ -674,7 +675,8 @@ private fun TabContent(
                     onNavigateToTab(RecallTab.MEMORIES)
                 })
             },
-            onUpdateAvatar = viewModel::updateProfileAvatar
+            onUpdateAvatar = viewModel::updateProfileAvatar,
+            onSaveImageMemory = { imgUrl, q -> viewModel.saveImageDiscoveryMemory(imgUrl, q) }
         )
 
         RecallTab.MEMORIES -> MemoriesScreen(
@@ -732,7 +734,8 @@ private fun TabContent(
             onOpenRecalls = onOpenRecalls,
             onOpenAssistant = onOpenAssistant,
             onOpenCommunity = onOpenCommunity,
-            onConnectGoogle = onConnectGoogle
+            onConnectGoogle = onConnectGoogle,
+            onSaveImageMemory = { imgUrl, q -> viewModel.saveImageDiscoveryMemory(imgUrl, q) }
         )
     }
 }
