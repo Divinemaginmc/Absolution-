@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.annotation.SuppressLint
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -269,6 +270,14 @@ fun YouTubeScreen(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT
                             )
+                            isNestedScrollingEnabled = true
+                            overScrollMode = View.OVER_SCROLL_ALWAYS
+                            isVerticalScrollBarEnabled = true
+                            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                            setOnTouchListener { v, _ ->
+                                v.parent?.requestDisallowInterceptTouchEvent(true)
+                                false
+                            }
                             this@apply.getSettings().apply {
                                 javaScriptEnabled = true
                                 domStorageEnabled = true

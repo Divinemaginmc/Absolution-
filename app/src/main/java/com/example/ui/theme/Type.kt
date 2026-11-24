@@ -7,6 +7,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.FontStylePreset
 
 val FrauncesFontFamily = FontFamily(
     Font(R.font.fraunces, FontWeight.Normal),
@@ -20,6 +21,31 @@ val PlusJakartaSansFontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
     Font(R.font.plus_jakarta_sans, FontWeight.Bold)
 )
+
+val PlayfairDisplayFontFamily = FontFamily(
+    Font(R.font.playfair_display, FontWeight.Normal),
+    Font(R.font.playfair_display, FontWeight.SemiBold),
+    Font(R.font.playfair_display, FontWeight.Bold)
+)
+
+val JetBrainsMonoFontFamily = FontFamily(
+    Font(R.font.jetbrains_mono, FontWeight.Normal),
+    Font(R.font.jetbrains_mono, FontWeight.Medium),
+    Font(R.font.jetbrains_mono, FontWeight.Bold)
+)
+
+val CaveatFontFamily = FontFamily(
+    Font(R.font.caveat, FontWeight.Normal),
+    Font(R.font.caveat, FontWeight.SemiBold),
+    Font(R.font.caveat, FontWeight.Bold)
+)
+
+fun fontFamilyForPreset(preset: FontStylePreset): FontFamily = when (preset) {
+    FontStylePreset.MODERN -> PlusJakartaSansFontFamily
+    FontStylePreset.EDITORIAL -> PlayfairDisplayFontFamily
+    FontStylePreset.HANDWRITTEN -> CaveatFontFamily
+    FontStylePreset.MONO -> JetBrainsMonoFontFamily
+}
 
 val RecallTypography = Typography(
     displaySmall = TextStyle(

@@ -3,7 +3,17 @@ package com.example.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,32 +27,35 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ImageSearch
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,20 +65,24 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,16 +90,21 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.model.AiOrganizedResult
 import com.example.model.AppSettings
+import com.example.model.GoogleSearchMode
 import com.example.model.SharedList
 import com.example.model.SpaceAccent
 import com.example.model.SpaceCategory
 import com.example.model.TrendingSuggestion
+import com.example.ui.components.GeminiSparkleBotIcon
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.GoogleGLogo
 import com.example.ui.components.GoogleImageSearchSheet
 import com.example.ui.theme.YtBlue
 import com.example.ui.theme.YtRed
+import com.example.ui.theme.fontFamilyForPreset
 import com.example.util.ReminderPreset
+import com.example.util.TimeUtils
+import kotlinx.coroutines.delay
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
@@ -91,6 +113,7 @@ fun AddMemoryScreen(
     avatarUri: String?,
     captureText: String,
     pendingPhotoUri: String?,
+    pendingVideoUri: String?,
     pendingYouTubeUrl: String?,
     pendingReminderMillis: Long?,
     spaces: List<SharedList>,
@@ -102,66 +125,148 @@ fun AddMemoryScreen(
     previewInsightProvider: (String, Boolean, String?) -> AiOrganizedResult,
     onTextChange: (String) -> Unit,
     onPhotoPicked: (String?) -> Unit,
+    onVideoPicked: (String?) -> Unit,
     onYouTubeUrlChange: (String?) -> Unit,
     onSelectSpace: (SharedList?) -> Unit,
     onCreateSpace: (name: String, description: String, accent: SpaceAccent, category: SpaceCategory, collaboratorUid: String?) -> Unit,
     onToggleAi: () -> Unit,
+    onCycleFont: () -> Unit,
     onSelectReminderPreset: (ReminderPreset?) -> Unit,
     onSelectReminderMillis: (Long?) -> Unit,
     onApplyTrendingSuggestion: (TrendingSuggestion) -> Unit,
     onSaveMemory: () -> Unit,
+    onGoToMemTab: () -> Unit,
     onUpdateAvatar: (String) -> Unit,
     onSaveImageMemory: (imageUrl: String, query: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
-
-    var showYouTubeField by remember(pendingYouTubeUrl) { mutableStateOf(!pendingYouTubeUrl.isNullOrBlank()) }
-    var youtubeInput by remember(pendingYouTubeUrl) { mutableStateOf(pendingYouTubeUrl.orEmpty()) }
-    var googleQuery by remember { mutableStateOf("") }
-    var activeFullScreenGoogleQuery by remember { mutableStateOf<String?>(null) }
-    var shuffleSeed by remember { mutableIntStateOf(0) }
-
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) onPhotoPicked(uri.toString())
+    val activeFontFamily = remember(settings.fontStylePreset) {
+        fontFamilyForPreset(settings.fontStylePreset)
     }
 
-    val randomizedSuggestions = remember(trendingSuggestions, shuffleSeed) {
-        if (trendingSuggestions.isEmpty()) {
-            emptyList()
-        } else {
-            trendingSuggestions.shuffled()
+    var isComposerExpanded by rememberSaveable { mutableStateOf(false) }
+    var showLeftMediaMenu by remember { mutableStateOf(false) }
+    var showRightGoogleMenu by remember { mutableStateOf(false) }
+    var showYouTubeField by remember(pendingYouTubeUrl) { mutableStateOf(!pendingYouTubeUrl.isNullOrBlank()) }
+    var youtubeInput by remember(pendingYouTubeUrl) { mutableStateOf(pendingYouTubeUrl.orEmpty()) }
+    var activeGoogleLaunch by remember { mutableStateOf<Pair<String, GoogleSearchMode>?>(null) }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onPhotoPicked(uri.toString())
+            isComposerExpanded = true
+            showLeftMediaMenu = false
         }
     }
 
-    val canSave = (captureText.isNotBlank() || pendingPhotoUri != null || !pendingYouTubeUrl.isNullOrBlank()) && !isCapturing
+    val videoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onVideoPicked(uri.toString())
+            isComposerExpanded = true
+            showLeftMediaMenu = false
+        }
+    }
+
+    val hasAnyMedia = !pendingPhotoUri.isNullOrBlank() || !pendingVideoUri.isNullOrBlank()
+    val expandedNow = isComposerExpanded || captureText.isNotBlank() || hasAnyMedia || !pendingYouTubeUrl.isNullOrBlank()
+    val canSave = (captureText.isNotBlank() || hasAnyMedia || !pendingYouTubeUrl.isNullOrBlank()) && !isCapturing
+
+    val liveInsight = remember(captureText, pendingPhotoUri, pendingVideoUri, pendingYouTubeUrl) {
+        previewInsightProvider(captureText, hasAnyMedia, pendingYouTubeUrl)
+    }
+
+    val conversationalFeedback = remember(
+        captureText,
+        pendingPhotoUri,
+        pendingVideoUri,
+        pendingYouTubeUrl,
+        pendingReminderMillis,
+        liveInsight,
+        displayName
+    ) {
+        when {
+            !pendingVideoUri.isNullOrBlank() && captureText.isBlank() ->
+                "Video attached and ready. Tap the bar to add a quick caption or save it straight to your Memories board."
+            !pendingPhotoUri.isNullOrBlank() && captureText.isBlank() ->
+                "Image attached! Add context or a reminder phrase like \"review tomorrow at 5pm\", then hit Save."
+            !pendingYouTubeUrl.isNullOrBlank() && captureText.isBlank() ->
+                "YouTube link linked cleanly. I'll file it under Starred YT so you can jump back anytime."
+            captureText.isBlank() ->
+                "Ready whenever you are, ${displayName.ifBlank { "Creator" }}. Tap the center bar to write, ⊕ on the left for photos & videos, or G on the right to search."
+            else -> buildString {
+                append("Filed under ${liveInsight.category.displayName}")
+                if (liveInsight.tags.isNotEmpty()) {
+                    append(" • ")
+                    append(liveInsight.tags.take(3).joinToString(" ") { "#$it" })
+                }
+                append(". ${liveInsight.aiNote}")
+            }
+        }
+    }
+
+    // Ink-writing cycling suggestion state (compact 1-2 line strip)
+    var suggestionIdx by rememberIntStateOfCompat(trendingSuggestions.size)
+    val inkProgress = remember { Animatable(0f) }
+    val suggestionAlpha = remember { Animatable(0f) }
+
+    LaunchedEffect(trendingSuggestions, settings.aiTrendingSuggestions, settings.reducedMotion) {
+        if (!settings.aiTrendingSuggestions || trendingSuggestions.isEmpty()) return@LaunchedEffect
+        while (true) {
+            if (settings.reducedMotion) {
+                inkProgress.snapTo(1f)
+                suggestionAlpha.snapTo(1f)
+                delay(4200L)
+            } else {
+                inkProgress.snapTo(0f)
+                suggestionAlpha.snapTo(1f)
+                inkProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing)
+                )
+                delay(2800L)
+                suggestionAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing)
+                )
+                delay(420L)
+            }
+            suggestionIdx = (suggestionIdx + 1) % trendingSuggestions.size
+        }
+    }
+
+    val currentSuggestion = trendingSuggestions.getOrNull(
+        if (trendingSuggestions.isEmpty()) 0 else suggestionIdx % trendingSuggestions.size
+    )
 
     Box(
         modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
+        contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 720.dp)
+                .widthIn(max = 680.dp)
                 .fillMaxSize()
-                .statusBarsPadding()
                 .verticalScroll(scrollState)
-                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 110.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+                .padding(start = 18.dp, end = 18.dp, top = 54.dp, bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // 1. TOP: Clean Google Launcher & Search Bar (Always launches 100% full screen)
+            // 1. TOP: ChatGPT / Gemini-Style Feedback Response Card + Switch Font + Compact Ink Suggestion
             GlassSurface(
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("add_top_google_card")
+                    .testTag("add_top_gemini_feedback_card")
             ) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(14.dp)
+                    modifier = Modifier.padding(16.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -172,23 +277,38 @@ fun AddMemoryScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            GoogleGLogo(size = 20.dp)
-                            Text(
-                                text = "Google",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Surface(
-                            onClick = {
-                                activeFullScreenGoogleQuery = googleQuery.ifBlank {
-                                    captureText.take(48).ifBlank { "inspiration photography" }
+                            Surface(
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                shape = CircleShape,
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    GeminiSparkleBotIcon(size = 18.dp)
                                 }
-                            },
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            }
+                            Column {
+                                Text(
+                                    text = "Magin Assistant",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Live memory response",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = onToggleAi,
                             shape = RoundedCornerShape(50),
-                            modifier = Modifier.testTag("add_google_fullscreen_pill")
+                            color = if (aiAutoOrganizeEnabled) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            }
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -196,359 +316,591 @@ fun AddMemoryScreen(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.ImageSearch,
-                                    contentDescription = "Launch Google Full Screen",
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = "Toggle Auto-Organize",
+                                    tint = if (aiAutoOrganizeEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = if (aiAutoOrganizeEnabled) "Auto AI" else "Manual",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (aiAutoOrganizeEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    // Conversational ChatGPT/Gemini style response text
+                    Text(
+                        text = conversationalFeedback,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = activeFontFamily),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    if (liveInsight.suggestedReminderMillis != null && pendingReminderMillis == null && captureText.isNotBlank()) {
+                        Surface(
+                            onClick = { onSelectReminderMillis(liveInsight.suggestedReminderMillis) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.NotificationsActive,
+                                    contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = "Full Screen",
+                                    text = "Set detected recall: ${liveInsight.suggestedReminderLabel ?: "Scheduled"}",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        OutlinedTextField(
-                            value = googleQuery,
-                            onValueChange = { googleQuery = it },
-                            placeholder = { Text("Search Google & click images to save…") },
-                            singleLine = true,
-                            leadingIcon = { GoogleGLogo(size = 16.dp) },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(
-                                onSearch = {
-                                    activeFullScreenGoogleQuery = googleQuery.ifBlank {
-                                        captureText.take(48).ifBlank { "inspiration photography" }
-                                    }
-                                }
-                            ),
-                            shape = RoundedCornerShape(28.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("add_free_image_search_input")
-                        )
-                        Button(
-                            onClick = {
-                                activeFullScreenGoogleQuery = googleQuery.ifBlank {
-                                    captureText.take(48).ifBlank { "inspiration photography" }
-                                }
-                            },
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier
-                                .size(50.dp)
-                                .testTag("add_free_image_search_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = "Launch Google Full Screen",
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 2. MIDDLE: Clean Adding Composer
-            GlassSurface(
-                shape = RoundedCornerShape(24.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("add_middle_composer_card")
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(16.dp)
-                ) {
-                    Text(
-                        text = "Add Memory",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-
-                    if (!pendingPhotoUri.isNullOrBlank()) {
-                        val photoRequest = remember(pendingPhotoUri, context) {
-                            ImageRequest.Builder(context).data(pendingPhotoUri).build()
-                        }
-                        Box(
+                    // Shrunk 1-2 line ink-writing cycling suggestion
+                    if (settings.aiTrendingSuggestions && currentSuggestion != null) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(16f / 10f)
-                        ) {
-                            AsyncImage(
-                                model = photoRequest,
-                                contentDescription = "Selected memory picture",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(16.dp))
-                            )
-                            IconButton(
-                                onClick = { onPhotoPicked(null) },
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(8.dp)
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.65f))
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Remove picture",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = captureText,
-                        onValueChange = onTextChange,
-                        placeholder = { Text("Write a memory, thought, or paste a link…") },
-                        minLines = 4,
-                        maxLines = 8,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("add_memory_text_input")
-                    )
-
-                    if (showYouTubeField) {
-                        OutlinedTextField(
-                            value = youtubeInput,
-                            onValueChange = {
-                                youtubeInput = it
-                                onYouTubeUrlChange(it)
-                            },
-                            label = { Text("YouTube Link (optional)") },
-                            placeholder = { Text("https://youtu.be/... or youtube.com/@handle") },
-                            singleLine = true,
-                            trailingIcon = {
-                                IconButton(onClick = {
-                                    youtubeInput = ""
-                                    onYouTubeUrlChange(null)
-                                    showYouTubeField = false
-                                }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Remove link")
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    onApplyTrendingSuggestion(currentSuggestion)
+                                    isComposerExpanded = true
                                 }
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                            modifier = Modifier.testTag("add_tab_pick_photo")
+                                .padding(vertical = 2.dp)
+                                .alpha(suggestionAlpha.value.coerceIn(0f, 1f))
+                                .testTag("ink_cycling_suggestion")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AddPhotoAlternate,
-                                contentDescription = null,
-                                tint = YtBlue,
-                                modifier = Modifier.size(18.dp)
+                                imageVector = Icons.Rounded.EditNote,
+                                contentDescription = "Writing suggestion",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (pendingPhotoUri == null) "Photo" else "Change Photo",
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-
-                        if (!showYouTubeField) {
-                            OutlinedButton(
-                                onClick = { showYouTubeField = true },
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .drawWithContent {
+                                        clipRect(right = size.width * inkProgress.value.coerceIn(0f, 1f)) {
+                                            this@drawWithContent.drawContent()
+                                        }
+                                    }
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayCircle,
-                                    contentDescription = null,
-                                    tint = YtRed,
-                                    modifier = Modifier.size(18.dp)
+                                Text(
+                                    text = "${currentSuggestion.title} — ${currentSuggestion.body}",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = activeFontFamily),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(Modifier.width(6.dp))
-                                Text("YouTube", style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
 
-                    Button(
-                        onClick = onSaveMemory,
-                        enabled = canSave,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = Color.White
-                        ),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("add_tab_save_button")
-                    ) {
-                        if (isCapturing) {
-                            CircularProgressIndicator(
-                                color = Color.White,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        } else {
-                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Save to Memories", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
-            // 3. BOTTOM: Random Smart AI Suggestions
-            if (randomizedSuggestions.isNotEmpty()) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                ) {
+                    // Bottom bar inside feedback card: Switch Font button (Aa)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Surface(
+                            onClick = onCycleFont,
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.testTag("plus_switch_font_btn")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Smart AI Suggestions",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = settings.fontStylePreset.badge,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = activeFontFamily),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "Font: ${settings.fontStylePreset.displayName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
 
-                        IconButton(
-                            onClick = { shuffleSeed += 1 },
-                            modifier = Modifier
-                                .size(36.dp)
-                                .testTag("shuffle_ai_suggestions_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Shuffle,
-                                contentDescription = "Shuffle smart suggestions",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
+                        if (pendingReminderMillis != null) {
+                            Text(
+                                text = "⏰ ${TimeUtils.formatReminderRelative(pendingReminderMillis)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
+                }
+            }
 
+            // 2. MIDDLE: Unified 3-Zone Pill Bar ([ ⊕ ] Input bar [ G ]) + Popups + Inline Composer
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                GlassSurface(
+                    shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("plus_unified_input_bar")
+                ) {
                     Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
                     ) {
-                        randomizedSuggestions.forEach { suggestion ->
-                            GlassSurface(
-                                shape = RoundedCornerShape(18.dp),
-                                modifier = Modifier
-                                    .width(256.dp)
-                                    .testTag("trending_suggestion_${suggestion.id}")
-                            ) {
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.padding(14.dp)
+                        // Left Input Logo (⊕) -> Add Images / Add Videos
+                        IconButton(
+                            onClick = {
+                                showLeftMediaMenu = !showLeftMediaMenu
+                                showRightGoogleMenu = false
+                            },
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (showLeftMediaMenu) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                    else Color.Transparent
+                                )
+                                .testTag("plus_left_media_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AddCircleOutline,
+                                contentDescription = "Add images or videos",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
+
+                        // Center Bar -> Click to expand inline text composer
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable {
+                                    showLeftMediaMenu = false
+                                    showRightGoogleMenu = false
+                                    isComposerExpanded = !expandedNow || !isComposerExpanded
+                                }
+                                .padding(horizontal = 10.dp, vertical = 12.dp)
+                                .testTag("plus_center_input_trigger")
+                        ) {
+                            val summaryText = when {
+                                captureText.isNotBlank() -> captureText.lineSequence().firstOrNull().orEmpty()
+                                !pendingPhotoUri.isNullOrBlank() -> "Photo attached — tap to add notes…"
+                                !pendingVideoUri.isNullOrBlank() -> "Video attached — tap to add notes…"
+                                !pendingYouTubeUrl.isNullOrBlank() -> "YouTube linked — tap to edit…"
+                                else -> "Tap to write in ${settings.fontStylePreset.displayName}…"
+                            }
+                            Text(
+                                text = summaryText,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = activeFontFamily),
+                                color = if (captureText.isNotBlank() || hasAnyMedia) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        // Right Google Logo (G) -> Search Image / Normal Search
+                        IconButton(
+                            onClick = {
+                                showRightGoogleMenu = !showRightGoogleMenu
+                                showLeftMediaMenu = false
+                            },
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (showRightGoogleMenu) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                    else Color.Transparent
+                                )
+                                .testTag("plus_right_google_btn")
+                        ) {
+                            GoogleGLogo(size = 20.dp)
+                        }
+                    }
+                }
+
+                // Left Popup Menu: Add Images | Add Videos
+                AnimatedVisibility(
+                    visible = showLeftMediaMenu,
+                    enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                    exit = fadeOut(tween(150)) + shrinkVertically(tween(180))
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                imagePickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("add_tab_pick_photo")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AddPhotoAlternate,
+                                contentDescription = null,
+                                tint = YtBlue,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Add Images", fontWeight = FontWeight.SemiBold)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                videoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                )
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("add_tab_pick_video")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VideoLibrary,
+                                contentDescription = null,
+                                tint = YtRed,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Add Videos", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                // Right Popup Menu: Search Image | Normal Search
+                AnimatedVisibility(
+                    visible = showRightGoogleMenu,
+                    enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                    exit = fadeOut(tween(150)) + shrinkVertically(tween(180))
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                showRightGoogleMenu = false
+                                val q = captureText.trim().take(48).ifBlank { "inspiration photography" }
+                                activeGoogleLaunch = q to GoogleSearchMode.IMAGE_SEARCH
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("add_google_image_search_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ImageSearch,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Search Image", fontWeight = FontWeight.SemiBold)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                showRightGoogleMenu = false
+                                val q = captureText.trim().take(60).ifBlank { "trending ideas" }
+                                activeGoogleLaunch = q to GoogleSearchMode.WEB_SEARCH
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("add_google_normal_search_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Normal Search", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                // Expanded Inline Composer Card
+                AnimatedVisibility(
+                    visible = expandedNow,
+                    enter = fadeIn(tween(220)) + expandVertically(tween(240)),
+                    exit = fadeOut(tween(180)) + shrinkVertically(tween(200))
+                ) {
+                    GlassSurface(
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("add_middle_composer_card")
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(16.dp)
+                        ) {
+                            if (!pendingPhotoUri.isNullOrBlank()) {
+                                val photoRequest = remember(pendingPhotoUri, context) {
+                                    ImageRequest.Builder(context).data(pendingPhotoUri).build()
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(16f / 10f)
                                 ) {
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        shape = RoundedCornerShape(8.dp)
+                                    AsyncImage(
+                                        model = photoRequest,
+                                        contentDescription = "Selected memory picture",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(RoundedCornerShape(16.dp))
+                                    )
+                                    IconButton(
+                                        onClick = { onPhotoPicked(null) },
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(8.dp)
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.65f))
                                     ) {
-                                        Text(
-                                            text = suggestion.badge,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Remove picture",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
+                                }
+                            }
 
-                                    Text(
-                                        text = suggestion.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = suggestion.body,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-
+                            if (!pendingVideoUri.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.fillMaxWidth()
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
                                     ) {
-                                        Button(
-                                            onClick = { onApplyTrendingSuggestion(suggestion) },
-                                            shape = RoundedCornerShape(10.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                                             modifier = Modifier.weight(1f)
                                         ) {
-                                            Text("Use", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                            Surface(
+                                                color = YtRed.copy(alpha = 0.14f),
+                                                shape = CircleShape,
+                                                modifier = Modifier.size(38.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Videocam,
+                                                        contentDescription = null,
+                                                        tint = YtRed,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                            }
+                                            Column {
+                                                Text(
+                                                    text = "Gallery Video Attached",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = "Tap preview in Memories to watch",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
-                                        OutlinedButton(
-                                            onClick = { activeFullScreenGoogleQuery = suggestion.imageQuery },
-                                            shape = RoundedCornerShape(10.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(14.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("Images", style = MaterialTheme.typography.labelSmall)
+                                        IconButton(onClick = { onVideoPicked(null) }) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Remove video")
                                         }
                                     }
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = captureText,
+                                onValueChange = onTextChange,
+                                placeholder = {
+                                    Text(
+                                        text = "Write notes, quotes, or paste a link…",
+                                        fontFamily = activeFontFamily
+                                    )
+                                },
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = activeFontFamily),
+                                minLines = 3,
+                                maxLines = 7,
+                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("add_memory_text_input")
+                            )
+
+                            if (showYouTubeField) {
+                                OutlinedTextField(
+                                    value = youtubeInput,
+                                    onValueChange = {
+                                        youtubeInput = it
+                                        onYouTubeUrlChange(it)
+                                    },
+                                    label = { Text("YouTube Link (optional)") },
+                                    placeholder = { Text("https://youtu.be/... or @handle") },
+                                    singleLine = true,
+                                    trailingIcon = {
+                                        IconButton(onClick = {
+                                            youtubeInput = ""
+                                            onYouTubeUrlChange(null)
+                                            showYouTubeField = false
+                                        }) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Remove link")
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                            ) {
+                                if (!showYouTubeField) {
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = { showYouTubeField = true },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PlayCircle,
+                                                contentDescription = null,
+                                                tint = YtRed,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        label = { Text("YouTube Link") }
+                                    )
+                                }
+                                FilterChip(
+                                    selected = pendingReminderMillis != null,
+                                    onClick = {
+                                        onSelectReminderPreset(
+                                            if (pendingReminderMillis == null) ReminderPreset.TOMORROW_MORNING else null
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.NotificationsActive,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    },
+                                    label = { Text(if (pendingReminderMillis == null) "Remind Tomorrow" else "Clear Recall") }
+                                )
+                            }
+
+                            Button(
+                                onClick = onSaveMemory,
+                                enabled = canSave,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("add_tab_save_button")
+                            ) {
+                                if (isCapturing) {
+                                    CircularProgressIndicator(
+                                        color = Color.White,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                } else {
+                                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Save to Memories", fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
                     }
                 }
             }
+
+            // 3. BOTTOM: Clean "Go to Mem tab ->" Pill
+            OutlinedButton(
+                onClick = onGoToMemTab,
+                shape = RoundedCornerShape(50),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                modifier = Modifier.testTag("go_to_mem_tab_btn")
+            ) {
+                Text(
+                    text = "Go to Mem tab",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 
-    activeFullScreenGoogleQuery?.let { query ->
+    activeGoogleLaunch?.let { (query, mode) ->
         GoogleImageSearchSheet(
             initialQuery = query,
             searchEngine = settings.searchEngine,
+            searchMode = mode,
             onAttachReferenceToMemory = { searchedQuery, pageUrl ->
                 val noteAppend = buildString {
                     if (captureText.isNotBlank()) {
@@ -561,14 +913,18 @@ fun AddMemoryScreen(
                     }
                 }
                 onTextChange(noteAppend)
+                isComposerExpanded = true
             },
             onSaveImageToMemory = { imageUrl, searchedQuery ->
                 onSaveImageMemory(imageUrl, searchedQuery)
             },
-            onDismiss = { activeFullScreenGoogleQuery = null }
+            onDismiss = { activeGoogleLaunch = null }
         )
     }
 }
+
+@Composable
+private fun rememberIntStateOfCompat(sizeKey: Int) = remember(sizeKey) { mutableIntStateOf(0) }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

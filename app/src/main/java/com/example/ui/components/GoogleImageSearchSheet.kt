@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -81,6 +82,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.model.GoogleSearchMode
 import com.example.model.SearchEngineOption
 import com.example.model.YouTubeUtils
 import com.example.ui.theme.YtEmerald
@@ -144,22 +146,30 @@ private const val IMAGE_CLICK_INJECT_JS = """
 fun GoogleImageSearchSheet(
     initialQuery: String,
     searchEngine: SearchEngineOption,
+    searchMode: GoogleSearchMode = GoogleSearchMode.IMAGE_SEARCH,
     onAttachReferenceToMemory: (query: String, currentPageUrl: String?) -> Unit,
     onSaveImageToMemory: (imageUrl: String, query: String) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf(initialQuery.ifBlank { "inspiration photography" }) }
-    var activeUrl by remember {
-        mutableStateOf(
-            if (searchEngine == SearchEngineOption.GOOGLE) {
-                WebSearchUtils.buildGoogleImagesUrl(query)
-            } else {
-                WebSearchUtils.buildFactCheckUrl(query, searchEngine)
+    val defaultQuery = if (searchMode == GoogleSearchMode.IMAGE_SEARCH) "inspiration photography" else "latest ideas"
+    var query by remember { mutableStateOf(initialQuery.ifBlank { defaultQuery }) }
+
+    fun buildTargetUrl(q: String): String {
+        return when (searchMode) {
+            GoogleSearchMode.IMAGE_SEARCH -> {
+                if (searchEngine == SearchEngineOption.GOOGLE) {
+                    WebSearchUtils.buildGoogleImagesUrl(q)
+                } else {
+                    WebSearchUtils.buildFactCheckUrl(q, searchEngine)
+                }
             }
-        )
+            GoogleSearchMode.WEB_SEARCH -> WebSearchUtils.buildFactCheckUrl(q, searchEngine)
+        }
     }
+
+    var activeUrl by remember { mutableStateOf(buildTargetUrl(query)) }
     var currentWebUrl by remember { mutableStateOf(activeUrl) }
     var progress by remember { mutableIntStateOf(0) }
     var canGoBack by remember { mutableStateOf(false) }
@@ -188,11 +198,7 @@ fun GoogleImageSearchSheet(
     }
 
     fun submitSearch() {
-        val target = if (searchEngine == SearchEngineOption.GOOGLE) {
-            WebSearchUtils.buildGoogleImagesUrl(query)
-        } else {
-            WebSearchUtils.buildFactCheckUrl(query, searchEngine)
-        }
+        val target = buildTargetUrl(query)
         activeUrl = target
         webViewRef?.loadUrl(target)
     }
@@ -226,6 +232,8 @@ fun GoogleImageSearchSheet(
             decorFitsSystemWindows = false
         )
     ) {
+        ImmersiveDialogSystemBarsEffect()
+
         Surface(
             color = MaterialTheme.colorScheme.background,
             shape = RoundedCornerShape(0.dp),
@@ -236,8 +244,6 @@ fun GoogleImageSearchSheet(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
             ) {
                 // Compact Top Google Search Bar
                 Column(
@@ -263,7 +269,15 @@ fun GoogleImageSearchSheet(
                         OutlinedTextField(
                             value = query,
                             onValueChange = { query = it },
-                            placeholder = { Text("Search Google…") },
+                            placeholder = {
+                                Text(
+                                    if (searchMode == GoogleSearchMode.IMAGE_SEARCH) {
+                                        "Search Google Images…"
+                                    } else {
+                                        "Search Google…"
+                                    }
+                                )
+                            },
                             singleLine = true,
                             leadingIcon = { GoogleGLogo(size = 18.dp) },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -323,6 +337,9 @@ fun GoogleImageSearchSheet(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                     ViewGroup.LayoutParams.MATCH_PARENT
                                 )
+                                isNestedScrollingEnabled = true
+                                overScrollMode = View.OVER_SCROLL_ALWAYS
+                                setLayerType(View.LAYER_TYPE_HARDWARE, null)
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
                                 settings.allowFileAccess = false
@@ -336,6 +353,7 @@ fun GoogleImageSearchSheet(
                                     "MaginImageBridge"
                                 )
                                 setOnTouchListener { v, event ->
+                                    v.parent?.requestDisallowInterceptTouchEvent(true)
                                     if (event.action == MotionEvent.ACTION_UP) {
                                         val hit = (v as WebView).hitTestResult
                                         if (hit.type == WebView.HitTestResult.IMAGE_TYPE ||

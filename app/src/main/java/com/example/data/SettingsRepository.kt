@@ -15,6 +15,7 @@ import com.example.model.AppSettings
 import com.example.model.AppThemeMode
 import com.example.model.BackdropMode
 import com.example.model.FontScalePreset
+import com.example.model.FontStylePreset
 import com.example.model.MemoriesLayoutMode
 import com.example.model.SearchEngineOption
 import com.example.model.YouTubePlaybackMode
@@ -41,6 +42,7 @@ class SettingsRepository(private val context: Context) {
         val WATERMARK_TEXT = stringPreferencesKey("watermark_text")
         val WATERMARK_OPACITY = floatPreferencesKey("watermark_opacity")
         val FONT_SCALE_PRESET = stringPreferencesKey("font_scale_preset")
+        val FONT_STYLE_PRESET = stringPreferencesKey("font_style_preset")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
         val HAS_SEEN_MANIFESTO = booleanPreferencesKey("has_seen_manifesto")
         val SHOW_WELCOME_ON_LAUNCH = booleanPreferencesKey("show_welcome_on_launch")
@@ -75,6 +77,7 @@ class SettingsRepository(private val context: Context) {
                 watermarkText = prefs[Keys.WATERMARK_TEXT]?.ifBlank { "ABSOLUTION" } ?: "ABSOLUTION",
                 watermarkOpacity = (prefs[Keys.WATERMARK_OPACITY] ?: 0.08f).coerceIn(0.02f, 0.35f),
                 fontScalePreset = FontScalePreset.fromRaw(prefs[Keys.FONT_SCALE_PRESET]),
+                fontStylePreset = FontStylePreset.fromRaw(prefs[Keys.FONT_STYLE_PRESET]),
                 reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false,
                 hasSeenManifesto = prefs[Keys.HAS_SEEN_MANIFESTO] ?: false,
                 showWelcomeOnLaunch = prefs[Keys.SHOW_WELCOME_ON_LAUNCH] ?: true,
@@ -149,6 +152,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setFontScalePreset(preset: FontScalePreset) {
         context.maginSettingsDataStore.edit { it[Keys.FONT_SCALE_PRESET] = preset.name }
+    }
+
+    suspend fun setFontStylePreset(preset: FontStylePreset) {
+        context.maginSettingsDataStore.edit { it[Keys.FONT_STYLE_PRESET] = preset.name }
     }
 
     suspend fun setReducedMotion(enabled: Boolean) {

@@ -363,8 +363,8 @@ data class FloatingNavDestination<T>(
 )
 
 /**
- * CapCut + YouTube inspired 4-tab bottom navigation bar with crisp icons, pill highlight,
- * and minimum 48dp accessible touch targets.
+ * Pinterest-referenced completely transparent floating bottom navigation bar.
+ * No opaque pill box or border; only clean icons and labels blend directly over the canvas.
  */
 @Composable
 fun <T> FloatingGlassNavBar(
@@ -374,116 +374,96 @@ fun <T> FloatingGlassNavBar(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
-    val surfaceColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
-    val dividerColor = MaterialTheme.colorScheme.outlineVariant
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .background(Color.Transparent)
+            .padding(horizontal = 24.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
-            shape = RoundedCornerShape(30.dp),
-            shadowElevation = 8.dp,
-            tonalElevation = 4.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)),
+        Row(
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .widthIn(max = 540.dp)
+                .widthIn(max = 420.dp)
                 .fillMaxWidth()
+                .background(Color.Transparent)
+                .padding(vertical = 4.dp)
         ) {
-            Row(
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            ) {
-                destinations.forEach { dest ->
-                    val selected = dest.route == currentRoute
-                    val contentColor = if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    val pillBg = if (selected) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-                    } else {
-                        Color.Transparent
-                    }
-                    val iconTint = if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
+            destinations.forEach { dest ->
+                val selected = dest.route == currentRoute
+                val activeColor = if (isLight) {
+                    MaterialTheme.colorScheme.onBackground
+                } else {
+                    Color.White
+                }
+                val inactiveColor = if (isLight) {
+                    MaterialTheme.colorScheme.onBackground.copy(alpha = 0.52f)
+                } else {
+                    Color.White.copy(alpha = 0.56f)
+                }
+                val tintColor = if (selected) activeColor else inactiveColor
 
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable(
-                                indication = ripple(),
-                                interactionSource = remember { MutableInteractionSource() },
-                                onClick = {
-                                    if (!selected) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                    onSelect(dest.route)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(
+                            indication = ripple(bounded = false),
+                            interactionSource = remember { MutableInteractionSource() },
+                            onClick = {
+                                if (!selected) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
-                            )
-                            .padding(vertical = 2.dp)
-                            .testTag(dest.testTag)
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(pillBg)
-                                    .padding(horizontal = 14.dp, vertical = 4.dp)
-                            ) {
-                                val icon = if (selected) dest.selectedIcon else dest.unselectedIcon
-                                if (dest.badgeCount > 0) {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge(
-                                                containerColor = MaterialTheme.colorScheme.secondary,
-                                                contentColor = Color.White
-                                            ) {
-                                                Text("${dest.badgeCount}")
-                                            }
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = icon,
-                                            contentDescription = dest.label,
-                                            tint = iconTint,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                } else {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = dest.label,
-                                        tint = iconTint,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
+                                onSelect(dest.route)
                             }
-                            Text(
-                                text = dest.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = contentColor,
-                                maxLines = 1
+                        )
+                        .padding(vertical = 4.dp)
+                        .testTag(dest.testTag)
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        val icon = if (selected) dest.selectedIcon else dest.unselectedIcon
+                        if (dest.badgeCount > 0) {
+                            BadgedBox(
+                                badge = {
+                                    Badge(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = Color.White
+                                    ) {
+                                        Text("${dest.badgeCount}")
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = dest.label,
+                                    tint = tintColor,
+                                    modifier = Modifier.size(23.dp)
+                                )
+                            }
+                        } else {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = dest.label,
+                                tint = tintColor,
+                                modifier = Modifier.size(23.dp)
                             )
                         }
+
+                        Text(
+                            text = dest.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = tintColor,
+                            maxLines = 1
+                        )
                     }
                 }
             }

@@ -144,6 +144,36 @@ enum class FontScalePreset(val displayName: String, val scaleFactor: Float) {
     }
 }
 
+enum class FontStylePreset(val displayName: String, val badge: String) {
+    MODERN("Jakarta Sans", "Aa"),
+    EDITORIAL("Playfair Serif", "Aa"),
+    HANDWRITTEN("Caveat Ink", "Aa"),
+    MONO("JetBrains Mono", "Aa");
+
+    fun next(): FontStylePreset {
+        val list = entries
+        return list[(ordinal + 1) % list.size]
+    }
+
+    companion object {
+        fun fromRaw(raw: String?): FontStylePreset {
+            return entries.firstOrNull { it.name == raw } ?: MODERN
+        }
+    }
+}
+
+enum class GoogleSearchMode {
+    IMAGE_SEARCH,
+    WEB_SEARCH
+}
+
+@Immutable
+data class ActionPulseEvent(
+    val id: Long,
+    val titleAbove: String,
+    val messageBelow: String
+)
+
 enum class MemoriesLayoutMode(val displayName: String) {
     GRID("Photo Grid"),
     FEED("Feed");
@@ -223,6 +253,7 @@ data class AppSettings(
     val watermarkText: String = "ABSOLUTION",
     val watermarkOpacity: Float = 0.08f,
     val fontScalePreset: FontScalePreset = FontScalePreset.STANDARD,
+    val fontStylePreset: FontStylePreset = FontStylePreset.MODERN,
     val reducedMotion: Boolean = false,
     val hasSeenManifesto: Boolean = false,
     val showWelcomeOnLaunch: Boolean = true,
@@ -285,6 +316,7 @@ data class MemoryItem(
     val reminderAtMillis: Long? = null,
     val snoozedUntilMillis: Long? = null,
     val photoUri: String? = null,
+    val videoUri: String? = null,
     val youtubeUrl: String? = null,
     val aiOrganized: Boolean = false,
     val aiNote: String? = null,

@@ -65,6 +65,7 @@ class LocalVaultStore(private val context: Context) {
         sharedListName: String,
         reminderAtMillis: Long?,
         photoUri: String?,
+        videoUri: String? = null,
         youtubeUrl: String?,
         aiOrganized: Boolean,
         aiNote: String?
@@ -88,6 +89,7 @@ class LocalVaultStore(private val context: Context) {
             reminderAtMillis = reminderAtMillis,
             snoozedUntilMillis = null,
             photoUri = photoUri,
+            videoUri = videoUri,
             youtubeUrl = youtubeUrl,
             aiOrganized = aiOrganized,
             aiNote = aiNote,
@@ -210,6 +212,7 @@ class LocalVaultStore(private val context: Context) {
                                 obj.optLong("snoozedUntilMillis")
                             } else null,
                             photoUri = obj.optString("photoUri").ifBlank { null },
+                            videoUri = obj.optString("videoUri").ifBlank { null },
                             youtubeUrl = obj.optString("youtubeUrl").ifBlank { null },
                             aiOrganized = obj.optBoolean("aiOrganized", false),
                             aiNote = obj.optString("aiNote").ifBlank { null },
@@ -244,6 +247,7 @@ class LocalVaultStore(private val context: Context) {
                 m.reminderAtMillis?.let { put("reminderAtMillis", it) }
                 m.snoozedUntilMillis?.let { put("snoozedUntilMillis", it) }
                 m.photoUri?.let { put("photoUri", it) }
+                m.videoUri?.let { put("videoUri", it) }
                 m.youtubeUrl?.let { put("youtubeUrl", it) }
                 put("aiOrganized", m.aiOrganized)
                 m.aiNote?.let { put("aiNote", it) }

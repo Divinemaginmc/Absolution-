@@ -4,6 +4,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,29 +23,37 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BrandingWatermark
 import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
@@ -46,13 +63,11 @@ import androidx.compose.material.icons.rounded.WavingHand
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -60,11 +75,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,7 +90,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.model.AccentPalette
@@ -84,18 +103,40 @@ import com.example.model.AppSettings
 import com.example.model.AppThemeMode
 import com.example.model.BackdropMode
 import com.example.model.FontScalePreset
+import com.example.model.FontStylePreset
 import com.example.model.MemoriesLayoutMode
 import com.example.model.SearchEngineOption
 import com.example.model.UserProfile
 import com.example.model.YouTubePlaybackMode
 import com.example.model.YouTubeStarBehavior
 import com.example.ui.RecallViewModel
+import com.example.ui.theme.IchigoCyan
+import com.example.ui.theme.PlayfairDisplayFontFamily
 import com.example.ui.theme.YtBlue
 import com.example.ui.theme.YtEmerald
 import com.example.ui.theme.YtRed
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private enum class SettingsBranch(val title: String, val subtitle: String) {
+    ROOT("Settings", "Customize every layer of Absolute Magin"),
+    APPEARANCE("Appearance & Theme", "Themes, accents, writing fonts & motion speed"),
+    BACKDROP("Backdrop & Glass", "Canvas imagery, blur depth, glass opacity & watermark"),
+    YOUTUBE("YouTube & Star (★)", "Capture rules & saved clip playback behavior"),
+    AI_SEARCH("AI & Search Discovery", "Auto-organize, ink hints, recalls & search engine"),
+    ALARMS("Alarm & Recall Chimes", "Self-reminder chimes & timer feedback"),
+    ACCOUNT_VAULT("Account & Cloud Vault", "Profile photo, Google sync, friends & vault"),
+    CODEX("Absolute Magin Codex", "The living architecture of arcane sovereignty")
+}
+
+private data class BranchTileSpec(
+    val branch: SettingsBranch,
+    val icon: ImageVector,
+    val badgeBg: Color,
+    val badgeTint: Color,
+    val keywords: String
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsSheet(
     userProfile: UserProfile?,
@@ -110,7 +151,14 @@ fun SettingsSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val actionPulse by viewModel.actionPulse.collectAsStateWithLifecycle()
+
+    var activeBranch by rememberSaveable { mutableStateOf(SettingsBranch.ROOT) }
+    var searchQuery by remember { mutableStateOf("") }
+    var expandedItemId by remember { mutableStateOf<String?>(null) }
+    var expandedChapterId by remember { mutableStateOf<String?>("sovereignty") }
+    var expandedSubsectionId by remember { mutableStateOf<String?>("beyond_incantation") }
+
     var nameInput by remember(userProfile?.displayName, displayName) {
         mutableStateOf(userProfile?.displayName?.ifBlank { displayName } ?: displayName)
     }
@@ -122,583 +170,1064 @@ fun SettingsSheet(
     val avatarPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) {
-            viewModel.updateProfileAvatar(uri.toString())
-        }
+        if (uri != null) viewModel.updateProfileAvatar(uri.toString())
     }
 
     val customBackdropPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) {
-            viewModel.setCustomBackdropUri(uri.toString())
+        if (uri != null) viewModel.setCustomBackdropUri(uri.toString())
+    }
+
+    BackHandler(enabled = true) {
+        if (activeBranch != SettingsBranch.ROOT) {
+            activeBranch = SettingsBranch.ROOT
+        } else {
+            onDismiss()
         }
     }
 
-    BackHandler(onBack = onDismiss)
+    val branchTiles = remember {
+        listOf(
+            BranchTileSpec(
+                branch = SettingsBranch.APPEARANCE,
+                icon = Icons.Rounded.Palette,
+                badgeBg = Color(0xFFE6E0FF),
+                badgeTint = Color(0xFF4F378B),
+                keywords = "theme dark light neon font scale typography layout motion welcome manifesto"
+            ),
+            BranchTileSpec(
+                branch = SettingsBranch.BACKDROP,
+                icon = Icons.Rounded.Image,
+                badgeBg = Color(0xFFDCEEFF),
+                badgeTint = Color(0xFF0B57D0),
+                keywords = "background photo artwork blur dim opacity glass watermark absolution"
+            ),
+            BranchTileSpec(
+                branch = SettingsBranch.YOUTUBE,
+                icon = Icons.Rounded.Star,
+                badgeBg = Color(0xFFFFE4E8),
+                badgeTint = Color(0xFFB3261E),
+                keywords = "youtube star favorites save playback in-app browser"
+            ),
+            BranchTileSpec(
+                branch = SettingsBranch.AI_SEARCH,
+                icon = Icons.Rounded.AutoAwesome,
+                badgeBg = Color(0xFFDFF4EA),
+                badgeTint = Color(0xFF146C2E),
+                keywords = "ai organize suggestions ink proactive recalls google search engine"
+            ),
+            BranchTileSpec(
+                branch = SettingsBranch.ALARMS,
+                icon = Icons.Rounded.VolumeUp,
+                badgeBg = Color(0xFFFFF0D9),
+                badgeTint = Color(0xFF8C5000),
+                keywords = "alarm chime sound timer reminder notification"
+            ),
+            BranchTileSpec(
+                branch = SettingsBranch.ACCOUNT_VAULT,
+                icon = Icons.Rounded.Person,
+                badgeBg = Color(0xFFE7E0EC),
+                badgeTint = Color(0xFF49454F),
+                keywords = "profile avatar name google sync friends collaborators clear vault sign out"
+            )
+        )
+    }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Header
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column {
-                    Text(
-                        text = "Studio Settings",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Transform every layer, theme, Star behavior & recall flow",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("settings_close_btn")
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close Settings")
-                }
+    val filteredBranches = remember(searchQuery, branchTiles) {
+        val q = searchQuery.trim()
+        if (q.isBlank()) {
+            branchTiles
+        } else {
+            branchTiles.filter {
+                it.branch.title.contains(q, ignoreCase = true) ||
+                    it.branch.subtitle.contains(q, ignoreCase = true) ||
+                    it.keywords.contains(q, ignoreCase = true)
             }
+        }
+    }
 
-            // Profile & Account Sync Card
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        ImmersiveDialogSystemBarsEffect()
+
+        Surface(
+            color = MaterialTheme.colorScheme.background,
+            shape = RoundedCornerShape(0.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("branch_settings_dialog")
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier
+                        .widthIn(max = 760.dp)
+                        .fillMaxSize()
                 ) {
+                    // AndroidHarness-Inspired Top Navigation Header
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier.size(60.dp),
-                            contentAlignment = Alignment.BottomEnd
-                        ) {
-                            val avatar = userProfile?.avatarUri ?: settings.guestAvatarUri
-                            if (!avatar.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = remember(avatar, context) {
-                                        ImageRequest.Builder(context).data(avatar).build()
-                                    },
-                                    contentDescription = "Profile photo",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(60.dp)
-                                        .clip(CircleShape)
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(60.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = nameInput.take(1).uppercase().ifBlank { "M" },
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                                    .clickable {
-                                        avatarPickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CameraAlt,
-                                    contentDescription = "Change avatar",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = nameInput.ifBlank { "Creator" },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isGuestMode) Icons.Rounded.CloudUpload else Icons.Rounded.CloudDone,
-                                    contentDescription = null,
-                                    tint = if (isGuestMode) YtBlue else YtEmerald,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = if (isGuestMode) "Local Mode • Stored on device" else "Google Sync Active · ${userId.take(6)}…",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = nameInput,
-                            onValueChange = { nameInput = it },
-                            label = { Text("Your Name") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(
-                            onClick = { viewModel.updateDisplayName(nameInput) },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Save")
-                        }
-                    }
-
-                    if (isGuestMode) {
-                        Button(
-                            onClick = {
-                                onDismiss()
-                                onConnectGoogle()
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_connect_google_btn")
-                        ) {
-                            Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Sign in with Google & Sync Vault", fontWeight = FontWeight.Bold)
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = {
-                                onDismiss()
-                                onOpenCommunity()
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Rounded.Group, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Connected Friends & Collaborators")
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider()
-
-            // Section 1: Theme & Global Accent
-            SettingsSectionHeader(icon = Icons.Rounded.Palette, title = "Theme & Accent Color")
-
-            Text("Visual Theme", style = MaterialTheme.typography.labelLarge)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AppThemeMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = settings.themeMode == mode,
-                        onClick = { viewModel.setThemeMode(mode) },
-                        label = { Text(mode.displayName) },
-                        modifier = Modifier.testTag("theme_chip_${mode.name}")
-                    )
-                }
-            }
-
-            Text("Accent Palette", style = MaterialTheme.typography.labelLarge)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AccentPalette.entries.forEach { accent ->
-                    FilterChip(
-                        selected = settings.accentPalette == accent,
-                        onClick = { viewModel.setAccentPalette(accent) },
-                        label = { Text(accent.displayName) },
-                        modifier = Modifier.testTag("accent_chip_${accent.name}")
-                    )
-                }
-            }
-
-            HorizontalDivider()
-
-            // Section 2: Transformative Backdrop, Blur & Watermark
-            SettingsSectionHeader(icon = Icons.Rounded.Image, title = "Background, Blur & Watermark")
-
-            Text("App Backdrop", style = MaterialTheme.typography.labelLarge)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                BackdropMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = settings.backdropMode == mode,
-                        onClick = {
-                            if (mode == BackdropMode.CUSTOM_PHOTO && settings.customBackdropUri.isNullOrBlank()) {
-                                customBackdropPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            } else {
-                                viewModel.setBackdropMode(mode)
-                            }
-                        },
-                        label = { Text(mode.displayName) },
-                        modifier = Modifier.testTag("backdrop_chip_${mode.name}")
-                    )
-                }
-            }
-
-            OutlinedButton(
-                onClick = {
-                    customBackdropPickerLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                },
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Choose Custom Background Photo")
-            }
-
-            if (settings.backdropMode != BackdropMode.CLEAN_SURFACE) {
-                SettingsSliderRow(
-                    title = "Background Blur",
-                    valueLabel = "${settings.backdropBlurDp.roundToInt()} dp",
-                    value = settings.backdropBlurDp,
-                    range = 0f..24f,
-                    onValueChange = { viewModel.setBackdropBlurDp(it) }
-                )
-
-                SettingsSliderRow(
-                    title = "Background Dim / Contrast",
-                    valueLabel = "${(settings.backdropDimAlpha * 100).roundToInt()}%",
-                    value = settings.backdropDimAlpha,
-                    range = 0f..0.85f,
-                    onValueChange = { viewModel.setBackdropDimAlpha(it) }
-                )
-
-                SettingsSliderRow(
-                    title = "Card Glass Opacity",
-                    valueLabel = "${(settings.cardOpacity * 100).roundToInt()}%",
-                    value = settings.cardOpacity,
-                    range = 0.55f..1.0f,
-                    onValueChange = { viewModel.setCardOpacity(it) }
-                )
-            }
-
-            SettingsSwitchRow(
-                icon = Icons.Rounded.BrandingWatermark,
-                title = "Faint Watermark Overlay",
-                subtitle = "Shows subtle diagonal '${settings.watermarkText}' stamp across canvas",
-                checked = settings.watermarkEnabled,
-                onCheckedChange = { viewModel.setWatermarkEnabled(it) }
-            )
-
-            if (settings.watermarkEnabled) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = watermarkInput,
-                        onValueChange = { watermarkInput = it },
-                        label = { Text("Watermark Text") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = { viewModel.setWatermarkText(watermarkInput) },
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("Apply")
-                    }
-                }
-
-                SettingsSliderRow(
-                    title = "Watermark Visibility",
-                    valueLabel = "${(settings.watermarkOpacity * 100).roundToInt()}%",
-                    value = settings.watermarkOpacity,
-                    range = 0.02f..0.35f,
-                    onValueChange = { viewModel.setWatermarkOpacity(it) }
-                )
-            }
-
-            HorizontalDivider()
-
-            // Section 3: Welcome, Layout & Typography
-            SettingsSectionHeader(icon = Icons.Rounded.FormatSize, title = "Layout, Welcome & Typography")
-
-            Text("Memories View", style = MaterialTheme.typography.labelLarge)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                MemoriesLayoutMode.entries.forEach { layout ->
-                    FilterChip(
-                        selected = settings.memoriesLayout == layout,
-                        onClick = { viewModel.setMemoriesLayout(layout) },
-                        label = { Text(layout.displayName) }
-                    )
-                }
-            }
-
-            Text("Text Size", style = MaterialTheme.typography.labelLarge)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FontScalePreset.entries.forEach { preset ->
-                    FilterChip(
-                        selected = settings.fontScalePreset == preset,
-                        onClick = { viewModel.setFontScalePreset(preset) },
-                        label = { Text(preset.displayName) }
-                    )
-                }
-            }
-
-            SettingsSwitchRow(
-                icon = Icons.Rounded.WavingHand,
-                title = "Welcome Greeting on Launch",
-                subtitle = "Greet you with your name and photo when opening the app",
-                checked = settings.showWelcomeOnLaunch,
-                onCheckedChange = { viewModel.setShowWelcomeOnLaunch(it) }
-            )
-
-            SettingsSwitchRow(
-                icon = Icons.Rounded.WavingHand,
-                title = "Welcome Banner in Add Tab",
-                subtitle = "Keep a compact Welcome 🙏 header card in Tab 1",
-                checked = settings.showWelcomeBanner,
-                onCheckedChange = { viewModel.setShowWelcomeBanner(it) }
-            )
-
-            SettingsSwitchRow(
-                icon = Icons.Rounded.Speed,
-                title = "Smooth / Reduced Motion Mode",
-                subtitle = "Zero transition animations for maximum raw speed",
-                checked = settings.reducedMotion,
-                onCheckedChange = { viewModel.setReducedMotion(it) }
-            )
-
-            OutlinedButton(
-                onClick = {
-                    onDismiss()
-                    viewModel.replayManifesto()
-                },
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Replay Neon First-Launch Statement")
-            }
-
-            HorizontalDivider()
-
-            // Section 4: YouTube Star & Playback Behavior
-            SettingsSectionHeader(icon = Icons.Rounded.Star, title = "YouTube & Star (★) Behavior")
-
-            Text("When tapping Star (★) in YouTube tab", style = MaterialTheme.typography.labelLarge)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                YouTubeStarBehavior.entries.forEach { behavior ->
-                    val selected = settings.youtubeStarBehavior == behavior
-                    Surface(
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                        ),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { viewModel.setYouTubeStarBehavior(behavior) }
-                            .testTag("yt_star_behavior_${behavior.name}")
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                text = behavior.displayName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                        IconButton(
+                            onClick = {
+                                if (activeBranch != SettingsBranch.ROOT) {
+                                    activeBranch = SettingsBranch.ROOT
+                                } else {
+                                    onDismiss()
+                                }
+                            },
+                            modifier = Modifier.testTag("settings_close_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = if (activeBranch == SettingsBranch.ROOT) "Close Settings" else "Back to Settings"
                             )
-                            Text(
-                                text = behavior.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        }
+
+                        Text(
+                            text = activeBranch.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    AnimatedContent(
+                        targetState = activeBranch,
+                        transitionSpec = {
+                            if (targetState == SettingsBranch.ROOT) {
+                                (fadeIn() + slideInHorizontally { -it / 4 }) togetherWith
+                                    (fadeOut() + slideOutHorizontally { it / 4 })
+                            } else {
+                                (fadeIn() + slideInHorizontally { it / 4 }) togetherWith
+                                    (fadeOut() + slideOutHorizontally { -it / 4 })
+                            }
+                        },
+                        label = "settings_branch_nav",
+                        modifier = Modifier.weight(1f)
+                    ) { branch ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 18.dp, vertical = 6.dp)
+                                .padding(bottom = 40.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            when (branch) {
+                                SettingsBranch.ROOT -> {
+                                    // Discover the Absolute Magin Codex Hero Card
+                                    Surface(
+                                        onClick = {
+                                            activeBranch = SettingsBranch.CODEX
+                                            viewModel.triggerActionPulse("Codex Opened", "The Absolute Magin")
+                                        },
+                                        shape = RoundedCornerShape(24.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("settings_codex_hero_card")
+                                    ) {
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier.padding(18.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                                ) {
+                                                    Surface(
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        shape = RoundedCornerShape(16.dp),
+                                                        modifier = Modifier.size(44.dp)
+                                                    ) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Icon(
+                                                                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                                                                contentDescription = null,
+                                                                tint = Color.White,
+                                                                modifier = Modifier.size(22.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                    Text(
+                                                        text = "Your guide, at your pace",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                    )
+                                                }
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                            }
+
+                                            Text(
+                                                text = "Read Absolute Magin Codex",
+                                                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = PlayfairDisplayFontFamily),
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "Explore stylized chapters on unconditional arcane sovereignty, restraint, and living memory.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+
+                                    // Rounded "Search settings" bar
+                                    OutlinedTextField(
+                                        value = searchQuery,
+                                        onValueChange = { searchQuery = it },
+                                        placeholder = { Text("Search settings") },
+                                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("settings_search_input")
+                                    )
+
+                                    Text(
+                                        text = "Branches & Controls",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+
+                                    filteredBranches.forEach { spec ->
+                                        BranchSummaryRowCard(
+                                            spec = spec,
+                                            onClick = { activeBranch = spec.branch }
+                                        )
+                                    }
+                                }
+
+                                SettingsBranch.APPEARANCE -> {
+                                    BranchHeaderSummary(
+                                        icon = Icons.Rounded.Palette,
+                                        subtitle = "Tap any row to open nested palettes, font presets, and live speed controls."
+                                    )
+
+                                    ExpandableBranchCard(
+                                        id = "visual_theme",
+                                        title = "Visual Theme",
+                                        summary = settings.themeMode.displayName,
+                                        description = "Shift the canvas from airy Clean Light to radiant Ichigo Neon, deep YouTube Dark, or pure AMOLED Black.",
+                                        isExpanded = expandedItemId == "visual_theme",
+                                        onToggleExpand = {
+                                            expandedItemId = if (expandedItemId == "visual_theme") null else "visual_theme"
+                                        }
+                                    ) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            AppThemeMode.entries.forEach { mode ->
+                                                FilterChip(
+                                                    selected = settings.themeMode == mode,
+                                                    onClick = { viewModel.setThemeMode(mode) },
+                                                    label = { Text(mode.displayName) },
+                                                    modifier = Modifier.testTag("theme_chip_${mode.name}")
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    ExpandableBranchCard(
+                                        id = "accent_palette",
+                                        title = "Accent Palette",
+                                        summary = settings.accentPalette.displayName,
+                                        description = "Choose the primary luminous energy color for highlights, interactive pills, and active indicators.",
+                                        isExpanded = expandedItemId == "accent_palette",
+                                        onToggleExpand = {
+                                            expandedItemId = if (expandedItemId == "accent_palette") null else "accent_palette"
+                                        }
+                                    ) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            AccentPalette.entries.forEach { accent ->
+                                                FilterChip(
+                                                    selected = settings.accentPalette == accent,
+                                                    onClick = { viewModel.setAccentPalette(accent) },
+                                                    label = { Text(accent.displayName) },
+                                                    modifier = Modifier.testTag("accent_chip_${accent.name}")
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    ExpandableBranchCard(
+                                        id = "writing_font",
+                                        title = "Writing Font Style & Text Size",
+                                        summary = "${settings.fontStylePreset.displayName} • ${settings.fontScalePreset.displayName}",
+                                        description = "Locally bundled typographic voices switched live in the Plus composer and preview cards.",
+                                        isExpanded = expandedItemId == "writing_font",
+                                        onToggleExpand = {
+                                            expandedItemId = if (expandedItemId == "writing_font") null else "writing_font"
+                                        }
+                                    ) {
+                                        Text("Font Family", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                        Spacer(Modifier.height(6.dp))
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            FontStylePreset.entries.forEach { font ->
+                                                FilterChip(
+                                                    selected = settings.fontStylePreset == font,
+                                                    onClick = { viewModel.setFontStylePreset(font) },
+                                                    label = { Text(font.displayName) }
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(10.dp))
+                                        Text("Scale", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                        Spacer(Modifier.height(6.dp))
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            FontScalePreset.entries.forEach { preset ->
+                                                FilterChip(
+                                                    selected = settings.fontScalePreset == preset,
+                                                    onClick = { viewModel.setFontScalePreset(preset) },
+                                                    label = { Text(preset.displayName) }
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    ExpandableBranchCard(
+                                        id = "memories_layout",
+                                        title = "Memories Board Layout",
+                                        summary = settings.memoriesLayout.displayName,
+                                        description = "Display memories as a Pinterest-style 2-column staggered masonry board or spacious single-column feed.",
+                                        isExpanded = expandedItemId == "memories_layout",
+                                        onToggleExpand = {
+                                            expandedItemId = if (expandedItemId == "memories_layout") null else "memories_layout"
+                                        }
+                                    ) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            MemoriesLayoutMode.entries.forEach { layout ->
+                                                FilterChip(
+                                                    selected = settings.memoriesLayout == layout,
+                                                    onClick = { viewModel.setMemoriesLayout(layout) },
+                                                    label = { Text(layout.displayName) }
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    BranchSwitchCard(
+                                        icon = Icons.Rounded.WavingHand,
+                                        title = "Launch Welcome Greeting",
+                                        description = "Show the animated ink-drawn welcome shimmer when launching Absolute Magin.",
+                                        checked = settings.showWelcomeOnLaunch,
+                                        onCheckedChange = { viewModel.setShowWelcomeOnLaunch(it) }
+                                    )
+
+                                    BranchSwitchCard(
+                                        icon = Icons.Rounded.Speed,
+                                        title = "Reduced Motion Mode",
+                                        description = "Bypass spring choreography and heavy transition fades for instant raw responsiveness.",
+                                        checked = settings.reducedMotion,
+                                        onCheckedChange = { viewModel.setReducedMotion(it) }
+                                    )
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            onDismiss()
+                                            viewModel.replayManifesto()
+                                        },
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Replay Neon First-Launch Statement")
+                                    }
+                                }
+
+                                SettingsBranch.BACKDROP -> {
+                                    BranchHeaderSummary(
+                                        icon = Icons.Rounded.Image,
+                                        subtitle = "Layer studio artwork, custom photos, blur depth, and diagonal watermarks."
+                                    )
+
+                                    ExpandableBranchCard(
+                                        id = "backdrop_mode",
+                                        title = "Canvas Backdrop",
+                                        summary = settings.backdropMode.displayName,
+                                        description = "Choose between a clean gradient surface, bundled Ichigo Neon artwork, or a custom gallery image.",
+                                        isExpanded = expandedItemId == "backdrop_mode",
+                                        onToggleExpand = {
+                                            expandedItemId = if (expandedItemId == "backdrop_mode") null else "backdrop_mode"
+                                        }
+                                    ) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            BackdropMode.entries.forEach { mode ->
+                                                FilterChip(
+                                                    selected = settings.backdropMode == mode,
+                                                    onClick = {
+                                                        if (mode == BackdropMode.CUSTOM_PHOTO && settings.customBackdropUri.isNullOrBlank()) {
+                                                            customBackdropPickerLauncher.launch(
+                                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                            )
+                                                        } else {
+                                                            viewModel.setBackdropMode(mode)
+                                                        }
+                                                    },
+                                                    label = { Text(mode.displayName) },
+                                                    modifier = Modifier.testTag("backdrop_chip_${mode.name}")
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        OutlinedButton(
+                                            onClick = {
+                                                customBackdropPickerLauncher.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                )
+                                            },
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("Choose Custom Background Photo")
+                                        }
+                                    }
+
+                                    if (settings.backdropMode != BackdropMode.CLEAN_SURFACE) {
+                                        ExpandableBranchCard(
+                                            id = "backdrop_tuning",
+                                            title = "Glass Blur & Opacity",
+                                            summary = "${settings.backdropBlurDp.roundToInt()}dp blur • ${(settings.cardOpacity * 100).roundToInt()}% glass",
+                                            description = "Fine-tune background blur radius, contrast scrim dim, and translucent card surface opacity.",
+                                            isExpanded = expandedItemId == "backdrop_tuning",
+                                            onToggleExpand = {
+                                                expandedItemId = if (expandedItemId == "backdrop_tuning") null else "backdrop_tuning"
+                                            }
+                                        ) {
+                                            SettingsSliderRow(
+                                                title = "Background Blur",
+                                                valueLabel = "${settings.backdropBlurDp.roundToInt()} dp",
+                                                value = settings.backdropBlurDp,
+                                                range = 0f..24f,
+                                                onValueChange = { viewModel.setBackdropBlurDp(it) }
+                                            )
+                                            SettingsSliderRow(
+                                                title = "Background Dim",
+                                                valueLabel = "${(settings.backdropDimAlpha * 100).roundToInt()}%",
+                                                value = settings.backdropDimAlpha,
+                                                range = 0f..0.85f,
+                                                onValueChange = { viewModel.setBackdropDimAlpha(it) }
+                                            )
+                                            SettingsSliderRow(
+                                                title = "Card Glass Opacity",
+                                                valueLabel = "${(settings.cardOpacity * 100).roundToInt()}%",
+                                                value = settings.cardOpacity,
+                                                range = 0.55f..1.0f,
+                                                onValueChange = { viewModel.setCardOpacity(it) }
+                                            )
+                                        }
+                                    }
+
+                                    BranchSwitchCard(
+                                        icon = Icons.Rounded.BrandingWatermark,
+                                        title = "Faint Watermark Overlay",
+                                        description = "Displays subtle diagonal '${settings.watermarkText}' typography across the canvas.",
+                                        checked = settings.watermarkEnabled,
+                                        onCheckedChange = { viewModel.setWatermarkEnabled(it) }
+                                    )
+
+                                    if (settings.watermarkEnabled) {
+                                        Surface(
+                                            shape = RoundedCornerShape(18.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                                modifier = Modifier.padding(14.dp)
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    OutlinedTextField(
+                                                        value = watermarkInput,
+                                                        onValueChange = { watermarkInput = it },
+                                                        label = { Text("Watermark Text") },
+                                                        singleLine = true,
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    Button(
+                                                        onClick = { viewModel.setWatermarkText(watermarkInput) },
+                                                        shape = RoundedCornerShape(12.dp)
+                                                    ) {
+                                                        Text("Apply")
+                                                    }
+                                                }
+                                                SettingsSliderRow(
+                                                    title = "Watermark Visibility",
+                                                    valueLabel = "${(settings.watermarkOpacity * 100).roundToInt()}%",
+                                                    value = settings.watermarkOpacity,
+                                                    range = 0.02f..0.35f,
+                                                    onValueChange = { viewModel.setWatermarkOpacity(it) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                SettingsBranch.YOUTUBE -> {
+                                    BranchHeaderSummary(
+                                        icon = Icons.Rounded.Star,
+                                        subtitle = "Configure what happens when you tap Star ★ inside the YouTube watch tab."
+                                    )
+
+                                    YouTubeStarBehavior.entries.forEach { behavior ->
+                                        val selected = settings.youtubeStarBehavior == behavior
+                                        Surface(
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerLow
+                                            },
+                                            shape = RoundedCornerShape(18.dp),
+                                            border = BorderStroke(
+                                                width = if (selected) 1.5.dp else 1.dp,
+                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(18.dp))
+                                                .clickable { viewModel.setYouTubeStarBehavior(behavior) }
+                                                .testTag("yt_star_behavior_${behavior.name}")
+                                        ) {
+                                            Column(modifier = Modifier.padding(16.dp)) {
+                                                Text(
+                                                    text = behavior.displayName,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Spacer(Modifier.height(4.dp))
+                                                Text(
+                                                    text = behavior.description,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    ExpandableBranchCard(
+                                        id = "yt_playback",
+                                        title = "Saved Clip Playback Mode",
+                                        summary = settings.youtubePlaybackMode.displayName,
+                                        description = "Open starred YouTube links inside the in-app watch tab or launch the external YouTube app.",
+                                        isExpanded = expandedItemId == "yt_playback",
+                                        onToggleExpand = {
+                                            expandedItemId = if (expandedItemId == "yt_playback") null else "yt_playback"
+                                        }
+                                    ) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            YouTubePlaybackMode.entries.forEach { mode ->
+                                                FilterChip(
+                                                    selected = settings.youtubePlaybackMode == mode,
+                                                    onClick = { viewModel.setYouTubePlaybackMode(mode) },
+                                                    label = { Text(mode.displayName) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                SettingsBranch.AI_SEARCH -> {
+                                    BranchHeaderSummary(
+                                        icon = Icons.Rounded.AutoAwesome,
+                                        subtitle = "Fine-tune offline intelligence, cycling ink suggestions, and default search providers."
+                                    )
+
+                                    BranchSwitchCard(
+                                        icon = Icons.Rounded.AutoAwesome,
+                                        title = "Magin AI Auto-Organize",
+                                        description = "Automatically tag, categorize, and extract date/time recall hints from notes.",
+                                        checked = settings.aiAutoOrganize,
+                                        onCheckedChange = { viewModel.setAiAutoOrganizeSetting(it) }
+                                    )
+
+                                    BranchSwitchCard(
+                                        icon = Icons.Rounded.AutoAwesome,
+                                        title = "Ink-Writing Prompt Suggestions",
+                                        description = "Display compact fading ink prompts inside the Gemini response card on the Plus tab.",
+                                        checked = settings.aiTrendingSuggestions,
+                                        onCheckedChange = { viewModel.setAiTrendingSuggestions(it) }
+                                    )
+
+                                    BranchSwitchCard(
+                                        icon = Icons.Rounded.NotificationsActive,
+                                        title = "Proactive Recall Banner",
+                                        description = "Surface urgent and upcoming recall alerts neatly at the top of Memories.",
+                                        checked = settings.aiProactiveReminders,
+                                        onCheckedChange = { viewModel.setAiProactiveReminders(it) }
+                                    )
+
+                                    ExpandableBranchCard(
+                                        id = "search_engine",
+                                        title = "Search & Fact-Check Engine",
+                                        summary = settings.searchEngine.displayName,
+                                        description = "Select the search engine used by the full-screen Google G menu and Memories Fact Check.",
+                                        isExpanded = expandedItemId == "search_engine",
+                                        onToggleExpand = {
+                                            expandedItemId = if (expandedItemId == "search_engine") null else "search_engine"
+                                        }
+                                    ) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            SearchEngineOption.entries.forEach { engine ->
+                                                FilterChip(
+                                                    selected = settings.searchEngine == engine,
+                                                    onClick = { viewModel.setSearchEngine(engine) },
+                                                    label = { Text(engine.displayName) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                SettingsBranch.ALARMS -> {
+                                    BranchHeaderSummary(
+                                        icon = Icons.Rounded.VolumeUp,
+                                        subtitle = "Tap any chime to audition and assign it as your self-reminder alert sound."
+                                    )
+
+                                    AlarmSoundPreference.entries.forEach { sound ->
+                                        val selected = settings.alarmSound == sound
+                                        Surface(
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerLow
+                                            },
+                                            shape = RoundedCornerShape(16.dp),
+                                            border = BorderStroke(
+                                                width = if (selected) 1.5.dp else 1.dp,
+                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .clickable {
+                                                    viewModel.setAlarmSoundPreference(sound)
+                                                    viewModel.previewAlarmSound(context, sound)
+                                                }
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.padding(14.dp)
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(sound.displayName, fontWeight = FontWeight.Bold)
+                                                    Text(
+                                                        text = sound.description,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PlayCircle,
+                                                    contentDescription = "Preview sound",
+                                                    tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                SettingsBranch.ACCOUNT_VAULT -> {
+                                    BranchHeaderSummary(
+                                        icon = Icons.Rounded.Person,
+                                        subtitle = "Manage your identity, Google Cloud sync, shared albums, and vault storage."
+                                    )
+
+                                    Surface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.size(58.dp),
+                                                    contentAlignment = Alignment.BottomEnd
+                                                ) {
+                                                    val avatar = userProfile?.avatarUri ?: settings.guestAvatarUri
+                                                    if (!avatar.isNullOrBlank()) {
+                                                        AsyncImage(
+                                                            model = remember(avatar, context) {
+                                                                ImageRequest.Builder(context).data(avatar).build()
+                                                            },
+                                                            contentDescription = "Profile photo",
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier
+                                                                .size(58.dp)
+                                                                .clip(CircleShape)
+                                                        )
+                                                    } else {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(58.dp)
+                                                                .clip(CircleShape)
+                                                                .background(MaterialTheme.colorScheme.primaryContainer),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text(
+                                                                text = nameInput.take(1).uppercase().ifBlank { "M" },
+                                                                style = MaterialTheme.typography.titleLarge,
+                                                                fontWeight = FontWeight.Bold
+                                                            )
+                                                        }
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(22.dp)
+                                                            .clip(CircleShape)
+                                                            .background(MaterialTheme.colorScheme.primary)
+                                                            .clickable {
+                                                                avatarPickerLauncher.launch(
+                                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                                )
+                                                            },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.CameraAlt,
+                                                            contentDescription = "Change avatar",
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(13.dp)
+                                                        )
+                                                    }
+                                                }
+
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = nameInput.ifBlank { "Creator" },
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (isGuestMode) Icons.Rounded.CloudUpload else Icons.Rounded.CloudDone,
+                                                            contentDescription = null,
+                                                            tint = if (isGuestMode) YtBlue else YtEmerald,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                        Text(
+                                                            text = if (isGuestMode) "Local Mode" else "Synced · ${userId.take(6)}…",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                            }
+
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = nameInput,
+                                                    onValueChange = { nameInput = it },
+                                                    label = { Text("Display Name") },
+                                                    singleLine = true,
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Button(
+                                                    onClick = { viewModel.updateDisplayName(nameInput) },
+                                                    shape = RoundedCornerShape(12.dp)
+                                                ) {
+                                                    Text("Save")
+                                                }
+                                            }
+
+                                            if (isGuestMode) {
+                                                Button(
+                                                    onClick = {
+                                                        onDismiss()
+                                                        onConnectGoogle()
+                                                    },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .testTag("settings_connect_google_btn")
+                                                ) {
+                                                    Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Text("Sign in with Google & Sync Vault", fontWeight = FontWeight.Bold)
+                                                }
+                                            } else {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        onDismiss()
+                                                        onOpenCommunity()
+                                                    },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Icon(Icons.Rounded.Group, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Text("Connected Friends & Collaborators")
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { confirmClearVault = true },
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Clear Vault")
+                                        }
+
+                                        Button(
+                                            onClick = {
+                                                onDismiss()
+                                                onSignOut()
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = YtRed, contentColor = Color.White),
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("sign_out_button")
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Rounded.ExitToApp, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(if (isGuestMode) "Switch Account" else "Sign Out", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+
+                                SettingsBranch.CODEX -> {
+                                    // Stylized Literary Preface + Progressive Branching Chapters
+                                    Surface(
+                                        shape = RoundedCornerShape(22.dp),
+                                        color = Color(0xFF101423),
+                                        border = BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.35f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier.padding(18.dp)
+                                        ) {
+                                            Text(
+                                                text = "PROLOGUE · THE LOOM OF IMAGINATION",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = IchigoCyan
+                                            )
+                                            Text(
+                                                text = AbsoluteMaginCodex.preface,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = PlayfairDisplayFontFamily),
+                                                color = Color(0xFFF3F6FF)
+                                            )
+                                        }
+                                    }
+
+                                    AbsoluteMaginCodex.chapters.forEach { chapter ->
+                                        val isChapOpen = expandedChapterId == chapter.id
+                                        Surface(
+                                            shape = RoundedCornerShape(20.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (isChapOpen) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                                else MaterialTheme.colorScheme.outlineVariant
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(20.dp))
+                                                .clickable {
+                                                    expandedChapterId = if (isChapOpen) null else chapter.id
+                                                    viewModel.triggerActionPulse("Codex Chapter ${chapter.roman}", chapter.title)
+                                                }
+                                        ) {
+                                            Column(modifier = Modifier.padding(16.dp)) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                        modifier = Modifier.weight(1f)
+                                                    ) {
+                                                        Surface(
+                                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                                            shape = RoundedCornerShape(10.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = chapter.roman,
+                                                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = PlayfairDisplayFontFamily),
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                            )
+                                                        }
+                                                        Column {
+                                                            Text(
+                                                                text = chapter.title,
+                                                                style = MaterialTheme.typography.titleSmall.copy(fontFamily = PlayfairDisplayFontFamily),
+                                                                fontWeight = FontWeight.Bold
+                                                            )
+                                                            Text(
+                                                                text = chapter.subtitle,
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                    }
+                                                    Icon(
+                                                        imageVector = if (isChapOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                                        contentDescription = null
+                                                    )
+                                                }
+
+                                                AnimatedVisibility(
+                                                    visible = isChapOpen,
+                                                    enter = fadeIn() + expandVertically(),
+                                                    exit = fadeOut() + shrinkVertically()
+                                                ) {
+                                                    Column(
+                                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                                        modifier = Modifier.padding(top = 12.dp)
+                                                    ) {
+                                                        chapter.subsections.forEach { sub ->
+                                                            val isSubOpen = expandedSubsectionId == sub.id
+                                                            Surface(
+                                                                shape = RoundedCornerShape(14.dp),
+                                                                color = MaterialTheme.colorScheme.surface,
+                                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .clip(RoundedCornerShape(14.dp))
+                                                                    .clickable {
+                                                                        expandedSubsectionId = if (isSubOpen) null else sub.id
+                                                                        viewModel.triggerActionPulse(sub.title, "Codex Insight Opened")
+                                                                    }
+                                                            ) {
+                                                                Column(
+                                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                                    modifier = Modifier.padding(12.dp)
+                                                                ) {
+                                                                    Row(
+                                                                        verticalAlignment = Alignment.CenterVertically,
+                                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                                        modifier = Modifier.fillMaxWidth()
+                                                                    ) {
+                                                                        Column(modifier = Modifier.weight(1f)) {
+                                                                            Text(
+                                                                                text = sub.title,
+                                                                                style = MaterialTheme.typography.labelLarge,
+                                                                                fontWeight = FontWeight.Bold,
+                                                                                color = MaterialTheme.colorScheme.primary
+                                                                            )
+                                                                            Text(
+                                                                                text = sub.summary,
+                                                                                style = MaterialTheme.typography.bodySmall,
+                                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                            )
+                                                                        }
+                                                                        Icon(
+                                                                            imageVector = if (isSubOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                                                            contentDescription = null,
+                                                                            modifier = Modifier.size(18.dp)
+                                                                        )
+                                                                    }
+
+                                                                    AnimatedVisibility(visible = isSubOpen) {
+                                                                        Column {
+                                                                            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                                                                            Text(
+                                                                                text = sub.body,
+                                                                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = PlayfairDisplayFontFamily),
+                                                                                color = MaterialTheme.colorScheme.onSurface
+                                                                            )
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-            }
 
-            Text("Saved Clip Open Behavior", style = MaterialTheme.typography.labelLarge)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                YouTubePlaybackMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = settings.youtubePlaybackMode == mode,
-                        onClick = { viewModel.setYouTubePlaybackMode(mode) },
-                        label = { Text(mode.displayName) }
-                    )
-                }
-            }
-
-            HorizontalDivider()
-
-            // Section 5: Local AI & Search Engine
-            SettingsSectionHeader(icon = Icons.Rounded.AutoAwesome, title = "Local AI & Image Search")
-
-            SettingsSwitchRow(
-                icon = Icons.Rounded.AutoAwesome,
-                title = "Local AI Auto-Organize",
-                subtitle = "Automatically tag, categorize & add helpful offline tips",
-                checked = settings.aiAutoOrganize,
-                onCheckedChange = { viewModel.setAiAutoOrganizeSetting(it) }
-            )
-
-            SettingsSwitchRow(
-                icon = Icons.Rounded.AutoAwesome,
-                title = "Trending AI Suggestions in Add Tab",
-                subtitle = "Show dynamic AI inspiration prompts below the memory composer",
-                checked = settings.aiTrendingSuggestions,
-                onCheckedChange = { viewModel.setAiTrendingSuggestions(it) }
-            )
-
-            SettingsSwitchRow(
-                icon = Icons.Rounded.NotificationsActive,
-                title = "Proactive Memory Recall Banner",
-                subtitle = "Surface upcoming & scheduled recalls at the top of Memories",
-                checked = settings.aiProactiveReminders,
-                onCheckedChange = { viewModel.setAiProactiveReminders(it) }
-            )
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                Text("Image Search & Fact Check Engine", style = MaterialTheme.typography.labelLarge)
-            }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SearchEngineOption.entries.forEach { engine ->
-                    FilterChip(
-                        selected = settings.searchEngine == engine,
-                        onClick = { viewModel.setSearchEngine(engine) },
-                        label = { Text(engine.displayName) }
-                    )
-                }
-            }
-
-            HorizontalDivider()
-
-            // Section 6: Alarm & Recall Sound
-            SettingsSectionHeader(icon = Icons.Rounded.VolumeUp, title = "Self-Reminder Alarm Sound")
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AlarmSoundPreference.entries.forEach { sound ->
-                    FilterChip(
-                        selected = settings.alarmSound == sound,
-                        onClick = {
-                            viewModel.setAlarmSoundPreference(sound)
-                            viewModel.previewAlarmSound(context, sound)
-                        },
-                        label = { Text(sound.displayName) }
-                    )
-                }
-            }
-
-            HorizontalDivider()
-
-            // Section 7: Vault Actions & Account Exit
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                OutlinedButton(
-                    onClick = { confirmClearVault = true },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Clear Vault")
-                }
-
-                Button(
-                    onClick = {
-                        onDismiss()
-                        onSignOut()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = YtRed, contentColor = Color.White),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("sign_out_button")
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ExitToApp, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (isGuestMode) "Switch Account" else "Sign Out",
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                // Non-blocking Centered Neon Ichigo Pulse HUD right inside Settings!
+                NeonIchigoActionHud(
+                    event = actionPulse,
+                    reducedMotion = settings.reducedMotion,
+                    onFinished = viewModel::clearActionPulse
+                )
             }
         }
     }
@@ -729,55 +1258,214 @@ fun SettingsSheet(
 }
 
 @Composable
-private fun SettingsSectionHeader(icon: ImageVector, title: String) {
+private fun BranchSummaryRowCard(
+    spec: BranchTileSpec,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_branch_${spec.branch.name}")
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
+        ) {
+            Surface(
+                color = spec.badgeBg,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.size(46.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = spec.icon,
+                        contentDescription = null,
+                        tint = spec.badgeTint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = spec.branch.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = spec.branch.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun BranchHeaderSummary(
+    icon: ImageVector,
+    subtitle: String
+) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp)
-        )
+        Surface(
+            color = MaterialTheme.colorScheme.primaryContainer,
+            shape = CircleShape,
+            modifier = Modifier.size(48.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
         Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
         )
     }
 }
 
 @Composable
-private fun SettingsSwitchRow(
+private fun ExpandableBranchCard(
+    id: String,
+    title: String,
+    summary: String,
+    description: String,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
+    expandedContent: @Composable () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isExpanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+            else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onToggleExpand)
+            .testTag("expandable_setting_$id")
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Icon(
+                    imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (isExpanded) "Collapse" else "Expand"
+                )
+            }
+
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column(modifier = Modifier.padding(top = 10.dp)) {
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    expandedContent()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BranchSwitchCard(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    description: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier.fillMaxWidth()
+    var showDetail by remember { mutableStateOf(false) }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable { showDetail = !showDetail }
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
-            )
-            Column {
-                Text(text = title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(text = title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                }
+                Switch(checked = checked, onCheckedChange = onCheckedChange)
+            }
+
+            AnimatedVisibility(visible = showDetail) {
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
             }
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

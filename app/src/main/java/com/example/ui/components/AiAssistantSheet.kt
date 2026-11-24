@@ -92,6 +92,8 @@ fun AiAssistantSheet(
             decorFitsSystemWindows = false
         )
     ) {
+        ImmersiveDialogSystemBarsEffect()
+
         Surface(
             color = MaterialTheme.colorScheme.background,
             shape = RoundedCornerShape(0.dp),
@@ -110,8 +112,6 @@ fun AiAssistantSheet(
                 onDismiss = onDismiss,
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
                     .imePadding()
             )
         }

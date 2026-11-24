@@ -10,11 +10,13 @@ import com.example.data.RecallRepository
 import com.example.data.SettingsRepository
 import com.example.model.AccentPalette
 import com.example.model.AlarmSoundPreference
+import com.example.model.ActionPulseEvent
 import com.example.model.AppSettings
 import com.example.model.AppThemeMode
 import com.example.model.AssistantMessage
 import com.example.model.BackdropMode
 import com.example.model.FontScalePreset
+import com.example.model.FontStylePreset
 import com.example.model.MemoriesLayoutMode
 import com.example.model.MemoryCategory
 import com.example.model.MemoryItem
@@ -110,8 +112,14 @@ class RecallViewModel(
     private val _pendingPhotoUri = MutableStateFlow<String?>(null)
     val pendingPhotoUri: StateFlow<String?> = _pendingPhotoUri.asStateFlow()
 
+    private val _pendingVideoUri = MutableStateFlow<String?>(null)
+    val pendingVideoUri: StateFlow<String?> = _pendingVideoUri.asStateFlow()
+
     private val _pendingYouTubeUrl = MutableStateFlow<String?>(null)
     val pendingYouTubeUrl: StateFlow<String?> = _pendingYouTubeUrl.asStateFlow()
+
+    private val _actionPulse = MutableStateFlow<ActionPulseEvent?>(null)
+    val actionPulse: StateFlow<ActionPulseEvent?> = _actionPulse.asStateFlow()
 
     private val _taskTimerState = MutableStateFlow(TaskTimerState())
     val taskTimerState: StateFlow<TaskTimerState> = _taskTimerState.asStateFlow()
@@ -320,6 +328,7 @@ class RecallViewModel(
                 sharedListName = mem.sharedListName,
                 reminderAtMillis = mem.reminderAtMillis,
                 photoUri = mem.photoUri,
+                videoUri = mem.videoUri,
                 youtubeUrl = mem.youtubeUrl,
                 aiOrganized = mem.aiOrganized,
                 aiNote = mem.aiNote
@@ -347,21 +356,39 @@ class RecallViewModel(
         }
     }
 
+    fun triggerActionPulse(titleAbove: String, messageBelow: String) {
+        _actionPulse.value = ActionPulseEvent(
+            id = System.nanoTime(),
+            titleAbove = titleAbove,
+            messageBelow = messageBelow
+        )
+    }
+
+    fun clearActionPulse(id: Long) {
+        if (_actionPulse.value?.id == id) {
+            _actionPulse.value = null
+        }
+    }
+
     // --- Transformative Settings Actions ---
     fun setThemeMode(mode: AppThemeMode) {
         viewModelScope.launch { settingsRepository.setThemeMode(mode) }
+        triggerActionPulse("Theme Shifted", mode.displayName)
     }
 
     fun setAccentPalette(palette: AccentPalette) {
         viewModelScope.launch { settingsRepository.setAccentPalette(palette) }
+        triggerActionPulse("Accent Charged", palette.displayName)
     }
 
     fun setBackdropMode(mode: BackdropMode) {
         viewModelScope.launch { settingsRepository.setBackdropMode(mode) }
+        triggerActionPulse("Backdrop Applied", mode.displayName)
     }
 
     fun setCustomBackdropUri(uri: String?) {
         viewModelScope.launch { settingsRepository.setCustomBackdropUri(uri) }
+        triggerActionPulse("Canvas Updated", "Custom backdrop selected")
     }
 
     fun setBackdropBlurDp(blurDp: Float) {
@@ -378,10 +405,12 @@ class RecallViewModel(
 
     fun setWatermarkEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setWatermarkEnabled(enabled) }
+        triggerActionPulse("Watermark", if (enabled) "Overlay Enabled" else "Overlay Hidden")
     }
 
     fun setWatermarkText(text: String) {
         viewModelScope.launch { settingsRepository.setWatermarkText(text) }
+        triggerActionPulse("Watermark Set", text.trim().ifBlank { "ABSOLUTION" }.uppercase())
     }
 
     fun setWatermarkOpacity(opacity: Float) {
@@ -390,14 +419,27 @@ class RecallViewModel(
 
     fun setFontScalePreset(preset: FontScalePreset) {
         viewModelScope.launch { settingsRepository.setFontScalePreset(preset) }
+        triggerActionPulse("Text Scale", preset.displayName)
+    }
+
+    fun setFontStylePreset(preset: FontStylePreset) {
+        viewModelScope.launch { settingsRepository.setFontStylePreset(preset) }
+        triggerActionPulse("Font Shifted", preset.displayName)
+    }
+
+    fun cycleFontStylePreset() {
+        val next = settings.value.fontStylePreset.next()
+        setFontStylePreset(next)
     }
 
     fun setReducedMotion(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setReducedMotion(enabled) }
+        triggerActionPulse("Motion Profile", if (enabled) "Reduced Motion" else "Smooth Motion")
     }
 
     fun setShowWelcomeOnLaunch(show: Boolean) {
         viewModelScope.launch { settingsRepository.setShowWelcomeOnLaunch(show) }
+        triggerActionPulse("Launch Greeting", if (show) "Enabled" else "Disabled")
     }
 
     fun setShowWelcomeBanner(show: Boolean) {
@@ -410,36 +452,44 @@ class RecallViewModel(
 
     fun setMemoriesLayout(layout: MemoriesLayoutMode) {
         viewModelScope.launch { settingsRepository.setMemoriesLayout(layout) }
+        triggerActionPulse("Memories View", layout.displayName)
     }
 
     fun setAiAutoOrganizeSetting(enabled: Boolean) {
         _aiAutoOrganizeEnabled.value = enabled
         viewModelScope.launch { settingsRepository.setAiAutoOrganize(enabled) }
+        triggerActionPulse("Magin AI", if (enabled) "Auto-Organize Active" else "Manual Mode")
     }
 
     fun setAiTrendingSuggestions(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setAiTrendingSuggestions(enabled) }
+        triggerActionPulse("Ink Suggestions", if (enabled) "Suggestions On" else "Suggestions Off")
     }
 
     fun setAiProactiveReminders(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setAiProactiveReminders(enabled) }
+        triggerActionPulse("Proactive Recalls", if (enabled) "Active" else "Paused")
     }
 
     fun setSearchEngine(engine: SearchEngineOption) {
         viewModelScope.launch { settingsRepository.setSearchEngine(engine) }
+        triggerActionPulse("Search Engine", engine.displayName)
     }
 
     fun setYouTubePlaybackMode(mode: YouTubePlaybackMode) {
         viewModelScope.launch { settingsRepository.setYouTubePlaybackMode(mode) }
+        triggerActionPulse("YouTube Mode", mode.displayName)
     }
 
     fun setYouTubeStarBehavior(behavior: YouTubeStarBehavior) {
         viewModelScope.launch { settingsRepository.setYouTubeStarBehavior(behavior) }
+        triggerActionPulse("Star ★ Behavior", behavior.displayName)
     }
 
     fun setAlarmSoundPreference(preference: AlarmSoundPreference) {
         _taskTimerState.value = _taskTimerState.value.copy(soundPreference = preference)
         viewModelScope.launch { settingsRepository.setAlarmSound(preference) }
+        triggerActionPulse("Alarm Chime", preference.displayName)
     }
 
     fun updateDisplayName(newName: String) {
@@ -513,6 +563,16 @@ class RecallViewModel(
 
     fun setPendingPhotoUri(uri: String?) {
         _pendingPhotoUri.value = uri
+        if (!uri.isNullOrBlank()) {
+            triggerActionPulse("Image Attached", "Ready in Plus composer")
+        }
+    }
+
+    fun setPendingVideoUri(uri: String?) {
+        _pendingVideoUri.value = uri
+        if (!uri.isNullOrBlank()) {
+            triggerActionPulse("Video Attached", "Ready in Plus composer")
+        }
     }
 
     fun setPendingYouTubeUrl(url: String?) {
@@ -583,8 +643,9 @@ class RecallViewModel(
     fun captureMemory(onSaved: (() -> Unit)? = null) {
         val raw = _captureText.value.trim()
         val attachedPhoto = _pendingPhotoUri.value
+        val attachedVideo = _pendingVideoUri.value
         val attachedYoutube = _pendingYouTubeUrl.value ?: YouTubeUtils.findFirstYouTubeUrl(raw)
-        if (raw.isBlank() && attachedPhoto == null && attachedYoutube == null) return
+        if (raw.isBlank() && attachedPhoto == null && attachedVideo == null && attachedYoutube == null) return
         if (_isCapturing.value) return
 
         val manualReminder = _pendingReminderMillis.value
@@ -596,18 +657,19 @@ class RecallViewModel(
             try {
                 var title = raw.lineSequence().firstOrNull()?.take(72)
                     ?: when {
+                        attachedVideo != null -> "Saved Video Clip"
                         attachedPhoto != null -> "Saved Photo"
                         attachedYoutube != null -> "Saved YouTube Highlight"
                         else -> raw.take(72)
                     }
                 var category = when {
                     attachedYoutube != null -> MemoryCategory.YOUTUBE
-                    attachedPhoto != null -> MemoryCategory.PHOTOS
+                    attachedPhoto != null || attachedVideo != null -> MemoryCategory.PHOTOS
                     manualReminder != null -> MemoryCategory.REMINDERS
                     else -> MemoryCategory.PERSONAL
                 }
                 var actionable = manualReminder != null
-                var tags = emptyList<String>()
+                var tags = if (attachedVideo != null) listOf("video") else emptyList()
                 var reminderMillis = manualReminder
                 var aiOrganized = false
                 var aiNote: String? = null
@@ -615,28 +677,33 @@ class RecallViewModel(
                 if (useAi) {
                     val aiResult = aiService.organizeMemory(
                         rawText = raw,
-                        hasPhoto = attachedPhoto != null,
+                        hasPhoto = attachedPhoto != null || attachedVideo != null,
                         youtubeUrl = attachedYoutube
                     )
                     aiResult.onSuccess { organized ->
-                        title = organized.title
+                        title = if (raw.isBlank() && attachedVideo != null) "Saved Video Clip" else organized.title
                         category = when {
-                            attachedPhoto != null && organized.category == MemoryCategory.PERSONAL -> MemoryCategory.PHOTOS
+                            (attachedPhoto != null || attachedVideo != null) && organized.category == MemoryCategory.PERSONAL -> MemoryCategory.PHOTOS
                             attachedYoutube != null -> MemoryCategory.YOUTUBE
                             else -> organized.category
                         }
                         actionable = organized.actionableTask || manualReminder != null
-                        tags = organized.tags
+                        tags = if (attachedVideo != null) (listOf("video") + organized.tags).distinct().take(4) else organized.tags
                         if (reminderMillis == null && organized.suggestedReminderMillis != null) {
                             reminderMillis = organized.suggestedReminderMillis
                         }
                         aiOrganized = true
-                        aiNote = organized.aiNote
+                        aiNote = if (attachedVideo != null && raw.isBlank()) {
+                            "Saved video clip to your Pinterest Memories vault."
+                        } else {
+                            organized.aiNote
+                        }
                     }
                 }
 
                 val finalContent = raw.ifBlank {
                     when {
+                        attachedVideo != null -> "Saved video memory"
                         attachedPhoto != null -> "Saved picture memory"
                         attachedYoutube != null -> "Saved YouTube memory: $attachedYoutube"
                         else -> title
@@ -657,6 +724,7 @@ class RecallViewModel(
                         sharedListName = targetSpace?.name ?: "Personal",
                         reminderAtMillis = reminderMillis,
                         photoUri = attachedPhoto,
+                        videoUri = attachedVideo,
                         youtubeUrl = attachedYoutube,
                         aiOrganized = aiOrganized,
                         aiNote = aiNote
@@ -676,6 +744,7 @@ class RecallViewModel(
                         memberUids = targetSpace?.memberUids,
                         reminderAtMillis = reminderMillis,
                         photoUri = attachedPhoto,
+                        videoUri = attachedVideo,
                         youtubeUrl = attachedYoutube,
                         aiOrganized = aiOrganized,
                         aiNote = aiNote
@@ -685,13 +754,13 @@ class RecallViewModel(
                 result.onSuccess {
                     _captureText.value = ""
                     _pendingPhotoUri.value = null
+                    _pendingVideoUri.value = null
                     _pendingYouTubeUrl.value = null
                     _pendingReminderMillis.value = null
-                    _snackbarMessage.value = if (aiOrganized) {
-                        "Saved under ${category.displayName}"
-                    } else {
-                        "Memory saved"
-                    }
+                    triggerActionPulse(
+                        "Memory Crystallized",
+                        if (aiOrganized) "Saved under ${category.displayName}" else "Saved to Memories"
+                    )
                     onSaved?.invoke()
                 }.onFailure { err ->
                     _snackbarMessage.value = "Failed to save: ${err.localizedMessage ?: "Error"}"
@@ -803,6 +872,15 @@ class RecallViewModel(
                 }
             }
 
+            triggerActionPulse(
+                "YouTube Star ★",
+                when {
+                    isChannel && saveToFavorites -> "Channel archived to Vault"
+                    isChannel -> "Channel starred"
+                    saveToFavorites -> "Video & Favorites saved"
+                    else -> "Saved to Memories"
+                }
+            )
             _snackbarMessage.value = when {
                 isChannel && saveToFavorites -> "Channel starred to Memories & Favorites ★"
                 isChannel -> "Channel starred to Memories ★"
@@ -1248,6 +1326,7 @@ class RecallViewModel(
             }
 
             result.onSuccess {
+                triggerActionPulse("Image Captured", "Saved to Memories")
                 _snackbarMessage.value = "Saved image to Memories"
                 onSaved?.invoke()
             }.onFailure { err ->

@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.ai.RecallAiService
 import com.example.model.AppSettings
 import com.example.model.AppThemeMode
+import com.example.model.FontStylePreset
 import com.example.model.MemoryCategory
 import com.example.model.MemoryItem
 import com.example.model.SearchEngineOption
@@ -18,6 +19,7 @@ import com.example.model.MemoriesLayoutMode
 import com.example.model.MemoryStatus
 import com.example.model.SpaceAccent
 import com.example.model.YouTubeStarBehavior
+import com.example.ui.components.AbsoluteMaginCodex
 import com.example.util.WebSearchUtils
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -163,7 +165,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `local vault store persists memories, spaces, and starred youtube items`() = runTest {
+  fun `local vault store persists memories, videos, spaces, and starred youtube items`() = runTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val vault = LocalVaultStore(context)
     vault.clearAfterCloudSync()
@@ -181,6 +183,7 @@ class ExampleRobolectricTest {
       sharedListName = "Personal",
       reminderAtMillis = null,
       photoUri = "content://photo/1",
+      videoUri = "content://video/99",
       youtubeUrl = null,
       aiOrganized = true,
       aiNote = "Saved locally"
@@ -198,6 +201,7 @@ class ExampleRobolectricTest {
     assertEquals(1, memories.size)
     assertEquals(memId, memories.first().id)
     assertEquals("Sunset Reference", memories.first().title)
+    assertEquals("content://video/99", memories.first().videoUri)
     assertEquals(1, spaces.size)
     assertEquals(spaceId, spaces.first().id)
     assertEquals(listOf("https://www.youtube.com/@mkbhd"), videos)
@@ -232,5 +236,17 @@ class ExampleRobolectricTest {
     assertEquals(SpaceCategory.CREATIVE, SpaceCategory.fromRaw("CREATIVE"))
     val space = SharedList(id = "s1", name = "Kitchen", category = SpaceCategory.PROJECTS.name)
     assertEquals(SpaceCategory.PROJECTS, space.categoryEnum)
+  }
+
+  @Test
+  fun `font style preset cycles smoothly and codex chapters are populated`() {
+    assertEquals(FontStylePreset.EDITORIAL, FontStylePreset.MODERN.next())
+    assertEquals(FontStylePreset.HANDWRITTEN, FontStylePreset.EDITORIAL.next())
+    assertEquals(FontStylePreset.MONO, FontStylePreset.HANDWRITTEN.next())
+    assertEquals(FontStylePreset.MODERN, FontStylePreset.MONO.next())
+    assertEquals(FontStylePreset.MODERN, FontStylePreset.fromRaw("UNKNOWN"))
+
+    assertTrue(AbsoluteMaginCodex.chapters.size >= 3)
+    assertTrue(AbsoluteMaginCodex.preface.contains("Absolute Magin"))
   }
 }

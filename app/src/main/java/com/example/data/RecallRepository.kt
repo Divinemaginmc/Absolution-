@@ -262,6 +262,7 @@ class RecallRepository(
         memberUids: List<String>? = null,
         reminderAtMillis: Long? = null,
         photoUri: String? = null,
+        videoUri: String? = null,
         youtubeUrl: String? = null,
         aiOrganized: Boolean = false,
         aiNote: String? = null
@@ -288,6 +289,7 @@ class RecallRepository(
                 reminderAtMillis = reminderAtMillis,
                 snoozedUntilMillis = null,
                 photoUri = photoUri,
+                videoUri = videoUri,
                 youtubeUrl = youtubeUrl,
                 aiOrganized = aiOrganized,
                 aiNote = aiNote
@@ -318,6 +320,7 @@ class RecallRepository(
         reminderAtMillis: Long? = memory.reminderAtMillis,
         snoozedUntilMillis: Long? = memory.snoozedUntilMillis,
         photoUri: String? = memory.photoUri,
+        videoUri: String? = memory.videoUri,
         youtubeUrl: String? = memory.youtubeUrl,
         aiOrganized: Boolean = memory.aiOrganized,
         aiNote: String? = memory.aiNote
@@ -368,6 +371,8 @@ class RecallRepository(
                     }
                     photoUri?.trim()?.takeIf { it.isNotBlank() }?.let { put("photoUri", it.take(2000)) }
                         ?: if (memory.photoUri != null) put("photoUri", FieldValue.delete()) else Unit
+                    videoUri?.trim()?.takeIf { it.isNotBlank() }?.let { put("videoUri", it.take(2000)) }
+                        ?: if (memory.videoUri != null) put("videoUri", FieldValue.delete()) else Unit
                     youtubeUrl?.trim()?.takeIf { it.isNotBlank() }?.let { put("youtubeUrl", it.take(500)) }
                         ?: if (memory.youtubeUrl != null) put("youtubeUrl", FieldValue.delete()) else Unit
                     val trimmedNote = aiNote?.trim()?.take(400)
@@ -507,6 +512,7 @@ class RecallRepository(
         reminderAtMillis: Long?,
         snoozedUntilMillis: Long?,
         photoUri: String? = null,
+        videoUri: String? = null,
         youtubeUrl: String? = null,
         aiOrganized: Boolean,
         aiNote: String?
@@ -535,6 +541,7 @@ class RecallRepository(
             "reminderAtMillis" to reminderAtMillis?.takeIf { it >= 0L },
             "snoozedUntilMillis" to snoozedUntilMillis?.takeIf { it >= 0L },
             "photoUri" to photoUri?.trim()?.take(2000)?.ifBlank { null },
+            "videoUri" to videoUri?.trim()?.take(2000)?.ifBlank { null },
             "youtubeUrl" to youtubeUrl?.trim()?.take(500)?.ifBlank { null },
             "aiOrganized" to aiOrganized,
             "aiNote" to aiNote?.trim()?.take(400)?.ifBlank { null },

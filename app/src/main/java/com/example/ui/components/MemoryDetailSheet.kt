@@ -224,6 +224,33 @@ fun MemoryDetailContent(
             )
         }
 
+        if (!item.videoUri.isNullOrBlank()) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayCircle,
+                        contentDescription = null,
+                        tint = YtRed,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "Attached Gallery Video Clip",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+
         if (!item.youtubeUrl.isNullOrBlank()) {
             Button(
                 onClick = { YouTubeUtils.openExternalUrl(context, item.youtubeUrl) },
