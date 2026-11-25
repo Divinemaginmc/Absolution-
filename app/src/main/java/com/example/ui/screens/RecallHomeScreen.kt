@@ -122,6 +122,7 @@ fun RecallHomeScreen(
     val reorganizingId by viewModel.reorganizingMemoryId.collectAsStateWithLifecycle()
     val assistantMessages by viewModel.assistantMessages.collectAsStateWithLifecycle()
     val assistantState by viewModel.assistantState.collectAsStateWithLifecycle()
+    val activeAiModelLabel by viewModel.activeAiModelLabel.collectAsStateWithLifecycle()
     val actionPulse by viewModel.actionPulse.collectAsStateWithLifecycle()
     val activeYouTubeUrl by viewModel.activeYouTubeUrl.collectAsStateWithLifecycle()
 
@@ -566,6 +567,7 @@ fun RecallHomeScreen(
                     messages = assistantMessages,
                     assistantState = assistantState,
                     searchEngine = settings.searchEngine,
+                    activeModelLabel = activeAiModelLabel,
                     onAsk = { q, imgUri -> viewModel.askAssistant(q, imgUri, context) },
                     onResetChat = { viewModel.resetAssistantChat() },
                     onClearError = { viewModel.clearAssistantError() },

@@ -179,6 +179,8 @@ class RecallViewModel(
     private val _assistantState = MutableStateFlow<AssistantUiState>(AssistantUiState.Idle)
     val assistantState: StateFlow<AssistantUiState> = _assistantState.asStateFlow()
 
+    val activeAiModelLabel: StateFlow<String> = aiService.activeModelLabel
+
     val memoriesState: StateFlow<UiState<List<MemoryItem>>> = (if (isGuestMode || repository == null) {
         localVault.memoriesFlow.map<List<MemoryItem>, UiState<List<MemoryItem>>> { UiState.Success(it) }
     } else {

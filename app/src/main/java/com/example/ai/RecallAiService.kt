@@ -24,6 +24,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
@@ -41,13 +44,19 @@ private const val GEMINI_MODEL = "gemini-3.8-flash"
 private const val AI_TIMEOUT_MS = 60_000L
 
 /**
- * AI Engine for Absolute Magin powered by Firebase AI Logic (Gemini 3.8 Flash)
- * with lazy model initialization, structured JSON organization, multimodal vision,
- * and streaming multi-turn conversation grounded in the user's saved memories.
+ * AI Engine for Absolute Magin powered by NVIDIA NIM (`https://integrate.api.nvidia.com/v1`)
+ * with automatic available-model switching, Firebase AI Logic fallback, and instant
+ * local recall fallback so model failures never surface errors to the user.
  */
 class RecallAiService(
-    private val enableCloudAi: Boolean = true
+    private val enableCloudAi: Boolean = true,
+    private val nvidiaClient: NvidiaNimClient = NvidiaNimClient()
 ) {
+    private val _activeModelLabel = MutableStateFlow(
+        if (nvidiaClient.hasConfiguredKey()) "NVIDIA NIM • Auto Model"
+        else "Gemini 3.8 Flash • Vault recall"
+    )
+    val activeModelLabel: StateFlow<String> = _activeModelLabel.asStateFlow()
     private val chatModel by lazy {
         Firebase.ai.generativeModel(
             modelName = GEMINI_MODEL,
@@ -106,17 +115,43 @@ class RecallAiService(
             youtubeUrl = youtubeUrl,
             nowMillis = nowMillis
         )
-        if (!enableCloudAi || trimmed.isBlank() || !isFirebaseReady()) {
+        if (!enableCloudAi || trimmed.isBlank()) {
+            return@withContext Result.success(localBaseline)
+        }
+
+        val prompt = buildString {
+            appendLine("Classify and organize this user memory entry cleanly:")
+            appendLine("Text: \"$trimmed\"")
+            if (hasPhoto) appendLine("Attachment: Image/video attached.")
+            if (!youtubeUrl.isNullOrBlank()) appendLine("YouTube URL: $youtubeUrl")
+        }
+
+        // 1. Try NVIDIA NIM first when configured (automatically switches models on errors)
+        if (nvidiaClient.hasConfiguredKey()) {
+            val nvidiaSystem = """
+                Return ONLY a valid JSON object (no markdown fences) with keys:
+                - "title": concise 3 to 9 word string
+                - "category": one of ["PHOTOS", "WRITINGS", "REMINDERS", "IDEAS", "YOUTUBE", "PERSONAL"]
+                - "actionableTask": boolean
+                - "tags": array of 2 to 4 lowercase 1-word strings without #
+                - "aiNote": helpful 1 to 2 sentence insight or tip
+            """.trimIndent()
+            val nvidiaResult = nvidiaClient.completeJson(nvidiaSystem, prompt)
+            if (nvidiaResult != null) {
+                val parsed = parseOrganizedJson(nvidiaResult.content, localBaseline, youtubeUrl)
+                if (parsed != null) {
+                    _activeModelLabel.value = "NVIDIA • ${NvidiaNimClient.formatModelLabel(nvidiaResult.modelId)}"
+                    return@withContext Result.success(parsed)
+                }
+            }
+        }
+
+        // 2. Fall back to Firebase AI Logic if ready, otherwise return local baseline cleanly
+        if (!isFirebaseReady()) {
             return@withContext Result.success(localBaseline)
         }
 
         try {
-            val prompt = buildString {
-                appendLine("Classify and organize this user memory entry cleanly:")
-                appendLine("Text: \"$trimmed\"")
-                if (hasPhoto) appendLine("Attachment: Image/video attached.")
-                if (!youtubeUrl.isNullOrBlank()) appendLine("YouTube URL: $youtubeUrl")
-            }
             val response = withTimeout(AI_TIMEOUT_MS) {
                 organizeModel.generateContent(prompt)
             }
@@ -124,7 +159,35 @@ class RecallAiService(
             if (jsonText.isNullOrBlank()) {
                 return@withContext Result.success(localBaseline)
             }
-            val json = JSONObject(jsonText)
+            val parsed = parseOrganizedJson(jsonText, localBaseline, youtubeUrl)
+            Result.success(parsed ?: localBaseline)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Cloud organizeMemory failed, falling back to local baseline", e)
+            Result.success(localBaseline)
+        }
+    }
+
+    private fun parseOrganizedJson(
+        rawJsonText: String,
+        localBaseline: AiOrganizedResult,
+        youtubeUrl: String?
+    ): AiOrganizedResult? {
+        return runCatching {
+            val cleaned = rawJsonText.trim()
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+            val startIdx = cleaned.indexOf('{')
+            val endIdx = cleaned.lastIndexOf('}')
+            val jsonSlice = if (startIdx >= 0 && endIdx > startIdx) {
+                cleaned.substring(startIdx, endIdx + 1)
+            } else {
+                cleaned
+            }
+            val json = JSONObject(jsonSlice)
             val parsedTitle = json.optString("title").trim().ifBlank { localBaseline.title }
             val parsedCategory = MemoryCategory.fromRaw(json.optString("category"))
             val parsedActionable = json.optBoolean("actionableTask", localBaseline.actionableTask)
@@ -139,24 +202,14 @@ class RecallAiService(
             }.distinct().take(4).ifEmpty { localBaseline.tags }
             val parsedNote = json.optString("aiNote").trim().ifBlank { localBaseline.aiNote }
 
-            Result.success(
-                localBaseline.copy(
-                    title = parsedTitle.take(80),
-                    category = if (!youtubeUrl.isNullOrBlank()) MemoryCategory.YOUTUBE else parsedCategory,
-                    actionableTask = parsedActionable || localBaseline.suggestedReminderMillis != null,
-                    tags = parsedTags,
-                    aiNote = parsedNote
-                )
+            localBaseline.copy(
+                title = parsedTitle.take(80),
+                category = if (!youtubeUrl.isNullOrBlank()) MemoryCategory.YOUTUBE else parsedCategory,
+                actionableTask = parsedActionable || localBaseline.suggestedReminderMillis != null,
+                tags = parsedTags,
+                aiNote = parsedNote
             )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Gemini organizeMemory timed out", e)
-            Result.failure(Exception("Gemini AI timed out while organizing.", e))
-        } catch (e: Exception) {
-            Log.e(TAG, "Gemini organizeMemory failed, falling back to local baseline", e)
-            Result.success(localBaseline)
-        }
+        }.getOrNull()
     }
 
     suspend fun generateBriefingText(
@@ -201,7 +254,8 @@ class RecallAiService(
         context: Context? = null,
         nowMillis: Long = System.currentTimeMillis()
     ): Flow<AssistantStreamChunk> = flow {
-        if (!enableCloudAi || !isFirebaseReady()) {
+        if (!enableCloudAi) {
+            _activeModelLabel.value = "Local Recall AI"
             val local = buildLocalAssistantResponse(
                 question = question,
                 memories = memories,
@@ -275,77 +329,151 @@ class RecallAiService(
             }
         }
 
-        val chatHistory = recentHistory
-            .takeLast(8)
-            .filter { it.text.isNotBlank() }
-            .map { msg ->
-                content(if (msg.isUser) "user" else "model") {
-                    text(msg.text)
-                }
-            }
-
         val attachedBitmap = if (!attachedImageUri.isNullOrBlank() && context != null) {
             withContext(Dispatchers.IO) { decodeScaledBitmap(context, attachedImageUri) }
         } else {
             null
         }
 
-        val promptContent = content("user") {
-            if (attachedBitmap != null) {
-                image(attachedBitmap)
-            }
-            text(
-                buildString {
-                    appendLine("[Vault Context]")
-                    appendLine(memoryContext.trim())
-                    appendLine()
-                    appendLine("[User Question]")
-                    append(question.trim())
-                }
-            )
+        val userPromptText = buildString {
+            appendLine("[Vault Context]")
+            appendLine(memoryContext.trim())
+            appendLine()
+            appendLine("[User Question]")
+            append(question.trim())
         }
 
-        val accumulated = StringBuilder()
-        try {
-            withTimeout(AI_TIMEOUT_MS) {
-                val chat = chatModel.startChat(history = chatHistory)
-                chat.sendMessageStream(promptContent).collect { chunk ->
-                    val piece = chunk.text.orEmpty()
-                    if (piece.isNotEmpty()) {
-                        accumulated.append(piece)
-                        emit(
-                            AssistantStreamChunk(
-                                partialText = accumulated.toString(),
-                                isFinal = false,
-                                imageThumbnails = emptyList()
-                            )
+        // 1. Primary Cloud Engine: NVIDIA NIM (https://integrate.api.nvidia.com/v1) with automatic model switching
+        if (nvidiaClient.hasConfiguredKey()) {
+            val imageBase64 = attachedBitmap?.let { NvidiaNimClient.encodeBitmapToBase64Jpeg(it) }
+            val nvidiaMessages = buildList {
+                add(
+                    NvidiaChatMessage(
+                        role = "system",
+                        text = """
+                            You are Magin AI, a fast, thoughtful, articulate assistant built inside the Absolute Magin memory vault app.
+                            - Answer clearly, accurately, and concisely in a helpful assistant style.
+                            - Reference relevant saved memories or reminders from [Vault Context] specifically and naturally.
+                            - Never invent fake facts about the user's saved memories if none match.
+                        """.trimIndent()
+                    )
+                )
+                recentHistory.takeLast(8).filter { it.text.isNotBlank() }.forEach { msg ->
+                    add(
+                        NvidiaChatMessage(
+                            role = if (msg.isUser) "user" else "assistant",
+                            text = msg.text
                         )
+                    )
+                }
+                add(
+                    NvidiaChatMessage(
+                        role = "user",
+                        text = userPromptText,
+                        imageBase64Jpeg = imageBase64
+                    )
+                )
+            }
+
+            val nvidiaResult = nvidiaClient.streamChatCompletion(
+                messages = nvidiaMessages,
+                requiresVision = imageBase64 != null,
+                onPartialText = { partial ->
+                    emit(
+                        AssistantStreamChunk(
+                            partialText = partial,
+                            isFinal = false,
+                            imageThumbnails = emptyList()
+                        )
+                    )
+                }
+            )
+            if (nvidiaResult != null) {
+                _activeModelLabel.value = "NVIDIA • ${NvidiaNimClient.formatModelLabel(nvidiaResult.modelId)}"
+                val images = collectRelevantImages(question, memories)
+                emit(
+                    AssistantStreamChunk(
+                        partialText = nvidiaResult.content,
+                        isFinal = true,
+                        imageThumbnails = images
+                    )
+                )
+                return@flow
+            }
+        }
+
+        // 2. Secondary Cloud Engine: Firebase AI Logic (if initialized)
+        if (isFirebaseReady()) {
+            val chatHistory = recentHistory
+                .takeLast(8)
+                .filter { it.text.isNotBlank() }
+                .map { msg ->
+                    content(if (msg.isUser) "user" else "model") {
+                        text(msg.text)
                     }
                 }
+
+            val promptContent = content("user") {
+                if (attachedBitmap != null) {
+                    image(attachedBitmap)
+                }
+                text(userPromptText)
             }
 
-            val finalAnswer = accumulated.toString().trim()
-            if (finalAnswer.isBlank()) {
-                throw IllegalStateException("Gemini AI returned an empty response.")
-            }
+            val accumulated = StringBuilder()
+            try {
+                withTimeout(AI_TIMEOUT_MS) {
+                    val chat = chatModel.startChat(history = chatHistory)
+                    chat.sendMessageStream(promptContent).collect { chunk ->
+                        val piece = chunk.text.orEmpty()
+                        if (piece.isNotEmpty()) {
+                            accumulated.append(piece)
+                            emit(
+                                AssistantStreamChunk(
+                                    partialText = accumulated.toString(),
+                                    isFinal = false,
+                                    imageThumbnails = emptyList()
+                                )
+                            )
+                        }
+                    }
+                }
 
-            val images = collectRelevantImages(question, memories)
-            emit(
-                AssistantStreamChunk(
-                    partialText = finalAnswer,
-                    isFinal = true,
-                    imageThumbnails = images
-                )
-            )
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Gemini streaming timed out", e)
-            throw Exception("Gemini AI timed out after 60 seconds. Check your connection and try again.", e)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Gemini streaming failed", e)
-            throw e
+                val finalAnswer = accumulated.toString().trim()
+                if (finalAnswer.isNotBlank()) {
+                    _activeModelLabel.value = "Gemini 3.8 Flash • Vault recall"
+                    val images = collectRelevantImages(question, memories)
+                    emit(
+                        AssistantStreamChunk(
+                            partialText = finalAnswer,
+                            isFinal = true,
+                            imageThumbnails = images
+                        )
+                    )
+                    return@flow
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Secondary cloud AI failed, falling back to local assistant cleanly", e)
+            }
         }
+
+        // 3. Silent Local Recall Fallback (never throws an error banner at the user)
+        _activeModelLabel.value = "Local Recall AI"
+        val localFallback = buildLocalAssistantResponse(
+            question = question,
+            memories = memories,
+            nowMillis = nowMillis,
+            recentHistory = recentHistory
+        )
+        emit(
+            AssistantStreamChunk(
+                partialText = localFallback,
+                isFinal = true,
+                imageThumbnails = collectRelevantImages(question, memories)
+            )
+        )
     }.flowOn(Dispatchers.IO)
 
     fun askAssistantStream(

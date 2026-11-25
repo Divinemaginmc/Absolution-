@@ -95,6 +95,7 @@ fun AiAssistantSheet(
     messages: List<AssistantMessage>,
     assistantState: AssistantUiState,
     searchEngine: SearchEngineOption,
+    activeModelLabel: String = "Auto Model • Vault recall",
     onAsk: (question: String, attachedImageUri: String?) -> Unit,
     onResetChat: () -> Unit,
     onClearError: () -> Unit,
@@ -126,6 +127,7 @@ fun AiAssistantSheet(
                 messages = messages,
                 assistantState = assistantState,
                 searchEngine = searchEngine,
+                activeModelLabel = activeModelLabel,
                 onAsk = onAsk,
                 onResetChat = onResetChat,
                 onClearError = onClearError,
@@ -145,6 +147,7 @@ fun AiAssistantContent(
     messages: List<AssistantMessage>,
     assistantState: AssistantUiState,
     searchEngine: SearchEngineOption,
+    activeModelLabel: String = "Auto Model • Vault recall",
     onAsk: (question: String, attachedImageUri: String?) -> Unit,
     onResetChat: () -> Unit,
     onClearError: () -> Unit,
@@ -234,13 +237,13 @@ fun AiAssistantContent(
 
                         Column {
                             Text(
-                                text = "Magin Gemini AI",
+                                text = "Magin AI",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Gemini 3.8 Flash • Vault recall • Vision",
+                                text = "$activeModelLabel • Vault recall",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

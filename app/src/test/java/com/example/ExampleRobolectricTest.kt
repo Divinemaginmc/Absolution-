@@ -2,6 +2,8 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.ai.NvidiaChatMessage
+import com.example.ai.NvidiaNimClient
 import com.example.ai.RecallAiService
 import com.example.model.AppSettings
 import com.example.model.AppThemeMode
@@ -257,5 +259,68 @@ class ExampleRobolectricTest {
     assertEquals(android.view.View.LAYER_TYPE_NONE, dummyView.layerType)
     com.example.util.WebViewSafety.destroyWebViewSafely(null)
     assertFalse(com.example.util.WebViewSafety.didRenderProcessCrash(null))
+  }
+
+  @Test
+  fun `nvidia client switches automatically from broken model to next available model without error`() = runTest {
+    val server = java.net.ServerSocket(0)
+    val port = server.localPort
+    val serverThread = Thread {
+      try {
+        // 1. GET /models
+        server.accept().use { s ->
+          val reader = s.getInputStream().bufferedReader()
+          while (true) {
+            val line = reader.readLine() ?: break
+            if (line.isEmpty()) break
+          }
+          val body = """{"data":[{"id":"nvidia/embed-qa-4"},{"id":"meta/llama-3.3-70b-instruct"},{"id":"meta/llama-3.1-8b-instruct"}]}"""
+          val resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
+          s.getOutputStream().write(resp.toByteArray())
+        }
+        // 2. POST /chat/completions -> first model fails with 503
+        server.accept().use { s ->
+          val reader = s.getInputStream().bufferedReader()
+          while (true) {
+            val line = reader.readLine() ?: break
+            if (line.isEmpty()) break
+          }
+          val body = """{"error":"model unavailable"}"""
+          val resp = "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
+          s.getOutputStream().write(resp.toByteArray())
+        }
+        // 3. POST /chat/completions -> switches to next available model and succeeds
+        server.accept().use { s ->
+          val reader = s.getInputStream().bufferedReader()
+          while (true) {
+            val line = reader.readLine() ?: break
+            if (line.isEmpty()) break
+          }
+          val body = """{"choices":[{"message":{"content":"Switched cleanly to available model."}}]}"""
+          val resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
+          s.getOutputStream().write(resp.toByteArray())
+        }
+      } catch (_: Exception) {
+      }
+    }.apply { isDaemon = true; start() }
+
+    try {
+      val client = NvidiaNimClient(
+        baseUrl = "http://127.0.0.1:$port/v1",
+        apiKeyProvider = { "nvapi-test-key-123" }
+      )
+      val result = client.streamChatCompletion(
+        messages = listOf(NvidiaChatMessage(role = "user", text = "Hello"))
+      ) {}
+
+      assertNotNull(result)
+      assertEquals("meta/llama-3.1-8b-instruct", result?.modelId)
+      assertEquals("Switched cleanly to available model.", result?.content)
+      assertEquals("meta/llama-3.1-8b-instruct", client.activeModelId)
+      assertFalse(NvidiaNimClient.isChatCapableModel("nvidia/embed-qa-4"))
+    } finally {
+      runCatching { server.close() }
+      serverThread.join(1000L)
+    }
   }
 }
