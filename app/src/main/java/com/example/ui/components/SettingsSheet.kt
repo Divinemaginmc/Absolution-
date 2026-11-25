@@ -332,7 +332,7 @@ fun SettingsSheet(
                                     Surface(
                                         onClick = {
                                             activeBranch = SettingsBranch.CODEX
-                                            viewModel.triggerActionPulse("Codex Opened", "The Absolute Magin")
+                                            viewModel.triggerMajorHud("Codex Opened", "The Absolute Magin")
                                         },
                                         shape = RoundedCornerShape(24.dp),
                                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f),
@@ -418,7 +418,10 @@ fun SettingsSheet(
                                     filteredBranches.forEach { spec ->
                                         BranchSummaryRowCard(
                                             spec = spec,
-                                            onClick = { activeBranch = spec.branch }
+                                            onClick = {
+                                                activeBranch = spec.branch
+                                                viewModel.triggerMajorHud("Opening ${spec.branch.title}", spec.branch.subtitle)
+                                            }
                                         )
                                     }
                                 }
@@ -1207,7 +1210,9 @@ fun SettingsSheet(
                                                 .clip(RoundedCornerShape(20.dp))
                                                 .clickable {
                                                     expandedChapterId = if (isChapOpen) null else chapter.id
-                                                    viewModel.triggerActionPulse("Codex Chapter ${chapter.roman}", chapter.title)
+                                                    if (!isChapOpen) {
+                                                        viewModel.triggerMajorHud("Codex Chapter ${chapter.roman}", chapter.title)
+                                                    }
                                                 }
                                         ) {
                                             Column(modifier = Modifier.padding(16.dp)) {
@@ -1272,7 +1277,9 @@ fun SettingsSheet(
                                                                     .clip(RoundedCornerShape(14.dp))
                                                                     .clickable {
                                                                         expandedSubsectionId = if (isSubOpen) null else sub.id
-                                                                        viewModel.triggerActionPulse(sub.title, "Codex Insight Opened")
+                                                                        if (!isSubOpen) {
+                                                                            viewModel.triggerMajorHud(sub.title, "Codex Insight Opened")
+                                                                        }
                                                                     }
                                                             ) {
                                                                 Column(
@@ -1332,6 +1339,9 @@ fun SettingsSheet(
                 NeonIchigoActionHud(
                     event = actionPulse,
                     reducedMotion = settings.reducedMotion,
+                    majorDurationSeconds = settings.hudDurationSeconds,
+                    minorDurationSeconds = settings.minorHudDurationSeconds,
+                    minorDismissable = settings.minorHudDismissable,
                     onFinished = viewModel::clearActionPulse
                 )
             }

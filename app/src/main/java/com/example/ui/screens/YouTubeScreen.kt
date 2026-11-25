@@ -123,6 +123,8 @@ fun YouTubeScreen(
     settings: AppSettings,
     initialSubTabSaved: Boolean = false,
     targetUrlToLoad: String? = null,
+    onTargetUrlConsumed: () -> Unit = {},
+    onFullscreenChange: (Boolean) -> Unit = {},
     onStarYouTube: (
         url: String,
         pageTitle: String?,
@@ -180,7 +182,12 @@ fun YouTubeScreen(
         if (!targetUrlToLoad.isNullOrBlank()) {
             val target = targetUrlToLoad.replace("://www.youtube.com", "://m.youtube.com")
             loadUrlInBrowser(target)
+            onTargetUrlConsumed()
         }
+    }
+
+    LaunchedEffect(customFullscreenView) {
+        onFullscreenChange(customFullscreenView != null)
     }
 
     fun submitYouTubeSearch() {

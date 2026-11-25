@@ -360,7 +360,7 @@ class RecallViewModel(
     }
 
     fun triggerActionPulse(titleAbove: String, messageBelow: String) {
-        triggerMajorHud(titleAbove, messageBelow)
+        triggerMinorHud(titleAbove, messageBelow)
     }
 
     fun triggerMajorHud(titleAbove: String, messageBelow: String) {
@@ -797,7 +797,7 @@ class RecallViewModel(
                     _pendingVideoUri.value = null
                     _pendingYouTubeUrl.value = null
                     _pendingReminderMillis.value = null
-                    triggerActionPulse(
+                    triggerMajorHud(
                         "Memory Crystallized",
                         if (aiOrganized) "Saved under ${category.displayName}" else "Saved to Memories"
                     )
@@ -912,7 +912,7 @@ class RecallViewModel(
                 }
             }
 
-            triggerActionPulse(
+            triggerMajorHud(
                 "YouTube Star ★",
                 when {
                     isChannel && saveToFavorites -> "Channel archived to Vault"
@@ -921,12 +921,6 @@ class RecallViewModel(
                     else -> "Saved to Memories"
                 }
             )
-            _snackbarMessage.value = when {
-                isChannel && saveToFavorites -> "Channel starred to Memories & Favorites ★"
-                isChannel -> "Channel starred to Memories ★"
-                saveToFavorites -> "Starred to Memories & Favorites ★"
-                else -> "Starred to Memories ★"
-            }
         }
     }
 
@@ -1368,8 +1362,7 @@ class RecallViewModel(
             }
 
             result.onSuccess {
-                triggerActionPulse("Image Captured", "Saved to Memories")
-                _snackbarMessage.value = "Saved image to Memories"
+                triggerMajorHud("Image Captured", "Saved to Memories")
                 onSaved?.invoke()
             }.onFailure { err ->
                 _snackbarMessage.value = "Failed to save image: ${err.localizedMessage ?: "Error"}"

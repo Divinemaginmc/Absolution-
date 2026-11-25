@@ -1,9 +1,13 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -233,7 +237,7 @@ fun NeonIchigoActionHud(
             .fillMaxSize()
             .background(if (isMajor) Color.Black.copy(alpha = masterAlpha) else Color.Transparent)
             .then(
-                if (canSkip) {
+                if (isMajor && canSkip) {
                     Modifier.clickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null,
@@ -251,14 +255,26 @@ fun NeonIchigoActionHud(
             modifier = Modifier
                 .padding(horizontal = 24.dp)
                 .graphicsLayer {
+                    alpha = masterAlpha
                     scaleX = scaleVal
                     scaleY = scaleVal
                 }
+                .then(
+                    if (!isMajor && canSkip) {
+                        Modifier.clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                            onClick = dismissAction
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             // Top Status Pill
             Surface(
                 shape = RoundedCornerShape(50),
-                color = Color(0xEE0A0F1A),
+                color = if (isMajor) Color(0xEE0A0F1A) else Color(0xDB0A0F1A),
                 border = androidx.compose.foundation.BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.45f)),
                 modifier = Modifier.drawWithContent {
                     clipRect(right = size.width * inkFraction) {
@@ -340,7 +356,7 @@ fun NeonIchigoActionHud(
             // Underneath: Cycling Codex Entries Card
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = Color(0xF20A0F1A),
+                color = if (isMajor) Color(0xF20A0F1A) else Color(0xD90A0F1A),
                 border = androidx.compose.foundation.BorderStroke(1.dp, IchigoViolet.copy(alpha = 0.45f)),
                 modifier = Modifier
                     .widthIn(max = 420.dp)
@@ -350,59 +366,69 @@ fun NeonIchigoActionHud(
                         }
                     }
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
+                AnimatedContent(
+                    targetState = codexIndex.coerceIn(0, entries.size - 1),
+                    transitionSpec = {
+                        fadeIn(tween(240)) togetherWith fadeOut(tween(180))
+                    },
+                    label = "codex_cycle_transition"
+                ) { activeIdx ->
+                    val entry = entries[activeIdx]
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(
-                            text = "CODEX ${currentCodex.chapterRoman} · ${currentCodex.chapterTitle.uppercase()}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = IchigoCyan
-                        )
-                        Surface(
-                            color = IchigoViolet.copy(alpha = 0.2f),
-                            shape = RoundedCornerShape(50)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "${codexIndex + 1} / ${entries.size}",
+                                text = "CODEX ${entry.chapterRoman} · ${entry.chapterTitle.uppercase()}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                fontWeight = FontWeight.Bold,
+                                color = IchigoCyan,
+                                modifier = Modifier.weight(1f)
                             )
+                            Surface(
+                                color = IchigoViolet.copy(alpha = 0.2f),
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = "${activeIdx + 1} / ${entries.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
                         }
+
+                        Text(
+                            text = entry.subsectionTitle,
+                            fontFamily = PlayfairDisplayFontFamily,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Text(
+                            text = entry.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF94A3B8),
+                            textAlign = TextAlign.Center
+                        )
                     }
-
-                    Text(
-                        text = currentCodex.subsectionTitle,
-                        fontFamily = PlayfairDisplayFontFamily,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Text(
-                        text = currentCodex.summary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF94A3B8),
-                        textAlign = TextAlign.Center
-                    )
                 }
             }
 
             if (canSkip) {
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "Tap anywhere to skip",
+                    text = if (isMajor) "Tap anywhere to skip" else "Tap HUD to skip",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.55f),
+                    color = Color.White.copy(alpha = 0.58f),
                     textAlign = TextAlign.Center
                 )
             }

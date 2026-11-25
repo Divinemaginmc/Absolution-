@@ -425,7 +425,8 @@ fun MemoriesScreen(
                                     nowMillis = nowMillis,
                                     settings = settings,
                                     onClick = { onMemoryClick(item) },
-                                    onMoreClick = { onOpenMoreOptions(item) }
+                                    onMoreClick = { onOpenMoreOptions(item) },
+                                    onOpenYouTube = onOpenYouTube
                                 )
                             }
                         }
@@ -513,7 +514,8 @@ private fun PinterestMasonryTile(
     nowMillis: Long,
     settings: AppSettings,
     onClick: () -> Unit,
-    onMoreClick: () -> Unit
+    onMoreClick: () -> Unit,
+    onOpenYouTube: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val activeFont = remember(settings.fontStylePreset) { fontFamilyForPreset(settings.fontStylePreset) }
@@ -522,6 +524,7 @@ private fun PinterestMasonryTile(
     }
     val hasVideo = !item.videoUri.isNullOrBlank()
     val isYtChannel = remember(item.youtubeUrl) { YouTubeUtils.isYouTubeChannelUrl(item.youtubeUrl) }
+    val ytTargetUrl = item.youtubeUrl?.takeIf { it.isNotBlank() && item.photoUri.isNullOrBlank() }
     val masonryRatio = remember(item.id, index) {
         when (index % 4) {
             0 -> 0.72f
@@ -544,7 +547,13 @@ private fun PinterestMasonryTile(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = onClick)
+                .clickable {
+                    if (ytTargetUrl != null && onOpenYouTube != null) {
+                        onOpenYouTube(ytTargetUrl)
+                    } else {
+                        onClick()
+                    }
+                }
         ) {
             when {
                 !mediaUrl.isNullOrBlank() -> {

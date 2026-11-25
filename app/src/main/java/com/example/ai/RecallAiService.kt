@@ -782,11 +782,11 @@ class RecallAiService(
             val mealTimeAdvice = when {
                 containsAny(lower, listOf("eat", "food", "hungry", "meal", "breakfast", "lunch", "dinner", "snack")) -> {
                     when (hour) {
-                        in 5..10 -> "Breakfast nourishment time — enjoy a balanced start with protein and fruit to fuel your morning."
-                        in 11..14 -> "Lunchtime energy boost — savor a mindful, nourishing meal to keep afternoon focus sharp."
-                        in 15..17 -> "Afternoon snack time — fresh fruit, nuts, or tea maintain steady creative flow."
-                        in 18..21 -> "Dinner time — slow down, enjoy a wholesome meal, and unwind from the day's tasks."
-                        else -> "Late night snack — keep it light so your sleep stays deep and restorative."
+                        in 5..10 -> "It's breakfast time — you should eat healthy with protein, whole grains, and fresh fruit to fuel your morning."
+                        in 11..14 -> "It's lunch time — you should eat a healthy, balanced meal with greens and protein to keep afternoon focus sharp."
+                        in 15..17 -> "Afternoon snack time — reach for something healthy like fresh fruit, nuts, or tea for steady energy."
+                        in 18..21 -> "It's dinner time — slow down and enjoy a healthy, wholesome meal to unwind from your day."
+                        else -> "Late night — if you're eating now, keep it light and healthy so your sleep stays deep and restorative."
                     }
                 }
                 else -> ""
@@ -796,26 +796,30 @@ class RecallAiService(
                 mealTimeAdvice.isNotBlank() -> mealTimeAdvice
                 lower.contains("tomato") ->
                     "Culinary Tip: Roast ripe tomatoes at 400°F (205°C) with olive oil, smashed garlic, basil, and a pinch of salt—or simmer slowly with onion for a rich sauce."
-                containsAny(lower, listOf("cook", "recipe", "pasta", "chicken", "soup", "bake", "dinner", "sauce", "egg", "rice")) ->
-                    "Kitchen Tip: Prep ingredients before heating the pan, season in layers, and taste near the end."
-                containsAny(lower, listOf("play", "game", "minecraft", "roblox", "zelda", "fun")) ->
-                    "Gaming & Play Note: Star favorite moments or clip timestamps to easily recall strategy notes later."
-                containsAny(lower, listOf("dance", "music", "song", "beat", "choreography", "piano", "guitar")) ->
-                    "Creative Movement Note: Save choreography video links or melody notes in your studio board."
-                containsAny(lower, listOf("work", "code", "project", "task", "job")) ->
-                    "Productivity Insight: Break complex goals into 25-minute focus sprints and schedule a follow-up recall."
+                containsAny(lower, listOf("cook", "recipe", "pasta", "chicken", "soup", "bake", "sauce", "egg", "rice", "kitchen")) ->
+                    "Cooking Tip: Prep your ingredients before heating the pan, season in layers, and save your recipe tweaks here to recall later."
+                containsAny(lower, listOf("play", "game", "gaming", "minecraft", "roblox", "zelda", "fun")) ->
+                    "Gaming & Play Note: Star your favorite moments or clip timestamps so you can easily recall strategies and highlights later."
+                containsAny(lower, listOf("dance", "dancing", "music", "song", "beat", "choreography", "piano", "guitar", "sing")) ->
+                    "Dance & Music Note: Attach a YouTube link or save rhythm and choreography cues so you can jump right back into practice."
+                containsAny(lower, listOf("work", "code", "project", "task", "job", "meeting", "office")) ->
+                    "Work & Focus Tip: Break big goals into 25-minute sprints and set a recall reminder for your next milestone."
                 containsAny(lower, listOf("coffee", "espresso", "tea", "matcha")) ->
                     "Brew Tip: Use freshly filtered water around 195–205°F (90–96°C) for coffee and steep green tea under 3 minutes."
                 containsAny(lower, listOf("photo", "picture", "camera", "sunset", "portrait")) || hasPhoto ->
                     "Memory Tip: Pair photos with who/where captions and a self-reminder to revisit them later."
-                containsAny(lower, listOf("study", "exam", "book", "read", "chapter", "research", "fact")) ->
-                    "Recall Tip: Summarize 2–3 key facts in your own words and set a 48-hour spaced recall."
-                containsAny(lower, listOf("gym", "workout", "run", "fitness", "water")) ->
-                    "Fitness Note: Stay hydrated, maintain steady pacing, and log post-workout reflections."
-                containsAny(lower, listOf("sleep", "rest", "tired", "bed")) ->
-                    "Rest Note: Wind down without screens 30 minutes before sleep to ensure deep recovery."
+                containsAny(lower, listOf("study", "exam", "book", "read", "chapter", "research", "fact", "learn")) ->
+                    "Recall Tip: Summarize 2–3 key takeaways in your own words and set a 48-hour spaced recall."
+                containsAny(lower, listOf("gym", "workout", "run", "fitness", "exercise", "water", "walk")) ->
+                    "Fitness Note: Stay hydrated, keep steady pacing, and log how you feel after your session."
+                containsAny(lower, listOf("shop", "buy", "grocery", "groceries", "store", "market")) ->
+                    "Shopping Note: Group items by aisle or priority and add a reminder before you head out."
+                containsAny(lower, listOf("travel", "trip", "flight", "hotel", "vacation", "drive")) ->
+                    "Travel Note: Keep confirmation numbers, packing notes, and must-visit pins together in a shared album."
+                containsAny(lower, listOf("sleep", "rest", "tired", "bed", "nap")) ->
+                    "Rest Note: Wind down without bright screens 30 minutes before sleep for deeper recovery."
                 hasYouTube ->
-                    "YouTube Memory: Open this clip anytime in Watch, or attach timestamp notes."
+                    "YouTube Memory: Play this clip anytime inside the app, or attach timestamp notes."
                 else -> ""
             }
 

@@ -1,5 +1,14 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -7,6 +16,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -16,6 +29,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -36,6 +50,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,7 +65,9 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.ImageSearch
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Search
@@ -71,11 +89,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -83,6 +104,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
@@ -92,6 +115,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.model.AiOrganizedResult
@@ -101,6 +125,7 @@ import com.example.model.SharedList
 import com.example.model.SpaceAccent
 import com.example.model.SpaceCategory
 import com.example.model.TrendingSuggestion
+import com.example.ui.components.AbsoluteMaginCodex
 import com.example.ui.components.GeminiSparkleBotIcon
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.GoogleGLogo
@@ -111,7 +136,9 @@ import com.example.ui.theme.fontFamilyForPreset
 import com.example.util.ReminderPreset
 import com.example.util.TimeUtils
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalFoundationApi::class)
 @Suppress("UNUSED_PARAMETER")
 @Composable
 fun AddMemoryScreen(
@@ -149,6 +176,8 @@ fun AddMemoryScreen(
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
+    val coroutineScope = rememberCoroutineScope()
+    val inputBringIntoView = remember { BringIntoViewRequester() }
     val activeFontFamily = remember(settings.fontStylePreset) {
         fontFamilyForPreset(settings.fontStylePreset)
     }
@@ -159,6 +188,158 @@ fun AddMemoryScreen(
     var showYouTubeField by remember(pendingYouTubeUrl) { mutableStateOf(!pendingYouTubeUrl.isNullOrBlank()) }
     var youtubeInput by remember(pendingYouTubeUrl) { mutableStateOf(pendingYouTubeUrl.orEmpty()) }
     var activeGoogleLaunch by remember { mutableStateOf<Pair<String, GoogleSearchMode>?>(null) }
+
+    // Voice dictation state for microphone button
+    var isListening by remember { mutableStateOf(false) }
+    var partialSpeech by remember { mutableStateOf("") }
+    var speechHint by remember { mutableStateOf<String?>(null) }
+    val latestCaptureText by rememberUpdatedState(captureText)
+
+    fun appendSpokenText(spoken: String) {
+        val cleaned = spoken.trim()
+        if (cleaned.isEmpty()) return
+        val base = latestCaptureText.trimEnd()
+        val combined = if (base.isEmpty()) cleaned else "$base $cleaned"
+        onTextChange(combined)
+        isComposerExpanded = true
+        speechHint = null
+    }
+
+    val voiceActivityLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        isListening = false
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val transcript = matches?.firstOrNull().orEmpty()
+            if (transcript.isNotBlank()) {
+                appendSpokenText(transcript)
+            }
+        }
+    }
+
+    val speechRecognizer = remember(context) {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) {
+            runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull()
+        } else {
+            null
+        }
+    }
+
+    DisposableEffect(speechRecognizer) {
+        if (speechRecognizer != null) {
+            speechRecognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    isListening = true
+                    partialSpeech = ""
+                    speechHint = "Listening…"
+                }
+
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+
+                override fun onError(error: Int) {
+                    isListening = false
+                    partialSpeech = ""
+                    speechHint = when (error) {
+                        SpeechRecognizer.ERROR_NO_MATCH,
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Didn't catch that — tap mic to try again."
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required."
+                        else -> "Voice input unavailable right now."
+                    }
+                }
+
+                override fun onResults(results: Bundle?) {
+                    isListening = false
+                    val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val spoken = list?.firstOrNull().orEmpty()
+                    partialSpeech = ""
+                    if (spoken.isNotBlank()) {
+                        appendSpokenText(spoken)
+                    } else {
+                        speechHint = null
+                    }
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        .orEmpty()
+                    if (partial.isNotBlank()) {
+                        partialSpeech = partial
+                    }
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+        }
+        onDispose {
+            runCatching {
+                speechRecognizer?.cancel()
+                speechRecognizer?.destroy()
+            }
+        }
+    }
+
+    fun startSpeechCapture() {
+        speechHint = null
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak a memory or reminder…")
+        }
+        if (speechRecognizer != null) {
+            try {
+                isListening = true
+                speechRecognizer.startListening(intent)
+                return
+            } catch (_: SecurityException) {
+                isListening = false
+            } catch (_: Exception) {
+                isListening = false
+            }
+        }
+        try {
+            voiceActivityLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            isListening = false
+            speechHint = "Speech recognition service not available on this device."
+        }
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startSpeechCapture()
+        } else {
+            speechHint = "Allow microphone access to dictate memories."
+        }
+    }
+
+    fun onMicButtonClick() {
+        showLeftMediaMenu = false
+        showRightGoogleMenu = false
+        if (isListening) {
+            isListening = false
+            partialSpeech = ""
+            speechHint = null
+            runCatching { speechRecognizer?.stopListening() }
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            startSpeechCapture()
+        } else {
+            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -184,12 +365,63 @@ fun AddMemoryScreen(
     val expandedNow = isComposerExpanded || captureText.isNotBlank() || hasAnyMedia || !pendingYouTubeUrl.isNullOrBlank()
     val canSave = (captureText.isNotBlank() || hasAnyMedia || !pendingYouTubeUrl.isNullOrBlank()) && !isCapturing
 
-    val liveInsight = remember(captureText, pendingPhotoUri, pendingVideoUri, pendingYouTubeUrl) {
-        previewInsightProvider(captureText, hasAnyMedia, pendingYouTubeUrl)
+    LaunchedEffect(expandedNow) {
+        if (expandedNow) {
+            delay(180L)
+            runCatching { inputBringIntoView.bringIntoView() }
+        }
+    }
+
+    // 650ms typing pause debounce before evaluating live AI suggestions
+    var settledCaptureText by remember { mutableStateOf(captureText) }
+    LaunchedEffect(captureText) {
+        if (captureText.isBlank()) {
+            settledCaptureText = ""
+        } else {
+            delay(650L)
+            settledCaptureText = captureText
+        }
+    }
+
+    val liveInsight = remember(settledCaptureText, pendingPhotoUri, pendingVideoUri, pendingYouTubeUrl) {
+        previewInsightProvider(settledCaptureText, hasAnyMedia, pendingYouTubeUrl)
+    }
+
+    // Rotating Codex quotes shown inside top Magin Assistant card
+    val codexHighlights = remember {
+        AbsoluteMaginCodex.chapters.flatMap { ch ->
+            ch.subsections.map { sub -> "${ch.roman}. ${sub.title}: ${sub.summary}" }
+        }
+    }
+    var codexIdx by remember { mutableIntStateOf(0) }
+    LaunchedEffect(codexHighlights.size) {
+        if (codexHighlights.isEmpty()) return@LaunchedEffect
+        while (true) {
+            delay(5400L)
+            codexIdx = (codexIdx + 1) % codexHighlights.size
+        }
+    }
+    val activeCodexLine = codexHighlights.getOrNull(
+        if (codexHighlights.isEmpty()) 0 else codexIdx % codexHighlights.size
+    )
+
+    val sparkleScale = if (settings.reducedMotion) {
+        1f
+    } else {
+        val pulseTransition = rememberInfiniteTransition(label = "assistant_badge_pulse")
+        pulseTransition.animateFloat(
+            initialValue = 0.94f,
+            targetValue = 1.08f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "sparkle_scale"
+        ).value
     }
 
     val conversationalFeedback = remember(
-        captureText,
+        settledCaptureText,
         pendingPhotoUri,
         pendingVideoUri,
         pendingYouTubeUrl,
@@ -198,14 +430,14 @@ fun AddMemoryScreen(
         displayName
     ) {
         when {
-            !pendingVideoUri.isNullOrBlank() && captureText.isBlank() ->
+            !pendingVideoUri.isNullOrBlank() && settledCaptureText.isBlank() ->
                 "Video attached and ready. Tap the bar to add a quick caption or save it straight to your Memories board."
-            !pendingPhotoUri.isNullOrBlank() && captureText.isBlank() ->
+            !pendingPhotoUri.isNullOrBlank() && settledCaptureText.isBlank() ->
                 "Image attached! Add context or a reminder phrase like \"review tomorrow at 5pm\", then hit Save."
-            !pendingYouTubeUrl.isNullOrBlank() && captureText.isBlank() ->
+            !pendingYouTubeUrl.isNullOrBlank() && settledCaptureText.isBlank() ->
                 "YouTube link linked cleanly. I'll file it under Starred YT so you can jump back anytime."
-            captureText.isBlank() ->
-                "Ready whenever you are, ${displayName.ifBlank { "Creator" }}. Tap the center bar to write, ⊕ on the left for photos & videos, or G on the right to search."
+            settledCaptureText.isBlank() ->
+                "Ready whenever you are, ${displayName.ifBlank { "Creator" }}. Tap the center bar to write, Mic to dictate, ⊕ for photos & videos, or G to search."
             else -> buildString {
                 append("Filed under ${liveInsight.category.displayName}")
                 if (liveInsight.tags.isNotEmpty()) {
@@ -259,6 +491,7 @@ fun AddMemoryScreen(
             modifier = Modifier
                 .widthIn(max = 680.dp)
                 .fillMaxSize()
+                .imePadding()
                 .verticalScroll(scrollState)
                 .padding(start = 18.dp, end = 18.dp, top = 54.dp, bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -285,9 +518,11 @@ fun AddMemoryScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Surface(
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                                 shape = CircleShape,
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .scale(sparkleScale)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     GeminiSparkleBotIcon(size = 18.dp)
@@ -338,12 +573,40 @@ fun AddMemoryScreen(
                         }
                     }
 
-                    // Conversational ChatGPT/Gemini style response text
-                    Text(
-                        text = conversationalFeedback,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = activeFontFamily),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    // Conversational ChatGPT/Gemini style response text with smooth transition
+                    AnimatedContent(
+                        targetState = conversationalFeedback,
+                        transitionSpec = {
+                            (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 4 })
+                                .togetherWith(fadeOut(tween(160)) + slideOutVertically(tween(160)) { -it / 4 })
+                        },
+                        label = "assistant_feedback_transition"
+                    ) { feedbackText ->
+                        Text(
+                            text = feedbackText,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = activeFontFamily),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    if (activeCodexLine != null) {
+                        AnimatedContent(
+                            targetState = activeCodexLine,
+                            transitionSpec = {
+                                (fadeIn(tween(260)) + slideInVertically(tween(260)) { it / 3 })
+                                    .togetherWith(fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 3 })
+                            },
+                            label = "codex_quote_cycle"
+                        ) { quote ->
+                            Text(
+                                text = "Codex • $quote",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = activeFontFamily),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.90f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
 
                     if (liveInsight.suggestedReminderMillis != null && pendingReminderMillis == null && captureText.isNotBlank()) {
                         Surface(
@@ -565,6 +828,26 @@ fun AddMemoryScreen(
                             )
                         }
 
+                        // Voice Dictation Microphone Button
+                        IconButton(
+                            onClick = { onMicButtonClick() },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isListening) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                                    else Color.Transparent
+                                )
+                                .testTag("composer_mic_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isListening) Icons.Rounded.GraphicEq else Icons.Rounded.Mic,
+                                contentDescription = if (isListening) "Stop voice input" else "Start voice dictation",
+                                tint = if (isListening) YtRed else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
                         // Right Google Logo (G) -> Search Image / Normal Search
                         IconButton(
                             onClick = {
@@ -572,7 +855,7 @@ fun AddMemoryScreen(
                                 showLeftMediaMenu = false
                             },
                             modifier = Modifier
-                                .size(46.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .background(
                                     if (showRightGoogleMenu) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
@@ -581,6 +864,41 @@ fun AddMemoryScreen(
                                 .testTag("plus_right_google_btn")
                         ) {
                             GoogleGLogo(size = 20.dp)
+                        }
+                    }
+                }
+
+                // Live listening / voice feedback indicator
+                AnimatedVisibility(visible = isListening || speechHint != null) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isListening) Icons.Rounded.GraphicEq else Icons.Rounded.Mic,
+                                contentDescription = null,
+                                tint = if (isListening) YtRed else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = when {
+                                    partialSpeech.isNotBlank() -> "Hearing: $partialSpeech"
+                                    speechHint != null -> speechHint!!
+                                    else -> "Listening for voice input…"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
@@ -806,16 +1124,38 @@ fun AddMemoryScreen(
                                 placeholder = {
                                     Text(
                                         text = "Write notes, quotes, or paste a link…",
-                                        fontFamily = activeFontFamily
+                                        fontFamily = activeFontFamily,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 },
-                                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = activeFontFamily),
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    fontFamily = activeFontFamily,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    cursorColor = MaterialTheme.colorScheme.primary
+                                ),
                                 minLines = 3,
                                 maxLines = 7,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                                 shape = RoundedCornerShape(18.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .bringIntoViewRequester(inputBringIntoView)
+                                    .onFocusChanged { focus ->
+                                        if (focus.isFocused) {
+                                            coroutineScope.launch {
+                                                delay(120L)
+                                                runCatching { inputBringIntoView.bringIntoView() }
+                                            }
+                                        }
+                                    }
                                     .testTag("add_memory_text_input")
                             )
 
