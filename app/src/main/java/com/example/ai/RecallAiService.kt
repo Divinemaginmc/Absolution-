@@ -14,6 +14,7 @@ import com.example.model.YouTubeUtils
 import com.example.util.ReminderPreset
 import com.example.util.TimeUtils
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.content
@@ -89,6 +90,9 @@ class RecallAiService(
         )
     }
 
+    private fun isFirebaseReady(): Boolean =
+        runCatching { FirebaseApp.getInstance() }.isSuccess
+
     suspend fun organizeMemory(
         rawText: String,
         hasPhoto: Boolean = false,
@@ -102,7 +106,7 @@ class RecallAiService(
             youtubeUrl = youtubeUrl,
             nowMillis = nowMillis
         )
-        if (!enableCloudAi || trimmed.isBlank()) {
+        if (!enableCloudAi || trimmed.isBlank() || !isFirebaseReady()) {
             return@withContext Result.success(localBaseline)
         }
 
@@ -150,8 +154,8 @@ class RecallAiService(
             Log.e(TAG, "Gemini organizeMemory timed out", e)
             Result.failure(Exception("Gemini AI timed out while organizing.", e))
         } catch (e: Exception) {
-            Log.e(TAG, "Gemini organizeMemory failed", e)
-            Result.failure(e)
+            Log.e(TAG, "Gemini organizeMemory failed, falling back to local baseline", e)
+            Result.success(localBaseline)
         }
     }
 
@@ -197,7 +201,7 @@ class RecallAiService(
         context: Context? = null,
         nowMillis: Long = System.currentTimeMillis()
     ): Flow<AssistantStreamChunk> = flow {
-        if (!enableCloudAi) {
+        if (!enableCloudAi || !isFirebaseReady()) {
             val local = buildLocalAssistantResponse(
                 question = question,
                 memories = memories,
