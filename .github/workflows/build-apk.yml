@@ -109,13 +109,13 @@ jobs:
           ALIGNED_APK="app/build/outputs/apk/debug/app-debug-aligned.apk"
           SIGNED_APK="Absolute-Magin-build-${{ github.run_number }}.apk"
 
-          if "$ZIPALIGN" -c -P 16 -p 4 "$RAW_APK" >/dev/null 2>&1; then
+          if "$ZIPALIGN" -c -P 16 4 "$RAW_APK" >/dev/null 2>&1; then
             echo "AGP APK is already 16KB-aligned and valid"
             cp "$RAW_APK" "$ALIGNED_APK"
           else
             cp "$RAW_APK" "${RAW_APK}.unsigned"
             zip -d "${RAW_APK}.unsigned" "META-INF/*.SF" "META-INF/*.RSA" "META-INF/*.DSA" "META-INF/*.EC" "META-INF/MANIFEST.MF" >/dev/null 2>&1 || true
-            "$ZIPALIGN" -f -p -P 16 4 "${RAW_APK}.unsigned" "$ALIGNED_APK"
+            "$ZIPALIGN" -f -P 16 4 "${RAW_APK}.unsigned" "$ALIGNED_APK"
             rm -f "${RAW_APK}.unsigned"
           fi
 
@@ -147,7 +147,7 @@ jobs:
               "$ALIGNED_APK"
           fi
 
-          "$ZIPALIGN" -c -P 16 -p 4 "$SIGNED_APK"
+          "$ZIPALIGN" -c -P 16 4 "$SIGNED_APK"
           "$APKSIGNER" verify -v --min-sdk-version 24 --print-certs "$SIGNED_APK"
           "$AAPT2" dump badging "$SIGNED_APK" >/dev/null
 
@@ -157,7 +157,11 @@ jobs:
         run: |
           TAG="apk-build-${{ github.run_number }}"
           APK_NAME="Absolute-Magin-build-${{ github.run_number }}.apk"
-          gh release create "$TAG" "$APK_NAME" \
-            --title "Absolute Magin APK (Build #${{ github.run_number }})" \
-            --notes "Direct installable signed APK (16KB-aligned, v2+v3 signed) built from commit ${{ github.sha }}." \
-            --latest
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_NAME" --clobber
+          else
+            gh release create "$TAG" "$APK_NAME" \
+              --title "Absolute Magin APK (Build #${{ github.run_number }})" \
+              --notes "Direct installable signed APK (16KB-aligned, v2+v3 signed) built from commit ${{ github.sha }}." \
+              --latest
+          fi

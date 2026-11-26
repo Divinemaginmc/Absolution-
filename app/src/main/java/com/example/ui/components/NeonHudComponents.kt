@@ -314,16 +314,52 @@ fun NeonIchigoActionHud(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        palette.primaryAccent.copy(alpha = 0.24f + 0.14f * pulseVal),
-                        palette.secondaryAccent.copy(alpha = 0.10f),
+                        palette.primaryAccent.copy(alpha = 0.26f + 0.16f * pulseVal),
+                        palette.secondaryAccent.copy(alpha = 0.12f),
                         Color.Transparent
                     ),
                     center = Offset(cx, cy),
-                    radius = size.minDimension * (0.48f + 0.08f * pulseVal)
+                    radius = size.minDimension * (0.50f + 0.09f * pulseVal)
                 ),
                 center = Offset(cx, cy),
-                radius = size.minDimension * 0.62f
+                radius = size.minDimension * 0.65f
             )
+
+            // Expanding anime shockwave energy ring
+            if (!reducedMotion) {
+                val shockR = size.minDimension * (0.20f + 0.22f * pulseVal)
+                drawCircle(
+                    color = palette.primaryAccent.copy(alpha = (1f - pulseVal) * 0.42f),
+                    radius = shockR,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 2.dp.toPx())
+                )
+
+                // Radial anime focus speed-lines around outer perimeter
+                val speedRayCount = 16
+                val rayBase = ringRotation.value * 0.25f * (PI / 180.0)
+                val innerRayR = size.minDimension * 0.44f
+                val outerRayR = size.minDimension * (0.56f + 0.05f * pulseVal)
+                for (i in 0 until speedRayCount) {
+                    val ang = rayBase + i * (2.0 * PI / speedRayCount)
+                    val rStart = Offset(
+                        cx + (cos(ang) * innerRayR).toFloat(),
+                        cy + (sin(ang) * innerRayR).toFloat()
+                    )
+                    val rEnd = Offset(
+                        cx + (cos(ang) * outerRayR).toFloat(),
+                        cy + (sin(ang) * outerRayR).toFloat()
+                    )
+                    drawLine(
+                        color = (if (i % 2 == 0) palette.primaryAccent else palette.secondaryAccent)
+                            .copy(alpha = 0.22f + 0.18f * pulseVal),
+                        start = rStart,
+                        end = rEnd,
+                        strokeWidth = 1.8.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
 
             // Diagonal Getsuga crescent slash sweep
             if (!reducedMotion && slashVal > 0.02f) {

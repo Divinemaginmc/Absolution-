@@ -579,6 +579,14 @@ class RecallViewModel(
         viewModelScope.launch { settingsRepository.resetManifestoFor(currentUserId) }
     }
 
+    fun markWalkthroughCompleted() {
+        viewModelScope.launch { settingsRepository.markWalkthroughSeenFor(currentUserId) }
+    }
+
+    fun replayWalkthrough() {
+        viewModelScope.launch { settingsRepository.resetWalkthroughFor(currentUserId) }
+    }
+
     fun setMemoriesLayout(layout: MemoriesLayoutMode) {
         viewModelScope.launch { settingsRepository.setMemoriesLayout(layout) }
         triggerActionPulse("Memories View", layout.displayName)

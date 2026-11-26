@@ -10,6 +10,7 @@ import com.example.model.MemoryCategory
 import com.example.model.MemoryItem
 import com.example.model.MusicTrack
 import com.example.ui.components.AbsoluteMaginCodex
+import com.example.ui.components.WalkthroughCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -95,6 +96,22 @@ class RecallLogicUnitTest {
         assertTrue(playableJingles.size >= 5)
         assertTrue(AlarmSoundPreference.entries.contains(AlarmSoundPreference.MARIMBA_PHONE))
         assertTrue(AlarmSoundPreference.entries.contains(AlarmSoundPreference.CYBER_RING))
+    }
+
+    @Test
+    fun `walkthrough seen gating tracks per uid independently and catalog covers core tour stops`() {
+        val initial = AppSettings()
+        assertFalse(initial.hasSeenWalkthroughFor("uid_alice"))
+        assertFalse(initial.hasSeenWalkthroughFor("local_guest"))
+
+        val afterAlice = initial.copy(walkthroughSeenUids = setOf("uid_alice"))
+        assertTrue(afterAlice.hasSeenWalkthroughFor("uid_alice"))
+        assertFalse(afterAlice.hasSeenWalkthroughFor("uid_bob"))
+
+        assertTrue(WalkthroughCatalog.steps.size >= 7)
+        assertTrue(WalkthroughCatalog.steps.all {
+            it.title.isNotBlank() && it.subtitle.isNotBlank() && it.codexTag.startsWith("CODEX")
+        })
     }
 
     private fun com.example.model.CodexEntryHighlight.titleOrChapterNotEmpty(): Boolean {

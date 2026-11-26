@@ -62,6 +62,7 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.WavingHand
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -155,6 +156,7 @@ fun SettingsSheet(
     onOpenCommunity: () -> Unit,
     onConnectGoogle: () -> Unit,
     onSignOut: () -> Unit,
+    onReplayWalkthrough: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -626,6 +628,25 @@ fun SettingsSheet(
                                                 modifier = Modifier.fillMaxWidth().testTag("settings_major_hud_duration_slider")
                                             )
                                         }
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            onDismiss()
+                                            onReplayWalkthrough()
+                                        },
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("settings_replay_walkthrough_btn")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.TouchApp,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Replay Interactive App Tour")
                                     }
 
                                     OutlinedButton(

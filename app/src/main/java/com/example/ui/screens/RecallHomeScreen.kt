@@ -50,9 +50,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,6 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -82,17 +85,21 @@ import com.example.ui.UiState
 import com.example.ui.components.AiAssistantSheet
 import com.example.ui.components.AlarmRingingDialog
 import com.example.ui.components.AtmosphericBackdrop
+import com.example.ui.components.FirstLaunchGuideOverlay
 import com.example.ui.components.FloatingGlassNavBar
 import com.example.ui.components.FloatingMiniTimerBar
 import com.example.ui.components.FloatingNavDestination
 import com.example.ui.components.GlowingBrandLogo
+import com.example.ui.components.GuideTarget
 import com.example.ui.components.ImmersiveDialogSystemBarsEffect
+import com.example.ui.components.LocalGuideTargetRegistrar
 import com.example.ui.components.MemoryDetailSheet
 import com.example.ui.components.NeonIchigoActionHud
 import com.example.ui.components.PinterestPinDetailDialog
 import com.example.ui.components.ReminderPickerDialog
 import com.example.ui.components.SettingsSheet
 import com.example.ui.components.TaskTimerSheet
+import com.example.ui.components.registerGuideTarget
 import com.example.ui.theme.YtRed
 import com.example.util.MaginMusicEngine
 import kotlinx.coroutines.delay
@@ -108,6 +115,7 @@ fun RecallHomeScreen(
     viewModel: RecallViewModel,
     onConnectGoogle: () -> Unit,
     onSignOut: () -> Unit,
+    isLaunchWelcomeVisible: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -171,6 +179,16 @@ fun RecallHomeScreen(
     var showFloatingBars by rememberSaveable { mutableStateOf(true) }
     var barRevealNonce by remember { mutableIntStateOf(0) }
     var activeToastMessage by remember { mutableStateOf<String?>(null) }
+    val guideTargets = remember { mutableStateMapOf<GuideTarget, Rect>() }
+
+    val isWalkthroughActive = currentTab == RecallTab.ADD &&
+        !settings.hasSeenWalkthroughFor(viewModel.currentUserId) &&
+        !isLaunchWelcomeVisible &&
+        !showSettingsSheet &&
+        !showAssistantSheet &&
+        !showCommunityDialog &&
+        !showTimerSheet &&
+        actionPulse == null
 
     val allMemories = (memoriesState as? UiState.Success)?.data ?: emptyList()
     val spaces = (spacesState as? UiState.Success)?.data ?: emptyList()
@@ -201,9 +219,11 @@ fun RecallHomeScreen(
         }
     }
 
-    // Show transparent bottom bar on Plus tab for 3 seconds, then smoothly fade out
-    LaunchedEffect(currentTab, showFloatingBars, barRevealNonce) {
-        if (currentTab == RecallTab.ADD && showFloatingBars) {
+    // Show transparent bottom bar on Plus tab for 3 seconds (pinned open while first-launch tour is active)
+    LaunchedEffect(currentTab, showFloatingBars, barRevealNonce, isWalkthroughActive) {
+        if (isWalkthroughActive && currentTab == RecallTab.ADD) {
+            showFloatingBars = true
+        } else if (currentTab == RecallTab.ADD && showFloatingBars) {
             delay(3000L)
             showFloatingBars = false
         } else if (currentTab != RecallTab.ADD && showFloatingBars) {
@@ -259,20 +279,27 @@ fun RecallHomeScreen(
                 selectedIcon = Icons.Rounded.PhotoLibrary,
                 unselectedIcon = Icons.Outlined.PhotoLibrary,
                 badgeCount = overdueCount,
-                testTag = "nav_tab_memories"
+                testTag = "nav_tab_memories",
+                guideTarget = GuideTarget.NAV_SAVED_TAB
             ),
             FloatingNavDestination(
                 route = RecallTab.YOUTUBE,
                 label = RecallTab.YOUTUBE.label,
                 selectedIcon = Icons.Rounded.PlayCircle,
                 unselectedIcon = Icons.Outlined.PlayCircle,
-                testTag = "nav_tab_youtube"
+                testTag = "nav_tab_youtube",
+                guideTarget = GuideTarget.NAV_YOUTUBE_TAB
             )
         )
     }
 
-    AtmosphericBackdrop(settings = settings, modifier = modifier) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    CompositionLocalProvider(
+        LocalGuideTargetRegistrar provides { target, rect ->
+            guideTargets[target] = rect
+        }
+    ) {
+        AtmosphericBackdrop(settings = settings, modifier = modifier) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 760.dp
 
             Row(modifier = Modifier.fillMaxSize()) {
@@ -306,7 +333,11 @@ fun RecallHomeScreen(
                                     }
                                 },
                                 label = { Text(dest.label) },
-                                modifier = Modifier.testTag(dest.testTag)
+                                modifier = Modifier
+                                    .let { mod ->
+                                        if (dest.guideTarget != null) mod.registerGuideTarget(dest.guideTarget) else mod
+                                    }
+                                    .testTag(dest.testTag)
                             )
                         }
                     }
@@ -459,6 +490,7 @@ fun RecallHomeScreen(
                                 .align(Alignment.TopStart)
                                 .padding(start = 6.dp, top = 6.dp)
                                 .minimumInteractiveComponentSize()
+                                .registerGuideTarget(GuideTarget.SETTINGS_GEAR)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
@@ -498,6 +530,9 @@ fun RecallHomeScreen(
                                 .align(Alignment.TopEnd)
                                 .padding(end = 6.dp, top = if (currentTab == RecallTab.ADD) 6.dp else 62.dp)
                                 .minimumInteractiveComponentSize()
+                                .let { mod ->
+                                    if (currentTab == RecallTab.ADD) mod.registerGuideTarget(GuideTarget.DOCK_TOGGLE) else mod
+                                }
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
@@ -594,17 +629,28 @@ fun RecallHomeScreen(
                 }
             }
 
-            // Center Neon Ichigo Logo + Ink-Written HUD (non-blocking across main canvas)
-            if (!showSettingsSheet) {
-                NeonIchigoActionHud(
-                    event = actionPulse,
-                    reducedMotion = settings.reducedMotion,
-                    majorDurationSeconds = settings.hudDurationSeconds,
-                    minorDurationSeconds = settings.minorHudDurationSeconds,
-                    minorDismissable = settings.minorHudDismissable,
-                    isHoldingUntilReady = currentTab == RecallTab.YOUTUBE && isYouTubeLoadPending,
-                    onFinished = viewModel::clearActionPulse
-                )
+                // First-Launch Interactive Pointing & Moving Guide
+                if (isWalkthroughActive) {
+                    FirstLaunchGuideOverlay(
+                        targetBoundsInRoot = guideTargets,
+                        hasDockToggle = !useRail,
+                        reducedMotion = settings.reducedMotion,
+                        onComplete = { viewModel.markWalkthroughCompleted() }
+                    )
+                }
+
+                // Center Neon Ichigo Logo + Ink-Written HUD (non-blocking across main canvas)
+                if (!showSettingsSheet) {
+                    NeonIchigoActionHud(
+                        event = actionPulse,
+                        reducedMotion = settings.reducedMotion,
+                        majorDurationSeconds = settings.hudDurationSeconds,
+                        minorDurationSeconds = settings.minorHudDurationSeconds,
+                        minorDismissable = settings.minorHudDismissable,
+                        isHoldingUntilReady = currentTab == RecallTab.YOUTUBE && isYouTubeLoadPending,
+                        onFinished = viewModel::clearActionPulse
+                    )
+                }
             }
         }
     }
@@ -685,6 +731,12 @@ fun RecallHomeScreen(
             },
             onConnectGoogle = onConnectGoogle,
             onSignOut = onSignOut,
+            onReplayWalkthrough = {
+                currentTab = RecallTab.ADD
+                showFloatingBars = true
+                barRevealNonce++
+                viewModel.replayWalkthrough()
+            },
             onDismiss = {
                 showSettingsSheet = false
                 settingsInitialBranch = "ROOT"

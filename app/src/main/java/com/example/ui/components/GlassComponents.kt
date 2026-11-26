@@ -359,7 +359,8 @@ data class FloatingNavDestination<T>(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val badgeCount: Int = 0,
-    val testTag: String
+    val testTag: String,
+    val guideTarget: GuideTarget? = null
 )
 
 /**
@@ -414,6 +415,9 @@ fun <T> FloatingGlassNavBar(
                         .weight(1f)
                         .height(56.dp)
                         .minimumInteractiveComponentSize()
+                        .let { mod ->
+                            if (dest.guideTarget != null) mod.registerGuideTarget(dest.guideTarget) else mod
+                        }
                         .clip(RoundedCornerShape(16.dp))
                         .clickable(
                             indication = ripple(bounded = true),

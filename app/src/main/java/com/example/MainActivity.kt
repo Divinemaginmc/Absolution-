@@ -286,7 +286,8 @@ fun AppContent() {
                                 scope.launch { settingsRepo.setGuestModeEnabled(false) }
                             }
                         }
-                    }
+                    },
+                    isLaunchWelcomeVisible = showLaunchWelcome && appSettings.showWelcomeOnLaunch
                 )
 
                 if (showLaunchWelcome && appSettings.showWelcomeOnLaunch) {

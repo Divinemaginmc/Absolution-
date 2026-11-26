@@ -336,6 +336,8 @@ data class AppSettings(
     val minorHudDurationSeconds: Int = 5,
     val minorHudDismissable: Boolean = false,
     val manifestoSeenUids: Set<String> = emptySet(),
+    val hasSeenWalkthrough: Boolean = false,
+    val walkthroughSeenUids: Set<String> = emptySet(),
     val selectedMusicTrack: MusicTrack = MusicTrack.OFF,
     val appStartJingle: AppStartJingle = AppStartJingle.MAGIN_OVERTURE,
     val autoPlayMusicOnStart: Boolean = false,
@@ -343,6 +345,10 @@ data class AppSettings(
 ) {
     fun hasSeenManifestoFor(uid: String): Boolean {
         return manifestoSeenUids.contains(uid) || ((uid == "local_guest" || uid == "guest_local") && hasSeenManifesto)
+    }
+
+    fun hasSeenWalkthroughFor(uid: String): Boolean {
+        return walkthroughSeenUids.contains(uid) || ((uid == "local_guest" || uid == "guest_local") && hasSeenWalkthrough)
     }
 }
 

@@ -131,6 +131,8 @@ import com.example.ui.components.GeminiSparkleBotIcon
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.GoogleGLogo
 import com.example.ui.components.GoogleImageSearchSheet
+import com.example.ui.components.GuideTarget
+import com.example.ui.components.registerGuideTarget
 import com.example.ui.theme.YtBlue
 import com.example.ui.theme.YtRed
 import com.example.ui.theme.fontFamilyForPreset
@@ -503,6 +505,7 @@ fun AddMemoryScreen(
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .registerGuideTarget(GuideTarget.MAGIN_ASSISTANT)
                     .testTag("add_top_gemini_feedback_card")
             ) {
                 Column(
@@ -775,6 +778,7 @@ fun AddMemoryScreen(
                     shape = RoundedCornerShape(28.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .registerGuideTarget(GuideTarget.UNIFIED_CAPTURE_BAR)
                         .testTag("plus_unified_input_bar")
                 ) {
                     Row(
@@ -797,6 +801,7 @@ fun AddMemoryScreen(
                                     if (showLeftMediaMenu) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                                     else Color.Transparent
                                 )
+                                .registerGuideTarget(GuideTarget.MEDIA_ATTACH)
                                 .testTag("plus_left_media_btn")
                         ) {
                             Icon(
@@ -873,6 +878,7 @@ fun AddMemoryScreen(
                                     if (showRightGoogleMenu) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                                     else Color.Transparent
                                 )
+                                .registerGuideTarget(GuideTarget.GOOGLE_SEARCH)
                                 .testTag("plus_right_google_btn")
                         ) {
                             GoogleGLogo(size = 20.dp)

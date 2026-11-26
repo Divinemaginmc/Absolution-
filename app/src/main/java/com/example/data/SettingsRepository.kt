@@ -65,6 +65,8 @@ class SettingsRepository(private val context: Context) {
         val MINOR_HUD_DURATION_SECONDS = androidx.datastore.preferences.core.intPreferencesKey("minor_hud_duration_seconds")
         val MINOR_HUD_DISMISSABLE = booleanPreferencesKey("minor_hud_dismissable")
         val MANIFESTO_SEEN_UIDS = stringSetPreferencesKey("manifesto_seen_uids")
+        val HAS_SEEN_WALKTHROUGH = booleanPreferencesKey("has_seen_walkthrough")
+        val WALKTHROUGH_SEEN_UIDS = stringSetPreferencesKey("walkthrough_seen_uids")
         val SELECTED_MUSIC_TRACK = stringPreferencesKey("selected_music_track")
         val APP_START_JINGLE = stringPreferencesKey("app_start_jingle")
         val AUTO_PLAY_MUSIC_ON_START = booleanPreferencesKey("auto_play_music_on_start")
@@ -108,6 +110,8 @@ class SettingsRepository(private val context: Context) {
                 minorHudDurationSeconds = (prefs[Keys.MINOR_HUD_DURATION_SECONDS] ?: 5).coerceIn(1, 10),
                 minorHudDismissable = prefs[Keys.MINOR_HUD_DISMISSABLE] ?: false,
                 manifestoSeenUids = prefs[Keys.MANIFESTO_SEEN_UIDS] ?: emptySet(),
+                hasSeenWalkthrough = prefs[Keys.HAS_SEEN_WALKTHROUGH] ?: false,
+                walkthroughSeenUids = prefs[Keys.WALKTHROUGH_SEEN_UIDS] ?: emptySet(),
                 selectedMusicTrack = MusicTrack.fromRaw(prefs[Keys.SELECTED_MUSIC_TRACK]),
                 appStartJingle = AppStartJingle.fromRaw(prefs[Keys.APP_START_JINGLE]),
                 autoPlayMusicOnStart = prefs[Keys.AUTO_PLAY_MUSIC_ON_START] ?: false,
@@ -278,6 +282,23 @@ class SettingsRepository(private val context: Context) {
             val current = prefs[Keys.MANIFESTO_SEEN_UIDS] ?: emptySet()
             prefs[Keys.MANIFESTO_SEEN_UIDS] = if (uid.isBlank()) current else current - uid
             prefs[Keys.HAS_SEEN_MANIFESTO] = false
+        }
+    }
+
+    suspend fun markWalkthroughSeenFor(uid: String) {
+        if (uid.isBlank()) return
+        context.maginSettingsDataStore.edit { prefs ->
+            val current = prefs[Keys.WALKTHROUGH_SEEN_UIDS] ?: emptySet()
+            prefs[Keys.WALKTHROUGH_SEEN_UIDS] = current + uid
+            prefs[Keys.HAS_SEEN_WALKTHROUGH] = true
+        }
+    }
+
+    suspend fun resetWalkthroughFor(uid: String) {
+        context.maginSettingsDataStore.edit { prefs ->
+            val current = prefs[Keys.WALKTHROUGH_SEEN_UIDS] ?: emptySet()
+            prefs[Keys.WALKTHROUGH_SEEN_UIDS] = if (uid.isBlank()) current else current - uid
+            prefs[Keys.HAS_SEEN_WALKTHROUGH] = false
         }
     }
 
