@@ -63,11 +63,11 @@ class RecallAiService(
             systemInstruction = content {
                 text(
                     """
-                    You are Magin AI, a fast, thoughtful, articulate assistant built inside the Absolute Magin memory vault app.
-                    - Answer clearly, accurately, and concisely in a helpful ChatGPT/Gemini style.
-                    - When relevant saved memories or reminders are provided in the context, reference them specifically and naturally.
+                    You are Magin AI, a fast, thoughtful, creative assistant built inside the Absolute Magin memory vault app.
+                    - ALWAYS check and prioritize relevant saved memories and reminders from [Vault Context] first.
+                    - When no saved memories match an open-ended question (like what to eat today, meal ideas, plans, outfits, gifts, entertainment, or brainstorming), NEVER reply "not in your memory" or "0 reminders". Instead, give vibrant, creative, practical suggestions, and end naturally with: "May I know at what time so I can remember it for you?"
                     - When an image is attached, analyze its visual details directly and accurately.
-                    - Never invent fake facts about the user's saved memories if none match.
+                    - Never invent fake saved memories when none match.
                     """.trimIndent()
                 )
             }
@@ -267,14 +267,17 @@ class RecallAiService(
         }
 
         val lowerQ = question.lowercase(Locale.US)
-        val isReminderQuery = containsAny(lowerQ, listOf("remind", "reminder", "reminders", "overdue", "due", "what do i have", "schedule"))
+        val isExplicitReminderListQuery = containsAny(
+            lowerQ,
+            listOf("my reminders", "active reminders", "overdue", "due reminders", "list reminders", "show reminders")
+        ) || lowerQ.trim() in setOf("reminders", "reminder", "due", "overdue")
         val isMemorySearchQuery = containsAny(lowerQ, listOf("search my memories", "search memories", "my memories", "search memory", "what did i save", "saved memories"))
 
-        if (isReminderQuery) {
+        if (isExplicitReminderListQuery) {
             val overdue = memories.filter { it.isOverdue(nowMillis) }
             val upcoming = memories.filter { it.isUpcoming(nowMillis) }.sortedBy { it.reminderAtMillis }
             val answer = if (overdue.isEmpty() && upcoming.isEmpty()) {
-                "You currently have 0 active self-reminders in your vault. You can schedule a recall anytime from the Plus tab or by tapping 'Remind Tomorrow' on any saved memory."
+                "You currently have 0 active self-reminders in your vault. Tell me what you'd like to remember and a time (for example, \"7:30 pm\"), and I'll schedule it automatically!"
             } else {
                 buildString {
                     appendLine("Here are your active self-reminders:")
@@ -293,9 +296,9 @@ class RecallAiService(
         val memoryMatches = searchMemoriesLocally(question, memories).take(6)
         if (isMemorySearchQuery && memoryMatches.isEmpty()) {
             val emptyMsg = if (memories.isEmpty()) {
-                "Your vault is currently empty (0 saved memories). Tap the Plus tab anytime to capture notes, photos, or YouTube clips."
+                "Your vault is currently empty (0 saved memories). Tap the Plus tab anytime to capture notes, photos, or YouTube clips—or tell me an idea and a time to save it automatically."
             } else {
-                "No saved memories in your vault matched \"${question.trim()}\". You have ${memories.size} total saved items in your vault."
+                "I didn't find an exact match for \"${question.trim()}\" in your ${memories.size} saved memories yet. Want me to save a new memory or set a time for this?"
             }
             emit(AssistantStreamChunk(partialText = emptyMsg, isFinal = true, imageThumbnails = emptyList()))
             return@flow
@@ -351,10 +354,10 @@ class RecallAiService(
                     NvidiaChatMessage(
                         role = "system",
                         text = """
-                            You are Magin AI, a fast, thoughtful, articulate assistant built inside the Absolute Magin memory vault app.
-                            - Answer clearly, accurately, and concisely in a helpful assistant style.
-                            - Reference relevant saved memories or reminders from [Vault Context] specifically and naturally.
-                            - Never invent fake facts about the user's saved memories if none match.
+                            You are Magin AI, a fast, thoughtful, creative assistant built inside the Absolute Magin memory vault app.
+                            - ALWAYS prioritize relevant saved memories and reminders from [Vault Context] first.
+                            - If no saved memories match an open-ended question (such as what to eat today, meal ideas, plans, outfits, gifts, workouts, or creative prompts), NEVER reply "not in memory" or "0 reminders". Instead, give vibrant, specific, practical suggestions, and end naturally with: "May I know at what time so I can remember it for you?"
+                            - Never invent fake saved memories when none match.
                         """.trimIndent()
                     )
                 )
@@ -710,46 +713,43 @@ class RecallAiService(
         ): String {
             val cleanQ = question.trim()
             val lowerQ = cleanQ.lowercase(Locale.US)
-            val queryTokens = tokenize(lowerQ)
             val sb = StringBuilder()
 
-            val asksReminders = containsAny(lowerQ, listOf("remind", "overdue", "due", "today", "tomorrow", "schedule", "forget", "upcoming", "need to do"))
-            if (asksReminders) {
-                val overdue = memories.filter { it.isOverdue(nowMillis) }
-                val upcoming = memories.filter { it.isUpcoming(nowMillis) }.sortedBy { it.reminderAtMillis }
-                if (overdue.isNotEmpty() || upcoming.isNotEmpty()) {
-                    sb.appendLine("Here are your active self-reminders:")
-                    overdue.take(4).forEach { item ->
-                        sb.appendLine("• [Needs Recall] ${item.title} (${TimeUtils.formatReminderRelative(item.reminderAtMillis!!, nowMillis)})")
-                    }
-                    upcoming.take(5).forEach { item ->
-                        sb.appendLine("• ${item.title} — ${TimeUtils.formatReminderRelative(item.reminderAtMillis!!, nowMillis)}")
-                    }
-                    sb.appendLine()
-                } else {
-                    return "You have 0 active self-reminders right now. Save a note or moment in the Plus tab and tap 'Remind Tomorrow' anytime."
-                }
+            val explicitReminderAsk = containsAny(
+                lowerQ,
+                listOf("my reminders", "active reminders", "overdue", "due reminders", "list reminders", "show reminders")
+            )
+            val overdue = memories.filter { it.isOverdue(nowMillis) }
+            val upcoming = memories.filter { it.isUpcoming(nowMillis) }.sortedBy { it.reminderAtMillis }
+
+            if (explicitReminderAsk && overdue.isEmpty() && upcoming.isEmpty()) {
+                return "You have 0 active self-reminders right now. Reply with an activity and time (like \"Dinner at 7:30 pm\") and I'll save it automatically!"
             }
 
-            val scored = memories.map { item ->
-                val haystack = "${item.title} ${item.content} ${item.tags.joinToString(" ")} ${item.aiNote.orEmpty()} ${item.categoryEnum.displayName}"
-                    .lowercase(Locale.US)
-                var score = 0
-                for (token in queryTokens) {
-                    if (item.title.lowercase(Locale.US).contains(token)) score += 4
-                    if (item.tags.any { it.lowercase(Locale.US).contains(token) }) score += 3
-                    if (haystack.contains(token)) score += 1
-                }
-                item to score
-            }.filter { it.second > 0 }
-                .sortedByDescending { it.second }
-                .take(4)
-
+            // Always prioritize saved memories first
+            val scored = searchMemoriesLocally(cleanQ, memories).take(4)
             if (scored.isNotEmpty()) {
-                sb.appendLine("Found in your saved memories:")
+                sb.appendLine("From your saved memories:")
                 scored.forEach { (item, _) ->
                     val tagStr = if (item.tags.isNotEmpty()) " #${item.tags.take(3).joinToString(" #")}" else ""
-                    sb.appendLine("• ${item.title}$tagStr")
+                    val preview = item.content.trim().take(72)
+                    val detail = if (preview.isNotBlank() && !preview.equals(item.title, ignoreCase = true)) {
+                        " — $preview"
+                    } else ""
+                    sb.appendLine("• ${item.title}$tagStr$detail")
+                }
+                sb.appendLine()
+            }
+
+            if ((explicitReminderAsk || containsAny(lowerQ, listOf("today", "schedule", "remind", "upcoming"))) &&
+                (overdue.isNotEmpty() || upcoming.isNotEmpty())
+            ) {
+                sb.appendLine("Active self-reminders:")
+                overdue.take(4).forEach { item ->
+                    sb.appendLine("• [Needs Recall] ${item.title} (${TimeUtils.formatReminderRelative(item.reminderAtMillis!!, nowMillis)})")
+                }
+                upcoming.take(4).forEach { item ->
+                    sb.appendLine("• ${item.title} — ${TimeUtils.formatReminderRelative(item.reminderAtMillis!!, nowMillis)}")
                 }
                 sb.appendLine()
             }
@@ -764,9 +764,131 @@ class RecallAiService(
             )
             if (topicAdvice.isNotBlank()) {
                 sb.appendLine(topicAdvice)
+            } else if (scored.isEmpty()) {
+                sb.appendLine(
+                    "Here are a few creative sparks for \"$cleanQ\":\n" +
+                        "• Jot down your top 1-minute idea right now so you never lose the momentum.\n" +
+                        "• Pair it with a quick visual reference or YouTube clip in the Plus tab.\n" +
+                        "May I know at what time so I can remember it for you?"
+                )
             }
 
-            return sb.toString().trim().ifBlank { "No matching memories found for \"$cleanQ\"." }
+            return sb.toString().trim()
+        }
+
+        fun parseConversationalTimeReply(
+            question: String,
+            recentHistory: List<AssistantMessage>,
+            nowMillis: Long = System.currentTimeMillis()
+        ): ConversationalAutoMemory? {
+            val clean = question.trim()
+            if (clean.isBlank()) return null
+            val lower = clean.lowercase(Locale.US)
+
+            val lastAi = recentHistory.lastOrNull { !it.isUser }
+            val lastUser = recentHistory.lastOrNull { it.isUser }
+            val aiPromptedTime = lastAi?.text?.let {
+                val aiLower = it.lowercase(Locale.US)
+                aiLower.contains("what time") || aiLower.contains("remember it for you") || aiLower.contains("schedule")
+            } ?: false
+
+            // Parse natural times, plus bare "at 7" or "7:30" when AI explicitly asked for a time
+            var (reminderMillis, reminderLabel) = parseNaturalReminder(lower, nowMillis)
+            if (reminderMillis == null && aiPromptedTime) {
+                val bareClock = Regex("(?:at\\s*)?\\b(\\d{1,2})(?::(\\d{2}))?\\b").find(lower)
+                if (bareClock != null) {
+                    var hour = bareClock.groupValues[1].toIntOrNull()
+                    val minute = bareClock.groupValues[2].toIntOrNull() ?: 0
+                    if (hour != null && hour in 1..23 && minute in 0..59) {
+                        val currentHour = Calendar.getInstance().apply { timeInMillis = nowMillis }.get(Calendar.HOUR_OF_DAY)
+                        if (hour in 1..11 && currentHour >= 12) {
+                            hour += 12
+                        }
+                        val cal = Calendar.getInstance().apply {
+                            timeInMillis = nowMillis
+                            set(Calendar.HOUR_OF_DAY, hour)
+                            set(Calendar.MINUTE, minute)
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
+                            if (timeInMillis <= nowMillis) add(Calendar.DAY_OF_YEAR, 1)
+                        }
+                        reminderMillis = cal.timeInMillis
+                        reminderLabel = TimeUtils.formatReminderRelative(cal.timeInMillis, nowMillis)
+                    }
+                }
+            }
+
+            if (reminderMillis == null) return null
+
+            // Check that this actually looks like a reply setting a time (either short time reply or explicit reminder/activity + AI asked)
+            val strippedTime = lower
+                .replace(Regex("\\b(at|around|by|on|for|set|it|remind|me|please|today|tonight|tomorrow|am|pm)\\b"), " ")
+                .replace(Regex("\\b\\d{1,2}(:\\d{2})?\\b"), " ")
+                .replace(Regex("\\bin\\s+\\d+\\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\\b"), " ")
+                .replace(Regex("[^a-z\\s]"), " ")
+                .trim()
+
+            if (!aiPromptedTime && strippedTime.isEmpty()) return null
+            if (!aiPromptedTime && !containsAny(lower, listOf("remind", "remember", "eat", "meal", "dinner", "lunch", "breakfast", "snack"))) {
+                return null
+            }
+
+            val contextTopic = deriveTopicFromConversation(strippedTime, lastUser?.text, lastAi?.text)
+            val resolvedLabel = reminderLabel ?: TimeUtils.formatReminderRelative(reminderMillis, nowMillis)
+            val title = "$contextTopic ($resolvedLabel)".take(80)
+            val content = buildString {
+                append("$contextTopic scheduled automatically via Magin AI for $resolvedLabel.")
+                if (strippedTime.isNotBlank()) {
+                    append(" Note: ${clean.trim()}")
+                }
+            }
+            val inferredTags = extractSmartTags(
+                lower = "${contextTopic.lowercase(Locale.US)} $lower",
+                hasPhoto = false,
+                hasYouTube = false,
+                category = MemoryCategory.REMINDERS
+            )
+            val tags = (listOf("ai", "automatic") + inferredTags).distinct().take(6)
+
+            return ConversationalAutoMemory(
+                title = title,
+                content = content,
+                category = MemoryCategory.REMINDERS,
+                tags = tags,
+                reminderAtMillis = reminderMillis,
+                reminderLabel = resolvedLabel
+            )
+        }
+
+        private fun deriveTopicFromConversation(
+            extraTopicWords: String,
+            lastUserText: String?,
+            lastAiText: String?
+        ): String {
+            val combinedContext = "${extraTopicWords} ${lastUserText.orEmpty()}".lowercase(Locale.US)
+            if (extraTopicWords.length >= 4) {
+                return extraTopicWords.replaceFirstChar { it.uppercase() }
+            }
+            return when {
+                containsAny(combinedContext, listOf("breakfast")) -> "Breakfast & Morning Fuel"
+                containsAny(combinedContext, listOf("lunch")) -> "Lunch Meal Plan"
+                containsAny(combinedContext, listOf("dinner", "supper")) -> "Dinner Meal Plan"
+                containsAny(combinedContext, listOf("snack")) -> "Healthy Snack Break"
+                containsAny(combinedContext, listOf("eat", "food", "meal", "hungry", "cook", "recipe")) -> {
+                    val hr = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                    when (hr) {
+                        in 5..10 -> "Breakfast Idea"
+                        in 11..14 -> "Lunch Idea"
+                        in 15..17 -> "Afternoon Snack"
+                        else -> "Dinner Meal Plan"
+                    }
+                }
+                containsAny(combinedContext, listOf("workout", "gym", "run", "exercise")) -> "Workout Session"
+                containsAny(combinedContext, listOf("study", "read", "book", "exam")) -> "Study & Recall Session"
+                !lastUserText.isNullOrBlank() -> lastUserText.trim().take(48).replaceFirstChar { it.uppercase() }
+                !lastAiText.isNullOrBlank() -> "AI Scheduled Memory"
+                else -> "AI Scheduled Memory"
+            }
         }
 
         private fun buildCleanTitle(rawText: String, hasPhoto: Boolean, hasYouTube: Boolean): String {
@@ -914,11 +1036,41 @@ class RecallAiService(
             val mealTimeAdvice = when {
                 containsAny(lower, listOf("eat", "food", "hungry", "meal", "breakfast", "lunch", "dinner", "snack")) -> {
                     when (hour) {
-                        in 5..10 -> "It's breakfast time — you should eat healthy with protein, whole grains, and fresh fruit to fuel your morning."
-                        in 11..14 -> "It's lunch time — you should eat a healthy, balanced meal with greens and protein to keep afternoon focus sharp."
-                        in 15..17 -> "Afternoon snack time — reach for something healthy like fresh fruit, nuts, or tea for steady energy."
-                        in 18..21 -> "It's dinner time — slow down and enjoy a healthy, wholesome meal to unwind from your day."
-                        else -> "Late night — if you're eating now, keep it light and healthy so your sleep stays deep and restorative."
+                        in 5..10 -> buildString {
+                            appendLine("Here are fresh breakfast suggestions for right now:")
+                            appendLine("• Crispy avocado toast with soft-scrambled eggs & chili crunch")
+                            appendLine("• Warm matcha oats with berries, honey, and toasted almonds")
+                            appendLine("• Savory Japanese tamagoyaki & miso soup bowl")
+                            if (forChat) append("May I know at what time so I can remember it for you?")
+                        }.trim()
+                        in 11..14 -> buildString {
+                            appendLine("Here are great lunch suggestions for today:")
+                            appendLine("• Teriyaki salmon or crispy tofu rice bowl with sesame greens")
+                            appendLine("• Grilled pesto chicken & heirloom tomato flatbread")
+                            appendLine("• Spicy garlic peanut noodles with cucumber & soft egg")
+                            if (forChat) append("May I know at what time so I can remember it for you?")
+                        }.trim()
+                        in 15..17 -> buildString {
+                            appendLine("Here are energizing afternoon snack ideas:")
+                            appendLine("• Iced matcha latte with citrus yogurt & berry parfait")
+                            appendLine("• Honeycrisp apple slices with roasted almond butter")
+                            appendLine("• Crispy edamame & toasted nori rice crackers")
+                            if (forChat) append("May I know at what time so I can remember it for you?")
+                        }.trim()
+                        in 18..21 -> buildString {
+                            appendLine("Here are delicious dinner suggestions for tonight:")
+                            appendLine("• Garlic butter pasta with blistered cherry tomatoes & basil")
+                            appendLine("• Honey-soy glazed chicken thighs over steamed jasmine rice")
+                            appendLine("• Creamy miso ramen with jammy egg, bok choy & crispy shallots")
+                            if (forChat) append("May I know at what time so I can remember it for you?")
+                        }.trim()
+                        else -> buildString {
+                            appendLine("Here are cozy late-night food ideas that stay light:")
+                            appendLine("• Warm miso broth with silky tofu & scallions")
+                            appendLine("• Honey chamomile tea with cinnamon toast")
+                            appendLine("• Chilled berries & Greek yogurt drizzle")
+                            if (forChat) append("May I know at what time so I can remember it for you?")
+                        }.trim()
                     }
                 }
                 else -> ""
@@ -927,29 +1079,38 @@ class RecallAiService(
             val specific = when {
                 mealTimeAdvice.isNotBlank() -> mealTimeAdvice
                 lower.contains("tomato") ->
-                    "Culinary Tip: Roast ripe tomatoes at 400°F (205°C) with olive oil, smashed garlic, basil, and a pinch of salt—or simmer slowly with onion for a rich sauce."
+                    "Culinary Tip: Roast ripe tomatoes at 400°F (205°C) with olive oil, smashed garlic, basil, and a pinch of salt—or simmer slowly with onion for a rich sauce." +
+                        if (forChat) "\nMay I know at what time so I can remember it for you?" else ""
                 containsAny(lower, listOf("cook", "recipe", "pasta", "chicken", "soup", "bake", "sauce", "egg", "rice", "kitchen")) ->
-                    "Cooking Tip: Prep your ingredients before heating the pan, season in layers, and save your recipe tweaks here to recall later."
+                    "Here are cooking suggestions: Prep your aromatics first, season in layers, and finish with lemon zest or chili crisp.\n" +
+                        if (forChat) "May I know at what time so I can remember it for you?" else ""
                 containsAny(lower, listOf("play", "game", "gaming", "minecraft", "roblox", "zelda", "fun")) ->
-                    "Gaming & Play Note: Star your favorite moments or clip timestamps so you can easily recall strategies and highlights later."
+                    "Gaming & Play Ideas: Capture a quick build goal, boss strategy, or co-op session time so your crew stays synced." +
+                        if (forChat) "\nMay I know at what time so I can remember it for you?" else ""
                 containsAny(lower, listOf("dance", "dancing", "music", "song", "beat", "choreography", "piano", "guitar", "sing")) ->
-                    "Dance & Music Note: Attach a YouTube link or save rhythm and choreography cues so you can jump right back into practice."
+                    "Music & Practice Ideas: Try the new Built-in Music Studio in Settings or attach a YouTube reference for your next session." +
+                        if (forChat) "\nMay I know at what time so I can remember it for you?" else ""
                 containsAny(lower, listOf("work", "code", "project", "task", "job", "meeting", "office")) ->
-                    "Work & Focus Tip: Break big goals into 25-minute sprints and set a recall reminder for your next milestone."
+                    "Focus Strategy: Pick one 25-minute deep work sprint and set a self-recall for your next break." +
+                        if (forChat) "\nMay I know at what time so I can remember it for you?" else ""
                 containsAny(lower, listOf("coffee", "espresso", "tea", "matcha")) ->
                     "Brew Tip: Use freshly filtered water around 195–205°F (90–96°C) for coffee and steep green tea under 3 minutes."
                 containsAny(lower, listOf("photo", "picture", "camera", "sunset", "portrait")) || hasPhoto ->
                     "Memory Tip: Pair photos with who/where captions and a self-reminder to revisit them later."
                 containsAny(lower, listOf("study", "exam", "book", "read", "chapter", "research", "fact", "learn")) ->
-                    "Recall Tip: Summarize 2–3 key takeaways in your own words and set a 48-hour spaced recall."
+                    "Recall Tip: Summarize 2–3 key takeaways in your own words and set a 48-hour spaced recall." +
+                        if (forChat) "\nMay I know at what time so I can remember it for you?" else ""
                 containsAny(lower, listOf("gym", "workout", "run", "fitness", "exercise", "water", "walk")) ->
-                    "Fitness Note: Stay hydrated, keep steady pacing, and log how you feel after your session."
+                    "Fitness Suggestions: Mix 15 minutes of mobility, brisk cardio, or strength intervals—hydrate well after." +
+                        if (forChat) "\nMay I know at what time so I can remember it for you?" else ""
                 containsAny(lower, listOf("shop", "buy", "grocery", "groceries", "store", "market")) ->
-                    "Shopping Note: Group items by aisle or priority and add a reminder before you head out."
+                    "Shopping Note: Group items by aisle or priority and add a reminder before you head out." +
+                        if (forChat) "\nMay I know at what time so I can remember it for you?" else ""
                 containsAny(lower, listOf("travel", "trip", "flight", "hotel", "vacation", "drive")) ->
                     "Travel Note: Keep confirmation numbers, packing notes, and must-visit pins together in a shared album."
                 containsAny(lower, listOf("sleep", "rest", "tired", "bed", "nap")) ->
-                    "Rest Note: Wind down without bright screens 30 minutes before sleep for deeper recovery."
+                    "Rest Tip: Wind down with calm Ambient music in the Music Studio 30 minutes before sleep." +
+                        if (forChat) "\nMay I know at what time so I can remember it for you?" else ""
                 hasYouTube ->
                     "YouTube Memory: Play this clip anytime inside the app, or attach timestamp notes."
                 else -> ""
@@ -1038,4 +1199,13 @@ data class AssistantStreamChunk(
     val partialText: String,
     val isFinal: Boolean,
     val imageThumbnails: List<String> = emptyList()
+)
+
+data class ConversationalAutoMemory(
+    val title: String,
+    val content: String,
+    val category: MemoryCategory,
+    val tags: List<String>,
+    val reminderAtMillis: Long,
+    val reminderLabel: String
 )

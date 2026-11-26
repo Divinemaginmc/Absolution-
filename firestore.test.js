@@ -133,6 +133,14 @@ test("Memories: owner create, filtered query, partial update, and security bound
       })
     )
   );
+  await assertSucceeds(
+    aliceDb.collection("memories").doc("mem_video").set(
+      validMemoryPayload(ALICE_UID, [ALICE_UID], {
+        category: "PHOTOS",
+        videoUri: "content://media/picker/2002",
+      })
+    )
+  );
 
   // Filtered query matching Kotlin observeMemories()
   await assertSucceeds(
@@ -283,4 +291,41 @@ test("SharedLists: owner CRUD, filtered list query, and cross-user denial", asyn
     })
   );
   await assertSucceeds(bobDb.collection("shared_lists").doc("list_home").get());
+});
+
+test("PublicUsers: signed-in users can browse directory, owner-only writes enforced", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    aliceDb.collection("public_users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      savedVideosCount: 3,
+      statusText: "Collecting anime & design pins",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(bobDb.collection("public_users").get());
+  await assertSucceeds(bobDb.collection("public_users").doc(ALICE_UID).get());
+  await assertFails(unauthDb.collection("public_users").get());
+  await assertFails(
+    bobDb.collection("public_users").doc(ALICE_UID).update({
+      displayName: "Hijacked",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("public_users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      samplesSeeded: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
 });

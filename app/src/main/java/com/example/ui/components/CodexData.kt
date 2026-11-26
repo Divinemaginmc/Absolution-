@@ -177,4 +177,8 @@ object AbsoluteMaginCodex {
             }
         }
     }
+
+    fun selectSingleCodexForAction(actionTitle: String): CodexEntryHighlight {
+        return selectCodexTriadForAction(actionTitle).first()
+    }
 }

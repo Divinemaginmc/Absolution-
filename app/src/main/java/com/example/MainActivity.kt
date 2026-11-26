@@ -24,7 +24,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.credentials.CredentialManager
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -41,15 +45,18 @@ import com.example.data.RecallRepository
 import com.example.data.SettingsRepository
 import com.example.model.AppSettings
 import com.example.model.AppThemeMode
+import com.example.model.MusicTrack
 import com.example.ui.RecallViewModel
 import com.example.ui.screens.RecallHomeScreen
 import com.example.ui.theme.RecallTheme
+import com.example.util.MaginMusicEngine
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -182,7 +189,7 @@ fun AppContent() {
             mutableStateOf(false)
         }
 
-        if (!appSettings.hasSeenManifesto) {
+        if (!appSettings.hasSeenManifestoFor(resolvedUid)) {
             NeonManifestoScreen(
                 displayName = resolvedName,
                 avatarUri = resolvedAvatarUri,
@@ -191,7 +198,7 @@ fun AppContent() {
                 },
                 onContinue = {
                     skippedWelcomeAfterManifesto = true
-                    scope.launch { settingsRepo.setHasSeenManifesto(true) }
+                    scope.launch { settingsRepo.markManifestoSeenFor(resolvedUid) }
                 }
             )
             return@RecallTheme
@@ -200,6 +207,25 @@ fun AppContent() {
         val credentialManager = remember(context) { CredentialManager.create(context) }
         var showLaunchWelcome by rememberSaveable(resolvedUid) {
             mutableStateOf(appSettings.showWelcomeOnLaunch && !skippedWelcomeAfterManifesto)
+        }
+
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) {
+                    MaginMusicEngine.pauseOnBackground()
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+
+        LaunchedEffect(resolvedUid) {
+            val persisted = settingsRepo.settingsFlow.first()
+            MaginMusicEngine.playAppStartJingle(persisted.appStartJingle, scope, persisted.musicVolume)
+            if (persisted.autoPlayMusicOnStart && persisted.selectedMusicTrack != MusicTrack.OFF) {
+                MaginMusicEngine.playTrack(persisted.selectedMusicTrack, scope, persisted.musicVolume)
+            }
         }
 
         key(resolvedUid, inGuestMode) {

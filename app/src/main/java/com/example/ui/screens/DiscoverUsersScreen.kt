@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,12 +20,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -37,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -50,9 +55,11 @@ import coil.request.ImageRequest
 import com.example.model.UserProfile
 import com.example.model.YouTubeUtils
 import com.example.ui.components.GlassSurface
-import com.example.ui.theme.YtBlue
+import com.example.ui.theme.IchigoCrimson
+import com.example.ui.theme.IchigoCyan
+import com.example.ui.theme.IchigoViolet
+import com.example.ui.theme.YtAmber
 import com.example.ui.theme.YtEmerald
-import com.example.ui.theme.YtRed
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -71,7 +78,7 @@ fun DiscoverUsersScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.widthIn(max = 760.dp)
         ) {
@@ -83,7 +90,7 @@ fun DiscoverUsersScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
+                            .size(48.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center
@@ -92,7 +99,7 @@ fun DiscoverUsersScreen(
                             imageVector = Icons.Rounded.Explore,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(25.dp)
                         )
                     }
                     Column(
@@ -100,17 +107,119 @@ fun DiscoverUsersScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
-                            text = "COLLABORATORS",
+                            text = "SIGNED-IN DIRECTORY",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Share Memories & Starred Clips",
+                            text = "People & Starred Clips",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground
                         )
+                    }
+                }
+            }
+
+            // Instagram-inspired circular active story ring strip
+            if (users.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Active Creators (${users.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            contentPadding = PaddingValues(horizontal = 2.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            items(users, key = { "ring_${it.userId.ifBlank { it.id }}" }) { profile ->
+                                val isSelf = profile.userId == currentUserId || profile.id == currentUserId
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier
+                                        .width(68.dp)
+                                        .clickable {
+                                            if (!isSelf) {
+                                                onConnectUser(profile)
+                                            } else {
+                                                onCopiedMessage("Signed in as ${profile.displayName.ifBlank { "Creator" }}")
+                                            }
+                                        }
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.BottomEnd,
+                                        modifier = Modifier.size(62.dp)
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .border(
+                                                    width = 2.5.dp,
+                                                    brush = Brush.linearGradient(
+                                                        colors = if (isSelf) {
+                                                            listOf(IchigoCyan, YtEmerald)
+                                                        } else {
+                                                            listOf(IchigoCrimson, IchigoViolet, IchigoCyan)
+                                                        }
+                                                    ),
+                                                    shape = CircleShape
+                                                )
+                                                .padding(4.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        ) {
+                                            if (!profile.avatarUri.isNullOrBlank()) {
+                                                AsyncImage(
+                                                    model = remember(profile.avatarUri, context) {
+                                                        ImageRequest.Builder(context)
+                                                            .data(profile.avatarUri)
+                                                            .crossfade(false)
+                                                            .build()
+                                                    },
+                                                    contentDescription = profile.displayName,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = profile.displayName.take(1).uppercase().ifBlank { "U" },
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+
+                                        Box(
+                                            modifier = Modifier
+                                                .size(14.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.background)
+                                                .padding(2.dp)
+                                                .clip(CircleShape)
+                                                .background(YtEmerald)
+                                        )
+                                    }
+
+                                    Text(
+                                        text = if (isSelf) "You" else profile.displayName.ifBlank { "Creator" },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (isSelf) FontWeight.Bold else FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -132,7 +241,7 @@ fun DiscoverUsersScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "You tapped Sign in later, so your memories stay 100% private on this device. Connect your Google Account from Account or Settings anytime to sync and share albums with friends.",
+                                text = "You tapped Sign in later, so your memories stay 100% private on this device. Connect your Google Account from Account or Settings anytime to appear in the signed-in directory and share albums with friends.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -152,12 +261,13 @@ fun DiscoverUsersScreen(
                             modifier = Modifier.padding(32.dp)
                         ) {
                             Text(
-                                text = "Share Memories Privately by ID",
+                                text = "No Other Signed-In People Yet",
                                 style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Paste a friend's User ID directly inside any Memory or Album to collaborate securely.",
+                                text = "As other people sign in with Google, they'll appear here and in the story strip above for quick memory sharing.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -166,8 +276,10 @@ fun DiscoverUsersScreen(
                     }
                 }
             } else {
+                // Discord-inspired member roster cards
                 items(users, key = { it.userId.ifBlank { it.id } }) { profile ->
                     val isSelf = profile.userId == currentUserId || profile.id == currentUserId
+                    val starCount = maxOf(profile.savedVideosCount, profile.savedVideos.size)
 
                     GlassSurface(
                         shape = RoundedCornerShape(18.dp),
@@ -187,37 +299,51 @@ fun DiscoverUsersScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        border = BorderStroke(1.5.dp, if (isSelf) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
+                                    Box(
+                                        contentAlignment = Alignment.BottomEnd,
                                         modifier = Modifier.size(50.dp)
                                     ) {
-                                        if (!profile.avatarUri.isNullOrBlank()) {
-                                            AsyncImage(
-                                                model = remember(profile.avatarUri, context) {
-                                                    ImageRequest.Builder(context)
-                                                        .data(profile.avatarUri)
-                                                        .crossfade(false)
-                                                        .build()
-                                                },
-                                                contentDescription = "User Avatar",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        } else {
-                                            Box(
-                                                modifier = Modifier.fillMaxSize(),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = profile.displayName.take(1).uppercase().ifBlank { "U" },
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.primary
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            border = BorderStroke(1.5.dp, if (isSelf) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
+                                            modifier = Modifier.fillMaxSize()
+                                        ) {
+                                            if (!profile.avatarUri.isNullOrBlank()) {
+                                                AsyncImage(
+                                                    model = remember(profile.avatarUri, context) {
+                                                        ImageRequest.Builder(context)
+                                                            .data(profile.avatarUri)
+                                                            .crossfade(false)
+                                                            .build()
+                                                    },
+                                                    contentDescription = "User Avatar",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
                                                 )
+                                            } else {
+                                                Box(
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = profile.displayName.take(1).uppercase().ifBlank { "U" },
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
                                             }
                                         }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(13.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.surface)
+                                                .padding(2.dp)
+                                                .clip(CircleShape)
+                                                .background(YtEmerald)
+                                        )
                                     }
 
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -229,7 +355,9 @@ fun DiscoverUsersScreen(
                                                 text = profile.displayName.ifBlank { "Magin Creator" },
                                                 style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                             if (isSelf) {
                                                 Surface(
@@ -244,9 +372,34 @@ fun DiscoverUsersScreen(
                                                     )
                                                 }
                                             }
+                                            if (starCount > 0) {
+                                                Surface(
+                                                    color = YtAmber.copy(alpha = 0.16f),
+                                                    shape = RoundedCornerShape(6.dp)
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Star,
+                                                            contentDescription = null,
+                                                            tint = YtAmber,
+                                                            modifier = Modifier.size(11.dp)
+                                                        )
+                                                        Text(
+                                                            text = "$starCount",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = YtAmber
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                         Text(
-                                            text = "ID: ${profile.userId}",
+                                            text = profile.statusText.ifBlank { "Signed in · ID ${profile.userId.take(10)}…" },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -363,3 +516,4 @@ fun DiscoverUsersScreen(
         }
     }
 }
+

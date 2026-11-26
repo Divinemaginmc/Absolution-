@@ -152,6 +152,10 @@ object AlarmSoundPlayer {
             AlarmSoundPreference.GENTLE_MELODY -> generateGentleMelodyPcm()
             AlarmSoundPreference.DIGITAL_PULSE -> generateDigitalPulsePcm()
             AlarmSoundPreference.COSMIC_CHIME -> generateCosmicChimePcm()
+            AlarmSoundPreference.MARIMBA_PHONE -> generateMarimbaPhonePcm()
+            AlarmSoundPreference.CYBER_RING -> generateCyberRingPcm()
+            AlarmSoundPreference.GLASS_RIPPLE -> generateGlassRipplePcm()
+            AlarmSoundPreference.ANIME_BELL -> generateAnimeBellPcm()
             AlarmSoundPreference.SYSTEM_DEFAULT -> generateZenBellPcm()
         }
 
@@ -271,6 +275,98 @@ object AlarmSoundPlayer {
             val wave = 0.6 * sin(2.0 * PI * f1 * t) + 0.4 * sin(2.0 * PI * f2 * t)
             val sample = (wave * envelope * Short.MAX_VALUE * 0.85).toInt()
             buffer[i] = sample.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+        return buffer
+    }
+
+    private fun generateMarimbaPhonePcm(): ShortArray {
+        val notes = doubleArrayOf(587.33, 739.99, 880.0, 1174.66, 987.77, 1174.66)
+        val noteDur = 0.19
+        val noteSamples = (SAMPLE_RATE * noteDur).toInt()
+        val tailSamples = (SAMPLE_RATE * 0.45).toInt()
+        val buffer = ShortArray(notes.size * noteSamples + tailSamples)
+        for (idx in notes.indices) {
+            val freq = notes[idx]
+            val start = idx * noteSamples
+            val len = noteSamples + tailSamples
+            for (i in 0 until len) {
+                if (start + i >= buffer.size) break
+                val t = i.toDouble() / SAMPLE_RATE
+                val env = exp(-5.2 * t) * (1.0 - exp(-90.0 * t))
+                val wave = 0.72 * sin(2.0 * PI * freq * t) +
+                    0.22 * sin(2.0 * PI * freq * 2.0 * t) +
+                    0.08 * sin(2.0 * PI * freq * 3.98 * t)
+                val add = (wave * env * Short.MAX_VALUE * 0.52).toInt()
+                val mixed = buffer[start + i].toInt() + add
+                buffer[start + i] = mixed.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
+        }
+        return buffer
+    }
+
+    private fun generateCyberRingPcm(): ShortArray {
+        val notes = doubleArrayOf(659.25, 987.77, 1318.51, 987.77, 1567.98)
+        val stepSamples = (SAMPLE_RATE * 0.14).toInt()
+        val decaySamples = (SAMPLE_RATE * 0.32).toInt()
+        val buffer = ShortArray(notes.size * stepSamples + decaySamples)
+        for (idx in notes.indices) {
+            val freq = notes[idx]
+            val start = idx * stepSamples
+            val len = stepSamples + decaySamples
+            for (i in 0 until len) {
+                if (start + i >= buffer.size) break
+                val t = i.toDouble() / SAMPLE_RATE
+                val env = exp(-4.8 * t) * (1.0 - exp(-120.0 * t))
+                val sub = sin(2.0 * PI * (freq * 0.5) * t) * 0.35
+                val lead = sin(2.0 * PI * freq * t) * 0.55 + sin(2.0 * PI * freq * 2.0 * t) * 0.18
+                val add = ((lead + sub) * env * Short.MAX_VALUE * 0.55).toInt()
+                buffer[start + i] = (buffer[start + i].toInt() + add)
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
+        }
+        return buffer
+    }
+
+    private fun generateGlassRipplePcm(): ShortArray {
+        val notes = doubleArrayOf(783.99, 987.77, 1174.66, 1567.98, 1975.53)
+        val stepSamples = (SAMPLE_RATE * 0.16).toInt()
+        val tailSamples = (SAMPLE_RATE * 0.55).toInt()
+        val buffer = ShortArray(notes.size * stepSamples + tailSamples)
+        for (idx in notes.indices) {
+            val freq = notes[idx]
+            val start = idx * stepSamples
+            for (i in 0 until stepSamples + tailSamples) {
+                if (start + i >= buffer.size) break
+                val t = i.toDouble() / SAMPLE_RATE
+                val env = exp(-3.6 * t) * (1.0 - exp(-100.0 * t))
+                val wave = 0.75 * sin(2.0 * PI * freq * t) + 0.25 * sin(2.0 * PI * freq * 2.5 * t)
+                val add = (wave * env * Short.MAX_VALUE * 0.45).toInt()
+                buffer[start + i] = (buffer[start + i].toInt() + add)
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
+        }
+        return buffer
+    }
+
+    private fun generateAnimeBellPcm(): ShortArray {
+        val notes = doubleArrayOf(587.33, 659.25, 880.0, 1046.50, 1318.51)
+        val stepSamples = (SAMPLE_RATE * 0.18).toInt()
+        val tailSamples = (SAMPLE_RATE * 0.70).toInt()
+        val buffer = ShortArray(notes.size * stepSamples + tailSamples)
+        for (idx in notes.indices) {
+            val freq = notes[idx]
+            val start = idx * stepSamples
+            for (i in 0 until stepSamples + tailSamples) {
+                if (start + i >= buffer.size) break
+                val t = i.toDouble() / SAMPLE_RATE
+                val env = exp(-2.9 * t) * (1.0 - exp(-95.0 * t))
+                val wave = 0.65 * sin(2.0 * PI * freq * t) +
+                    0.25 * sin(2.0 * PI * freq * 2.0 * t) +
+                    0.12 * sin(2.0 * PI * freq * 3.0 * t)
+                val add = (wave * env * Short.MAX_VALUE * 0.48).toInt()
+                buffer[start + i] = (buffer[start + i].toInt() + add)
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
         }
         return buffer
     }

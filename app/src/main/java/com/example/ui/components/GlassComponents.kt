@@ -363,8 +363,9 @@ data class FloatingNavDestination<T>(
 )
 
 /**
- * Pinterest-referenced completely transparent floating bottom navigation bar.
- * No opaque pill box or border; only clean icons and labels blend directly over the canvas.
+ * Pinterest-referenced compact centered 3-pill floating bottom dock.
+ * Matches the compact 3-button floating proportion ("Plus", "Saved", "Watch")
+ * without stretching across the screen.
  */
 @Composable
 fun <T> FloatingGlassNavBar(
@@ -380,40 +381,42 @@ fun <T> FloatingGlassNavBar(
         modifier = modifier
             .fillMaxWidth()
             .background(Color.Transparent)
-            .padding(horizontal = 24.dp, vertical = 4.dp),
+            .padding(horizontal = 24.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .widthIn(max = 420.dp)
-                .fillMaxWidth()
+                .widthIn(max = 264.dp)
                 .background(Color.Transparent)
-                .padding(vertical = 4.dp)
+                .padding(vertical = 2.dp)
         ) {
             destinations.forEach { dest ->
                 val selected = dest.route == currentRoute
-                val activeColor = if (isLight) {
-                    MaterialTheme.colorScheme.onBackground
-                } else {
-                    Color.White
+                val pillColor = when {
+                    selected && isLight -> Color(0xFF1C2029)
+                    selected -> Color(0xFF232733)
+                    isLight -> Color(0xFF1C2029).copy(alpha = 0.86f)
+                    else -> Color(0xFF191D26).copy(alpha = 0.90f)
                 }
-                val inactiveColor = if (isLight) {
-                    MaterialTheme.colorScheme.onBackground.copy(alpha = 0.52f)
-                } else {
-                    Color.White.copy(alpha = 0.56f)
-                }
-                val tintColor = if (selected) activeColor else inactiveColor
+                val tintColor = if (selected) Color.White else Color.White.copy(alpha = 0.72f)
 
-                Box(
-                    contentAlignment = Alignment.Center,
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = pillColor,
+                    border = BorderStroke(
+                        width = if (selected) 1.dp else 0.5.dp,
+                        color = if (selected) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.10f)
+                    ),
+                    shadowElevation = 6.dp,
                     modifier = Modifier
                         .weight(1f)
+                        .height(56.dp)
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable(
-                            indication = ripple(bounded = false),
+                            indication = ripple(bounded = true),
                             interactionSource = remember { MutableInteractionSource() },
                             onClick = {
                                 if (!selected) {
@@ -422,12 +425,14 @@ fun <T> FloatingGlassNavBar(
                                 onSelect(dest.route)
                             }
                         )
-                        .padding(vertical = 4.dp)
                         .testTag(dest.testTag)
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
                     ) {
                         val icon = if (selected) dest.selectedIcon else dest.unselectedIcon
                         if (dest.badgeCount > 0) {
@@ -437,7 +442,7 @@ fun <T> FloatingGlassNavBar(
                                         containerColor = MaterialTheme.colorScheme.primary,
                                         contentColor = Color.White
                                     ) {
-                                        Text("${dest.badgeCount}")
+                                        Text("${dest.badgeCount}", fontSize = 9.sp)
                                     }
                                 }
                             ) {
@@ -445,7 +450,7 @@ fun <T> FloatingGlassNavBar(
                                     imageVector = icon,
                                     contentDescription = dest.label,
                                     tint = tintColor,
-                                    modifier = Modifier.size(23.dp)
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
                         } else {
@@ -453,13 +458,13 @@ fun <T> FloatingGlassNavBar(
                                 imageVector = icon,
                                 contentDescription = dest.label,
                                 tint = tintColor,
-                                modifier = Modifier.size(23.dp)
+                                modifier = Modifier.size(21.dp)
                             )
                         }
 
                         Text(
                             text = dest.label,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             color = tintColor,
                             maxLines = 1

@@ -1,13 +1,12 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,9 +15,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -27,10 +28,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
@@ -57,20 +60,18 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.example.R
 import com.example.model.ActionPulseEvent
 import com.example.model.CodexEntryHighlight
+import com.example.model.HudTone
 import com.example.ui.theme.GoogleBlue
 import com.example.ui.theme.IchigoCrimson
 import com.example.ui.theme.IchigoCyan
+import com.example.ui.theme.IchigoGold
 import com.example.ui.theme.IchigoViolet
 import com.example.ui.theme.PlayfairDisplayFontFamily
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Ensures full-screen Dialog windows keep system status and navigation bars hidden
@@ -137,10 +138,59 @@ fun GeminiSparkleBotIcon(
     }
 }
 
+private data class HudVisualPalette(
+    val backdrop: Color,
+    val primaryAccent: Color,
+    val secondaryAccent: Color,
+    val slashColor: Color,
+    val cardBg: Color,
+    val titleColor: Color,
+    val subtitleColor: Color
+)
+
+private fun paletteForTone(tone: HudTone): HudVisualPalette = when (tone) {
+    HudTone.YOUTUBE_RED -> HudVisualPalette(
+        backdrop = Color(0xFF180409),
+        primaryAccent = Color(0xFFFF2E55),
+        secondaryAccent = Color(0xFFFFB703),
+        slashColor = Color(0xFFFF4D6D),
+        cardBg = Color(0xFF230810),
+        titleColor = Color.White,
+        subtitleColor = Color(0xFFFCA5A5)
+    )
+    HudTone.MEMORIES_PURPLE -> HudVisualPalette(
+        backdrop = Color(0xFF140726),
+        primaryAccent = Color(0xFFB366FF),
+        secondaryAccent = IchigoCyan,
+        slashColor = Color(0xFFD946EF),
+        cardBg = Color(0xFF1E0C38),
+        titleColor = Color.White,
+        subtitleColor = Color(0xFFD8B4FE)
+    )
+    HudTone.PLUS_WHITE -> HudVisualPalette(
+        backdrop = Color(0xFFFFFFFF),
+        primaryAccent = Color(0xFF6D28D9),
+        secondaryAccent = Color(0xFF0891B2),
+        slashColor = Color(0xFFEC4899),
+        cardBg = Color(0xFFF3F6FC),
+        titleColor = Color(0xFF0A0D12),
+        subtitleColor = Color(0xFF475569)
+    )
+    HudTone.DEFAULT -> HudVisualPalette(
+        backdrop = Color(0xFF06080E),
+        primaryAccent = IchigoCyan,
+        secondaryAccent = IchigoViolet,
+        slashColor = IchigoCrimson,
+        cardBg = Color(0xFF0E1320),
+        titleColor = Color.White,
+        subtitleColor = Color(0xFF94A3B8)
+    )
+}
+
 /**
- * Centered Ichigo Emblem HUD with smooth neon ring lighting and ink-written status text
- * rendered above and below on actions across the app and Settings.
- * Completely non-blocking to touch events.
+ * Flashy Anime Action HUD with exact 2s fade-in -> >=1s opaque hold (waiting if
+ * holdUntilReady / YouTube page load is still in progress) -> 2s fade-out.
+ * Displays 1 Codex highlight entry with no "Tap to skip" prompt.
  */
 @Composable
 fun NeonIchigoActionHud(
@@ -149,106 +199,176 @@ fun NeonIchigoActionHud(
     majorDurationSeconds: Int = 5,
     minorDurationSeconds: Int = 5,
     minorDismissable: Boolean = false,
+    isHoldingUntilReady: Boolean = false,
     onFinished: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (event == null) return
 
-    val isMajor = event.isMajorTransition
-    val durationSec = if (isMajor) majorDurationSeconds.coerceIn(1, 10) else minorDurationSeconds.coerceIn(1, 10)
-    val totalDurationMs = durationSec * 1000L
-    val canSkip = isMajor || minorDismissable
-
-    val progress = remember(event.id) { Animatable(0f) }
+    val holdReadyState by rememberUpdatedState(isHoldingUntilReady)
+    val scaleAnim = remember(event.id) { Animatable(if (reducedMotion) 1f else 0.72f) }
     val inkReveal = remember(event.id) { Animatable(0f) }
     val ringRotation = remember(event.id) { Animatable(0f) }
+    val slashSweep = remember(event.id) { Animatable(0f) }
+    val auraPulse = remember(event.id) { Animatable(0f) }
     val hudAlpha = remember(event.id) { Animatable(0f) }
-    var codexIndex by remember(event.id) { androidx.compose.runtime.mutableIntStateOf(0) }
 
-    val entries = event.codexEntries.ifEmpty {
-        listOf(
-            CodexEntryHighlight("I", "The Architecture of Unconditional Sovereignty", "Beyond Incantation and Conduit", "Pure ontological authority where the practitioner becomes the source of magic itself."),
-            CodexEntryHighlight("II", "The Aesthetic of Luminous Majesty", "Luminous Stillness in Motion", "Visual grandeur expressed not through noise, but total composure."),
-            CodexEntryHighlight("III", "The Burden of Omnipotence", "When Restraint Becomes the True Test", "Strength without limit shifts conflict inward toward ethics, empathy, and remembrance.")
-        )
+    val singleCodex = remember(event.id) {
+        event.codexEntries.firstOrNull()
+            ?: AbsoluteMaginCodex.selectSingleCodexForAction(event.titleAbove)
     }
+    val palette = remember(event.tone) { paletteForTone(event.tone) }
 
-    val dismissAction = {
-        onFinished(event.id)
-    }
-
-    LaunchedEffect(event.id, reducedMotion, totalDurationMs) {
+    LaunchedEffect(event.id, reducedMotion) {
         if (reducedMotion) {
             hudAlpha.snapTo(1f)
-            progress.snapTo(1f)
+            scaleAnim.snapTo(1f)
             inkReveal.snapTo(1f)
-            delay(minOf(totalDurationMs, 2000L))
-            hudAlpha.snapTo(0f)
-            dismissAction()
+            slashSweep.snapTo(1f)
+            var waited = 0L
+            delay(1000L)
+            while (holdReadyState && waited < 10_000L) {
+                delay(120L)
+                waited += 120L
+            }
+            hudAlpha.animateTo(0f, tween(450, easing = FastOutSlowInEasing))
+            onFinished(event.id)
         } else {
-            val fadeInJob = launch {
-                hudAlpha.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
-            }
-            val logoScaleJob = launch {
-                progress.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
-            }
-            val inkJob = launch {
-                inkReveal.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
-            }
             val spinJob = launch {
                 while (true) {
-                    ringRotation.animateTo(ringRotation.value + 360f, tween(1800, easing = LinearEasing))
+                    ringRotation.animateTo(ringRotation.value + 360f, tween(1500, easing = LinearEasing))
                 }
             }
-
-            // Cycle Codex entries evenly across hold window
-            val sliceTime = totalDurationMs / maxOf(1, entries.size)
-            val cycleJob = launch {
-                for (i in 1 until entries.size) {
-                    delay(sliceTime)
-                    codexIndex = i
+            val auraJob = launch {
+                while (true) {
+                    auraPulse.animateTo(1f, tween(750, easing = FastOutSlowInEasing))
+                    auraPulse.animateTo(0f, tween(750, easing = FastOutSlowInEasing))
                 }
             }
+            val slashJob = launch {
+                slashSweep.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
+            }
+            val springJob = launch {
+                scaleAnim.animateTo(
+                    1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+            }
+            val inkJob = launch {
+                inkReveal.animateTo(1f, tween(1400, easing = FastOutSlowInEasing))
+            }
 
-            fadeInJob.join()
-            logoScaleJob.join()
+            // 1. Exact 2-second fade-in to full opacity
+            hudAlpha.animateTo(1f, tween(2000, easing = FastOutSlowInEasing))
+            springJob.join()
             inkJob.join()
+            slashJob.join()
 
-            delay(maxOf(200L, totalDurationMs - 900L))
+            // 2. At least 1-second opaque hold; extend while YouTube/page is still loading (safety cap 12s)
+            delay(1000L)
+            var extraWaited = 0L
+            while (holdReadyState && extraWaited < 12_000L) {
+                delay(120L)
+                extraWaited += 120L
+            }
+
+            // 3. Exact 2-second fade-out
+            hudAlpha.animateTo(0f, tween(2000, easing = FastOutSlowInEasing))
             spinJob.cancel()
-            cycleJob.cancel()
-
-            hudAlpha.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
-            dismissAction()
+            auraJob.cancel()
+            onFinished(event.id)
         }
     }
 
-    val scaleVal = 0.86f + (0.14f * progress.value)
-    val inkFraction = inkReveal.value.coerceIn(0f, 1f)
     val masterAlpha = hudAlpha.value.coerceIn(0f, 1f)
-
-    if (masterAlpha <= 0.01f) return
-
-    val currentCodex = entries[codexIndex.coerceIn(0, entries.size - 1)]
+    if (masterAlpha <= 0.005f && !reducedMotion) {
+        // Keep transparent host mounted during first frame of fade-in
+    }
+    val inkFraction = inkReveal.value.coerceIn(0f, 1f)
+    val scaleVal = scaleAnim.value
+    val pulseVal = auraPulse.value
+    val slashVal = slashSweep.value
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxSize()
-            .background(if (isMajor) Color.Black.copy(alpha = masterAlpha) else Color.Transparent)
-            .then(
-                if (isMajor && canSkip) {
-                    Modifier.clickable(
-                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                        indication = null,
-                        onClick = dismissAction
-                    )
-                } else {
-                    Modifier
-                }
-            )
+            .background(palette.backdrop.copy(alpha = masterAlpha))
             .testTag("neon_ichigo_action_hud")
     ) {
+        // Full-screen Anime Energy Aura & Diagonal Getsuga Crescent Slash Canvas
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = masterAlpha }
+        ) {
+            val w = size.width
+            val h = size.height
+            val cx = w * 0.5f
+            val cy = h * 0.44f
+
+            // Pulsing radial core bloom
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        palette.primaryAccent.copy(alpha = 0.24f + 0.14f * pulseVal),
+                        palette.secondaryAccent.copy(alpha = 0.10f),
+                        Color.Transparent
+                    ),
+                    center = Offset(cx, cy),
+                    radius = size.minDimension * (0.48f + 0.08f * pulseVal)
+                ),
+                center = Offset(cx, cy),
+                radius = size.minDimension * 0.62f
+            )
+
+            // Diagonal Getsuga crescent slash sweep
+            if (!reducedMotion && slashVal > 0.02f) {
+                val slashProgress = slashVal
+                val startX = w * 0.08f
+                val startY = cy + h * 0.14f
+                val endX = startX + (w * 0.84f) * slashProgress
+                val endY = startY - (h * 0.28f) * slashProgress
+                drawLine(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            palette.slashColor.copy(alpha = 0.78f),
+                            palette.primaryAccent.copy(alpha = 0.92f),
+                            Color.White.copy(alpha = 0.85f)
+                        ),
+                        start = Offset(startX, startY),
+                        end = Offset(endX, endY)
+                    ),
+                    start = Offset(startX, startY),
+                    end = Offset(endX, endY),
+                    strokeWidth = (3.5f + 2.5f * pulseVal).dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // Orbiting anime energy sparks
+            if (!reducedMotion) {
+                val baseAngle = ringRotation.value * (PI / 180.0)
+                val orbitR = size.minDimension * 0.30f
+                for (i in 0 until 8) {
+                    val ang = baseAngle + i * (PI / 4.0)
+                    val r = orbitR * (if (i % 2 == 0) 1.0f else 0.76f)
+                    val px = cx + (cos(ang) * r).toFloat()
+                    val py = cy + (sin(ang) * r).toFloat()
+                    val sparkColor = if (i % 2 == 0) palette.primaryAccent else palette.secondaryAccent
+                    drawCircle(
+                        color = sparkColor.copy(alpha = 0.65f + 0.25f * pulseVal),
+                        radius = (2.5f + (i % 3)).dp.toPx(),
+                        center = Offset(px, py)
+                    )
+                }
+            }
+        }
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -259,23 +379,12 @@ fun NeonIchigoActionHud(
                     scaleX = scaleVal
                     scaleY = scaleVal
                 }
-                .then(
-                    if (!isMajor && canSkip) {
-                        Modifier.clickable(
-                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                            indication = null,
-                            onClick = dismissAction
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
         ) {
-            // Top Status Pill
+            // Top Action Title Pill
             Surface(
                 shape = RoundedCornerShape(50),
-                color = if (isMajor) Color(0xEE0A0F1A) else Color(0xDB0A0F1A),
-                border = androidx.compose.foundation.BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.45f)),
+                color = palette.cardBg,
+                border = BorderStroke(1.4.dp, palette.primaryAccent.copy(alpha = 0.65f)),
                 modifier = Modifier.drawWithContent {
                     clipRect(right = size.width * inkFraction) {
                         this@drawWithContent.drawContent()
@@ -285,59 +394,73 @@ fun NeonIchigoActionHud(
                 Text(
                     text = event.titleAbove,
                     fontFamily = PlayfairDisplayFontFamily,
-                    fontSize = 15.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.6.sp,
-                    color = IchigoCyan,
+                    letterSpacing = 0.7.sp,
+                    color = palette.primaryAccent,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp)
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
                 )
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(18.dp))
 
-            // Centered Ichigo Emblem + Rotating Neon Arc Ring
+            // Centered Anime Crest + Counter-Rotating Arcane Rings
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(104.dp)
+                modifier = Modifier.size(124.dp)
             ) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { rotationZ = ringRotation.value }
-                ) {
-                    val stroke = 4.dp.toPx()
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                IchigoCyan.copy(alpha = 0.42f),
-                                IchigoViolet.copy(alpha = 0.22f),
-                                Color.Transparent
-                            )
-                        ),
-                        radius = size.minDimension * 0.58f
-                    )
-                    drawArc(
-                        brush = Brush.sweepGradient(
-                            colors = listOf(
-                                IchigoCyan,
-                                IchigoViolet,
-                                IchigoCrimson,
-                                IchigoCyan
-                            )
-                        ),
-                        startAngle = 0f,
-                        sweepAngle = 310f,
-                        useCenter = false,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round)
-                    )
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val outerStroke = 4.2.dp.toPx()
+                    val innerStroke = 2.4.dp.toPx()
+
+                    // Outer primary neon arc ring (CW)
+                    rotate(ringRotation.value) {
+                        drawArc(
+                            brush = Brush.sweepGradient(
+                                colors = listOf(
+                                    palette.primaryAccent,
+                                    palette.secondaryAccent,
+                                    palette.slashColor,
+                                    palette.primaryAccent
+                                )
+                            ),
+                            startAngle = 0f,
+                            sweepAngle = 295f,
+                            useCenter = false,
+                            style = Stroke(width = outerStroke, cap = StrokeCap.Round)
+                        )
+                    }
+
+                    // Counter-rotating inner magic ring (CCW)
+                    rotate(-ringRotation.value * 1.45f) {
+                        val inset = 9.dp.toPx()
+                        drawArc(
+                            color = palette.secondaryAccent.copy(alpha = 0.85f),
+                            startAngle = 20f,
+                            sweepAngle = 140f,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2),
+                            style = Stroke(width = innerStroke, cap = StrokeCap.Round)
+                        )
+                        drawArc(
+                            color = palette.slashColor.copy(alpha = 0.85f),
+                            startAngle = 200f,
+                            sweepAngle = 140f,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2),
+                            style = Stroke(width = innerStroke, cap = StrokeCap.Round)
+                        )
+                    }
                 }
 
                 Box(
                     modifier = Modifier
-                        .size(76.dp)
+                        .size(84.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF0A0F1A)),
+                        .background(palette.cardBg),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
@@ -351,86 +474,64 @@ fun NeonIchigoActionHud(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
 
-            // Underneath: Cycling Codex Entries Card
+            if (event.messageBelow.isNotBlank()) {
+                Text(
+                    text = event.messageBelow,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.subtitleColor,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(14.dp))
+            } else {
+                Spacer(Modifier.height(10.dp))
+            }
+
+            // Single Codex Highlight Card (never 3 cards / never 1 / 3)
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = if (isMajor) Color(0xF20A0F1A) else Color(0xD90A0F1A),
-                border = androidx.compose.foundation.BorderStroke(1.dp, IchigoViolet.copy(alpha = 0.45f)),
+                color = palette.cardBg,
+                border = BorderStroke(1.2.dp, palette.secondaryAccent.copy(alpha = 0.55f)),
                 modifier = Modifier
                     .widthIn(max = 420.dp)
+                    .fillMaxWidth()
                     .drawWithContent {
                         clipRect(right = size.width * inkFraction) {
                             this@drawWithContent.drawContent()
                         }
                     }
             ) {
-                AnimatedContent(
-                    targetState = codexIndex.coerceIn(0, entries.size - 1),
-                    transitionSpec = {
-                        fadeIn(tween(240)) togetherWith fadeOut(tween(180))
-                    },
-                    label = "codex_cycle_transition"
-                ) { activeIdx ->
-                    val entry = entries[activeIdx]
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "CODEX ${entry.chapterRoman} · ${entry.chapterTitle.uppercase()}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = IchigoCyan,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Surface(
-                                color = IchigoViolet.copy(alpha = 0.2f),
-                                shape = RoundedCornerShape(50)
-                            ) {
-                                Text(
-                                    text = "${activeIdx + 1} / ${entries.size}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "CODEX ${singleCodex.chapterRoman} · ${singleCodex.chapterTitle.uppercase()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.primaryAccent,
+                        textAlign = TextAlign.Center
+                    )
 
-                        Text(
-                            text = entry.subsectionTitle,
-                            fontFamily = PlayfairDisplayFontFamily,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            textAlign = TextAlign.Center
-                        )
+                    Text(
+                        text = singleCodex.subsectionTitle,
+                        fontFamily = PlayfairDisplayFontFamily,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.titleColor,
+                        textAlign = TextAlign.Center
+                    )
 
-                        Text(
-                            text = entry.summary,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF94A3B8),
-                            textAlign = TextAlign.Center
-                        )
-                    }
+                    Text(
+                        text = singleCodex.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.subtitleColor,
+                        textAlign = TextAlign.Center
+                    )
                 }
-            }
-
-            if (canSkip) {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = if (isMajor) "Tap anywhere to skip" else "Tap HUD to skip",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.58f),
-                    textAlign = TextAlign.Center
-                )
             }
         }
     }

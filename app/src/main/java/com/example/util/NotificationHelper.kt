@@ -61,7 +61,7 @@ object NotificationHelper {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_TIMER_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Focus Time Complete! ⏰")
+            .setContentTitle("Focus Time Complete")
             .setContentText("Finished focus block for: $taskTitle")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)

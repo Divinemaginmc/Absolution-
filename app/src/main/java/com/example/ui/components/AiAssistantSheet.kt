@@ -38,10 +38,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AssistChip
@@ -100,6 +103,8 @@ fun AiAssistantSheet(
     onResetChat: () -> Unit,
     onClearError: () -> Unit,
     onSaveImageToMemory: (imageUrl: String, query: String) -> Unit = { _, _ -> },
+    onUndoAutoSavedMemory: (memoryId: String, messageId: String) -> Unit = { _, _ -> },
+    onSaveIdeaAsMemory: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
@@ -132,6 +137,8 @@ fun AiAssistantSheet(
                 onResetChat = onResetChat,
                 onClearError = onClearError,
                 onSaveImageToMemory = onSaveImageToMemory,
+                onUndoAutoSavedMemory = onUndoAutoSavedMemory,
+                onSaveIdeaAsMemory = onSaveIdeaAsMemory,
                 onDismiss = onDismiss,
                 modifier = Modifier
                     .widthIn(max = 760.dp)
@@ -152,6 +159,8 @@ fun AiAssistantContent(
     onResetChat: () -> Unit,
     onClearError: () -> Unit,
     onSaveImageToMemory: (imageUrl: String, query: String) -> Unit = { _, _ -> },
+    onUndoAutoSavedMemory: (memoryId: String, messageId: String) -> Unit = { _, _ -> },
+    onSaveIdeaAsMemory: (String) -> Unit = {},
     onDismiss: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
@@ -398,10 +407,10 @@ fun AiAssistantContent(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         val quickPrompts = listOf(
+                            "What do I have to eat today?",
                             "Summarize my recent saved memories",
                             "What reminders do I have coming up?",
-                            "Help me brainstorm a creative story concept",
-                            "Bring images of golden sunset mountains"
+                            "Help me brainstorm a creative story concept"
                         )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -424,11 +433,20 @@ fun AiAssistantContent(
                     isUser = msg.isUser,
                     suggestedQuery = msg.suggestedQuery,
                     imageThumbnails = msg.imageThumbnails,
+                    autoSavedMemoryId = msg.autoSavedMemoryId,
+                    autoSavedReminderLabel = msg.autoSavedReminderLabel,
+                    autoSaveUndone = msg.autoSaveUndone,
                     onGoogleImages = { q -> activeGoogleImageQuery = q },
                     onFactCheck = { q -> WebSearchUtils.openFactCheck(context, q, searchEngine) },
                     onSaveImage = { imgUrl ->
                         onSaveImageToMemory(imgUrl, msg.suggestedQuery ?: "AI Assistant Image")
-                    }
+                    },
+                    onUndoAutoSaved = {
+                        msg.autoSavedMemoryId?.let { memId ->
+                            onUndoAutoSavedMemory(memId, msg.id)
+                        }
+                    },
+                    onSaveIdea = { onSaveIdeaAsMemory(msg.text) }
                 )
             }
 
@@ -442,7 +460,7 @@ fun AiAssistantContent(
                         ) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             Text(
-                                text = "Gemini is thinking…",
+                                text = "Magin AI is thinking…",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -508,9 +526,14 @@ private fun AssistantBubble(
     isUser: Boolean,
     suggestedQuery: String?,
     imageThumbnails: List<String>,
+    autoSavedMemoryId: String? = null,
+    autoSavedReminderLabel: String? = null,
+    autoSaveUndone: Boolean = false,
     onGoogleImages: (String) -> Unit,
     onFactCheck: (String) -> Unit,
-    onSaveImage: (String) -> Unit
+    onSaveImage: (String) -> Unit,
+    onUndoAutoSaved: () -> Unit = {},
+    onSaveIdea: () -> Unit = {}
 ) {
     val context = LocalContext.current
     Row(
@@ -539,6 +562,79 @@ private fun AssistantBubble(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (!isUser && autoSavedMemoryId != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "AI · Automatic",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            if (!autoSavedReminderLabel.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                ) {
+                                    Text(
+                                        text = autoSavedReminderLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (autoSaveUndone) {
+                            Text(
+                                text = "Undone",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            OutlinedButton(
+                                onClick = onUndoAutoSaved,
+                                shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                modifier = Modifier.testTag("assistant_undo_autosave_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Undo,
+                                    contentDescription = "Undo automatic AI memory",
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("Undo", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+
                 Text(
                     text = text,
                     style = MaterialTheme.typography.bodyMedium,
@@ -581,34 +677,50 @@ private fun AssistantBubble(
                     )
                 }
 
-                if (!isUser && !suggestedQuery.isNullOrBlank()) {
+                if (!isUser && (!suggestedQuery.isNullOrBlank() || (autoSavedMemoryId == null && text.isNotBlank()))) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = { onGoogleImages(suggestedQuery) },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ImageSearch,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text("Google Images", style = MaterialTheme.typography.labelSmall)
+                        if (autoSavedMemoryId == null && text.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = onSaveIdea,
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.BookmarkAdd,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Save Idea", style = MaterialTheme.typography.labelSmall)
+                            }
                         }
-                        OutlinedButton(
-                            onClick = { onFactCheck(suggestedQuery) },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FactCheck,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text("Fact Check", style = MaterialTheme.typography.labelSmall)
+                        if (!suggestedQuery.isNullOrBlank()) {
+                            OutlinedButton(
+                                onClick = { onGoogleImages(suggestedQuery) },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ImageSearch,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Google Images", style = MaterialTheme.typography.labelSmall)
+                            }
+                            OutlinedButton(
+                                onClick = { onFactCheck(suggestedQuery) },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.FactCheck,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Fact Check", style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
                 }

@@ -128,8 +128,27 @@ class RecallRepository(
             emit(emptyList())
             return@flow
         }
+        val path = "public_users"
         emitAll(
-            observeUserProfile(uid).map { profile -> listOfNotNull(profile) }
+            db.collection(path)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        UserProfile::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedBy { it.displayName.lowercase() }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    emit(emptyList())
+                }
         )
     }
 
@@ -151,20 +170,38 @@ class RecallRepository(
                 ?.distinct()
                 ?.take(60)
 
+            val resolvedName: String
+            val resolvedAvatar: String?
+            val resolvedChannel: String?
+            val resolvedCount: Int
+
             if (!snapshot.exists()) {
+                resolvedName = (displayName?.trim()?.ifBlank { null } ?: "Creator").take(80)
+                resolvedAvatar = avatarUri?.trim()?.takeIf { it.isNotBlank() }?.take(2000)
+                resolvedChannel = youtubeChannel?.trim()?.takeIf { it.isNotBlank() }?.take(200)
+                resolvedCount = safeSaved?.size ?: 0
                 val createPayload = mutableMapOf<String, Any>(
                     "userId" to uid,
-                    "displayName" to (displayName?.trim()?.ifBlank { null } ?: "Creator").take(80),
+                    "displayName" to resolvedName,
                     "samplesSeeded" to true,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).apply {
-                    avatarUri?.trim()?.takeIf { it.isNotBlank() }?.let { put("avatarUri", it.take(2000)) }
-                    youtubeChannel?.trim()?.takeIf { it.isNotBlank() }?.let { put("youtubeChannel", it.take(200)) }
+                    resolvedAvatar?.let { put("avatarUri", it) }
+                    resolvedChannel?.let { put("youtubeChannel", it) }
                     safeSaved?.let { put("savedVideos", it) }
                 }
                 docRef.set(createPayload).await()
             } else {
+                val existingName = snapshot.getString("displayName")?.takeIf { it.isNotBlank() } ?: "Creator"
+                resolvedName = displayName?.trim()?.takeIf { it.isNotBlank() }?.take(80) ?: existingName
+                resolvedAvatar = avatarUri?.trim()?.takeIf { it.isNotBlank() }?.take(2000)
+                    ?: snapshot.getString("avatarUri")?.takeIf { it.isNotBlank() }
+                resolvedChannel = youtubeChannel?.trim()?.take(200)
+                    ?: snapshot.getString("youtubeChannel")?.takeIf { it.isNotBlank() }
+                resolvedCount = safeSaved?.size
+                    ?: (snapshot.get("savedVideos") as? List<*>)?.size
+                    ?: 0
                 val updates = mutableMapOf<String, Any>(
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).apply {
@@ -175,6 +212,13 @@ class RecallRepository(
                 }
                 docRef.update(updates).await()
             }
+            syncPublicUserProfile(
+                uid = uid,
+                displayName = resolvedName,
+                avatarUri = resolvedAvatar,
+                youtubeChannel = resolvedChannel,
+                savedVideosCount = resolvedCount
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -195,31 +239,96 @@ class RecallRepository(
             val userRef = db.collection("users").document(uid)
             val snapshot = userRef.get().await()
             val safeName = displayName.trim().ifBlank { "Magin User" }.take(80)
+            val resolvedName: String
+            val resolvedAvatar: String?
+            val resolvedChannel: String?
+            val resolvedCount: Int
 
             if (!snapshot.exists()) {
-                userRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "displayName" to safeName,
-                        "samplesSeeded" to true,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            } else if (snapshot.getString("displayName").isNullOrBlank()) {
-                userRef.update(
-                    mapOf(
-                        "displayName" to safeName,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                resolvedName = safeName
+                resolvedAvatar = auth.currentUser?.photoUrl?.toString()?.take(2000)
+                resolvedChannel = null
+                resolvedCount = 0
+                val payload = mutableMapOf<String, Any>(
+                    "userId" to uid,
+                    "displayName" to safeName,
+                    "samplesSeeded" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).apply {
+                    resolvedAvatar?.takeIf { it.isNotBlank() }?.let { put("avatarUri", it) }
+                }
+                userRef.set(payload).await()
+            } else {
+                val existingName = snapshot.getString("displayName")
+                resolvedName = if (existingName.isNullOrBlank()) {
+                    userRef.update(
+                        mapOf(
+                            "displayName" to safeName,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                    safeName
+                } else {
+                    existingName
+                }
+                resolvedAvatar = snapshot.getString("avatarUri")?.takeIf { it.isNotBlank() }
+                    ?: auth.currentUser?.photoUrl?.toString()?.take(2000)
+                resolvedChannel = snapshot.getString("youtubeChannel")?.takeIf { it.isNotBlank() }
+                resolvedCount = (snapshot.get("savedVideos") as? List<*>)?.size ?: 0
             }
+            syncPublicUserProfile(
+                uid = uid,
+                displayName = resolvedName,
+                avatarUri = resolvedAvatar,
+                youtubeChannel = resolvedChannel,
+                savedVideosCount = resolvedCount
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, userPath)
             Result.failure(e)
+        }
+    }
+
+    private suspend fun syncPublicUserProfile(
+        uid: String,
+        displayName: String,
+        avatarUri: String?,
+        youtubeChannel: String?,
+        savedVideosCount: Int
+    ) {
+        try {
+            val publicRef = db.collection("public_users").document(uid)
+            val existingPublic = publicRef.get().await()
+            if (!existingPublic.exists()) {
+                val createMap = mutableMapOf<String, Any>(
+                    "userId" to uid,
+                    "displayName" to displayName.trim().ifBlank { "Creator" }.take(80),
+                    "savedVideosCount" to savedVideosCount.coerceIn(0, 500),
+                    "statusText" to "Signed into Absolute Magin",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).apply {
+                    avatarUri?.trim()?.takeIf { it.isNotBlank() }?.let { put("avatarUri", it.take(2000)) }
+                    youtubeChannel?.trim()?.takeIf { it.isNotBlank() }?.let { put("youtubeChannel", it.take(200)) }
+                }
+                publicRef.set(createMap).await()
+            } else {
+                val updateMap = mutableMapOf<String, Any>(
+                    "displayName" to displayName.trim().ifBlank { "Creator" }.take(80),
+                    "savedVideosCount" to savedVideosCount.coerceIn(0, 500),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).apply {
+                    avatarUri?.trim()?.takeIf { it.isNotBlank() }?.let { put("avatarUri", it.take(2000)) }
+                    youtubeChannel?.trim()?.takeIf { it.isNotBlank() }?.let { put("youtubeChannel", it.take(200)) }
+                }
+                publicRef.update(updateMap).await()
+            }
+        } catch (_: Exception) {
+            // Non-blocking directory mirror; private user profile remains intact
         }
     }
 

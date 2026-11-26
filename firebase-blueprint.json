@@ -109,6 +109,10 @@
           "type": "string",
           "description": "Optional attached photo URI from Android Photo Picker."
         },
+        "videoUri": {
+          "type": "string",
+          "description": "Optional attached local video URI from Android Photo Picker."
+        },
         "youtubeUrl": {
           "type": "string",
           "description": "Optional linked YouTube video URL."
@@ -192,12 +196,58 @@
         }
       },
       "required": ["ownerId", "memberUids", "name", "description", "accentKey", "createdAt", "updatedAt"]
+    },
+    "PublicUserProfile": {
+      "title": "PublicUserProfile",
+      "description": "Signed-in creator directory card visible to authenticated members without exposing private settings.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public display name."
+        },
+        "avatarUri": {
+          "type": "string",
+          "description": "Optional public avatar photo URL."
+        },
+        "youtubeChannel": {
+          "type": "string",
+          "description": "Optional public YouTube channel handle or URL."
+        },
+        "savedVideosCount": {
+          "type": "integer",
+          "description": "Count of starred YouTube picks."
+        },
+        "statusText": {
+          "type": "string",
+          "description": "Short member bio or status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private user workspace metadata, profile avatar, and YouTube links."
+    },
+    "/public_users/{userId}": {
+      "schema": { "$ref": "#/entities/PublicUserProfile" },
+      "description": "Signed-in community member directory for sharing memories."
     },
     "/memories/{memoryId}": {
       "schema": { "$ref": "#/entities/MemoryItem" },

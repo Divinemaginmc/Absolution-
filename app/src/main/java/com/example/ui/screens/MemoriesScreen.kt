@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,20 +27,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Search
@@ -56,6 +63,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +73,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -72,6 +81,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.model.AppSettings
@@ -83,10 +93,11 @@ import com.example.model.SharedList
 import com.example.model.YouTubeUtils
 import com.example.ui.UiState
 import com.example.ui.WorkspaceFilters
-import com.example.ui.components.GlassSurface
+import com.example.ui.components.GlowingBrandLogo
 import com.example.ui.components.MemoryCard
 import com.example.ui.components.MemorySkeletonList
 import com.example.ui.components.ProactiveBriefingCard
+import com.example.ui.theme.PlayfairDisplayFontFamily
 import com.example.ui.theme.YtRed
 import com.example.ui.theme.fontFamilyForPreset
 import com.example.util.TimeUtils
@@ -114,12 +125,33 @@ fun MemoriesScreen(
     onStartTimer: (MemoryItem) -> Unit,
     onGoToAddTab: () -> Unit,
     onOpenYouTube: ((String) -> Unit)? = null,
+    onOpenPeople: () -> Unit = {},
+    onOpenMusicStudio: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val nowMillis = remember(filteredMemories.size) { System.currentTimeMillis() }
     val allMemories = (memoriesState as? UiState.Success)?.data ?: emptyList()
     var showSearchDrawer by remember { mutableStateOf(filters.searchQuery.isNotBlank()) }
+
+    val gridState = rememberLazyStaggeredGridState()
+    val feedState = rememberLazyListState()
+
+    val rawCollapseProgress by remember(settings.memoriesLayout) {
+        derivedStateOf {
+            val (idx, offset) = if (settings.memoriesLayout == MemoriesLayoutMode.GRID) {
+                gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+            } else {
+                feedState.firstVisibleItemIndex to feedState.firstVisibleItemScrollOffset
+            }
+            if (idx > 0) 1f else (offset / 120f).coerceIn(0f, 1f)
+        }
+    }
+    val headerCollapse by animateFloatAsState(
+        targetValue = if (showSearchDrawer) 0f else rawCollapseProgress,
+        animationSpec = tween(durationMillis = if (settings.reducedMotion) 0 else 160),
+        label = "pinterest_brand_collapse"
+    )
 
     val showBriefing = settings.aiProactiveReminders &&
         filters.searchQuery.isBlank() &&
@@ -135,12 +167,108 @@ fun MemoriesScreen(
                 .widthIn(max = 840.dp)
                 .fillMaxSize()
         ) {
-            // Pinterest-Style Minimal Underline Top Bar (space at right preserved for Back HUD)
+            // Collapsible Pinterest-Inspired Top Brand Bar ("Absolute Magin" wordmark + quick studio actions)
+            val expandedHeightDp = ((1f - headerCollapse) * 44f).dp
+            if (expandedHeightDp > 1.dp) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(expandedHeightDp)
+                        .clip(RoundedCornerShape(0.dp))
+                        .graphicsLayer {
+                            alpha = (1f - headerCollapse * 1.25f).coerceIn(0f, 1f)
+                            translationY = -headerCollapse * 14f
+                        }
+                        .padding(start = 12.dp, end = 10.dp, top = 6.dp)
+                        .testTag("memories_collapsible_brand_header")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        GlowingBrandLogo(size = 24.dp, cornerRadius = 7.dp)
+                        Text(
+                            text = "Absolute Magin",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = PlayfairDisplayFontFamily,
+                                fontSize = 19.sp
+                            ),
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        IconButton(
+                            onClick = onOpenPeople,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("memories_open_people_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Group,
+                                contentDescription = "Signed-in People",
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onOpenMusicStudio,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("memories_open_music_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = "Music & Start Sound",
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { showSearchDrawer = !showSearchDrawer },
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("memories_toggle_search_btn")
+                        ) {
+                            Icon(
+                                imageVector = if (showSearchDrawer) Icons.Rounded.Close else Icons.Rounded.Search,
+                                contentDescription = "Search & Filter Memories",
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onOpenAssistant,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("open_local_ai_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = "Ask Local AI",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Pinned Pinterest-Style Minimal Underline Top Bar (space at right preserved for Back HUD)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 14.dp, end = 58.dp, top = 10.dp, bottom = 6.dp)
+                    .padding(start = 12.dp, end = 52.dp, top = 6.dp, bottom = 6.dp)
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -166,32 +294,29 @@ fun MemoriesScreen(
                     }
                 }
 
-                IconButton(
-                    onClick = { showSearchDrawer = !showSearchDrawer },
-                    modifier = Modifier
-                        .size(38.dp)
-                        .testTag("memories_toggle_search_btn")
-                ) {
-                    Icon(
-                        imageVector = if (showSearchDrawer) Icons.Rounded.Close else Icons.Rounded.Search,
-                        contentDescription = "Search & Filter Memories",
-                        tint = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = onOpenAssistant,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .testTag("open_local_ai_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = "Ask Local AI",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                if (headerCollapse > 0.55f) {
+                    IconButton(
+                        onClick = { showSearchDrawer = !showSearchDrawer },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (showSearchDrawer) Icons.Rounded.Close else Icons.Rounded.Search,
+                            contentDescription = "Search & Filter Memories",
+                            tint = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenAssistant,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "Ask Local AI",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 
@@ -269,7 +394,7 @@ fun MemoriesScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                             ) {
-                                Icon(Icons.Rounded.FactCheck, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Icon(Icons.AutoMirrored.Rounded.FactCheck, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Fact Check", style = MaterialTheme.typography.labelSmall)
                             }
@@ -390,10 +515,11 @@ fun MemoriesScreen(
                         }
                     } else if (settings.memoriesLayout == MemoriesLayoutMode.GRID) {
                         LazyVerticalStaggeredGrid(
+                            state = gridState,
                             columns = StaggeredGridCells.Fixed(2),
-                            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 36.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalItemSpacing = 12.dp,
+                            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 36.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalItemSpacing = 10.dp,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .testTag("pinterest_masonry_grid")
@@ -432,6 +558,7 @@ fun MemoriesScreen(
                         }
                     } else {
                         LazyColumn(
+                            state = feedState,
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 36.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxSize()
@@ -548,9 +675,10 @@ private fun PinterestMasonryTile(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .clickable {
-                    if (ytTargetUrl != null && onOpenYouTube != null) {
+                    if (isYtChannel && ytTargetUrl != null && onOpenYouTube != null) {
                         onOpenYouTube(ytTargetUrl)
                     } else {
+                        // Opens PinterestPinDetailDialog which immediately auto-plays local videos & YouTube clips
                         onClick()
                     }
                 }
@@ -560,6 +688,7 @@ private fun PinterestMasonryTile(
                     val req = remember(mediaUrl, context) {
                         ImageRequest.Builder(context).data(mediaUrl).crossfade(false).build()
                     }
+                    val isYtVideo = item.photoUri.isNullOrBlank() && !item.youtubeUrl.isNullOrBlank()
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -571,19 +700,51 @@ private fun PinterestMasonryTile(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
-                        if (item.photoUri.isNullOrBlank() && !item.youtubeUrl.isNullOrBlank()) {
+                        if (isYtVideo || hasVideo) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = 0.18f)),
+                                    .background(Color.Black.copy(alpha = 0.16f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.PlayCircle,
-                                    contentDescription = "YouTube clip",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(36.dp)
+                                    contentDescription = "Play video",
+                                    tint = Color.White.copy(alpha = 0.90f),
+                                    modifier = Modifier.size(34.dp)
                                 )
+                            }
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.68f),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(8.dp)
+                            ) {
+                                Text(
+                                    text = if (hasVideo) "0:18" else "YT",
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.58f),
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .size(24.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.VolumeOff,
+                                        contentDescription = "Muted preview",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -601,6 +762,38 @@ private fun PinterestMasonryTile(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.68f),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(8.dp)
+                        ) {
+                            Text(
+                                text = "0:18",
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.58f),
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(8.dp)
+                                .size(24.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.VolumeOff,
+                                    contentDescription = "Muted preview",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp),

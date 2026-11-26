@@ -109,11 +109,14 @@ jobs:
           ALIGNED_APK="app/build/outputs/apk/debug/app-debug-aligned.apk"
           SIGNED_APK="Absolute-Magin-build-${{ github.run_number }}.apk"
 
-          if "$ZIPALIGN" -c -P 16 4 "$RAW_APK" >/dev/null 2>&1; then
-            echo "AGP APK is already 16KB-aligned"
+          if "$ZIPALIGN" -c -P 16 -p 4 "$RAW_APK" >/dev/null 2>&1; then
+            echo "AGP APK is already 16KB-aligned and valid"
             cp "$RAW_APK" "$ALIGNED_APK"
           else
-            "$ZIPALIGN" -f -P 16 4 "$RAW_APK" "$ALIGNED_APK"
+            cp "$RAW_APK" "${RAW_APK}.unsigned"
+            zip -d "${RAW_APK}.unsigned" "META-INF/*.SF" "META-INF/*.RSA" "META-INF/*.DSA" "META-INF/*.EC" "META-INF/MANIFEST.MF" >/dev/null 2>&1 || true
+            "$ZIPALIGN" -f -p -P 16 4 "${RAW_APK}.unsigned" "$ALIGNED_APK"
+            rm -f "${RAW_APK}.unsigned"
           fi
 
           if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_KEY_ALIAS" ]; then
@@ -124,7 +127,7 @@ jobs:
               --ks-pass "pass:$RELEASE_STORE_PASSWORD" \
               --key-pass "pass:$RELEASE_KEY_PASSWORD" \
               --min-sdk-version 24 \
-              --v1-signing-enabled false \
+              --v1-signing-enabled true \
               --v2-signing-enabled true \
               --v3-signing-enabled true \
               --out "$SIGNED_APK" \
@@ -137,14 +140,14 @@ jobs:
               --ks-pass pass:android \
               --key-pass pass:android \
               --min-sdk-version 24 \
-              --v1-signing-enabled false \
+              --v1-signing-enabled true \
               --v2-signing-enabled true \
               --v3-signing-enabled true \
               --out "$SIGNED_APK" \
               "$ALIGNED_APK"
           fi
 
-          "$ZIPALIGN" -c -P 16 4 "$SIGNED_APK"
+          "$ZIPALIGN" -c -P 16 -p 4 "$SIGNED_APK"
           "$APKSIGNER" verify -v --min-sdk-version 24 --print-certs "$SIGNED_APK"
           "$AAPT2" dump badging "$SIGNED_APK" >/dev/null
 

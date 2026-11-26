@@ -37,10 +37,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.BrandingWatermark
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BrandingWatermark
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDone
@@ -51,14 +52,16 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WavingHand
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -100,11 +103,13 @@ import coil.request.ImageRequest
 import com.example.model.AccentPalette
 import com.example.model.AlarmSoundPreference
 import com.example.model.AppSettings
+import com.example.model.AppStartJingle
 import com.example.model.AppThemeMode
 import com.example.model.BackdropMode
 import com.example.model.FontScalePreset
 import com.example.model.FontStylePreset
 import com.example.model.MemoriesLayoutMode
+import com.example.model.MusicTrack
 import com.example.model.SearchEngineOption
 import com.example.model.UserProfile
 import com.example.model.YouTubePlaybackMode
@@ -123,6 +128,7 @@ private enum class SettingsBranch(val title: String, val subtitle: String) {
     BACKDROP("Backdrop & Glass", "Canvas imagery, blur depth, glass opacity & watermark"),
     YOUTUBE("YouTube & Star (★)", "Capture rules & saved clip playback behavior"),
     AI_SEARCH("AI & Search Discovery", "Auto-organize, ink hints, recalls & search engine"),
+    MUSIC_STUDIO("Music & Start Sound", "Generated tracks, looping studio audio & phone startup chimes"),
     ALARMS("Alarm & Recall Chimes", "Self-reminder chimes & timer feedback"),
     ACCOUNT_VAULT("Account & Cloud Vault", "Profile photo, Google sync, friends & vault"),
     CODEX("Absolute Magin Codex", "The living architecture of arcane sovereignty")
@@ -145,6 +151,7 @@ fun SettingsSheet(
     isGuestMode: Boolean,
     settings: AppSettings,
     viewModel: RecallViewModel,
+    initialBranchKey: String = "ROOT",
     onOpenCommunity: () -> Unit,
     onConnectGoogle: () -> Unit,
     onSignOut: () -> Unit,
@@ -152,8 +159,14 @@ fun SettingsSheet(
 ) {
     val context = LocalContext.current
     val actionPulse by viewModel.actionPulse.collectAsStateWithLifecycle()
+    val currentMusicTrack by viewModel.currentMusicTrack.collectAsStateWithLifecycle()
+    val isMusicPlaying by viewModel.isMusicPlaying.collectAsStateWithLifecycle()
 
-    var activeBranch by rememberSaveable { mutableStateOf(SettingsBranch.ROOT) }
+    var activeBranch by rememberSaveable(initialBranchKey) {
+        mutableStateOf(
+            SettingsBranch.entries.firstOrNull { it.name == initialBranchKey } ?: SettingsBranch.ROOT
+        )
+    }
     var searchQuery by remember { mutableStateOf("") }
     var expandedItemId by remember { mutableStateOf<String?>(null) }
     var expandedChapterId by remember { mutableStateOf<String?>("sovereignty") }
@@ -218,11 +231,18 @@ fun SettingsSheet(
                 keywords = "ai organize suggestions ink proactive recalls google search engine"
             ),
             BranchTileSpec(
+                branch = SettingsBranch.MUSIC_STUDIO,
+                icon = Icons.Rounded.MusicNote,
+                badgeBg = Color(0xFFEDE9FE),
+                badgeTint = Color(0xFF6D28D9),
+                keywords = "music track audio lofi synth anime ambient phone boot startup jingle chime"
+            ),
+            BranchTileSpec(
                 branch = SettingsBranch.ALARMS,
-                icon = Icons.Rounded.VolumeUp,
+                icon = Icons.AutoMirrored.Rounded.VolumeUp,
                 badgeBg = Color(0xFFFFF0D9),
                 badgeTint = Color(0xFF8C5000),
-                keywords = "alarm chime sound timer reminder notification"
+                keywords = "alarm chime sound timer reminder notification phone"
             ),
             BranchTileSpec(
                 branch = SettingsBranch.ACCOUNT_VAULT,
@@ -566,106 +586,45 @@ fun SettingsSheet(
                                     ExpandableBranchCard(
                                         id = "hud_transition_pacing",
                                         title = "HUD & Transition Pacing",
-                                        summary = "Major ${settings.hudDurationSeconds}s · Minor ${settings.minorHudDurationSeconds}s",
-                                        description = "Adjust the display duration of the neon Ichigo crest, ink titles, and rotating Codex entries on tab switches and actions.",
+                                        summary = "2s fade-in · 1s+ hold · 2s fade-out",
+                                        description = "Tab-colored opaque anime crest transitions with a single Codex card (no skip overlay).",
                                         isExpanded = expandedItemId == "hud_transition_pacing",
                                         onToggleExpand = {
                                             expandedItemId = if (expandedItemId == "hud_transition_pacing") null else "hud_transition_pacing"
                                         }
                                     ) {
                                         Column(
-                                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp),
                                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                                         ) {
-                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Row(
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    modifier = Modifier.fillMaxWidth()
-                                                ) {
-                                                    Text(
-                                                        text = "Major Action Transition",
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
-                                                    Text(
-                                                        text = "${settings.hudDurationSeconds}s (Opaque Black)",
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                }
-                                                Text(
-                                                    text = "Full opaque black background, neon crest, and 3 cycling Codex entries on tab switches, settings, and key saves.",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                Slider(
-                                                    value = settings.hudDurationSeconds.toFloat(),
-                                                    onValueChange = { viewModel.setHudDurationSeconds(it.roundToInt().coerceIn(1, 10)) },
-                                                    valueRange = 1f..10f,
-                                                    steps = 8,
-                                                    modifier = Modifier.fillMaxWidth().testTag("settings_major_hud_duration_slider")
-                                                )
-                                            }
-
-                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Row(
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    modifier = Modifier.fillMaxWidth()
-                                                ) {
-                                                    Text(
-                                                        text = "Minor Action Feedback",
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
-                                                    Text(
-                                                        text = "${settings.minorHudDurationSeconds}s (Transparent)",
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                }
-                                                Text(
-                                                    text = "Floating non-opaque HUD for toggles and minor status updates without covering your work.",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                Slider(
-                                                    value = settings.minorHudDurationSeconds.toFloat(),
-                                                    onValueChange = { viewModel.setMinorHudDurationSeconds(it.roundToInt().coerceIn(1, 10)) },
-                                                    valueRange = 1f..10f,
-                                                    steps = 8,
-                                                    modifier = Modifier.fillMaxWidth().testTag("settings_minor_hud_duration_slider")
-                                                )
-                                            }
-
-                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
+                                            Text(
+                                                text = "Major switches fade into an opaque canvas over 2 seconds, hold at full opacity for at least 1 second (or until YouTube finishes loading), display 1 Codex highlight, and fade out smoothly over 2 seconds.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                             Row(
-                                                verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
-                                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                                    Text(
-                                                        text = "Allow Tap-to-Skip on Minor Actions",
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
-                                                    Text(
-                                                        text = "Major transitions can always be tapped to skip early. Enable this to also dismiss minor floating HUDs early.",
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                                Switch(
-                                                    checked = settings.minorHudDismissable,
-                                                    onCheckedChange = { viewModel.setMinorHudDismissable(it) },
-                                                    modifier = Modifier.testTag("settings_minor_hud_dismissable_switch")
+                                                Text(
+                                                    text = "Opaque Hold Floor",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(
+                                                    text = "${settings.hudDurationSeconds}s",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = FontWeight.Bold
                                                 )
                                             }
+                                            Slider(
+                                                value = settings.hudDurationSeconds.toFloat(),
+                                                onValueChange = { viewModel.setHudDurationSeconds(it.roundToInt().coerceIn(1, 10)) },
+                                                valueRange = 1f..10f,
+                                                steps = 8,
+                                                modifier = Modifier.fillMaxWidth().testTag("settings_major_hud_duration_slider")
+                                            )
                                         }
                                     }
 
@@ -768,7 +727,7 @@ fun SettingsSheet(
                                     }
 
                                     BranchSwitchCard(
-                                        icon = Icons.Rounded.BrandingWatermark,
+                                        icon = Icons.AutoMirrored.Rounded.BrandingWatermark,
                                         title = "Faint Watermark Overlay",
                                         description = "Displays subtle diagonal '${settings.watermarkText}' typography across the canvas.",
                                         checked = settings.watermarkEnabled,
@@ -937,9 +896,202 @@ fun SettingsSheet(
                                     }
                                 }
 
+                                SettingsBranch.MUSIC_STUDIO -> {
+                                    BranchHeaderSummary(
+                                        icon = Icons.Rounded.MusicNote,
+                                        subtitle = "Built-in synthesized music tracks and smartphone/app-start chimes — runs offline with automatic media ducking."
+                                    )
+
+                                    val displayTrack = if (currentMusicTrack != MusicTrack.OFF) currentMusicTrack else settings.selectedMusicTrack
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.padding(16.dp)
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = if (isMusicPlaying) "NOW PLAYING" else "MUSIC STUDIO",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                                Text(
+                                                    text = displayTrack.displayName,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = if (displayTrack.bpm > 0) "${displayTrack.mood} · ${displayTrack.bpm} BPM" else displayTrack.description,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Button(
+                                                onClick = { viewModel.toggleMusicPlayPause() },
+                                                shape = RoundedCornerShape(50),
+                                                modifier = Modifier.testTag("music_studio_play_pause_btn")
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isMusicPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                                    contentDescription = if (isMusicPlaying) "Pause music" else "Play music",
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(if (isMusicPlaying) "Pause" else "Play")
+                                            }
+                                        }
+                                    }
+
+                                    BranchSwitchCard(
+                                        icon = Icons.Rounded.MusicNote,
+                                        title = "Auto-Play Music on App Start",
+                                        description = "Automatically begin your chosen music track whenever you launch Absolute Magin.",
+                                        checked = settings.autoPlayMusicOnStart,
+                                        onCheckedChange = { viewModel.setAutoPlayMusicOnStart(it) }
+                                    )
+
+                                    Surface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(16.dp)) {
+                                            SettingsSliderRow(
+                                                title = "Music Studio Volume",
+                                                valueLabel = "${(settings.musicVolume * 100).roundToInt()}%",
+                                                value = settings.musicVolume,
+                                                range = 0f..1f,
+                                                onValueChange = { viewModel.setMusicVolume(it) }
+                                            )
+                                        }
+                                    }
+
+                                    Text(
+                                        text = "Phone & App-Start Jingles",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+
+                                    AppStartJingle.entries.forEach { jingle ->
+                                        val selected = settings.appStartJingle == jingle
+                                        Surface(
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerLow
+                                            },
+                                            shape = RoundedCornerShape(16.dp),
+                                            border = BorderStroke(
+                                                width = if (selected) 1.5.dp else 1.dp,
+                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .clickable { viewModel.setAppStartJingle(jingle) }
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.padding(14.dp)
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(jingle.displayName, fontWeight = FontWeight.Bold)
+                                                    Text(
+                                                        text = jingle.description,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                IconButton(onClick = { viewModel.previewAppStartJingle(jingle) }) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.PlayCircle,
+                                                        contentDescription = "Audition ${jingle.displayName}",
+                                                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text(
+                                        text = "Generated Soundscapes (${MusicTrack.entries.size - 1} Tracks)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(top = 6.dp)
+                                    )
+
+                                    MusicTrack.entries.forEach { track ->
+                                        val selected = settings.selectedMusicTrack == track
+                                        val activePlaying = isMusicPlaying && currentMusicTrack == track
+                                        Surface(
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerLow
+                                            },
+                                            shape = RoundedCornerShape(16.dp),
+                                            border = BorderStroke(
+                                                width = if (selected) 1.5.dp else 1.dp,
+                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .clickable { viewModel.selectAndPlayMusicTrack(track) }
+                                                .testTag("music_track_${track.name}")
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.padding(14.dp)
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        Text(track.displayName, fontWeight = FontWeight.Bold)
+                                                        if (track.bpm > 0) {
+                                                            Surface(
+                                                                shape = RoundedCornerShape(50),
+                                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                                            ) {
+                                                                Text(
+                                                                    text = "${track.mood} · ${track.bpm} BPM",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = MaterialTheme.colorScheme.primary,
+                                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                    Text(
+                                                        text = track.description,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                Icon(
+                                                    imageVector = if (activePlaying) Icons.Rounded.Pause else Icons.Rounded.PlayCircle,
+                                                    contentDescription = track.displayName,
+                                                    tint = if (selected || activePlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
                                 SettingsBranch.ALARMS -> {
                                     BranchHeaderSummary(
-                                        icon = Icons.Rounded.VolumeUp,
+                                        icon = Icons.AutoMirrored.Rounded.VolumeUp,
                                         subtitle = "Tap any chime to audition and assign it as your self-reminder alert sound."
                                     )
 

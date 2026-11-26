@@ -19,10 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
-import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
@@ -407,7 +407,7 @@ fun MemoryCard(
                             }
                         )
                         MemoryActionChip(
-                            icon = Icons.Rounded.FactCheck,
+                            icon = Icons.AutoMirrored.Rounded.FactCheck,
                             label = "Fact Check",
                             onClick = {
                                 val query = item.title.ifBlank { item.content }.take(80)

@@ -83,11 +83,55 @@ enum class AlarmSoundPreference(val displayName: String, val description: String
     GENTLE_MELODY("Gentle Melody", "Warm acoustic marimba chime"),
     DIGITAL_PULSE("Digital Pulse", "Modern crisp synth pulse"),
     COSMIC_CHIME("Cosmic Chime", "Ambient electronic shimmer"),
+    MARIMBA_PHONE("Phone Marimba", "Bright flagship smartphone cascade"),
+    CYBER_RING("Cyber Phone Ring", "Neon synth double-pulse ringtone"),
+    GLASS_RIPPLE("Glass Ripple", "Delicate crystalline phone arpeggio"),
+    ANIME_BELL("Shrine Spirit Bell", "Radiant anime bell harmonics"),
     SYSTEM_DEFAULT("System Ringtone", "Device default alarm/notification");
 
     companion object {
         fun fromRaw(raw: String?): AlarmSoundPreference {
             return entries.firstOrNull { it.name == raw } ?: ZEN_BELL
+        }
+    }
+}
+
+enum class MusicTrack(
+    val displayName: String,
+    val mood: String,
+    val bpm: Int,
+    val description: String
+) {
+    OFF("Off (Silent)", "Silent", 0, "Keep background music muted"),
+    NEON_RAIN_LOFI("Neon Rain Lo-Fi", "Chill", 82, "Warm electric keys & rainy anime night chords"),
+    SOUL_SOCIETY_MIDNIGHT("Soul Society Midnight", "Atmospheric", 90, "Pentatonic spirit pluck & deep sub resonance"),
+    CYBERPUNK_RECALL("Cyberpunk Recall", "Synthwave", 108, "Rolling neon bass & retro glass arpeggios"),
+    ASTRAL_SANCTUARY("Astral Sanctuary", "Ambient", 72, "Floating celestial pads for peaceful journaling"),
+    GETSUGA_OVERDRIVE("Getsuga Overdrive", "Energetic", 128, "Driving anime power lead & crisp battle drums"),
+    SAKURA_DAWN_WALTZ("Sakura Dawn Waltz", "Acoustic", 96, "3/4 koto-harp breeze & soft chime bells"),
+    OBSIDIAN_FOCUS_FLOW("Obsidian Focus Flow", "Focus", 92, "Minimalist Rhodes pulses for deep recall"),
+    STARLIGHT_CASSETTE("Starlight Cassette", "Dreamy", 84, "Nostalgic detuned synth chords & warm bass"),
+    PHONE_HORIZON_THEME("Phone Horizon Theme", "Flagship", 104, "Signature bright modern phone marimba groove"),
+    CRIMSON_DUSK("Crimson Dusk", "Cinema", 100, "Dramatic twilight strings & mellow bell arp");
+
+    companion object {
+        fun fromRaw(raw: String?): MusicTrack {
+            return entries.firstOrNull { it.name == raw } ?: OFF
+        }
+    }
+}
+
+enum class AppStartJingle(val displayName: String, val description: String) {
+    OFF("Silent Boot", "Open silently with no start chime"),
+    MAGIN_OVERTURE("Magin Overture", "Signature heroic anime shimmer chord"),
+    PHONE_HORIZON("Phone Horizon Chime", "Crisp flagship smartphone startup chime"),
+    ANIME_CHIME("Sakura Spirit Bell", "Bright crystalline anime crest chime"),
+    CYBER_BOOT("Cyber Recall Boot", "Neon cyber pulse rising sweep"),
+    CRYSTAL_BLOOM("Crystal Bloom", "Soft pearlescent welcome arpeggio");
+
+    companion object {
+        fun fromRaw(raw: String?): AppStartJingle {
+            return entries.firstOrNull { it.name == raw } ?: MAGIN_OVERTURE
         }
     }
 }
@@ -175,13 +219,22 @@ data class CodexEntryHighlight(
     val summary: String
 )
 
+enum class HudTone {
+    DEFAULT,
+    YOUTUBE_RED,
+    MEMORIES_PURPLE,
+    PLUS_WHITE
+}
+
 @Immutable
 data class ActionPulseEvent(
     val id: Long,
     val titleAbove: String,
     val messageBelow: String,
     val isMajorTransition: Boolean = true,
-    val codexEntries: List<CodexEntryHighlight> = emptyList()
+    val codexEntries: List<CodexEntryHighlight> = emptyList(),
+    val tone: HudTone = HudTone.DEFAULT,
+    val holdUntilReady: Boolean = false
 )
 
 enum class MemoriesLayoutMode(val displayName: String) {
@@ -281,8 +334,17 @@ data class AppSettings(
     val alarmSound: AlarmSoundPreference = AlarmSoundPreference.ZEN_BELL,
     val hudDurationSeconds: Int = 5,
     val minorHudDurationSeconds: Int = 5,
-    val minorHudDismissable: Boolean = false
-)
+    val minorHudDismissable: Boolean = false,
+    val manifestoSeenUids: Set<String> = emptySet(),
+    val selectedMusicTrack: MusicTrack = MusicTrack.OFF,
+    val appStartJingle: AppStartJingle = AppStartJingle.MAGIN_OVERTURE,
+    val autoPlayMusicOnStart: Boolean = false,
+    val musicVolume: Float = 0.45f
+) {
+    fun hasSeenManifestoFor(uid: String): Boolean {
+        return manifestoSeenUids.contains(uid) || ((uid == "local_guest" || uid == "guest_local") && hasSeenManifesto)
+    }
+}
 
 @Immutable
 @Keep
@@ -398,6 +460,8 @@ data class UserProfile(
     val avatarUri: String? = null,
     val youtubeChannel: String? = null,
     val savedVideos: List<String> = emptyList(),
+    val savedVideosCount: Int = 0,
+    val statusText: String = "",
     val samplesSeeded: Boolean = false,
     val aiAutoOrganize: Boolean = true,
     val alarmSound: String = AlarmSoundPreference.ZEN_BELL.name,
@@ -424,7 +488,11 @@ data class AssistantMessage(
     val text: String,
     val suggestedQuery: String? = null,
     val imageThumbnails: List<String> = emptyList(),
-    val timestampMillis: Long = System.currentTimeMillis()
+    val timestampMillis: Long = System.currentTimeMillis(),
+    val autoSavedMemoryId: String? = null,
+    val autoSavedTitle: String? = null,
+    val autoSavedReminderLabel: String? = null,
+    val autoSaveUndone: Boolean = false
 )
 
 object YouTubeUtils {

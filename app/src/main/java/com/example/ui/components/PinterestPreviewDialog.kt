@@ -1,11 +1,18 @@
 package com.example.ui.components
 
+import android.annotation.SuppressLint
 import android.content.Intent
+import android.media.MediaPlayer
 import android.net.Uri
 import android.view.ViewGroup
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -25,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -32,8 +40,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkAdded
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -48,10 +61,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +80,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -76,15 +92,20 @@ import com.example.model.MemoryStatus
 import com.example.model.YouTubeUtils
 import com.example.ui.theme.YtRed
 import com.example.ui.theme.fontFamilyForPreset
+import com.example.util.MaginMusicEngine
 import com.example.util.TimeUtils
+import com.example.util.WebSearchUtils
+import com.example.util.WebViewSafety
 import kotlinx.coroutines.launch
 
 /**
  * Full-screen Pinterest-inspired Pin Detail Preview matching the user's reference:
- * `<` back arrow, tall rounded hero visual (image / playable VideoView / YouTube / stylized note),
- * metadata + author row with Share, `...` (complex settings), bold Save/Archive pill,
- * and "More to explore" 2-column staggered related pins below.
+ * Overlaid circular `<` back arrow & visual search icon, tall rounded hero visual
+ * that immediately auto-plays local videos or embedded YouTube videos,
+ * metadata + creator row with Share, `...`, bold `#E60023` Save pill,
+ * expandable `v` note chevron, and "More to explore" 2-column grid below.
  */
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun PinterestPinDetailDialog(
     item: MemoryItem,
@@ -100,9 +121,25 @@ fun PinterestPinDetailDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val activeFont = remember(settings.fontStylePreset) { fontFamilyForPreset(settings.fontStylePreset) }
     val scaleAnim = remember(item.id) { Animatable(if (settings.reducedMotion) 1f else 0.94f) }
     val alphaAnim = remember(item.id) { Animatable(if (settings.reducedMotion) 1f else 0f) }
+
+    val ytVideoId = remember(item.youtubeUrl) { YouTubeUtils.extractVideoId(item.youtubeUrl) }
+    val ytThumb = remember(item.youtubeUrl) { YouTubeUtils.getThumbnailUrl(item.youtubeUrl) }
+    val hasPlayableMedia = !item.videoUri.isNullOrBlank() || ytVideoId != null
+
+    DisposableEffect(item.id, hasPlayableMedia) {
+        if (hasPlayableMedia) {
+            MaginMusicEngine.pauseForMedia(scope)
+        }
+        onDispose {
+            if (hasPlayableMedia) {
+                MaginMusicEngine.resumeAfterMedia()
+            }
+        }
+    }
 
     LaunchedEffect(item.id, settings.reducedMotion) {
         if (!settings.reducedMotion) {
@@ -123,13 +160,13 @@ fun PinterestPinDetailDialog(
 
     BackHandler(onBack = onDismiss)
 
-    val ytThumb = remember(item.youtubeUrl) { YouTubeUtils.getThumbnailUrl(item.youtubeUrl) }
     val relatedPins = remember(item.id, allMemories) {
         allMemories.filter { it.id != item.id }.take(8)
     }
     val leftRelated = remember(relatedPins) { relatedPins.filterIndexed { i, _ -> i % 2 == 0 } }
     val rightRelated = remember(relatedPins) { relatedPins.filterIndexed { i, _ -> i % 2 == 1 } }
     val isArchived = item.statusEnum == MemoryStatus.COMPLETED
+    var expandNotes by remember(item.id) { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -155,60 +192,13 @@ fun PinterestPinDetailDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .statusBarsPadding()
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = 32.dp)
             ) {
-                // Top `<` Back Row
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 8.dp)
-                ) {
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .testTag("pinterest_detail_back_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back to Memories",
-                            tint = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
+                Spacer(Modifier.height(6.dp))
 
-                    if (item.reminderAtMillis != null) {
-                        Surface(
-                            onClick = { onOpenReminderPicker(item) },
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.NotificationsActive,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = TimeUtils.formatReminderRelative(item.reminderAtMillis),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Tall Rounded Hero Visual
+                // Tall Rounded Hero Visual with overlaid circular `<` Back & Visual Search buttons
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -218,7 +208,10 @@ fun PinterestPinDetailDialog(
                     when {
                         !item.videoUri.isNullOrBlank() -> {
                             var isPlayingVideo by remember(item.videoUri) { mutableStateOf(true) }
+                            var isMuted by remember(item.videoUri) { mutableStateOf(false) }
+                            var mediaPlayerRef by remember(item.videoUri) { mutableStateOf<MediaPlayer?>(null) }
                             var hasVideoError by remember(item.videoUri) { mutableStateOf(false) }
+
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -260,13 +253,20 @@ fun PinterestPinDetailDialog(
                                                     true
                                                 }
                                                 setOnPreparedListener { mp ->
+                                                    mediaPlayerRef = mp
                                                     mp.isLooping = true
+                                                    val vol = if (isMuted) 0f else 1f
+                                                    runCatching { mp.setVolume(vol, vol) }
                                                     if (isPlayingVideo) start()
                                                 }
                                                 setVideoURI(Uri.parse(item.videoUri))
                                             }
                                         },
                                         update = { vv ->
+                                            mediaPlayerRef?.let { mp ->
+                                                val vol = if (isMuted) 0f else 1f
+                                                runCatching { mp.setVolume(vol, vol) }
+                                            }
                                             if (!hasVideoError) {
                                                 if (isPlayingVideo && !vv.isPlaying) {
                                                     vv.start()
@@ -276,10 +276,106 @@ fun PinterestPinDetailDialog(
                                             }
                                         },
                                         onRelease = { vv ->
+                                            mediaPlayerRef = null
                                             runCatching { vv.stopPlayback() }
                                         },
                                         modifier = Modifier.fillMaxSize()
                                     )
+
+                                    Surface(
+                                        onClick = { isMuted = !isMuted },
+                                        shape = CircleShape,
+                                        color = Color.Black.copy(alpha = 0.56f),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(14.dp)
+                                            .size(38.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                                contentDescription = if (isMuted) "Unmute video" else "Mute video",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        ytVideoId != null -> {
+                            val embedAutoPlayUrl = remember(ytVideoId) {
+                                "https://www.youtube.com/embed/$ytVideoId?autoplay=1&playsinline=1&rel=0"
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(16f / 11f)
+                                    .background(Color.Black),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AndroidView(
+                                    factory = { ctx ->
+                                        WebView(ctx).apply {
+                                            layoutParams = ViewGroup.LayoutParams(
+                                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                                ViewGroup.LayoutParams.MATCH_PARENT
+                                            )
+                                            WebViewSafety.configureLayerAndRenderer(this, useSoftwareLayer = false)
+                                            getSettings().apply {
+                                                javaScriptEnabled = true
+                                                domStorageEnabled = true
+                                                allowFileAccess = false
+                                                mediaPlaybackRequiresUserGesture = false
+                                                loadWithOverviewMode = true
+                                                useWideViewPort = true
+                                                cacheMode = WebSettings.LOAD_DEFAULT
+                                            }
+                                            webChromeClient = WebChromeClient()
+                                            webViewClient = WebViewClient()
+                                            loadUrl(embedAutoPlayUrl)
+                                        }
+                                    },
+                                    onRelease = { wv ->
+                                        WebViewSafety.destroyWebViewSafely(wv)
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("pinterest_detail_yt_autoplay_webview")
+                                )
+
+                                if (onOpenYouTube != null && !item.youtubeUrl.isNullOrBlank()) {
+                                    Surface(
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenYouTube(item.youtubeUrl)
+                                        },
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.Black.copy(alpha = 0.72f),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(12.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PlayArrow,
+                                                contentDescription = null,
+                                                tint = YtRed,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = "Watch Tab",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -366,7 +462,7 @@ fun PinterestPinDetailDialog(
                                                 )
                                             )
                                         )
-                                        .padding(24.dp)
+                                        .padding(start = 24.dp, end = 24.dp, top = 62.dp, bottom = 28.dp)
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                         Text(
@@ -393,11 +489,85 @@ fun PinterestPinDetailDialog(
                             }
                         }
                     }
+
+                    // Overlaid circular `<` Back button matching Pinterest detail screenshot 3
+                    Surface(
+                        onClick = onDismiss,
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.56f),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(12.dp)
+                            .size(40.dp)
+                            .testTag("pinterest_detail_back_btn")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back to Memories",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    if (item.reminderAtMillis != null) {
+                        Surface(
+                            onClick = { onOpenReminderPicker(item) },
+                            shape = RoundedCornerShape(50),
+                            color = Color.Black.copy(alpha = 0.68f),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(12.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = TimeUtils.formatReminderRelative(item.reminderAtMillis),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+
+                    // Visual Search floating icon bottom-end inside hero visual
+                    Surface(
+                        onClick = {
+                            val q = item.title.ifBlank { item.content }.take(60)
+                            WebSearchUtils.openGoogleImages(context, q)
+                        },
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.58f),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(12.dp)
+                            .size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.ImageSearch,
+                                contentDescription = "Search similar images",
+                                tint = Color.White,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(14.dp))
 
-                // Pinterest Bottom Action Row: Metadata Left + Share + `•••` + Accent Save Pill
+                // Pinterest Bottom Action Row: Metadata Left + Share + `•••` + `#E60023` Save Pill
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -405,75 +575,25 @@ fun PinterestPinDetailDialog(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                 ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = buildString {
-                                append(item.categoryEnum.displayName)
-                                if (item.tags.isNotEmpty()) {
-                                    append(" · ")
-                                    append(item.tags.take(2).joinToString(" ") { "#$it" })
-                                }
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = item.title.ifBlank { item.sharedListName },
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = activeFont),
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(top = 2.dp)
-                        ) {
-                            if (!creatorAvatarUri.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = remember(creatorAvatarUri, context) {
-                                        ImageRequest.Builder(context).data(creatorAvatarUri).build()
-                                    },
-                                    contentDescription = creatorName,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                )
-                            } else {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer)
-                                ) {
-                                    Text(
-                                        text = creatorName.take(1).uppercase().ifBlank { "M" },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
+                    Text(
+                        text = buildString {
+                            append(item.categoryEnum.displayName)
+                            if (item.tags.isNotEmpty()) {
+                                append(" · ")
+                                append(item.tags.take(2).joinToString(" ") { "#$it" })
                             }
-                            Text(
-                                text = creatorName.ifBlank { item.sharedListName },
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         IconButton(
                             onClick = {
@@ -536,19 +656,101 @@ fun PinterestPinDetailDialog(
                     }
                 }
 
-                if (item.content.isNotBlank() && (!item.photoUri.isNullOrBlank() || !item.videoUri.isNullOrBlank() || !ytThumb.isNullOrBlank())) {
-                    Text(
-                        text = item.content,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = activeFont),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                    )
+                // Creator avatar + uppercase creator name + bold Pin title + expandable `v` chevron
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (!creatorAvatarUri.isNullOrBlank()) {
+                            AsyncImage(
+                                model = remember(creatorAvatarUri, context) {
+                                    ImageRequest.Builder(context).data(creatorAvatarUri).build()
+                                },
+                                contentDescription = creatorName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                            )
+                        } else {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                            ) {
+                                Text(
+                                    text = creatorName.take(1).uppercase().ifBlank { "M" },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                        Text(
+                            text = creatorName.ifBlank { item.sharedListName }.uppercase(),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { expandNotes = !expandNotes }
+                            .padding(vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = item.title.ifBlank { item.sharedListName }.uppercase(),
+                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = activeFont),
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = if (expandNotes) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (expandNotes) "Collapse details" else "Expand details",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    AnimatedVisibility(visible = expandNotes || (item.photoUri.isNullOrBlank() && item.videoUri.isNullOrBlank() && ytThumb.isNullOrBlank())) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (item.content.isNotBlank() && item.content != item.title) {
+                                Text(
+                                    text = item.content,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = activeFont),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (!item.aiNote.isNullOrBlank()) {
+                                Text(
+                                    text = item.aiNote,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
                 }
 
                 if (relatedPins.isNotEmpty()) {
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.padding(vertical = 12.dp)
+                        modifier = Modifier.padding(vertical = 10.dp)
                     )
                     Text(
                         text = "More to explore",
@@ -559,13 +761,13 @@ fun PinterestPinDetailDialog(
                     )
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
+                            .padding(horizontal = 10.dp)
                     ) {
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             leftRelated.forEach { rel ->
@@ -573,7 +775,7 @@ fun PinterestPinDetailDialog(
                             }
                         }
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             rightRelated.forEach { rel ->
@@ -649,3 +851,4 @@ private fun RelatedExplorePin(
         }
     }
 }
+

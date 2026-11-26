@@ -51,9 +51,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import com.example.model.AppSettings
 import com.example.ui.components.GlowingBrandLogo
+import com.example.ui.theme.IchigoCrimson
 import com.example.ui.theme.IchigoCyan
+import com.example.ui.theme.IchigoGold
 import kotlinx.coroutines.delay
 
 private val CURATED_ADVICE_POOL = listOf(
@@ -137,6 +149,16 @@ fun NeonInkWelcomeOverlay(
             )
         }
 
+        val haloSpin = if (settings.reducedMotion) 0f else {
+            val inf = rememberInfiniteTransition(label = "ink_welcome_halo")
+            inf.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(tween(4200, easing = FastOutSlowInEasing), RepeatMode.Restart),
+                label = "halo_rot"
+            ).value
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -151,9 +173,22 @@ fun NeonInkWelcomeOverlay(
                 modifier = Modifier.widthIn(max = 440.dp)
             ) {
                 Box(
-                    modifier = Modifier.size(92.dp),
+                    modifier = Modifier.size(110.dp),
                     contentAlignment = Alignment.Center
                 ) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .rotate(haloSpin)
+                    ) {
+                        drawCircle(
+                            brush = Brush.sweepGradient(
+                                colors = listOf(IchigoCyan, IchigoCrimson, IchigoGold, IchigoCyan)
+                            ),
+                            radius = size.minDimension * 0.48f,
+                            style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
                     if (!avatarUri.isNullOrBlank()) {
                         AsyncImage(
                             model = remember(avatarUri, context) {
@@ -164,18 +199,58 @@ fun NeonInkWelcomeOverlay(
                             modifier = Modifier
                                 .size(92.dp)
                                 .clip(CircleShape)
+                                .border(1.5.dp, Color.White.copy(alpha = 0.7f), CircleShape)
                         )
                     } else {
-                        GlowingBrandLogo(size = 92.dp, cornerRadius = 24.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(92.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(listOf(Color(0xFF0E1B2E), Color(0xFF280D2B)))
+                                )
+                                .border(1.5.dp, IchigoCyan.copy(alpha = 0.75f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            GlowingBrandLogo(size = 86.dp, cornerRadius = 43.dp)
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = IchigoCyan.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = IchigoCyan,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "WELCOME BACK",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.6.sp,
+                            color = IchigoCyan
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Welcome 🙏, $displayName",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.ExtraBold,
+                    text = displayName.ifBlank { "Creator" },
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Black,
                     color = Color.White,
                     textAlign = TextAlign.Center
                 )
@@ -183,10 +258,13 @@ fun NeonInkWelcomeOverlay(
                 Spacer(modifier = Modifier.height(18.dp))
 
                 Surface(
-                    color = Color(0xFF0E1320).copy(alpha = 0.88f),
-                    shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.35f)),
-                    shadowElevation = 8.dp,
+                    color = Color(0xFF0E1320).copy(alpha = 0.90f),
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(
+                        1.2.dp,
+                        Brush.linearGradient(listOf(IchigoCyan, IchigoCrimson.copy(alpha = 0.65f), IchigoGold))
+                    ),
+                    shadowElevation = 10.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -204,7 +282,7 @@ fun NeonInkWelcomeOverlay(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Absolute Wisdom",
+                                text = "Absolute Magin · Memory Vault",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = IchigoCyan
@@ -223,7 +301,7 @@ fun NeonInkWelcomeOverlay(
                             Text(
                                 text = "Tap anywhere to speed up",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.4f),
+                                color = Color.White.copy(alpha = 0.45f),
                                 modifier = Modifier.align(Alignment.End)
                             )
                         }

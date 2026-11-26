@@ -47,10 +47,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -124,6 +124,7 @@ fun YouTubeScreen(
     initialSubTabSaved: Boolean = false,
     targetUrlToLoad: String? = null,
     onTargetUrlConsumed: () -> Unit = {},
+    onPageLoadFinished: () -> Unit = {},
     onFullscreenChange: (Boolean) -> Unit = {},
     onStarYouTube: (
         url: String,
@@ -188,6 +189,12 @@ fun YouTubeScreen(
 
     LaunchedEffect(customFullscreenView) {
         onFullscreenChange(customFullscreenView != null)
+    }
+
+    LaunchedEffect(showSavedLibrary, webViewUnavailable) {
+        if (showSavedLibrary || webViewUnavailable) {
+            onPageLoadFinished()
+        }
     }
 
     fun submitYouTubeSearch() {
@@ -379,6 +386,9 @@ fun YouTubeScreen(
                                         webChromeClient = object : WebChromeClient() {
                                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                                 webProgress = newProgress
+                                                if (newProgress >= 95) {
+                                                    onPageLoadFinished()
+                                                }
                                             }
 
                                             override fun onReceivedTitle(view: WebView?, title: String?) {
@@ -424,6 +434,7 @@ fun YouTubeScreen(
                                                     currentWebTitle = view?.title ?: currentWebTitle
                                                 }
                                                 canGoBack = view?.canGoBack() == true
+                                                onPageLoadFinished()
                                             }
 
                                             override fun onRenderProcessGone(
@@ -800,7 +811,7 @@ private fun SavedYouTubeLibrary(
                             }
 
                             IconButton(onClick = { onOpenExternal(targetUrl) }) {
-                                Icon(Icons.Rounded.OpenInNew, contentDescription = "Open in YouTube App", tint = YtBlue)
+                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Open in YouTube App", tint = YtBlue)
                             }
                             IconButton(onClick = { onRemove(targetUrl) }) {
                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove")

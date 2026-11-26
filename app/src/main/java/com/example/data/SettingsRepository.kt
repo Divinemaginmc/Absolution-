@@ -8,15 +8,18 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AccentPalette
 import com.example.model.AlarmSoundPreference
 import com.example.model.AppSettings
+import com.example.model.AppStartJingle
 import com.example.model.AppThemeMode
 import com.example.model.BackdropMode
 import com.example.model.FontScalePreset
 import com.example.model.FontStylePreset
 import com.example.model.MemoriesLayoutMode
+import com.example.model.MusicTrack
 import com.example.model.SearchEngineOption
 import com.example.model.YouTubePlaybackMode
 import com.example.model.YouTubeStarBehavior
@@ -61,6 +64,11 @@ class SettingsRepository(private val context: Context) {
         val HUD_DURATION_SECONDS = androidx.datastore.preferences.core.intPreferencesKey("hud_duration_seconds")
         val MINOR_HUD_DURATION_SECONDS = androidx.datastore.preferences.core.intPreferencesKey("minor_hud_duration_seconds")
         val MINOR_HUD_DISMISSABLE = booleanPreferencesKey("minor_hud_dismissable")
+        val MANIFESTO_SEEN_UIDS = stringSetPreferencesKey("manifesto_seen_uids")
+        val SELECTED_MUSIC_TRACK = stringPreferencesKey("selected_music_track")
+        val APP_START_JINGLE = stringPreferencesKey("app_start_jingle")
+        val AUTO_PLAY_MUSIC_ON_START = booleanPreferencesKey("auto_play_music_on_start")
+        val MUSIC_VOLUME = floatPreferencesKey("music_volume")
     }
 
     val settingsFlow: Flow<AppSettings> = context.maginSettingsDataStore.data
@@ -98,7 +106,12 @@ class SettingsRepository(private val context: Context) {
                 alarmSound = AlarmSoundPreference.fromRaw(prefs[Keys.ALARM_SOUND]),
                 hudDurationSeconds = (prefs[Keys.HUD_DURATION_SECONDS] ?: 5).coerceIn(1, 10),
                 minorHudDurationSeconds = (prefs[Keys.MINOR_HUD_DURATION_SECONDS] ?: 5).coerceIn(1, 10),
-                minorHudDismissable = prefs[Keys.MINOR_HUD_DISMISSABLE] ?: false
+                minorHudDismissable = prefs[Keys.MINOR_HUD_DISMISSABLE] ?: false,
+                manifestoSeenUids = prefs[Keys.MANIFESTO_SEEN_UIDS] ?: emptySet(),
+                selectedMusicTrack = MusicTrack.fromRaw(prefs[Keys.SELECTED_MUSIC_TRACK]),
+                appStartJingle = AppStartJingle.fromRaw(prefs[Keys.APP_START_JINGLE]),
+                autoPlayMusicOnStart = prefs[Keys.AUTO_PLAY_MUSIC_ON_START] ?: false,
+                musicVolume = (prefs[Keys.MUSIC_VOLUME] ?: 0.45f).coerceIn(0f, 1f)
             )
         }
 
@@ -249,5 +262,38 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setMinorHudDismissable(dismissable: Boolean) {
         context.maginSettingsDataStore.edit { it[Keys.MINOR_HUD_DISMISSABLE] = dismissable }
+    }
+
+    suspend fun markManifestoSeenFor(uid: String) {
+        if (uid.isBlank()) return
+        context.maginSettingsDataStore.edit { prefs ->
+            val current = prefs[Keys.MANIFESTO_SEEN_UIDS] ?: emptySet()
+            prefs[Keys.MANIFESTO_SEEN_UIDS] = current + uid
+            prefs[Keys.HAS_SEEN_MANIFESTO] = true
+        }
+    }
+
+    suspend fun resetManifestoFor(uid: String) {
+        context.maginSettingsDataStore.edit { prefs ->
+            val current = prefs[Keys.MANIFESTO_SEEN_UIDS] ?: emptySet()
+            prefs[Keys.MANIFESTO_SEEN_UIDS] = if (uid.isBlank()) current else current - uid
+            prefs[Keys.HAS_SEEN_MANIFESTO] = false
+        }
+    }
+
+    suspend fun setSelectedMusicTrack(track: MusicTrack) {
+        context.maginSettingsDataStore.edit { it[Keys.SELECTED_MUSIC_TRACK] = track.name }
+    }
+
+    suspend fun setAppStartJingle(jingle: AppStartJingle) {
+        context.maginSettingsDataStore.edit { it[Keys.APP_START_JINGLE] = jingle.name }
+    }
+
+    suspend fun setAutoPlayMusicOnStart(enabled: Boolean) {
+        context.maginSettingsDataStore.edit { it[Keys.AUTO_PLAY_MUSIC_ON_START] = enabled }
+    }
+
+    suspend fun setMusicVolume(volume: Float) {
+        context.maginSettingsDataStore.edit { it[Keys.MUSIC_VOLUME] = volume.coerceIn(0f, 1f) }
     }
 }

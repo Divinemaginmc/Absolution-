@@ -67,8 +67,18 @@ service cloud.firestore {
         (!('reminderAtMillis' in data) || (data.reminderAtMillis is int && data.reminderAtMillis >= 0)) &&
         (!('snoozedUntilMillis' in data) || (data.snoozedUntilMillis is int && data.snoozedUntilMillis >= 0)) &&
         (!('photoUri' in data) || (data.photoUri is string && data.photoUri.size() <= 2000)) &&
+        (!('videoUri' in data) || (data.videoUri is string && data.videoUri.size() <= 2000)) &&
         (!('youtubeUrl' in data) || (data.youtubeUrl is string && data.youtubeUrl.size() <= 500)) &&
         (!('aiNote' in data) || (data.aiNote is string && data.aiNote.size() <= 400));
+    }
+
+    function isValidPublicUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        (!('avatarUri' in data) || (data.avatarUri is string && data.avatarUri.size() <= 2000)) &&
+        (!('youtubeChannel' in data) || (data.youtubeChannel is string && data.youtubeChannel.size() <= 200)) &&
+        (!('savedVideosCount' in data) || (data.savedVideosCount is int && data.savedVideosCount >= 0 && data.savedVideosCount <= 500)) &&
+        (!('statusText' in data) || (data.statusText is string && data.statusText.size() <= 140));
     }
 
     function isValidSharedList(data) {
@@ -126,7 +136,7 @@ service cloud.firestore {
           'ownerId', 'memberUids', 'title', 'content', 'category', 'status',
           'actionableTask', 'tags', 'subtasks', 'completedSubtasks',
           'sharedListId', 'sharedListName', 'reminderAtMillis', 'snoozedUntilMillis',
-          'photoUri', 'youtubeUrl', 'aiOrganized', 'aiNote', 'createdAt', 'updatedAt'
+          'photoUri', 'videoUri', 'youtubeUrl', 'aiOrganized', 'aiNote', 'createdAt', 'updatedAt'
         ]) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
@@ -144,7 +154,7 @@ service cloud.firestore {
               'title', 'content', 'category', 'status', 'actionableTask',
               'tags', 'subtasks', 'completedSubtasks', 'sharedListId', 'sharedListName',
               'memberUids', 'reminderAtMillis', 'snoozedUntilMillis',
-              'photoUri', 'youtubeUrl', 'aiOrganized', 'aiNote', 'updatedAt'
+              'photoUri', 'videoUri', 'youtubeUrl', 'aiOrganized', 'aiNote', 'updatedAt'
             ])) ||
           // Tier 2 (Collaborator): status, subtasks, and reminder scheduling
           (request.auth.uid in existing().memberUids &&
@@ -184,6 +194,35 @@ service cloud.firestore {
         ]);
 
       allow delete: if isSignedIn() && isValidId(listId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /public_users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'userId', 'displayName', 'avatarUri', 'youtubeChannel', 'savedVideosCount', 'statusText', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        isValidPublicUserProfile(incoming(), userId);
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidPublicUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'avatarUri', 'youtubeChannel', 'savedVideosCount', 'statusText', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
     }
   }
 }

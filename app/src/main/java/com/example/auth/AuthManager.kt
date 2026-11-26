@@ -535,7 +535,7 @@ fun AuthScreen(
 }
 
 /**
- * First-Launch Neon Manifesto Screen displaying "Welcome 🙏, <Name>" + avatar + the signature statement
+ * First-Launch Neon Manifesto Screen displaying "Welcome, <Name>" + avatar + the signature statement
  * over the Ichigo Neon artwork backdrop and faint ABSOLUTION watermark.
  */
 @Composable
@@ -651,13 +651,24 @@ fun NeonManifestoScreen(
                     }
 
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Welcome 🙏",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = IchigoCyan,
-                            letterSpacing = 1.sp
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = IchigoCyan,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "WELCOME",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = IchigoCyan,
+                                letterSpacing = 1.4.sp
+                            )
+                        }
                         Text(
                             text = displayName.ifBlank { "Creator" },
                             style = MaterialTheme.typography.headlineMedium,
@@ -735,7 +746,7 @@ fun NeonManifestoScreen(
 }
 
 /**
- * Returning-launch "Welcome 🙏" greeting banner modal displaying the user's name & photo.
+ * Returning-launch welcome greeting banner modal displaying the user's name & photo.
  */
 @Composable
 fun LaunchWelcomeOverlay(
@@ -832,12 +843,23 @@ fun LaunchWelcomeOverlay(
                 }
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "Welcome 🙏",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Welcome",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     Text(
                         text = displayName.ifBlank { "Creator" },
                         style = MaterialTheme.typography.headlineSmall,

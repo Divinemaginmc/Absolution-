@@ -12,15 +12,18 @@ import com.example.model.AccentPalette
 import com.example.model.AlarmSoundPreference
 import com.example.model.ActionPulseEvent
 import com.example.model.AppSettings
+import com.example.model.AppStartJingle
 import com.example.model.AppThemeMode
 import com.example.model.AssistantMessage
 import com.example.model.BackdropMode
 import com.example.model.FontScalePreset
 import com.example.model.FontStylePreset
+import com.example.model.HudTone
 import com.example.model.MemoriesLayoutMode
 import com.example.model.MemoryCategory
 import com.example.model.MemoryItem
 import com.example.model.MemoryStatus
+import com.example.model.MusicTrack
 import com.example.model.ReminderFilter
 import com.example.model.SearchEngineOption
 import com.example.model.SharedList
@@ -33,6 +36,7 @@ import com.example.model.YouTubePlaybackMode
 import com.example.model.YouTubeStarBehavior
 import com.example.model.YouTubeUtils
 import com.example.util.AlarmSoundPlayer
+import com.example.util.MaginMusicEngine
 import com.example.util.NotificationHelper
 import com.example.util.ReminderPreset
 import com.example.util.TimeUtils
@@ -123,6 +127,12 @@ class RecallViewModel(
 
     private val _actionPulse = MutableStateFlow<ActionPulseEvent?>(null)
     val actionPulse: StateFlow<ActionPulseEvent?> = _actionPulse.asStateFlow()
+
+    private val _isYouTubeLoadPending = MutableStateFlow(false)
+    val isYouTubeLoadPending: StateFlow<Boolean> = _isYouTubeLoadPending.asStateFlow()
+
+    val currentMusicTrack: StateFlow<MusicTrack> = MaginMusicEngine.currentTrackFlow
+    val isMusicPlaying: StateFlow<Boolean> = MaginMusicEngine.isPlayingFlow
 
     private val _taskTimerState = MutableStateFlow(TaskTimerState())
     val taskTimerState: StateFlow<TaskTimerState> = _taskTimerState.asStateFlow()
@@ -365,24 +375,53 @@ class RecallViewModel(
         triggerMinorHud(titleAbove, messageBelow)
     }
 
-    fun triggerMajorHud(titleAbove: String, messageBelow: String) {
+    fun triggerMajorHud(
+        titleAbove: String,
+        messageBelow: String,
+        tone: HudTone = HudTone.DEFAULT,
+        holdUntilReady: Boolean = false
+    ) {
+        val singleEntry = com.example.ui.components.AbsoluteMaginCodex.selectSingleCodexForAction(titleAbove)
         _actionPulse.value = ActionPulseEvent(
             id = System.nanoTime(),
             titleAbove = titleAbove,
             messageBelow = messageBelow,
             isMajorTransition = true,
-            codexEntries = com.example.ui.components.AbsoluteMaginCodex.selectCodexTriadForAction(titleAbove)
+            codexEntries = listOf(singleEntry),
+            tone = tone,
+            holdUntilReady = holdUntilReady
         )
     }
 
-    fun triggerMinorHud(titleAbove: String, messageBelow: String) {
+    fun triggerMinorHud(
+        titleAbove: String,
+        messageBelow: String,
+        tone: HudTone = HudTone.DEFAULT
+    ) {
+        val singleEntry = com.example.ui.components.AbsoluteMaginCodex.selectSingleCodexForAction(titleAbove)
         _actionPulse.value = ActionPulseEvent(
             id = System.nanoTime(),
             titleAbove = titleAbove,
             messageBelow = messageBelow,
             isMajorTransition = false,
-            codexEntries = com.example.ui.components.AbsoluteMaginCodex.selectCodexTriadForAction(titleAbove)
+            codexEntries = listOf(singleEntry),
+            tone = tone,
+            holdUntilReady = false
         )
+    }
+
+    fun startYouTubeTabTransition(messageBelow: String = "Loading YouTube studio") {
+        _isYouTubeLoadPending.value = true
+        triggerMajorHud(
+            titleAbove = "Opening YouTube",
+            messageBelow = messageBelow,
+            tone = HudTone.YOUTUBE_RED,
+            holdUntilReady = true
+        )
+    }
+
+    fun markYouTubeLoadFinished() {
+        _isYouTubeLoadPending.value = false
     }
 
     fun setHudDurationSeconds(seconds: Int) {
@@ -405,11 +444,59 @@ class RecallViewModel(
 
     fun openYouTubeVideoInApp(url: String) {
         _activeYouTubeUrl.value = url
-        triggerMajorHud("Opening YouTube", "Streaming memory in player")
+        startYouTubeTabTransition("Streaming memory in player")
     }
 
     fun clearActiveYouTubeUrl() {
         _activeYouTubeUrl.value = null
+    }
+
+    // --- Generated Music Studio & Boot Jingles ---
+    fun selectAndPlayMusicTrack(track: MusicTrack) {
+        viewModelScope.launch { settingsRepository.setSelectedMusicTrack(track) }
+        if (track == MusicTrack.OFF) {
+            MaginMusicEngine.stopTrack()
+            triggerMinorHud("Music Paused", "Studio audio muted")
+        } else {
+            MaginMusicEngine.playTrack(track, viewModelScope, settings.value.musicVolume)
+            triggerMinorHud("Music Track", track.displayName)
+        }
+    }
+
+    fun toggleMusicPlayPause() {
+        if (MaginMusicEngine.isPlayingFlow.value) {
+            MaginMusicEngine.pauseOnBackground()
+            _snackbarMessage.value = "Music paused"
+        } else {
+            val selected = settings.value.selectedMusicTrack
+            val trackToPlay = if (selected == MusicTrack.OFF) MusicTrack.NEON_RAIN_LOFI else selected
+            if (selected == MusicTrack.OFF) {
+                viewModelScope.launch { settingsRepository.setSelectedMusicTrack(trackToPlay) }
+            }
+            MaginMusicEngine.playTrack(trackToPlay, viewModelScope, settings.value.musicVolume)
+            _snackbarMessage.value = "Playing ${trackToPlay.displayName}"
+        }
+    }
+
+    fun setAppStartJingle(jingle: AppStartJingle) {
+        viewModelScope.launch { settingsRepository.setAppStartJingle(jingle) }
+        MaginMusicEngine.playAppStartJingle(jingle, viewModelScope, settings.value.musicVolume)
+        triggerMinorHud("Startup Sound", jingle.displayName)
+    }
+
+    fun previewAppStartJingle(jingle: AppStartJingle) {
+        MaginMusicEngine.playAppStartJingle(jingle, viewModelScope, settings.value.musicVolume)
+    }
+
+    fun setAutoPlayMusicOnStart(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setAutoPlayMusicOnStart(enabled) }
+        triggerMinorHud("Auto-Play Music", if (enabled) "Plays on app start" else "Manual start")
+    }
+
+    fun setMusicVolume(volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        MaginMusicEngine.setVolume(clamped)
+        viewModelScope.launch { settingsRepository.setMusicVolume(clamped) }
     }
 
     // --- Transformative Settings Actions ---
@@ -489,7 +576,7 @@ class RecallViewModel(
     }
 
     fun replayManifesto() {
-        viewModelScope.launch { settingsRepository.setHasSeenManifesto(false) }
+        viewModelScope.launch { settingsRepository.resetManifestoFor(currentUserId) }
     }
 
     fun setMemoriesLayout(layout: MemoriesLayoutMode) {
@@ -606,14 +693,14 @@ class RecallViewModel(
     fun setPendingPhotoUri(uri: String?) {
         _pendingPhotoUri.value = uri
         if (!uri.isNullOrBlank()) {
-            triggerActionPulse("Image Attached", "Ready in Plus composer")
+            _snackbarMessage.value = "Photo attached to Plus composer"
         }
     }
 
     fun setPendingVideoUri(uri: String?) {
         _pendingVideoUri.value = uri
         if (!uri.isNullOrBlank()) {
-            triggerActionPulse("Video Attached", "Ready in Plus composer")
+            _snackbarMessage.value = "Video attached to Plus composer"
         }
     }
 
@@ -799,10 +886,7 @@ class RecallViewModel(
                     _pendingVideoUri.value = null
                     _pendingYouTubeUrl.value = null
                     _pendingReminderMillis.value = null
-                    triggerMajorHud(
-                        "Memory Crystallized",
-                        if (aiOrganized) "Saved under ${category.displayName}" else "Saved to Memories"
-                    )
+                    _snackbarMessage.value = if (aiOrganized) "Saved under ${category.displayName}" else "Saved to Memories"
                     onSaved?.invoke()
                 }.onFailure { err ->
                     _snackbarMessage.value = "Failed to save: ${err.localizedMessage ?: "Error"}"
@@ -914,15 +998,12 @@ class RecallViewModel(
                 }
             }
 
-            triggerMajorHud(
-                "YouTube Star ★",
-                when {
-                    isChannel && saveToFavorites -> "Channel archived to Vault"
-                    isChannel -> "Channel starred"
-                    saveToFavorites -> "Video & Favorites saved"
-                    else -> "Saved to Memories"
-                }
-            )
+            _snackbarMessage.value = when {
+                isChannel && saveToFavorites -> "Channel starred & archived"
+                isChannel -> "Channel starred to Memories"
+                saveToFavorites -> "Video & Favorites saved"
+                else -> "Saved to Memories"
+            }
         }
     }
 
@@ -1364,7 +1445,7 @@ class RecallViewModel(
             }
 
             result.onSuccess {
-                triggerMajorHud("Image Captured", "Saved to Memories")
+                _snackbarMessage.value = "Image saved to Memories"
                 onSaved?.invoke()
             }.onFailure { err ->
                 _snackbarMessage.value = "Failed to save image: ${err.localizedMessage ?: "Error"}"
@@ -1398,9 +1479,67 @@ class RecallViewModel(
         )
         _assistantMessages.value = historySnapshot + userMsg
 
+        val conversationalAuto = if (attachedImageUri.isNullOrBlank()) {
+            RecallAiService.parseConversationalTimeReply(effectiveQuestion, historySnapshot)
+        } else null
+
         viewModelScope.launch {
             _assistantState.value = AssistantUiState.Loading
             try {
+                if (conversationalAuto != null) {
+                    val saveResult = if (isGuestMode || repository == null) {
+                        val id = localVault.createMemory(
+                            ownerId = currentUserId,
+                            title = conversationalAuto.title,
+                            content = conversationalAuto.content,
+                            category = conversationalAuto.category,
+                            status = MemoryStatus.ACTIVE,
+                            actionableTask = true,
+                            tags = conversationalAuto.tags,
+                            subtasks = emptyList(),
+                            sharedListId = null,
+                            sharedListName = "Personal",
+                            reminderAtMillis = conversationalAuto.reminderAtMillis,
+                            photoUri = null,
+                            videoUri = null,
+                            youtubeUrl = null,
+                            aiOrganized = true,
+                            aiNote = "Automatically remembered & scheduled by Magin AI."
+                        )
+                        Result.success(id)
+                    } else {
+                        repository.createMemory(
+                            title = conversationalAuto.title,
+                            content = conversationalAuto.content,
+                            category = conversationalAuto.category,
+                            status = MemoryStatus.ACTIVE,
+                            actionableTask = true,
+                            tags = conversationalAuto.tags,
+                            subtasks = emptyList(),
+                            sharedListId = null,
+                            sharedListName = "Personal",
+                            reminderAtMillis = conversationalAuto.reminderAtMillis,
+                            aiOrganized = true,
+                            aiNote = "Automatically remembered & scheduled by Magin AI."
+                        )
+                    }
+
+                    val createdId = saveResult.getOrNull()
+                    if (createdId != null) {
+                        _assistantMessages.value = _assistantMessages.value + AssistantMessage(
+                            id = UUID.randomUUID().toString(),
+                            isUser = false,
+                            text = "Done! I've automatically saved \"${conversationalAuto.title}\" to your Memories (${conversationalAuto.reminderLabel}) and labeled it AI · Automatic.",
+                            suggestedQuery = null,
+                            autoSavedMemoryId = createdId,
+                            autoSavedTitle = conversationalAuto.title,
+                            autoSavedReminderLabel = conversationalAuto.reminderLabel
+                        )
+                        _assistantState.value = AssistantUiState.Idle
+                        return@launch
+                    }
+                }
+
                 var finalAnswer = ""
                 var finalImages: List<String> = emptyList()
                 aiService.streamAssistantSmart(
@@ -1428,15 +1567,84 @@ class RecallViewModel(
                     )
                     _assistantState.value = AssistantUiState.Idle
                 } else {
-                    _assistantState.value = AssistantUiState.Error("Gemini AI returned an empty response.")
+                    _assistantState.value = AssistantUiState.Error("Magin AI returned an empty response.")
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Gemini AI assistant error", e)
+                Log.e(TAG, "AI assistant error", e)
                 _assistantState.value = AssistantUiState.Error(
-                    e.localizedMessage ?: "Unable to reach Gemini AI right now."
+                    e.localizedMessage ?: "Unable to reach Magin AI right now."
                 )
+            }
+        }
+    }
+
+    fun undoAutoSavedMemory(memoryId: String, messageId: String) {
+        viewModelScope.launch {
+            val result = if (isGuestMode || repository == null) {
+                localVault.deleteMemory(memoryId)
+                Result.success(Unit)
+            } else {
+                repository.deleteMemory(memoryId)
+            }
+            result.onSuccess {
+                _assistantMessages.value = _assistantMessages.value.map { msg ->
+                    if (msg.id == messageId) msg.copy(autoSaveUndone = true) else msg
+                }
+                _snackbarMessage.value = "Undid automatic AI memory"
+            }.onFailure { err ->
+                _snackbarMessage.value = "Could not undo: ${err.localizedMessage ?: "Error"}"
+            }
+        }
+    }
+
+    fun saveAssistantIdeaAsMemory(ideaText: String) {
+        val clean = ideaText.trim()
+        if (clean.isBlank()) return
+        val organized = RecallAiService.inferLocally(clean)
+        val tags = (listOf("ai", "automatic") + organized.tags).distinct().take(6)
+        viewModelScope.launch {
+            val result = if (isGuestMode || repository == null) {
+                localVault.createMemory(
+                    ownerId = currentUserId,
+                    title = organized.title,
+                    content = clean,
+                    category = organized.category,
+                    status = MemoryStatus.ACTIVE,
+                    actionableTask = organized.actionableTask,
+                    tags = tags,
+                    subtasks = emptyList(),
+                    sharedListId = null,
+                    sharedListName = "Personal",
+                    reminderAtMillis = organized.suggestedReminderMillis,
+                    photoUri = null,
+                    videoUri = null,
+                    youtubeUrl = null,
+                    aiOrganized = true,
+                    aiNote = "Saved directly from Magin AI assistant."
+                )
+                Result.success("local")
+            } else {
+                repository.createMemory(
+                    title = organized.title,
+                    content = clean,
+                    category = organized.category,
+                    status = MemoryStatus.ACTIVE,
+                    actionableTask = organized.actionableTask,
+                    tags = tags,
+                    subtasks = emptyList(),
+                    sharedListId = null,
+                    sharedListName = "Personal",
+                    reminderAtMillis = organized.suggestedReminderMillis,
+                    aiOrganized = true,
+                    aiNote = "Saved directly from Magin AI assistant."
+                )
+            }
+            result.onSuccess {
+                _snackbarMessage.value = "Saved AI idea to Memories"
+            }.onFailure { err ->
+                _snackbarMessage.value = "Failed to save idea: ${err.localizedMessage ?: "Error"}"
             }
         }
     }
