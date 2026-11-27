@@ -136,7 +136,10 @@ class RecallRepository(
                     snapshot.toObjects(
                         UserProfile::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedBy { it.displayName.lowercase() }
+                    ).sortedWith(
+                        compareByDescending<UserProfile> { it.updatedAt?.seconds ?: 0L }
+                            .thenBy { it.displayName.lowercase() }
+                    )
                 }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
@@ -308,7 +311,7 @@ class RecallRepository(
                     "userId" to uid,
                     "displayName" to displayName.trim().ifBlank { "Creator" }.take(80),
                     "savedVideosCount" to savedVideosCount.coerceIn(0, 500),
-                    "statusText" to "Signed into Absolute Magin",
+                    "statusText" to "Signed into Absolution",
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).apply {

@@ -1,16 +1,67 @@
 package com.example.util
 
+import android.annotation.SuppressLint
+import android.net.Uri
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
+import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebViewClient
+
+sealed interface WebNavigationDecision {
+    data object AllowInWebView : WebNavigationDecision
+    data class LoadRedirect(val safeUrl: String) : WebNavigationDecision
+    data object Block : WebNavigationDecision
+}
 
 /**
- * Hardens embedded WebViews against Chromium renderer terminations (onRenderProcessGone)
- * and avoids forcing hardware FBO/DRM rendernode allocation on virtualized GPUs.
+ * Hardens embedded WebViews against Chromium renderer terminations (onRenderProcessGone),
+ * virtual GPU DRM rendernode failures (/dev/dri/renderD* missing on emulators),
+ * unsafe URL schemes, SSL errors, and main-frame load failures.
  */
 object WebViewSafety {
+
+    const val CHROME_MOBILE_USER_AGENT: String =
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+    private const val ERROR_CANCELLED_COMPAT = -1
+
+    /**
+     * Detects virtualized/emulator environments where hardware GPU DRM rendernodes
+     * (/dev/dri/renderD*) may be absent and trigger `Failed to open rendernode`.
+     */
+    fun isVirtualOrSoftwareGpuEnvironment(): Boolean {
+        val fingerprint = Build.FINGERPRINT.orEmpty().lowercase()
+        val model = Build.MODEL.orEmpty().lowercase()
+        val product = Build.PRODUCT.orEmpty().lowercase()
+        val manufacturer = Build.MANUFACTURER.orEmpty().lowercase()
+        val brand = Build.BRAND.orEmpty().lowercase()
+        val device = Build.DEVICE.orEmpty().lowercase()
+        val hardware = Build.HARDWARE.orEmpty().lowercase()
+
+        return fingerprint.startsWith("generic") ||
+            fingerprint.startsWith("unknown") ||
+            fingerprint.contains("emulator") ||
+            model.contains("google_sdk") ||
+            model.contains("emulator") ||
+            model.contains("android sdk built for") ||
+            manufacturer.contains("genymotion") ||
+            hardware.contains("goldfish") ||
+            hardware.contains("ranchu") ||
+            hardware.contains("cuttlefish") ||
+            hardware.contains("vsoc") ||
+            (brand.startsWith("generic") && device.startsWith("generic")) ||
+            product.contains("sdk_gphone") ||
+            product.contains("sdk") ||
+            product.contains("emulator") ||
+            product.contains("vbox")
+    }
+
+    fun defaultUseSoftwareLayer(): Boolean = isVirtualOrSoftwareGpuEnvironment()
 
     fun configureLayerAndRenderer(
         webView: WebView,
@@ -25,8 +76,112 @@ object WebViewSafety {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             runCatching {
-                webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
+                webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
             }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun applyStandardSettings(
+        webView: WebView,
+        enableCookies: Boolean = true
+    ) {
+        if (enableCookies) {
+            runCatching {
+                CookieManager.getInstance().apply {
+                    setAcceptCookie(true)
+                    setAcceptThirdPartyCookies(webView, true)
+                }
+            }
+        }
+
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            mediaPlaybackRequiresUserGesture = false
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            builtInZoomControls = true
+            displayZoomControls = false
+            cacheMode = WebSettings.LOAD_DEFAULT
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            userAgentString = CHROME_MOBILE_USER_AGENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching { safeBrowsingEnabled = true }
+            }
+        }
+    }
+
+    /**
+     * Resolves WebView navigation safely: allows http/https/about:blank, extracts safe
+     * https fallbacks from Android intent:// or vnd.youtube:// URIs, and blocks
+     * unsupported/unsafe schemes so WebView never surfaces ERR_UNKNOWN_URL_SCHEME.
+     */
+    fun resolveNavigationUrl(rawUrl: String?): WebNavigationDecision {
+        val trimmed = rawUrl?.trim().orEmpty()
+        if (trimmed.isEmpty()) return WebNavigationDecision.Block
+        if (trimmed.equals("about:blank", ignoreCase = true)) {
+            return WebNavigationDecision.AllowInWebView
+        }
+
+        val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return WebNavigationDecision.Block
+        val scheme = uri.scheme?.lowercase().orEmpty()
+
+        return when (scheme) {
+            "http", "https" -> WebNavigationDecision.AllowInWebView
+            "vnd.youtube" -> {
+                val id = uri.schemeSpecificPart
+                    ?.removePrefix("//")
+                    ?.substringBefore('?')
+                    ?.substringBefore('/')
+                    ?.trim()
+                    .orEmpty()
+                if (id.isNotBlank()) {
+                    WebNavigationDecision.LoadRedirect("https://m.youtube.com/watch?v=$id")
+                } else {
+                    WebNavigationDecision.Block
+                }
+            }
+            "intent" -> {
+                val fallback = extractIntentFallbackUrl(trimmed)
+                if (fallback != null) {
+                    WebNavigationDecision.LoadRedirect(fallback)
+                } else {
+                    WebNavigationDecision.Block
+                }
+            }
+            else -> WebNavigationDecision.Block
+        }
+    }
+
+    private fun extractIntentFallbackUrl(intentUri: String): String? {
+        val marker = "S.browser_fallback_url="
+        val idx = intentUri.indexOf(marker)
+        if (idx < 0) return null
+        val encoded = intentUri.substring(idx + marker.length).substringBefore(';')
+        val decoded = runCatching { java.net.URLDecoder.decode(encoded, "UTF-8") }.getOrNull()?.trim()
+            ?: return null
+        return decoded.takeIf {
+            it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)
+        }
+    }
+
+    fun shouldSurfaceMainFrameError(errorCode: Int, isForMainFrame: Boolean): Boolean {
+        if (!isForMainFrame) return false
+        return errorCode != ERROR_CANCELLED_COMPAT
+    }
+
+    fun formatWebErrorMessage(error: WebResourceError?): String {
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) error?.errorCode else null
+        return when (code) {
+            WebViewClient.ERROR_HOST_LOOKUP,
+            WebViewClient.ERROR_CONNECT -> "Unable to reach the server. Check your internet connection and retry."
+            WebViewClient.ERROR_TIMEOUT -> "Page timed out while loading. Tap Retry or switch to Safe mode."
+            WebViewClient.ERROR_FAILED_SSL_HANDSHAKE -> "Secure connection could not be verified."
+            else -> "This page encountered a loading error. Tap Retry to reload."
         }
     }
 
@@ -43,12 +198,14 @@ object WebViewSafety {
         jsInterfaceName: String? = null
     ) {
         if (webView == null) return
+        runCatching { webView.setOnTouchListener(null) }
         runCatching { webView.stopLoading() }
         if (!jsInterfaceName.isNullOrBlank()) {
             runCatching { webView.removeJavascriptInterface(jsInterfaceName) }
         }
         runCatching { webView.onPause() }
         runCatching { webView.webChromeClient = null }
+        runCatching { webView.webViewClient = WebViewClient() }
         runCatching { webView.clearHistory() }
         runCatching { webView.removeAllViews() }
         runCatching { (webView.parent as? ViewGroup)?.removeView(webView) }

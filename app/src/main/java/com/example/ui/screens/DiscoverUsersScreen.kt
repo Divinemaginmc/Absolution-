@@ -25,19 +25,27 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,66 +77,62 @@ fun DiscoverUsersScreen(
     users: List<UserProfile>,
     onConnectUser: (UserProfile) -> Unit,
     onCopiedMessage: (String) -> Unit,
+    onConnectGoogle: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val isGuest = currentUserId == "local_guest"
+    var searchQuery by remember { mutableStateOf("") }
+
+    val filteredUsers = remember(users, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isBlank()) {
+            users
+        } else {
+            users.filter {
+                it.displayName.contains(q, ignoreCase = true) ||
+                    it.userId.contains(q, ignoreCase = true) ||
+                    it.statusText.contains(q, ignoreCase = true)
+            }
+        }
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.widthIn(max = 760.dp)
         ) {
             item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Explore,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(25.dp)
-                        )
-                    }
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = "SIGNED-IN DIRECTORY",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "People & Starred Clips",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
-                }
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search people who signed in…") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("users_directory_search_input")
+                )
             }
 
             // Instagram-inspired circular active story ring strip
-            if (users.isNotEmpty()) {
+            if (filteredUsers.isNotEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Active Creators (${users.size})",
+                            text = "Everyone in Absolution (${filteredUsers.size})",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -138,7 +142,7 @@ fun DiscoverUsersScreen(
                             contentPadding = PaddingValues(horizontal = 2.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            items(users, key = { "ring_${it.userId.ifBlank { it.id }}" }) { profile ->
+                            items(filteredUsers, key = { "ring_${it.userId.ifBlank { it.id }}" }) { profile ->
                                 val isSelf = profile.userId == currentUserId || profile.id == currentUserId
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -155,12 +159,12 @@ fun DiscoverUsersScreen(
                                 ) {
                                     Box(
                                         contentAlignment = Alignment.BottomEnd,
-                                        modifier = Modifier.size(62.dp)
+                                        modifier = Modifier.size(64.dp)
                                     ) {
                                         ProfileAvatar(
                                             avatarUri = profile.avatarUri,
                                             displayName = profile.displayName,
-                                            size = 62.dp,
+                                            size = 64.dp,
                                             borderWidth = 2.5.dp,
                                             borderBrush = Brush.linearGradient(
                                                 colors = if (isSelf) {
@@ -195,6 +199,10 @@ fun DiscoverUsersScreen(
                                 }
                             }
                         }
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
                     }
                 }
             }
@@ -208,23 +216,32 @@ fun DiscoverUsersScreen(
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(28.dp)
+                            modifier = Modifier.padding(24.dp)
                         ) {
                             Text(
-                                text = "Local Mode Active",
+                                text = "Sign in to See Everyone",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "You tapped Sign in later, so your memories stay 100% private on this device. Connect your Google Account from Account or Settings anytime to appear in the signed-in directory and share albums with friends.",
+                                text = "Connect your Google Account to appear in the community roster and view everyone who uses or has signed into Absolution.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
                             )
+                            if (onConnectGoogle != null) {
+                                Button(
+                                    onClick = onConnectGoogle,
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.testTag("users_tab_connect_google_btn")
+                                ) {
+                                    Text("Sign in with Google", fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
                 }
-            } else if (users.isEmpty()) {
+            } else if (filteredUsers.isEmpty()) {
                 item {
                     GlassSurface(
                         shape = RoundedCornerShape(20.dp),
@@ -236,13 +253,17 @@ fun DiscoverUsersScreen(
                             modifier = Modifier.padding(32.dp)
                         ) {
                             Text(
-                                text = "No Other Signed-In People Yet",
+                                text = if (searchQuery.isNotBlank()) "No matching users" else "No Other Signed-In People Yet",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "As other people sign in with Google, they'll appear here and in the story strip above for quick memory sharing.",
+                                text = if (searchQuery.isNotBlank()) {
+                                    "Try another name or clear your search filter."
+                                } else {
+                                    "Everyone who signs in with Google appears here automatically."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -251,18 +272,19 @@ fun DiscoverUsersScreen(
                     }
                 }
             } else {
-                // Discord-inspired member roster cards
-                items(users, key = { it.userId.ifBlank { it.id } }) { profile ->
+                // Instagram-style clean user list
+                items(filteredUsers, key = { it.userId.ifBlank { it.id } }) { profile ->
                     val isSelf = profile.userId == currentUserId || profile.id == currentUserId
                     val starCount = maxOf(profile.savedVideosCount, profile.savedVideos.size)
 
-                    GlassSurface(
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
                     ) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -459,6 +481,10 @@ fun DiscoverUsersScreen(
                                 }
                             }
                         }
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
                     }
                 }
             }

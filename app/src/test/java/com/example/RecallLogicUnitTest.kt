@@ -108,7 +108,7 @@ class RecallLogicUnitTest {
         assertTrue(afterAlice.hasSeenWalkthroughFor("uid_alice"))
         assertFalse(afterAlice.hasSeenWalkthroughFor("uid_bob"))
 
-        assertTrue(WalkthroughCatalog.steps.size >= 7)
+        assertTrue(WalkthroughCatalog.steps.size >= 6)
         assertTrue(WalkthroughCatalog.steps.all {
             it.title.isNotBlank() && it.subtitle.isNotBlank() && it.codexTag.startsWith("CODEX")
         })

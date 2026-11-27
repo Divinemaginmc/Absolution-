@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Videocam
@@ -134,6 +135,7 @@ fun MemoriesScreen(
     onOpenYouTube: ((String) -> Unit)? = null,
     onOpenPeople: () -> Unit = {},
     onOpenMusicStudio: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     lastPoppedMemoryId: String? = null,
     dailyTaskStats: DailyTaskStats = DailyTaskStats(),
     onCelebrateDailyGoal: () -> Unit = {},
@@ -260,6 +262,19 @@ fun MemoriesScreen(
                                     contentDescription = "Search & Filter Memories",
                                     tint = MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier.size(23.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = onOpenSettings,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .testTag("memories_open_settings_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = "Open Settings",
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
@@ -400,6 +415,17 @@ fun MemoriesScreen(
                             imageVector = Icons.Rounded.AutoAwesome,
                             contentDescription = "Ask Local AI",
                             tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Open Settings",
+                            tint = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.size(20.dp)
                         )
                     }

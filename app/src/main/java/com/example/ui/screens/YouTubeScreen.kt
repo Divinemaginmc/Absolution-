@@ -1,13 +1,18 @@
 package com.example.ui.screens
 
 import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.net.http.SslError
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -110,6 +115,7 @@ import com.example.ui.theme.IchigoCyan
 import com.example.ui.theme.YtAmber
 import com.example.ui.theme.YtBlue
 import com.example.ui.theme.YtRed
+import com.example.util.WebNavigationDecision
 import com.example.util.WebViewSafety
 
 private val YT_EXPLORE_PILLS = listOf(
@@ -148,15 +154,23 @@ fun YouTubeScreen(
     var showSavedLibrary by rememberSaveable(initialSubTabSaved) { mutableStateOf(initialSubTabSaved) }
     var searchInput by remember { mutableStateOf("") }
     var selectedTopic by remember { mutableStateOf("Home") }
-    var currentWebUrl by remember { mutableStateOf(targetUrlToLoad?.replace("://www.youtube.com", "://m.youtube.com") ?: YouTubeUtils.buildMobileHomeUrl()) }
+    var currentWebUrl by remember {
+        mutableStateOf(
+            targetUrlToLoad?.let { raw ->
+                YouTubeUtils.extractVideoId(raw)?.let { YouTubeUtils.buildMobileWatchUrl(it) }
+                    ?: raw.replace("://www.youtube.com", "://m.youtube.com")
+            } ?: YouTubeUtils.buildMobileHomeUrl()
+        )
+    }
     var currentWebTitle by remember { mutableStateOf("YouTube") }
     var webProgress by remember { mutableIntStateOf(0) }
     var canGoBack by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var webViewInstanceKey by remember { mutableIntStateOf(0) }
     var rendererCrashCount by remember { mutableIntStateOf(0) }
-    var useSoftwareLayer by remember { mutableStateOf(false) }
+    var useSoftwareLayer by remember { mutableStateOf(WebViewSafety.defaultUseSoftwareLayer()) }
     var webViewUnavailable by remember { mutableStateOf(false) }
+    var webErrorMessage by remember { mutableStateOf<String?>(null) }
 
     var customFullscreenView by remember { mutableStateOf<View?>(null) }
     var customFullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
@@ -188,14 +202,17 @@ fun YouTubeScreen(
 
     fun loadUrlInBrowser(url: String) {
         showSavedLibrary = false
-        currentWebUrl = url
-        webViewRef?.loadUrl(url)
+        webErrorMessage = null
+        webViewUnavailable = false
+        val normalized = YouTubeUtils.extractVideoId(url)?.let { YouTubeUtils.buildMobileWatchUrl(it) }
+            ?: url.replace("://www.youtube.com", "://m.youtube.com")
+        currentWebUrl = normalized
+        webViewRef?.loadUrl(normalized)
     }
 
     LaunchedEffect(targetUrlToLoad) {
         if (!targetUrlToLoad.isNullOrBlank()) {
-            val target = targetUrlToLoad.replace("://www.youtube.com", "://m.youtube.com")
-            loadUrlInBrowser(target)
+            loadUrlInBrowser(targetUrlToLoad)
             onTargetUrlConsumed()
         }
     }
@@ -204,8 +221,8 @@ fun YouTubeScreen(
         onFullscreenChange(customFullscreenView != null)
     }
 
-    LaunchedEffect(showSavedLibrary, webViewUnavailable) {
-        if (showSavedLibrary || webViewUnavailable) {
+    LaunchedEffect(showSavedLibrary, webViewUnavailable, webErrorMessage) {
+        if (showSavedLibrary || webViewUnavailable || webErrorMessage != null) {
             onPageLoadFinished()
         }
     }
@@ -307,7 +324,7 @@ fun YouTubeScreen(
             )
         } else {
             Box(modifier = Modifier.fillMaxSize()) {
-                if (webViewUnavailable) {
+                if (webViewUnavailable || webErrorMessage != null) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -330,12 +347,13 @@ fun YouTubeScreen(
                                     modifier = Modifier.size(36.dp)
                                 )
                                 Text(
-                                    text = "Browser Renderer Paused",
+                                    text = if (webViewUnavailable) "Browser Renderer Paused" else "Page Failed to Load",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "The embedded page renderer stopped on this device. You can reload in safe software mode or open YouTube externally.",
+                                    text = webErrorMessage
+                                        ?: "The embedded page renderer stopped on this device. You can reload in safe software mode or open YouTube externally.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
@@ -348,6 +366,7 @@ fun YouTubeScreen(
                                         onClick = {
                                             rendererCrashCount = 0
                                             useSoftwareLayer = true
+                                            webErrorMessage = null
                                             webViewUnavailable = false
                                             webViewInstanceKey++
                                         },
@@ -383,25 +402,10 @@ fun YouTubeScreen(
                                         overScrollMode = View.OVER_SCROLL_ALWAYS
                                         isVerticalScrollBarEnabled = true
                                          WebViewSafety.configureLayerAndRenderer(this, useSoftwareLayer)
-                                         val webView = this
-                                         runCatching {
-                                             CookieManager.getInstance().apply {
-                                                 setAcceptCookie(true)
-                                                 setAcceptThirdPartyCookies(webView, true)
-                                             }
-                                         }
+                                         WebViewSafety.applyStandardSettings(this, enableCookies = true)
                                          setOnTouchListener { v, _ ->
                                              v.parent?.requestDisallowInterceptTouchEvent(true)
                                              false
-                                         }
-                                         this@apply.getSettings().apply {
-                                             javaScriptEnabled = true
-                                             domStorageEnabled = true
-                                             allowFileAccess = false
-                                             mediaPlaybackRequiresUserGesture = false
-                                             loadWithOverviewMode = true
-                                             useWideViewPort = true
-                                             cacheMode = WebSettings.LOAD_DEFAULT
                                          }
                                          webChromeClient = object : WebChromeClient() {
                                              override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -438,7 +442,20 @@ fun YouTubeScreen(
                                              override fun shouldOverrideUrlLoading(
                                                  view: WebView?,
                                                  request: WebResourceRequest?
-                                             ): Boolean = false
+                                             ): Boolean {
+                                                 return when (val decision = WebViewSafety.resolveNavigationUrl(request?.url?.toString())) {
+                                                     WebNavigationDecision.AllowInWebView -> false
+                                                     is WebNavigationDecision.LoadRedirect -> {
+                                                         view?.loadUrl(decision.safeUrl)
+                                                         true
+                                                     }
+                                                     WebNavigationDecision.Block -> true
+                                                 }
+                                             }
+
+                                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                                 webErrorMessage = null
+                                             }
 
                                              override fun doUpdateVisitedHistory(
                                                  view: WebView?,
@@ -461,6 +478,40 @@ fun YouTubeScreen(
                                                  canGoBack = view?.canGoBack() == true
                                                  runCatching { CookieManager.getInstance().flush() }
                                                  isYouTubeSignedIn = hasYouTubeAuthCookie()
+                                                 onPageLoadFinished()
+                                             }
+
+                                             override fun onReceivedError(
+                                                 view: WebView?,
+                                                 request: WebResourceRequest?,
+                                                 error: WebResourceError?
+                                             ) {
+                                                 val code = error?.errorCode ?: 0
+                                                 if (WebViewSafety.shouldSurfaceMainFrameError(code, request?.isForMainFrame == true)) {
+                                                     webErrorMessage = WebViewSafety.formatWebErrorMessage(error)
+                                                     onPageLoadFinished()
+                                                 }
+                                             }
+
+                                             override fun onReceivedHttpError(
+                                                 view: WebView?,
+                                                 request: WebResourceRequest?,
+                                                 errorResponse: WebResourceResponse?
+                                             ) {
+                                                 val status = errorResponse?.statusCode ?: 0
+                                                 if (request?.isForMainFrame == true && status >= 500) {
+                                                     webErrorMessage = "YouTube returned a temporary server error ($status). Tap Reload Safe to retry."
+                                                     onPageLoadFinished()
+                                                 }
+                                             }
+
+                                             override fun onReceivedSslError(
+                                                 view: WebView?,
+                                                 handler: SslErrorHandler?,
+                                                 error: SslError?
+                                             ) {
+                                                 handler?.cancel()
+                                                 webErrorMessage = "Secure connection to YouTube failed. Please check your network or system clock."
                                                  onPageLoadFinished()
                                              }
 

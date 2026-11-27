@@ -30,7 +30,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,12 +51,15 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -130,21 +135,37 @@ fun AnimeCharacterSearchSheet(
     var activeSearchedQuery by remember { mutableStateOf(query) }
     var results by remember { mutableStateOf<List<AnimeImageResult>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
+    var isLoadingMore by remember { mutableStateOf(false) }
+    var currentPage by remember { mutableIntStateOf(1) }
+    var refreshSeed by remember { mutableIntStateOf(0) }
+    var hasMorePages by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var activeSearchJob by remember { mutableStateOf<Job?>(null) }
+    var loadMoreJob by remember { mutableStateOf<Job?>(null) }
     val savedUrls = remember { mutableStateMapOf<String, Boolean>() }
+    val gridState = rememberLazyStaggeredGridState()
 
-    fun runSearch(target: String) {
+    fun runSearch(target: String, incrementSeed: Boolean = false) {
         val cleaned = target.trim().ifBlank { "Ichigo Kurosaki" }
         activeSearchedQuery = cleaned
+        val nextSeed = if (incrementSeed) refreshSeed + 1 else refreshSeed
+        if (incrementSeed) refreshSeed = nextSeed
+        currentPage = 1
+        hasMorePages = true
         keyboardController?.hide()
         activeSearchJob?.cancel()
+        loadMoreJob?.cancel()
+        isLoadingMore = false
         activeSearchJob = scope.launch {
             isLoading = true
             errorMessage = null
             try {
-                val fetched = fetchPureAnimeCharacterImages(cleaned)
-                results = fetched
+                val fetched = fetchPureAnimeCharacterImages(
+                    query = cleaned,
+                    page = 1,
+                    refreshSeed = nextSeed
+                )
+                results = if (incrementSeed && fetched.size > 1) fetched.shuffled() else fetched
                 if (fetched.isEmpty()) {
                     errorMessage = "No artwork returned for \"$cleaned\". Check your connection or try another character name."
                 }
@@ -159,8 +180,54 @@ fun AnimeCharacterSearchSheet(
         }
     }
 
+    fun loadMoreArtwork() {
+        if (isLoading || isLoadingMore || !hasMorePages || results.isEmpty()) return
+        val targetQuery = activeSearchedQuery
+        val nextPage = currentPage + 1
+        val seedSnapshot = refreshSeed
+        loadMoreJob = scope.launch {
+            isLoadingMore = true
+            try {
+                val existingUrls = results.mapTo(HashSet()) { it.imageUrl }
+                val more = fetchPureAnimeCharacterImages(
+                    query = targetQuery,
+                    page = nextPage,
+                    refreshSeed = seedSnapshot
+                ).filter { it.imageUrl !in existingUrls }
+                if (more.isNotEmpty()) {
+                    results = results + more
+                    currentPage = nextPage
+                } else if (nextPage >= 5) {
+                    hasMorePages = false
+                } else {
+                    currentPage = nextPage
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                // Keep existing items on transient pagination failure
+            } finally {
+                isLoadingMore = false
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         runSearch(query)
+    }
+
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val layoutInfo = gridState.layoutInfo
+            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            layoutInfo.totalItemsCount > 0 && lastVisible >= (layoutInfo.totalItemsCount - 6)
+        }
+    }
+
+    LaunchedEffect(shouldLoadMore, results.size) {
+        if (shouldLoadMore && !isLoading && !isLoadingMore && hasMorePages && results.isNotEmpty()) {
+            loadMoreArtwork()
+        }
     }
 
     BackHandler(onBack = onDismiss)
@@ -228,10 +295,28 @@ fun AnimeCharacterSearchSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Tap any artwork to save straight into Memory",
+                            text = if (results.isNotEmpty()) {
+                                "${results.size} artworks · scroll for more or tap to save"
+                            } else {
+                                "Tap any artwork to save straight into Memory"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { runSearch(activeSearchedQuery, incrementSeed = true) },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("anime_character_refresh_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh artwork",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
@@ -339,8 +424,9 @@ fun AnimeCharacterSearchSheet(
 
                         else -> {
                             LazyVerticalStaggeredGrid(
+                                state = gridState,
                                 columns = StaggeredGridCells.Fixed(2),
-                                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 28.dp),
+                                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 32.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalItemSpacing = 10.dp,
                                 modifier = Modifier
@@ -362,6 +448,47 @@ fun AnimeCharacterSearchSheet(
                                             onSaveImage(item.imageUrl, item.label.ifBlank { activeSearchedQuery })
                                         }
                                     )
+                                }
+
+                                item(span = StaggeredGridItemSpan.FullLine) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 14.dp)
+                                    ) {
+                                        if (isLoadingMore) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    color = IchigoCyan,
+                                                    strokeWidth = 2.5.dp,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Text(
+                                                    text = "Loading more \"$activeSearchedQuery\" artwork…",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        } else if (hasMorePages) {
+                                            OutlinedButton(
+                                                onClick = { loadMoreArtwork() },
+                                                shape = RoundedCornerShape(50),
+                                                modifier = Modifier.testTag("anime_character_load_more_btn")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Refresh,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Load more artwork")
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -509,34 +636,137 @@ private fun AnimeArtworkTile(
     }
 }
 
-private suspend fun fetchPureAnimeCharacterImages(query: String): List<AnimeImageResult> = supervisorScope {
+private fun isCharacterNameMatch(
+    query: String,
+    candidateName: String,
+    aliases: List<String> = emptyList()
+): Boolean {
+    val tokens = query.lowercase()
+        .split(Regex("[^a-z0-9]+"))
+        .filter { it.length >= 2 }
+    if (tokens.isEmpty()) return true
+
+    val allCandidateStrings = (listOf(candidateName) + aliases)
+        .map { it.lowercase().trim() }
+        .filter { it.isNotBlank() }
+
+    return allCandidateStrings.any { candidate ->
+        val words = candidate.split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }
+        tokens.all { token ->
+            words.any { word ->
+                word == token || (token.length >= 3 && word.startsWith(token))
+            } || (token.length >= 4 && candidate.contains(token))
+        }
+    }
+}
+
+private suspend fun fetchPureAnimeCharacterImages(
+    query: String,
+    page: Int = 1,
+    refreshSeed: Int = 0
+): List<AnimeImageResult> = supervisorScope {
     val encoded = withContext(Dispatchers.IO) {
         runCatching { URLEncoder.encode(query, "UTF-8") }.getOrDefault(query)
     }
 
-    val googleDeferred = async(Dispatchers.IO) { fetchFromGoogleImagesHtml(encoded, query) }
-    val jikanDeferred = async(Dispatchers.IO) { fetchFromJikanCharacters(encoded, query) }
-    val anilistDeferred = async(Dispatchers.IO) { fetchFromAniListCharacters(query) }
+    val googleDeferred = async(Dispatchers.IO) { fetchFromGoogleImagesHtml(query, page, refreshSeed) }
+    val bingDeferred = async(Dispatchers.IO) { fetchFromBingImagesHtml(query, page, refreshSeed) }
+    val jikanDeferred = async(Dispatchers.IO) { fetchFromJikanCharacters(encoded, query, page) }
+    val anilistDeferred = async(Dispatchers.IO) { fetchFromAniListCharacters(query, page) }
 
     val googleImages = runCatching { googleDeferred.await() }.getOrDefault(emptyList())
+    val bingImages = runCatching { bingDeferred.await() }.getOrDefault(emptyList())
     val jikanImages = runCatching { jikanDeferred.await() }.getOrDefault(emptyList())
     val anilistImages = runCatching { anilistDeferred.await() }.getOrDefault(emptyList())
 
     val combined = LinkedHashMap<String, AnimeImageResult>()
-    // Interleave AniList, Jikan, and Google image hits, deduplicated by URL
-    val maxCount = maxOf(googleImages.size, jikanImages.size, anilistImages.size)
+    // Interleave AniList, Jikan portraits/pictures, Bing, and Google image hits, deduplicated by URL
+    val maxCount = maxOf(googleImages.size, bingImages.size, jikanImages.size, anilistImages.size)
     for (i in 0 until maxCount) {
-        anilistImages.getOrNull(i)?.let { combined.putIfAbsent(it.imageUrl, it) }
         jikanImages.getOrNull(i)?.let { combined.putIfAbsent(it.imageUrl, it) }
+        anilistImages.getOrNull(i)?.let { combined.putIfAbsent(it.imageUrl, it) }
+        bingImages.getOrNull(i)?.let { combined.putIfAbsent(it.imageUrl, it) }
         googleImages.getOrNull(i)?.let { combined.putIfAbsent(it.imageUrl, it) }
     }
-    combined.values.take(30)
+    combined.values.toList()
 }
 
-private fun fetchFromJikanCharacters(encodedQuery: String, fallbackLabel: String): List<AnimeImageResult> {
+private suspend fun fetchFromJikanCharacters(
+    encodedQuery: String,
+    fallbackLabel: String,
+    page: Int = 1
+): List<AnimeImageResult> = supervisorScope {
+    var conn: HttpURLConnection? = null
+    try {
+        val url = URL("https://api.jikan.moe/v4/characters?q=$encodedQuery&page=$page&limit=15&order_by=favorites&sort=desc")
+        conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 4500
+            readTimeout = 4500
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "AbsolutionAndroid/1.0")
+        }
+        if (conn.responseCode !in 200..299) return@supervisorScope emptyList()
+        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        val root = JSONObject(body)
+        val data = root.optJSONArray("data") ?: return@supervisorScope emptyList()
+        val out = mutableListOf<AnimeImageResult>()
+        val matchedIds = mutableListOf<Pair<Int, String>>()
+
+        for (i in 0 until data.length()) {
+            val item = data.optJSONObject(i) ?: continue
+            val name = item.optString("name", "").trim()
+            val kanji = item.optString("name_kanji", "").trim()
+            val nicknamesArr = item.optJSONArray("nicknames")
+            val aliases = buildList {
+                if (kanji.isNotBlank()) add(kanji)
+                if (nicknamesArr != null) {
+                    for (j in 0 until nicknamesArr.length()) {
+                        nicknamesArr.optString(j).trim().takeIf { it.isNotBlank() }?.let { add(it) }
+                    }
+                }
+            }
+            if (!isCharacterNameMatch(fallbackLabel, name, aliases)) continue
+
+            val malId = item.optInt("mal_id", -1)
+            val resolvedName = name.ifBlank { fallbackLabel }
+            if (malId > 0 && matchedIds.size < 3) {
+                matchedIds += malId to resolvedName
+            }
+
+            val images = item.optJSONObject("images") ?: continue
+            val imgUrl = images.optJSONObject("jpg")?.optString("image_url")
+                ?.takeIf { it.startsWith("http") && !it.contains("questionmark", ignoreCase = true) }
+                ?: images.optJSONObject("webp")?.optString("image_url")
+                    ?.takeIf { it.startsWith("http") && !it.contains("questionmark", ignoreCase = true) }
+                ?: continue
+            out += AnimeImageResult(imageUrl = imgUrl, label = resolvedName)
+        }
+
+        if (page == 1 && matchedIds.isNotEmpty()) {
+            val pictureJobs = matchedIds.map { (malId, charName) ->
+                async(Dispatchers.IO) { fetchJikanCharacterPictures(malId, charName) }
+            }
+            pictureJobs.forEach { job ->
+                runCatching { job.await() }.getOrDefault(emptyList()).forEach { pic ->
+                    out += pic
+                }
+            }
+        }
+        out
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (_: Throwable) {
+        emptyList()
+    } finally {
+        runCatching { conn?.disconnect() }
+    }
+}
+
+private fun fetchJikanCharacterPictures(malId: Int, charName: String): List<AnimeImageResult> {
     var conn: HttpURLConnection? = null
     return try {
-        val url = URL("https://api.jikan.moe/v4/characters?q=$encodedQuery&limit=14")
+        val url = URL("https://api.jikan.moe/v4/characters/$malId/pictures")
         conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 4500
@@ -546,19 +776,15 @@ private fun fetchFromJikanCharacters(encodedQuery: String, fallbackLabel: String
         }
         if (conn.responseCode !in 200..299) return emptyList()
         val body = conn.inputStream.bufferedReader().use { it.readText() }
-        val root = JSONObject(body)
-        val data = root.optJSONArray("data") ?: return emptyList()
+        val data = JSONObject(body).optJSONArray("data") ?: return emptyList()
         val out = mutableListOf<AnimeImageResult>()
         for (i in 0 until data.length()) {
-            val item = data.optJSONObject(i) ?: continue
-            val name = item.optString("name", fallbackLabel).ifBlank { fallbackLabel }
-            val images = item.optJSONObject("images") ?: continue
-            val imgUrl = images.optJSONObject("jpg")?.optString("image_url")
+            val picObj = data.optJSONObject(i) ?: continue
+            val jpg = picObj.optJSONObject("jpg")
+            val imgUrl = jpg?.optString("image_url")
                 ?.takeIf { it.startsWith("http") && !it.contains("questionmark", ignoreCase = true) }
-                ?: images.optJSONObject("webp")?.optString("image_url")
-                    ?.takeIf { it.startsWith("http") && !it.contains("questionmark", ignoreCase = true) }
                 ?: continue
-            out += AnimeImageResult(imageUrl = imgUrl, label = name)
+            out += AnimeImageResult(imageUrl = imgUrl, label = charName)
         }
         out
     } catch (_: Throwable) {
@@ -568,7 +794,7 @@ private fun fetchFromJikanCharacters(encodedQuery: String, fallbackLabel: String
     }
 }
 
-private fun fetchFromAniListCharacters(query: String): List<AnimeImageResult> {
+private fun fetchFromAniListCharacters(query: String, page: Int = 1): List<AnimeImageResult> {
     var conn: HttpURLConnection? = null
     return try {
         val url = URL("https://graphql.anilist.co")
@@ -582,10 +808,10 @@ private fun fetchFromAniListCharacters(query: String): List<AnimeImageResult> {
             setRequestProperty("User-Agent", "AbsolutionAndroid/1.0")
         }
         val graphql = """
-            query (${'$'}search: String) {
-              Page(page: 1, perPage: 12) {
+            query (${'$'}search: String, ${'$'}page: Int) {
+              Page(page: ${'$'}page, perPage: 20) {
                 characters(search: ${'$'}search, sort: FAVOURITES_DESC) {
-                  name { full }
+                  name { full alternative }
                   image { large medium }
                 }
               }
@@ -593,7 +819,10 @@ private fun fetchFromAniListCharacters(query: String): List<AnimeImageResult> {
         """.trimIndent()
         val payload = JSONObject().apply {
             put("query", graphql)
-            put("variables", JSONObject().apply { put("search", query) })
+            put("variables", JSONObject().apply {
+                put("search", query)
+                put("page", page)
+            })
         }.toString()
 
         conn.outputStream.use { os ->
@@ -610,14 +839,25 @@ private fun fetchFromAniListCharacters(query: String): List<AnimeImageResult> {
         val out = mutableListOf<AnimeImageResult>()
         for (i in 0 until chars.length()) {
             val item = chars.optJSONObject(i) ?: continue
-            val name = item.optJSONObject("name")?.optString("full")?.ifBlank { query } ?: query
+            val nameObj = item.optJSONObject("name")
+            val name = nameObj?.optString("full")?.trim().orEmpty()
+            val altArr = nameObj?.optJSONArray("alternative")
+            val aliases = buildList {
+                if (altArr != null) {
+                    for (j in 0 until altArr.length()) {
+                        altArr.optString(j).trim().takeIf { it.isNotBlank() }?.let { add(it) }
+                    }
+                }
+            }
+            if (!isCharacterNameMatch(query, name, aliases)) continue
+
             val imgObj = item.optJSONObject("image") ?: continue
             val imgUrl = imgObj.optString("large")
                 .takeIf { it.startsWith("http") && !it.contains("default.jpg", ignoreCase = true) }
                 ?: imgObj.optString("medium")
                     .takeIf { it.startsWith("http") && !it.contains("default.jpg", ignoreCase = true) }
                 ?: continue
-            out += AnimeImageResult(imageUrl = imgUrl, label = name)
+            out += AnimeImageResult(imageUrl = imgUrl, label = name.ifBlank { query })
         }
         out
     } catch (_: Throwable) {
@@ -627,18 +867,35 @@ private fun fetchFromAniListCharacters(query: String): List<AnimeImageResult> {
     }
 }
 
-private fun fetchFromGoogleImagesHtml(encodedQuery: String, label: String): List<AnimeImageResult> {
+private fun buildAnimeSearchModifier(page: Int, refreshSeed: Int): String {
+    val modifiers = listOf(
+        "anime character",
+        "anime wallpaper aesthetic",
+        "anime official art",
+        "anime fanart portrait",
+        "anime action scene"
+    )
+    return modifiers[(page - 1 + refreshSeed).mod(modifiers.size)]
+}
+
+private fun fetchFromGoogleImagesHtml(
+    label: String,
+    page: Int = 1,
+    refreshSeed: Int = 0
+): List<AnimeImageResult> {
     var conn: HttpURLConnection? = null
     return try {
-        val searchQuery = URLEncoder.encode("$label anime character art", "UTF-8")
-        val url = URL("https://www.google.com/search?tbm=isch&q=$searchQuery&safe=active")
+        val modifier = buildAnimeSearchModifier(page, refreshSeed)
+        val searchQuery = URLEncoder.encode("\"$label\" $modifier", "UTF-8")
+        val ijn = (page - 1).coerceAtLeast(0)
+        val url = URL("https://www.google.com/search?tbm=isch&q=$searchQuery&safe=active&ijn=$ijn")
         conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 5000
             readTimeout = 5000
             setRequestProperty(
                 "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
             )
             setRequestProperty("Accept-Language", "en-US,en;q=0.9")
         }
@@ -652,16 +909,65 @@ private fun fetchFromGoogleImagesHtml(encodedQuery: String, label: String): List
                 .replace("\\u0026", "&")
                 .replace("\\/", "/")
             val lower = raw.lowercase()
-            val isGoogleUiAsset = lower.contains("google.com") ||
-                lower.contains("www.gstatic.com") ||
-                lower.contains("ssl.gstatic.com") ||
-                lower.contains("fonts.gstatic.com") ||
+            val isUiAsset = lower.contains("google.com") ||
+                lower.contains("gstatic.com") ||
                 lower.contains("googleapis.com") ||
                 lower.contains("googleusercontent.com") ||
                 lower.contains("schema.org") ||
                 lower.contains("favicon") ||
-                lower.contains("logo")
-            if (!isGoogleUiAsset && seen.size < 16) {
+                lower.contains("logo") ||
+                lower.contains("sprite")
+            if (!isUiAsset && seen.size < 24) {
+                seen += raw
+            }
+        }
+        seen.map { AnimeImageResult(imageUrl = it, label = label) }
+    } catch (_: Throwable) {
+        emptyList()
+    } finally {
+        runCatching { conn?.disconnect() }
+    }
+}
+
+private fun fetchFromBingImagesHtml(
+    label: String,
+    page: Int = 1,
+    refreshSeed: Int = 0
+): List<AnimeImageResult> {
+    var conn: HttpURLConnection? = null
+    return try {
+        val modifier = buildAnimeSearchModifier(page + 1, refreshSeed)
+        val searchQuery = URLEncoder.encode("$label $modifier", "UTF-8")
+        val first = ((page - 1) * 24 + (refreshSeed * 7)) + 1
+        val url = URL("https://www.bing.com/images/async?q=$searchQuery&first=$first&count=24&adlt=moderate")
+        conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 5000
+            readTimeout = 5000
+            setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            )
+            setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+        }
+        if (conn.responseCode !in 200..299) return emptyList()
+        val html = conn.inputStream.bufferedReader().use { it.readText() }
+        val seen = LinkedHashSet<String>()
+        val murlRegex = Regex("""murl(?:&quot;|")?\s*:\s*(?:&quot;|")?(https?://[^"&]+)(?:&quot;|")""", RegexOption.IGNORE_CASE)
+        murlRegex.findAll(html).forEach { match ->
+            val raw = match.groupValues.getOrNull(1)
+                ?.replace("\\/", "/")
+                ?.replace("&amp;", "&")
+                ?.trim()
+                .orEmpty()
+            val lower = raw.lowercase()
+            val isBadAsset = lower.isBlank() ||
+                lower.contains("bing.com") ||
+                lower.contains("microsoft.com") ||
+                lower.contains("favicon") ||
+                lower.contains("logo") ||
+                lower.endsWith(".svg")
+            if (!isBadAsset && seen.size < 24) {
                 seen += raw
             }
         }

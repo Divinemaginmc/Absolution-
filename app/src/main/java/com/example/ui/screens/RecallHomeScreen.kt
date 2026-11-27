@@ -170,6 +170,7 @@ fun RecallHomeScreen(
     var currentTab by rememberSaveable { mutableStateOf(RecallTab.ADD) }
     var youtubeOpenSavedFlag by rememberSaveable { mutableStateOf(false) }
     var isYouTubeFullscreen by remember { mutableStateOf(false) }
+    var isWritingInComposer by remember { mutableStateOf(false) }
     var settingsInitialBranch by rememberSaveable { mutableStateOf("ROOT") }
 
     var showDailyGoalAchievedModal by remember { mutableStateOf(false) }
@@ -197,6 +198,9 @@ fun RecallHomeScreen(
         if (currentTab != RecallTab.YOUTUBE) {
             isYouTubeFullscreen = false
         }
+        if (currentTab != RecallTab.ADD) {
+            isWritingInComposer = false
+        }
     }
 
     // Distinguish Pinterest Pin Detail Preview vs `•••` Complex Edit Settings Sheet
@@ -212,6 +216,12 @@ fun RecallHomeScreen(
     // Plus-tab-only transparent bottom bar with 6.5-second auto-fade & toggle pinning
     var showFloatingBars by rememberSaveable { mutableStateOf(true) }
     var isDockPinned by remember { mutableStateOf(false) }
+    LaunchedEffect(isWritingInComposer) {
+        if (isWritingInComposer) {
+            showFloatingBars = false
+            isDockPinned = false
+        }
+    }
     var showDockGlowPulse by remember { mutableStateOf(false) }
     var showDockRevealTooltip by remember { mutableStateOf(false) }
     var dockFadeCount by rememberSaveable { mutableIntStateOf(0) }
@@ -257,9 +267,12 @@ fun RecallHomeScreen(
         }
     }
 
-    // Show bottom bar on Plus tab for 6.5 seconds (or keep open while pinned or tour active)
-    LaunchedEffect(currentTab, showFloatingBars, barRevealNonce, isWalkthroughActive, isDockPinned) {
-        if (isWalkthroughActive && currentTab == RecallTab.ADD) {
+    // Show bottom bar on Plus tab for 6.5 seconds (stay hidden while writing in composer)
+    LaunchedEffect(currentTab, showFloatingBars, barRevealNonce, isWalkthroughActive, isDockPinned, isWritingInComposer) {
+        if (isWritingInComposer) {
+            showFloatingBars = false
+            isDockPinned = false
+        } else if (isWalkthroughActive && currentTab == RecallTab.ADD) {
             showFloatingBars = true
         } else if (currentTab == RecallTab.ADD && showFloatingBars && !isDockPinned) {
             delay(6500L)
@@ -358,7 +371,7 @@ fun RecallHomeScreen(
             val useRail = maxWidth >= 760.dp
 
             Row(modifier = Modifier.fillMaxSize()) {
-                if (useRail && !isYouTubeFullscreen) {
+                if (useRail && !isYouTubeFullscreen && !isWritingInComposer) {
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                         modifier = Modifier.fillMaxHeight()
@@ -395,6 +408,18 @@ fun RecallHomeScreen(
                                     .testTag(dest.testTag)
                             )
                         }
+                        Spacer(Modifier.weight(1f))
+                        NavigationRailItem(
+                            selected = false,
+                            onClick = {
+                                settingsInitialBranch = "ROOT"
+                                viewModel.triggerMajorHud("Opening Settings", "Customizing themes, HUD & preferences")
+                                showSettingsSheet = true
+                            },
+                            icon = { Icon(Icons.Rounded.Settings, contentDescription = "Settings") },
+                            label = { Text("Settings") },
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
                     }
                 }
 
@@ -470,6 +495,14 @@ fun RecallHomeScreen(
                                 onOpenMusicStudio = {
                                     settingsInitialBranch = "MUSIC_STUDIO"
                                     showSettingsSheet = true
+                                },
+                                onOpenSettings = {
+                                    settingsInitialBranch = "ROOT"
+                                    viewModel.triggerMajorHud("Opening Settings", "Customizing themes, HUD & preferences")
+                                    showSettingsSheet = true
+                                },
+                                onWritingStateChange = { writing ->
+                                    isWritingInComposer = writing
                                 }
                             )
                         } else {
@@ -533,15 +566,23 @@ fun RecallHomeScreen(
                                     onOpenMusicStudio = {
                                         settingsInitialBranch = "MUSIC_STUDIO"
                                         showSettingsSheet = true
+                                    },
+                                    onOpenSettings = {
+                                        settingsInitialBranch = "ROOT"
+                                        viewModel.triggerMajorHud("Opening Settings", "Customizing themes, HUD & preferences")
+                                        showSettingsSheet = true
+                                    },
+                                    onWritingStateChange = { writing ->
+                                        isWritingInComposer = writing
                                     }
                                 )
                             }
                         }
                     }
 
-                    // Transparent Bottom Bar — ACTIVE ON PLUS TAB ONLY (6.5s auto-fade or pinned)
+                    // Transparent Bottom Bar — ACTIVE ON PLUS TAB ONLY WHEN NOT WRITING (6.5s auto-fade or pinned)
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = currentTab == RecallTab.ADD && showFloatingBars && !useRail,
+                        visible = currentTab == RecallTab.ADD && showFloatingBars && !useRail && !isWritingInComposer,
                         enter = androidx.compose.animation.fadeIn(tween(200)) +
                             androidx.compose.animation.slideInVertically(tween(260, easing = CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f))) { it / 2 },
                         exit = androidx.compose.animation.fadeOut(tween(280)),
@@ -562,48 +603,10 @@ fun RecallHomeScreen(
                         }
                     }
 
-                    // Top-Left Enlarged Settings Icon — SHOWN ONLY ON PLUS TAB
-                    if (currentTab == RecallTab.ADD) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(start = 8.dp, top = 2.dp)
-                                .minimumInteractiveComponentSize()
-                                .registerGuideTarget(GuideTarget.SETTINGS_GEAR)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = {
-                                        settingsInitialBranch = "ROOT"
-                                        viewModel.triggerMajorHud("Opening Settings", "Customizing themes, HUD & preferences")
-                                        showSettingsSheet = true
-                                    }
-                                )
-                                .testTag("plus_top_left_settings_btn")
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f),
-                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Settings,
-                                        contentDescription = "Open Settings",
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Top-Right Enlarged Corner Control:
+                    // Top-Right Corner Control (hidden while writing in composer or in YouTube fullscreen):
                     // - On Plus Tab: pins/toggles floating bottom bar (+ neon halo & tooltip after 6.5s fade)
                     // - On YouTube / Memory: sleek Back button returning to Plus Tab
-                    if (!isYouTubeFullscreen) {
+                    if (!isYouTubeFullscreen && !isWritingInComposer) {
                         val glowTransition = rememberInfiniteTransition(label = "dock_toggle_glow")
                         val glowScale by glowTransition.animateFloat(
                             initialValue = 1.0f,
@@ -871,7 +874,17 @@ fun RecallHomeScreen(
             isGuestMode = viewModel.isGuestMode,
             settings = settings,
             viewModel = viewModel,
+            allUsers = allUsers,
             initialBranchKey = settingsInitialBranch,
+            onShareWithUser = { targetUser ->
+                val firstMemory = allMemories.firstOrNull { it.ownerId == viewModel.currentUserId }
+                if (firstMemory != null) {
+                    viewModel.addCollaboratorToMemory(firstMemory, targetUser.userId)
+                    viewModel.showMessage("Shared '${firstMemory.title}' with ${targetUser.displayName}")
+                } else {
+                    viewModel.showMessage("User ID: ${targetUser.userId} (save a memory first to share)")
+                }
+            },
             onOpenCommunity = {
                 showCommunityDialog = true
             },
@@ -1012,7 +1025,9 @@ private fun TabContent(
     onStartTimer: (MemoryItem) -> Unit,
     onOpenAssistant: () -> Unit,
     onOpenPeople: () -> Unit,
-    onOpenMusicStudio: () -> Unit
+    onOpenMusicStudio: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onWritingStateChange: (Boolean) -> Unit
 ) {
     when (currentTab) {
         RecallTab.ADD -> AddMemoryScreen(
@@ -1051,7 +1066,8 @@ private fun TabContent(
             onGoToMemTab = { onNavigateToTab(RecallTab.MEMORIES) },
             onOpenAssistant = onOpenAssistant,
             onUpdateAvatar = viewModel::updateProfileAvatar,
-            onSaveImageMemory = { imgUrl, q -> viewModel.saveImageDiscoveryMemory(imgUrl, q) }
+            onSaveImageMemory = { imgUrl, q -> viewModel.saveImageDiscoveryMemory(imgUrl, q) },
+            onWritingStateChange = onWritingStateChange
         )
 
         RecallTab.MEMORIES -> MemoriesScreen(
@@ -1084,6 +1100,7 @@ private fun TabContent(
             onOpenYouTube = viewModel::openYouTubeVideoInApp,
             onOpenPeople = onOpenPeople,
             onOpenMusicStudio = onOpenMusicStudio,
+            onOpenSettings = onOpenSettings,
             lastPoppedMemoryId = lastPoppedMemoryId,
             dailyTaskStats = dailyTaskStats,
             onCelebrateDailyGoal = onCelebrateDailyGoal,

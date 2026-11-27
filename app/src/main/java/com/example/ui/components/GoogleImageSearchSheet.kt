@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -9,8 +11,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -92,6 +97,7 @@ import com.example.model.GoogleSearchMode
 import com.example.model.SearchEngineOption
 import com.example.model.YouTubeUtils
 import com.example.ui.theme.YtEmerald
+import com.example.util.WebNavigationDecision
 import com.example.util.WebSearchUtils
 import com.example.util.WebViewSafety
 import kotlinx.coroutines.delay
@@ -183,8 +189,9 @@ fun GoogleImageSearchSheet(
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var webViewInstanceKey by remember { mutableIntStateOf(0) }
     var rendererCrashCount by remember { mutableIntStateOf(0) }
-    var useSoftwareLayer by remember { mutableStateOf(false) }
+    var useSoftwareLayer by remember { mutableStateOf(WebViewSafety.defaultUseSoftwareLayer()) }
     var webViewUnavailable by remember { mutableStateOf(false) }
+    var webErrorMessage by remember { mutableStateOf<String?>(null) }
 
     var selectedImageUrl by remember { mutableStateOf<String?>(null) }
     var isSavingImage by remember { mutableStateOf(false) }
@@ -203,6 +210,8 @@ fun GoogleImageSearchSheet(
     fun submitSearch() {
         val target = buildTargetUrl(query)
         activeUrl = target
+        webErrorMessage = null
+        webViewUnavailable = false
         webViewRef?.loadUrl(target)
     }
 
@@ -251,7 +260,7 @@ fun GoogleImageSearchSheet(
                     .navigationBarsPadding()
             ) {
                 // Full-bleed WebView (no top search header, no bottom action bar)
-                if (webViewUnavailable) {
+                if (webViewUnavailable || webErrorMessage != null) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -274,12 +283,13 @@ fun GoogleImageSearchSheet(
                                     modifier = Modifier.size(36.dp)
                                 )
                                 Text(
-                                    text = "Search Renderer Paused",
+                                    text = if (webViewUnavailable) "Search Renderer Paused" else "Search Page Unavailable",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "The embedded web renderer stopped on this device. Reload in safe software mode or open in your browser.",
+                                    text = webErrorMessage
+                                        ?: "The embedded web renderer stopped on this device. Reload in safe software mode or open in your browser.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
@@ -292,6 +302,7 @@ fun GoogleImageSearchSheet(
                                         onClick = {
                                             rendererCrashCount = 0
                                             useSoftwareLayer = true
+                                            webErrorMessage = null
                                             webViewUnavailable = false
                                             webViewInstanceKey++
                                         },
@@ -322,12 +333,7 @@ fun GoogleImageSearchSheet(
                                         isNestedScrollingEnabled = true
                                         overScrollMode = View.OVER_SCROLL_ALWAYS
                                         WebViewSafety.configureLayerAndRenderer(this, useSoftwareLayer)
-                                        settings.javaScriptEnabled = true
-                                        settings.domStorageEnabled = true
-                                        settings.allowFileAccess = false
-                                        settings.loadWithOverviewMode = true
-                                        settings.useWideViewPort = true
-                                        settings.cacheMode = WebSettings.LOAD_DEFAULT
+                                        WebViewSafety.applyStandardSettings(this, enableCookies = true)
                                         addJavascriptInterface(
                                             ImageClickJsBridge { imgUrl ->
                                                 selectedImageUrl = imgUrl
@@ -360,7 +366,20 @@ fun GoogleImageSearchSheet(
                                             override fun shouldOverrideUrlLoading(
                                                 view: WebView?,
                                                 request: WebResourceRequest?
-                                            ): Boolean = false
+                                            ): Boolean {
+                                                return when (val decision = WebViewSafety.resolveNavigationUrl(request?.url?.toString())) {
+                                                    WebNavigationDecision.AllowInWebView -> false
+                                                    is WebNavigationDecision.LoadRedirect -> {
+                                                        view?.loadUrl(decision.safeUrl)
+                                                        true
+                                                    }
+                                                    WebNavigationDecision.Block -> true
+                                                }
+                                            }
+
+                                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                                webErrorMessage = null
+                                            }
 
                                             override fun onPageFinished(view: WebView?, url: String?) {
                                                 currentWebUrl = url ?: currentWebUrl
@@ -373,6 +392,37 @@ fun GoogleImageSearchSheet(
                                                 currentWebUrl = url ?: currentWebUrl
                                                 canGoBack = view?.canGoBack() == true
                                                 view?.evaluateJavascript(IMAGE_CLICK_INJECT_JS, null)
+                                            }
+
+                                            override fun onReceivedError(
+                                                view: WebView?,
+                                                request: WebResourceRequest?,
+                                                error: WebResourceError?
+                                            ) {
+                                                val code = error?.errorCode ?: 0
+                                                if (WebViewSafety.shouldSurfaceMainFrameError(code, request?.isForMainFrame == true)) {
+                                                    webErrorMessage = WebViewSafety.formatWebErrorMessage(error)
+                                                }
+                                            }
+
+                                            override fun onReceivedHttpError(
+                                                view: WebView?,
+                                                request: WebResourceRequest?,
+                                                errorResponse: WebResourceResponse?
+                                            ) {
+                                                val status = errorResponse?.statusCode ?: 0
+                                                if (request?.isForMainFrame == true && status >= 500) {
+                                                    webErrorMessage = "Search returned a temporary server error ($status). Tap Reload Safe to retry."
+                                                }
+                                            }
+
+                                            override fun onReceivedSslError(
+                                                view: WebView?,
+                                                handler: SslErrorHandler?,
+                                                error: SslError?
+                                            ) {
+                                                handler?.cancel()
+                                                webErrorMessage = "Secure connection failed while loading search results."
                                             }
 
                                             override fun onRenderProcessGone(

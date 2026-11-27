@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,6 +61,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.TouchApp
@@ -116,12 +118,18 @@ import com.example.model.UserProfile
 import com.example.model.YouTubePlaybackMode
 import com.example.model.YouTubeStarBehavior
 import com.example.ui.RecallViewModel
+import com.example.ui.screens.DiscoverUsersScreen
 import com.example.ui.theme.IchigoCyan
 import com.example.ui.theme.PlayfairDisplayFontFamily
 import com.example.ui.theme.YtBlue
 import com.example.ui.theme.YtEmerald
 import com.example.ui.theme.YtRed
 import kotlin.math.roundToInt
+
+private enum class SettingsTopTab {
+    SETTINGS,
+    USERS
+}
 
 private enum class SettingsBranch(val title: String, val subtitle: String) {
     ROOT("Settings", "Customize every layer of Absolution"),
@@ -152,7 +160,9 @@ fun SettingsSheet(
     isGuestMode: Boolean,
     settings: AppSettings,
     viewModel: RecallViewModel,
+    allUsers: List<UserProfile> = emptyList(),
     initialBranchKey: String = "ROOT",
+    onShareWithUser: (UserProfile) -> Unit = {},
     onOpenCommunity: () -> Unit,
     onConnectGoogle: () -> Unit,
     onSignOut: () -> Unit,
@@ -164,6 +174,11 @@ fun SettingsSheet(
     val currentMusicTrack by viewModel.currentMusicTrack.collectAsStateWithLifecycle()
     val isMusicPlaying by viewModel.isMusicPlaying.collectAsStateWithLifecycle()
 
+    var selectedTopTab by rememberSaveable(initialBranchKey) {
+        mutableStateOf(
+            if (initialBranchKey == "USERS") SettingsTopTab.USERS else SettingsTopTab.SETTINGS
+        )
+    }
     var activeBranch by rememberSaveable(initialBranchKey) {
         mutableStateOf(
             SettingsBranch.entries.firstOrNull { it.name == initialBranchKey } ?: SettingsBranch.ROOT
@@ -192,14 +207,6 @@ fun SettingsSheet(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) viewModel.setCustomBackdropUri(uri.toString())
-    }
-
-    BackHandler(enabled = true) {
-        if (activeBranch != SettingsBranch.ROOT) {
-            activeBranch = SettingsBranch.ROOT
-        } else {
-            onDismiss()
-        }
     }
 
     val branchTiles = remember {
@@ -294,17 +301,27 @@ fun SettingsSheet(
                         .widthIn(max = 760.dp)
                         .fillMaxSize()
                 ) {
-                    // AndroidHarness-Inspired Top Navigation Header
+                    BackHandler(enabled = true) {
+                        if (selectedTopTab == SettingsTopTab.USERS) {
+                            selectedTopTab = SettingsTopTab.SETTINGS
+                        } else if (activeBranch != SettingsBranch.ROOT) {
+                            activeBranch = SettingsBranch.ROOT
+                        } else {
+                            onDismiss()
+                        }
+                    }
+
+                    // Top Navigation Header
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         IconButton(
                             onClick = {
-                                if (activeBranch != SettingsBranch.ROOT) {
+                                if (selectedTopTab == SettingsTopTab.SETTINGS && activeBranch != SettingsBranch.ROOT) {
                                     activeBranch = SettingsBranch.ROOT
                                 } else {
                                     onDismiss()
@@ -314,32 +331,125 @@ fun SettingsSheet(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = if (activeBranch == SettingsBranch.ROOT) "Close Settings" else "Back to Settings"
+                                contentDescription = if (selectedTopTab == SettingsTopTab.SETTINGS && activeBranch != SettingsBranch.ROOT) "Back to Settings" else "Close Settings"
                             )
                         }
 
                         Text(
-                            text = activeBranch.title,
+                            text = if (selectedTopTab == SettingsTopTab.USERS) "Users" else activeBranch.title,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.weight(1f)
                         )
                     }
 
-                    AnimatedContent(
-                        targetState = activeBranch,
-                        transitionSpec = {
-                            if (targetState == SettingsBranch.ROOT) {
-                                (fadeIn() + slideInHorizontally { -it / 4 }) togetherWith
-                                    (fadeOut() + slideOutHorizontally { it / 4 })
-                            } else {
-                                (fadeIn() + slideInHorizontally { it / 4 }) togetherWith
-                                    (fadeOut() + slideOutHorizontally { -it / 4 })
+                    // Instagram-style top segmented underline tabs: Settings | Users
+                    if (selectedTopTab == SettingsTopTab.USERS || activeBranch == SettingsBranch.ROOT) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            val isSettingsSelected = selectedTopTab == SettingsTopTab.SETTINGS
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clickable { selectedTopTab = SettingsTopTab.SETTINGS }
+                                    .padding(top = 12.dp)
+                                    .testTag("settings_root_tab")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(bottom = 10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Settings,
+                                        contentDescription = null,
+                                        tint = if (isSettingsSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Settings",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (isSettingsSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSettingsSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(2.dp)
+                                        .background(if (isSettingsSelected) MaterialTheme.colorScheme.onBackground else Color.Transparent)
+                                )
                             }
-                        },
-                        label = "settings_branch_nav",
-                        modifier = Modifier.weight(1f)
-                    ) { branch ->
+
+                            val isUsersSelected = selectedTopTab == SettingsTopTab.USERS
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clickable { selectedTopTab = SettingsTopTab.USERS }
+                                    .padding(top = 12.dp)
+                                    .testTag("settings_users_tab")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(bottom = 10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Group,
+                                        contentDescription = null,
+                                        tint = if (isUsersSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = if (allUsers.isNotEmpty()) "Users (${allUsers.size})" else "Users",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (isUsersSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isUsersSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(2.dp)
+                                        .background(if (isUsersSelected) MaterialTheme.colorScheme.onBackground else Color.Transparent)
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    }
+
+                    if (selectedTopTab == SettingsTopTab.USERS) {
+                        DiscoverUsersScreen(
+                            currentUserId = userId,
+                            users = allUsers,
+                            onConnectUser = onShareWithUser,
+                            onCopiedMessage = { msg -> viewModel.showMessage(msg) },
+                            onConnectGoogle = {
+                                onDismiss()
+                                onConnectGoogle()
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        AnimatedContent(
+                            targetState = activeBranch,
+                            transitionSpec = {
+                                if (targetState == SettingsBranch.ROOT) {
+                                    (fadeIn() + slideInHorizontally { -it / 4 }) togetherWith
+                                        (fadeOut() + slideOutHorizontally { it / 4 })
+                                } else {
+                                    (fadeIn() + slideInHorizontally { it / 4 }) togetherWith
+                                        (fadeOut() + slideOutHorizontally { -it / 4 })
+                                }
+                            },
+                            label = "settings_branch_nav",
+                            modifier = Modifier.weight(1f)
+                        ) { branch ->
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1477,6 +1587,7 @@ fun SettingsSheet(
                                 }
                             }
                         }
+                    }
                     }
                 }
 

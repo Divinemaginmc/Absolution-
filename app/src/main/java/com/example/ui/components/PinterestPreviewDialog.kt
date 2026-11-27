@@ -2,12 +2,20 @@ package com.example.ui.components
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.graphics.Bitmap
 import android.media.MediaPlayer
 import android.net.Uri
+import android.net.http.SslError
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -56,9 +64,11 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,6 +79,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,6 +95,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -99,6 +112,7 @@ import com.example.ui.theme.YtRed
 import com.example.ui.theme.fontFamilyForPreset
 import com.example.util.MaginMusicEngine
 import com.example.util.TimeUtils
+import com.example.util.WebNavigationDecision
 import com.example.util.WebSearchUtils
 import com.example.util.WebViewSafety
 import kotlinx.coroutines.launch
@@ -346,8 +360,8 @@ fun PinterestPinDetailDialog(
                         }
 
                         ytVideoId != null -> {
-                            val iframeHtml = remember(ytVideoId) {
-                                buildYouTubeEmbedHtml(ytVideoId)
+                            val mobileWatchUrl = remember(ytVideoId) {
+                                YouTubeUtils.buildMobileWatchUrl(ytVideoId)
                             }
                             Box(
                                 modifier = Modifier
@@ -357,61 +371,19 @@ fun PinterestPinDetailDialog(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (!isYouTubeInlineFullscreen && customWebFullscreenView == null) {
-                                    AndroidView(
-                                        factory = { ctx ->
-                                            WebView(ctx).apply {
-                                                layoutParams = ViewGroup.LayoutParams(
-                                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                                )
-                                                WebViewSafety.configureLayerAndRenderer(this, useSoftwareLayer = false)
-                                                val webView = this
-                                                runCatching {
-                                                    CookieManager.getInstance().apply {
-                                                        setAcceptCookie(true)
-                                                        setAcceptThirdPartyCookies(webView, true)
-                                                    }
-                                                }
-                                                getSettings().apply {
-                                                    javaScriptEnabled = true
-                                                    domStorageEnabled = true
-                                                    allowFileAccess = false
-                                                    mediaPlaybackRequiresUserGesture = false
-                                                    loadWithOverviewMode = true
-                                                    useWideViewPort = true
-                                                    cacheMode = WebSettings.LOAD_DEFAULT
-                                                }
-                                                webChromeClient = object : WebChromeClient() {
-                                                    override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                                                        if (view == null) {
-                                                            callback?.onCustomViewHidden()
-                                                            return
-                                                        }
-                                                        if (customWebFullscreenView != null) {
-                                                            callback?.onCustomViewHidden()
-                                                            return
-                                                        }
-                                                        customWebFullscreenView = view
-                                                        customWebFullscreenCallback = callback
-                                                    }
-
-                                                    override fun onHideCustomView() {
-                                                        exitWebFullscreen()
-                                                    }
-                                                }
-                                                webViewClient = WebViewClient()
-                                                loadDataWithBaseURL(
-                                                    "https://www.youtube.com",
-                                                    iframeHtml,
-                                                    "text/html",
-                                                    "UTF-8",
-                                                    null
-                                                )
+                                    SafeYouTubeWatchWebView(
+                                        watchUrl = mobileWatchUrl,
+                                        onShowCustomView = { view, callback ->
+                                            if (view == null) {
+                                                callback?.onCustomViewHidden()
+                                            } else if (customWebFullscreenView != null) {
+                                                callback?.onCustomViewHidden()
+                                            } else {
+                                                customWebFullscreenView = view
+                                                customWebFullscreenCallback = callback
                                             }
                                         },
-                                        onRelease = { wv ->
-                                            WebViewSafety.destroyWebViewSafely(wv)
-                                        },
+                                        onHideCustomView = { exitWebFullscreen() },
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .testTag("pinterest_detail_yt_autoplay_webview")
@@ -916,9 +888,9 @@ fun PinterestPinDetailDialog(
         }
     }
 
-    // Dedicated Compose Fullscreen Player Dialog for YouTube embed inside Memory tab
+    // Dedicated Compose Fullscreen Player Dialog for YouTube inside Memory tab
     if (isYouTubeInlineFullscreen && ytVideoId != null) {
-        val fsHtml = remember(ytVideoId) { buildYouTubeEmbedHtml(ytVideoId) }
+        val fsWatchUrl = remember(ytVideoId) { YouTubeUtils.buildMobileWatchUrl(ytVideoId) }
         Dialog(
             onDismissRequest = { isYouTubeInlineFullscreen = false },
             properties = DialogProperties(
@@ -934,42 +906,10 @@ fun PinterestPinDetailDialog(
                     .background(Color.Black)
                     .testTag("pinterest_yt_compose_fullscreen_dialog")
             ) {
-                AndroidView(
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                            )
-                            WebViewSafety.configureLayerAndRenderer(this, useSoftwareLayer = false)
-                            val webView = this
-                            runCatching {
-                                CookieManager.getInstance().apply {
-                                    setAcceptCookie(true)
-                                    setAcceptThirdPartyCookies(webView, true)
-                                }
-                            }
-                            getSettings().apply {
-                                javaScriptEnabled = true
-                                domStorageEnabled = true
-                                allowFileAccess = false
-                                mediaPlaybackRequiresUserGesture = false
-                                loadWithOverviewMode = true
-                                useWideViewPort = true
-                                cacheMode = WebSettings.LOAD_DEFAULT
-                            }
-                            webChromeClient = WebChromeClient()
-                            webViewClient = WebViewClient()
-                            loadDataWithBaseURL(
-                                "https://www.youtube.com",
-                                fsHtml,
-                                "text/html",
-                                "UTF-8",
-                                null
-                            )
-                        }
-                    },
-                    onRelease = { wv -> WebViewSafety.destroyWebViewSafely(wv) },
+                SafeYouTubeWatchWebView(
+                    watchUrl = fsWatchUrl,
+                    onShowCustomView = { _, callback -> callback?.onCustomViewHidden() },
+                    onHideCustomView = {},
                     modifier = Modifier.fillMaxSize()
                 )
                 IconButton(
@@ -1051,29 +991,188 @@ fun PinterestPinDetailDialog(
     }
 }
 
-private fun buildYouTubeEmbedHtml(videoId: String): String {
-    val safeId = videoId.replace(Regex("[^A-Za-z0-9_-]"), "")
-    return """
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-            <style>
-                html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000000; overflow: hidden; }
-                iframe { width: 100%; height: 100%; border: 0; display: block; }
-            </style>
-        </head>
-        <body>
-            <iframe
-                src="https://www.youtube.com/embed/$safeId?autoplay=1&playsinline=1&rel=0&enablejsapi=1"
-                title="YouTube video player"
-                referrerpolicy="strict-origin-when-cross-origin"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-                allowfullscreen>
-            </iframe>
-        </body>
-        </html>
-    """.trimIndent()
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun SafeYouTubeWatchWebView(
+    watchUrl: String,
+    onShowCustomView: (View?, WebChromeClient.CustomViewCallback?) -> Unit,
+    onHideCustomView: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var webViewInstanceKey by remember { mutableIntStateOf(0) }
+    var rendererCrashCount by remember { mutableIntStateOf(0) }
+    var useSoftwareLayer by remember { mutableStateOf(WebViewSafety.defaultUseSoftwareLayer()) }
+    var webViewUnavailable by remember { mutableStateOf(false) }
+    var webErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    Box(
+        modifier = modifier.background(Color.Black),
+        contentAlignment = Alignment.Center
+    ) {
+        if (webViewUnavailable || webErrorMessage != null) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(20.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    tint = YtRed,
+                    modifier = Modifier.size(30.dp)
+                )
+                Text(
+                    text = if (webViewUnavailable) "Video Renderer Paused" else "Video Failed to Load",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Text(
+                    text = webErrorMessage
+                        ?: "The embedded player stopped on this device. Reload in safe mode or open YouTube externally.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.78f),
+                    textAlign = TextAlign.Center
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = {
+                            rendererCrashCount = 0
+                            useSoftwareLayer = true
+                            webErrorMessage = null
+                            webViewUnavailable = false
+                            webViewInstanceKey++
+                        }
+                    ) {
+                        Text("Reload Safe")
+                    }
+                    Button(
+                        onClick = { YouTubeUtils.openExternalUrl(context, watchUrl) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = YtRed,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text("Open YouTube")
+                    }
+                }
+            }
+        } else {
+            key(watchUrl, webViewInstanceKey) {
+                AndroidView(
+                    factory = { ctx ->
+                        try {
+                            WebView(ctx).apply {
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                                WebViewSafety.configureLayerAndRenderer(this, useSoftwareLayer)
+                                WebViewSafety.applyStandardSettings(this, enableCookies = true)
+                                webChromeClient = object : WebChromeClient() {
+                                    override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                        onShowCustomView(view, callback)
+                                    }
+
+                                    override fun onHideCustomView() {
+                                        onHideCustomView()
+                                    }
+                                }
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(
+                                        view: WebView?,
+                                        request: WebResourceRequest?
+                                    ): Boolean {
+                                        return when (val decision = WebViewSafety.resolveNavigationUrl(request?.url?.toString())) {
+                                            WebNavigationDecision.AllowInWebView -> false
+                                            is WebNavigationDecision.LoadRedirect -> {
+                                                view?.loadUrl(decision.safeUrl)
+                                                true
+                                            }
+                                            WebNavigationDecision.Block -> true
+                                        }
+                                    }
+
+                                    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                        webErrorMessage = null
+                                    }
+
+                                    override fun onPageFinished(view: WebView?, url: String?) {
+                                        runCatching { CookieManager.getInstance().flush() }
+                                    }
+
+                                    override fun onReceivedError(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                        error: WebResourceError?
+                                    ) {
+                                        val code = error?.errorCode ?: 0
+                                        if (WebViewSafety.shouldSurfaceMainFrameError(code, request?.isForMainFrame == true)) {
+                                            webErrorMessage = WebViewSafety.formatWebErrorMessage(error)
+                                        }
+                                    }
+
+                                    override fun onReceivedHttpError(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                        errorResponse: WebResourceResponse?
+                                    ) {
+                                        val status = errorResponse?.statusCode ?: 0
+                                        if (request?.isForMainFrame == true && status >= 500) {
+                                            webErrorMessage = "YouTube returned a temporary server error ($status). Tap Reload Safe to retry."
+                                        }
+                                    }
+
+                                    override fun onReceivedSslError(
+                                        view: WebView?,
+                                        handler: SslErrorHandler?,
+                                        error: SslError?
+                                    ) {
+                                        handler?.cancel()
+                                        webErrorMessage = "Secure connection to YouTube failed. Please verify your network."
+                                    }
+
+                                    override fun onRenderProcessGone(
+                                        view: WebView?,
+                                        detail: RenderProcessGoneDetail?
+                                    ): Boolean {
+                                        val crashed = WebViewSafety.didRenderProcessCrash(detail)
+                                        Log.e(
+                                            "PinterestPreview",
+                                            "WebView renderer process gone (didCrash=$crashed, crashCount=$rendererCrashCount)"
+                                        )
+                                        WebViewSafety.destroyWebViewSafely(view)
+                                        if (rendererCrashCount < 2) {
+                                            rendererCrashCount += 1
+                                            useSoftwareLayer = true
+                                            webViewInstanceKey += 1
+                                        } else {
+                                            webViewUnavailable = true
+                                        }
+                                        return true
+                                    }
+                                }
+                                loadUrl(watchUrl)
+                            }
+                        } catch (t: Throwable) {
+                            Log.e("PinterestPreview", "Failed to initialize WebView", t)
+                            webViewUnavailable = true
+                            FrameLayout(ctx)
+                        }
+                    },
+                    onRelease = { view ->
+                        (view as? WebView)?.let { wv ->
+                            WebViewSafety.destroyWebViewSafely(wv)
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+    }
 }
 
 @Composable

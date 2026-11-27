@@ -102,6 +102,7 @@ class ExampleRobolectricTest {
     assertNull(YouTubeUtils.extractVideoId("https://example.com/not-youtube"))
 
     assertEquals("https://www.youtube.com/watch?v=$id", YouTubeUtils.normalizeVideoUrl("youtu.be/$id"))
+    assertEquals("https://m.youtube.com/watch?v=$id", YouTubeUtils.buildMobileWatchUrl(id))
     assertEquals("https://www.youtube.com/embed/$id?playsinline=1&rel=0", YouTubeUtils.getEmbedUrl(id))
     assertEquals("https://img.youtube.com/vi/$id/hqdefault.jpg", YouTubeUtils.getThumbnailUrl(id))
     assertEquals("https://www.youtube.com/@mkbhd", YouTubeUtils.normalizeChannelUrl("mkbhd"))
@@ -253,12 +254,39 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `webview safety handles null teardown and layer mode safely`() {
+  fun `webview safety handles null teardown, scheme resolution, error filtering, and layer mode safely`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val dummyView = android.view.View(context)
     assertEquals(android.view.View.LAYER_TYPE_NONE, dummyView.layerType)
     com.example.util.WebViewSafety.destroyWebViewSafely(null)
     assertFalse(com.example.util.WebViewSafety.didRenderProcessCrash(null))
+
+    assertEquals(
+      com.example.util.WebNavigationDecision.AllowInWebView,
+      com.example.util.WebViewSafety.resolveNavigationUrl("https://m.youtube.com/watch?v=dQw4w9WgXcQ")
+    )
+    assertEquals(
+      com.example.util.WebNavigationDecision.LoadRedirect("https://m.youtube.com/watch?v=dQw4w9WgXcQ"),
+      com.example.util.WebViewSafety.resolveNavigationUrl("vnd.youtube://dQw4w9WgXcQ")
+    )
+    assertEquals(
+      com.example.util.WebNavigationDecision.LoadRedirect("https://m.youtube.com/watch?v=abc123"),
+      com.example.util.WebViewSafety.resolveNavigationUrl(
+        "intent://m.youtube.com/watch?v=abc123#Intent;package=com.google.android.youtube;S.browser_fallback_url=https%3A%2F%2Fm.youtube.com%2Fwatch%3Fv%3Dabc123;end"
+      )
+    )
+    assertEquals(
+      com.example.util.WebNavigationDecision.Block,
+      com.example.util.WebViewSafety.resolveNavigationUrl("javascript:alert(1)")
+    )
+    assertEquals(
+      com.example.util.WebNavigationDecision.Block,
+      com.example.util.WebViewSafety.resolveNavigationUrl("file:///etc/passwd")
+    )
+
+    assertFalse(com.example.util.WebViewSafety.shouldSurfaceMainFrameError(-1, true))
+    assertFalse(com.example.util.WebViewSafety.shouldSurfaceMainFrameError(-2, false))
+    assertTrue(com.example.util.WebViewSafety.shouldSurfaceMainFrameError(-2, true))
   }
 
   @Test

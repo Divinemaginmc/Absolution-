@@ -159,7 +159,7 @@ object WalkthroughCatalog {
         WalkthroughStepSpec(
             target = GuideTarget.UNIFIED_CAPTURE_BAR,
             title = "Tap to Write or Search Hands-Free",
-            subtitle = "Tap the unified capture bar to expand the full-screen Writing Studio where you can write, attach links or reminders, Save to Memories, or Search in Google. Or tap Mic to dictate.",
+            subtitle = "Tap the unified capture bar to expand the full-screen Writing Studio where you can write, attach links or reminders, Save to Memory, or tap G for Google Image/Text search. Or tap Mic to dictate.",
             gestureHint = "Tap bar to expand full-screen Writing Studio",
             codexTag = "CODEX II · LUMINOUS STILLNESS",
             accentColor = Color(0xFF38BDF8),
@@ -191,15 +191,6 @@ object WalkthroughCatalog {
             codexTag = "CODEX V · UNBOUND IMAGINATION",
             accentColor = IchigoCrimson,
             icon = Icons.Rounded.PlayCircle
-        ),
-        WalkthroughStepSpec(
-            target = GuideTarget.SETTINGS_GEAR,
-            title = "Themes & Music Studio",
-            subtitle = "Tap the top-left gear to unlock Ichigo Neon & dark themes, custom artwork backdrops, startup jingles, looping studio music, and vault preferences.",
-            gestureHint = "Tap Settings gear to customize everything",
-            codexTag = "CODEX I · SOVEREIGN CONTROL",
-            accentColor = IchigoCyan,
-            icon = Icons.Rounded.Settings
         ),
         WalkthroughStepSpec(
             target = GuideTarget.DOCK_TOGGLE,

@@ -592,6 +592,11 @@ object YouTubeUtils {
 
     fun buildMobileHomeUrl(): String = "https://m.youtube.com"
 
+    fun buildMobileWatchUrl(videoId: String): String {
+        val safeId = videoId.replace(Regex("[^A-Za-z0-9_-]"), "")
+        return "https://m.youtube.com/watch?v=$safeId"
+    }
+
     fun buildSearchUrl(query: String): String {
         val encoded = URLEncoder.encode(query.trim(), "UTF-8")
         return "https://www.youtube.com/results?search_query=$encoded"

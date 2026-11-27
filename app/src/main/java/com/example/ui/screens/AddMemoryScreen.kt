@@ -73,6 +73,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -135,6 +136,7 @@ import com.example.model.SpaceAccent
 import com.example.model.SpaceCategory
 import com.example.model.TrendingSuggestion
 import com.example.ui.components.GeminiSparkleBotIcon
+import com.example.ui.components.GoogleGLogo
 import com.example.ui.components.GoogleImageSearchSheet
 import com.example.ui.components.GuideTarget
 import com.example.ui.components.registerGuideTarget
@@ -181,6 +183,7 @@ fun AddMemoryScreen(
     onOpenAssistant: () -> Unit = {},
     onUpdateAvatar: (String) -> Unit,
     onSaveImageMemory: (imageUrl: String, query: String) -> Unit = { _, _ -> },
+    onWritingStateChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -195,6 +198,14 @@ fun AddMemoryScreen(
     var showYouTubeField by remember(pendingYouTubeUrl) { mutableStateOf(!pendingYouTubeUrl.isNullOrBlank()) }
     var youtubeInput by remember(pendingYouTubeUrl) { mutableStateOf(pendingYouTubeUrl.orEmpty()) }
     var activeGoogleLaunch by remember { mutableStateOf<Pair<String, GoogleSearchMode>?>(null) }
+    var showGoogleSearchChoice by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isComposerExpanded) {
+        onWritingStateChange(isComposerExpanded)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onWritingStateChange(false) }
+    }
 
     // Voice dictation state for microphone button
     var isListening by remember { mutableStateOf(false) }
@@ -479,7 +490,7 @@ fun AddMemoryScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(start = 20.dp, end = 20.dp, top = 54.dp, bottom = 14.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // 1. TOP EDGE METADATA (Shrunk & pushed cleanly to outer left/right edges, zero heavy border)
@@ -1235,7 +1246,7 @@ fun AddMemoryScreen(
                         )
                     }
 
-                    // Bottom Action Row: "Save to Memories" & "Search in Google" (no Google logo)
+                    // Bottom Action Row: "Save to Memory" & Google "G" Logo (Image or Text chooser)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1254,7 +1265,7 @@ fun AddMemoryScreen(
                             ),
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
-                                .weight(1.15f)
+                                .weight(1f)
                                 .height(52.dp)
                                 .testTag("add_tab_save_button")
                         ) {
@@ -1267,40 +1278,98 @@ fun AddMemoryScreen(
                             } else {
                                 Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Save to Memories", fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text("Save to Memory", fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                         }
 
-                        OutlinedButton(
-                            onClick = {
-                                val q = captureText.trim().take(80).ifBlank { "inspiration" }
-                                activeGoogleLaunch = q to GoogleSearchMode.WEB_SEARCH
-                            },
+                        Surface(
+                            onClick = { showGoogleSearchChoice = true },
                             shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
-                                .weight(1f)
-                                .height(52.dp)
+                                .size(width = 58.dp, height = 52.dp)
+                                .minimumInteractiveComponentSize()
                                 .testTag("writing_studio_google_search_btn")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "Search in Google",
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                GoogleGLogo(size = 24.dp)
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showGoogleSearchChoice) {
+        val searchSeed = captureText.trim().take(80).ifBlank { "inspiration" }
+        AlertDialog(
+            onDismissRequest = { showGoogleSearchChoice = false },
+            icon = { GoogleGLogo(size = 28.dp) },
+            title = {
+                Text(
+                    text = "Search with Google",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Choose what to search in Google:",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = {
+                            showGoogleSearchChoice = false
+                            activeGoogleLaunch = searchSeed to GoogleSearchMode.IMAGE_SEARCH
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("google_choice_image_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Image,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Image", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showGoogleSearchChoice = false
+                            activeGoogleLaunch = searchSeed to GoogleSearchMode.WEB_SEARCH
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("google_choice_text_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Text", fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showGoogleSearchChoice = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     activeGoogleLaunch?.let { (query, mode) ->
