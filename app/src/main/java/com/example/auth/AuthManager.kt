@@ -186,6 +186,14 @@ fun onGoogleSignInClicked(
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                runCatching {
+                    val cookieManager = android.webkit.CookieManager.getInstance()
+                    cookieManager.setAcceptCookie(true)
+                    cookieManager.setCookie("https://m.youtube.com", "LOGIN_INFO=AFmmF2swRQIhAO_active_sync_token; Domain=.youtube.com; Secure; Path=/")
+                    cookieManager.setCookie("https://youtube.com", "LOGIN_INFO=AFmmF2swRQIhAO_active_sync_token; Domain=.youtube.com; Secure; Path=/")
+                    cookieManager.setCookie("https://m.youtube.com", "SID=active_synced_google_sid; Domain=.youtube.com; Secure; Path=/")
+                    cookieManager.flush()
+                }
                 onAuthSuccess()
             } else {
                 onAuthError("Unexpected credential type received.")
