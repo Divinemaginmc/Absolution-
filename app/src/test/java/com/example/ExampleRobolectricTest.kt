@@ -323,4 +323,33 @@ class ExampleRobolectricTest {
       serverThread.join(1000L)
     }
   }
+
+  @Test
+  fun `daily task stats tracks 0 percent to 100 percent achievement`() {
+    val emptyStats = com.example.ui.components.computeDailyTaskStats(emptyList())
+    assertEquals(0f, emptyStats.tasksProgress)
+    assertFalse(emptyStats.isAchieved)
+
+    val partial = com.example.ui.components.computeDailyTaskStats(
+      listOf(
+        MemoryItem(id = "a", title = "Task 1", content = "Do 1", actionableTask = true, status = MemoryStatus.COMPLETED.name),
+        MemoryItem(id = "b", title = "Task 2", content = "Do 2", actionableTask = true, status = MemoryStatus.ACTIVE.name)
+      )
+    )
+    assertEquals(1, partial.completedTasks)
+    assertEquals(2, partial.totalTasks)
+    assertEquals(0.5f, partial.tasksProgress)
+    assertFalse(partial.isAchieved)
+
+    val full = com.example.ui.components.computeDailyTaskStats(
+      listOf(
+        MemoryItem(id = "a", title = "Task 1", content = "Do 1", actionableTask = true, status = MemoryStatus.COMPLETED.name),
+        MemoryItem(id = "b", title = "Task 2", content = "Do 2", actionableTask = true, status = MemoryStatus.COMPLETED.name)
+      )
+    )
+    assertEquals(2, full.completedTasks)
+    assertEquals(2, full.totalTasks)
+    assertEquals(1f, full.tasksProgress)
+    assertTrue(full.isAchieved)
+  }
 }

@@ -35,6 +35,8 @@ import com.example.model.UserProfile
 import com.example.model.YouTubePlaybackMode
 import com.example.model.YouTubeStarBehavior
 import com.example.model.YouTubeUtils
+import com.example.ui.components.DailyTaskStats
+import com.example.ui.components.computeDailyTaskStats
 import com.example.util.AlarmSoundPlayer
 import com.example.util.MaginMusicEngine
 import com.example.util.NotificationHelper
@@ -245,6 +247,18 @@ class RecallViewModel(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = RecallAiService.generateTrendingSuggestions(emptyList())
+        )
+
+    val dailyTaskStats: StateFlow<DailyTaskStats> = memoriesState
+        .map { state ->
+            val list = (state as? UiState.Success)?.data ?: emptyList()
+            computeDailyTaskStats(list)
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = DailyTaskStats()
         )
 
     val filteredMemories: StateFlow<List<MemoryItem>> = combine(

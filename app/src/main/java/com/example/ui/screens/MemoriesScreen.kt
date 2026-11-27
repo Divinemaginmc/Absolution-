@@ -98,6 +98,8 @@ import com.example.model.YouTubeUtils
 import com.example.ui.UiState
 import com.example.ui.WorkspaceFilters
 import com.example.ui.components.AnimeCharacterSearchSheet
+import com.example.ui.components.DailyTaskProgressCard
+import com.example.ui.components.DailyTaskStats
 import com.example.ui.components.GlowingBrandLogo
 import com.example.ui.components.MemoryCard
 import com.example.ui.components.MemorySkeletonList
@@ -133,6 +135,8 @@ fun MemoriesScreen(
     onOpenPeople: () -> Unit = {},
     onOpenMusicStudio: () -> Unit = {},
     lastPoppedMemoryId: String? = null,
+    dailyTaskStats: DailyTaskStats = DailyTaskStats(),
+    onCelebrateDailyGoal: () -> Unit = {},
     onSaveImageMemory: (imageUrl: String, query: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
@@ -606,6 +610,20 @@ fun MemoriesScreen(
                                 .fillMaxSize()
                                 .testTag("pinterest_masonry_grid")
                         ) {
+                            if (allMemories.isNotEmpty() && filters.searchQuery.isBlank()) {
+                                item(
+                                    key = "daily_task_progress_masonry",
+                                    span = StaggeredGridItemSpan.FullLine,
+                                    contentType = "progress_card"
+                                ) {
+                                    DailyTaskProgressCard(
+                                        stats = dailyTaskStats,
+                                        reducedMotion = settings.reducedMotion,
+                                        onCelebrateClick = onCelebrateDailyGoal
+                                    )
+                                }
+                            }
+
                             if (showBriefing) {
                                 item(
                                     key = "proactive_briefing_masonry",
@@ -646,6 +664,16 @@ fun MemoriesScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
+                            if (allMemories.isNotEmpty() && filters.searchQuery.isBlank()) {
+                                item(key = "daily_task_progress_feed", contentType = "progress_card") {
+                                    DailyTaskProgressCard(
+                                        stats = dailyTaskStats,
+                                        reducedMotion = settings.reducedMotion,
+                                        onCelebrateClick = onCelebrateDailyGoal
+                                    )
+                                }
+                            }
+
                             if (showBriefing) {
                                 item(key = "proactive_briefing", contentType = "briefing") {
                                     ProactiveBriefingCard(

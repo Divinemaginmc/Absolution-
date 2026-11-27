@@ -100,6 +100,8 @@ import com.example.ui.UiState
 import com.example.ui.components.AiAssistantSheet
 import com.example.ui.components.AlarmRingingDialog
 import com.example.ui.components.AtmosphericBackdrop
+import com.example.ui.components.DailyGoalAchievedModal
+import com.example.ui.components.DailyTaskStats
 import com.example.ui.components.FirstLaunchGuideOverlay
 import com.example.ui.components.FloatingGlassNavBar
 import com.example.ui.components.FloatingMiniTimerBar
@@ -162,12 +164,27 @@ fun RecallHomeScreen(
     val isYouTubeLoadPending by viewModel.isYouTubeLoadPending.collectAsStateWithLifecycle()
     val activeYouTubeUrl by viewModel.activeYouTubeUrl.collectAsStateWithLifecycle()
     val lastPoppedMemoryId by viewModel.lastPoppedMemoryId.collectAsStateWithLifecycle()
+    val dailyTaskStats by viewModel.dailyTaskStats.collectAsStateWithLifecycle()
     val musicScope = rememberCoroutineScope()
 
     var currentTab by rememberSaveable { mutableStateOf(RecallTab.ADD) }
     var youtubeOpenSavedFlag by rememberSaveable { mutableStateOf(false) }
     var isYouTubeFullscreen by remember { mutableStateOf(false) }
     var settingsInitialBranch by rememberSaveable { mutableStateOf("ROOT") }
+
+    var showDailyGoalAchievedModal by remember { mutableStateOf(false) }
+    var previousTasksProgress by rememberSaveable { mutableStateOf<Float?>(null) }
+
+    LaunchedEffect(memoriesState, dailyTaskStats.tasksProgress, dailyTaskStats.totalTasks) {
+        if (memoriesState is UiState.Success) {
+            val prev = previousTasksProgress
+            val current = dailyTaskStats.tasksProgress
+            if (prev != null && prev < 1f && current >= 1f && dailyTaskStats.totalTasks > 0) {
+                showDailyGoalAchievedModal = true
+            }
+            previousTasksProgress = current
+        }
+    }
 
     LaunchedEffect(activeYouTubeUrl) {
         if (!activeYouTubeUrl.isNullOrBlank()) {
@@ -428,6 +445,8 @@ fun RecallHomeScreen(
                                 youtubeOpenSavedFlag = youtubeOpenSavedFlag,
                                 activeYouTubeUrl = activeYouTubeUrl,
                                 lastPoppedMemoryId = lastPoppedMemoryId,
+                                dailyTaskStats = dailyTaskStats,
+                                onCelebrateDailyGoal = { showDailyGoalAchievedModal = true },
                                 onFullscreenChange = { isYouTubeFullscreen = it },
                                 onNavigateToTab = navigateToTab,
                                 onPreviewMemory = { previewMemoryId = it.id },
@@ -489,6 +508,8 @@ fun RecallHomeScreen(
                                     youtubeOpenSavedFlag = youtubeOpenSavedFlag,
                                     activeYouTubeUrl = activeYouTubeUrl,
                                     lastPoppedMemoryId = lastPoppedMemoryId,
+                                    dailyTaskStats = dailyTaskStats,
+                                    onCelebrateDailyGoal = { showDailyGoalAchievedModal = true },
                                     onFullscreenChange = { isYouTubeFullscreen = it },
                                     onNavigateToTab = navigateToTab,
                                     onPreviewMemory = { previewMemoryId = it.id },
@@ -945,6 +966,15 @@ fun RecallHomeScreen(
         onExtend5Mins = { viewModel.extendTimer5Minutes(context) },
         onDismissAlarm = { viewModel.dismissAlarm(context) }
     )
+
+    if (showDailyGoalAchievedModal) {
+        DailyGoalAchievedModal(
+            completedTasks = dailyTaskStats.completedTasks,
+            totalTasks = dailyTaskStats.totalTasks,
+            reducedMotion = settings.reducedMotion,
+            onDismiss = { showDailyGoalAchievedModal = false }
+        )
+    }
 }
 
 @Composable
@@ -972,6 +1002,8 @@ private fun TabContent(
     youtubeOpenSavedFlag: Boolean,
     activeYouTubeUrl: String?,
     lastPoppedMemoryId: String?,
+    dailyTaskStats: DailyTaskStats,
+    onCelebrateDailyGoal: () -> Unit,
     onFullscreenChange: (Boolean) -> Unit,
     onNavigateToTab: (RecallTab) -> Unit,
     onPreviewMemory: (MemoryItem) -> Unit,
@@ -1053,6 +1085,8 @@ private fun TabContent(
             onOpenPeople = onOpenPeople,
             onOpenMusicStudio = onOpenMusicStudio,
             lastPoppedMemoryId = lastPoppedMemoryId,
+            dailyTaskStats = dailyTaskStats,
+            onCelebrateDailyGoal = onCelebrateDailyGoal,
             onSaveImageMemory = viewModel::saveImageDiscoveryMemory
         )
 
