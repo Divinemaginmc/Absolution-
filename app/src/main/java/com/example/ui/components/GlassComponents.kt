@@ -33,7 +33,10 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -71,7 +74,10 @@ import com.example.ui.theme.GoogleBlue
 import com.example.ui.theme.GoogleGreen
 import com.example.ui.theme.GoogleRed
 import com.example.ui.theme.GoogleYellow
+import com.example.ui.theme.IchigoCrimson
 import com.example.ui.theme.IchigoCyan
+import com.example.ui.theme.IchigoGold
+import com.example.ui.theme.IchigoViolet
 
 val LocalCardOpacity = compositionLocalOf { 0.96f }
 val LocalHasBackdropMedia = compositionLocalOf { false }
@@ -342,7 +348,7 @@ fun GlowingBrandLogo(
     ) {
         Image(
             painter = painterResource(id = R.drawable.ic_absolute_magin_icon),
-            contentDescription = "Absolute Magin logo",
+            contentDescription = "Absolution logo",
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
@@ -350,6 +356,92 @@ fun GlowingBrandLogo(
                 .clip(shape)
                 .border(width = 1.dp, color = borderColor, shape = shape)
         )
+    }
+}
+
+/**
+ * Resilient user profile picture that always renders an anime neon gradient + bold initial
+ * fallback behind Coil AsyncImage and gracefully reveals the fallback if the URI fails or is blank.
+ */
+@Composable
+fun ProfileAvatar(
+    avatarUri: String?,
+    displayName: String,
+    size: Dp,
+    borderWidth: Dp = 1.5.dp,
+    borderColor: Color = IchigoCyan,
+    borderBrush: Brush? = null,
+    showBrandLogoFallback: Boolean = false,
+    contentDescription: String = "Profile picture",
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var loadFailed by remember(avatarUri) { mutableStateOf(false) }
+    val initial = remember(displayName) {
+        displayName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "A"
+    }
+    val gradientColors = remember(displayName) {
+        when ((displayName.hashCode() and 0x7fffffff) % 3) {
+            0 -> listOf(Color(0xFF0A2239), Color(0xFF1D4E89), Color(0xFF06B6D4))
+            1 -> listOf(Color(0xFF280D2B), Color(0xFF831843), Color(0xFFFF2A5F))
+            else -> listOf(Color(0xFF1A103D), Color(0xFF4C1D95), Color(0xFF06B6D4))
+        }
+    }
+
+    val borderModifier = if (borderWidth > 0.dp) {
+        if (borderBrush != null) {
+            Modifier.border(width = borderWidth, brush = borderBrush, shape = CircleShape)
+        } else {
+            Modifier.border(width = borderWidth, color = borderColor, shape = CircleShape)
+        }
+    } else {
+        Modifier
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Brush.linearGradient(gradientColors))
+            .then(borderModifier)
+    ) {
+        if (showBrandLogoFallback && displayName.isBlank()) {
+            Image(
+                painter = painterResource(id = R.drawable.ic_absolute_magin_icon),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+            )
+        } else {
+            Text(
+                text = initial,
+                fontSize = (size.value * 0.40f).coerceIn(11f, 34f).sp,
+                fontWeight = FontWeight.Black,
+                color = Color.White,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        if (!avatarUri.isNullOrBlank() && !loadFailed) {
+            AsyncImage(
+                model = remember(avatarUri, context) {
+                    ImageRequest.Builder(context)
+                        .data(avatarUri)
+                        .crossfade(true)
+                        .build()
+                },
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                onError = { loadFailed = true },
+                onSuccess = { loadFailed = false },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+            )
+        }
     }
 }
 
@@ -386,39 +478,39 @@ fun <T> FloatingGlassNavBar(
         contentAlignment = Alignment.Center
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .widthIn(max = 264.dp)
+                .widthIn(max = 312.dp)
                 .background(Color.Transparent)
                 .padding(vertical = 2.dp)
         ) {
             destinations.forEach { dest ->
                 val selected = dest.route == currentRoute
                 val pillColor = when {
-                    selected && isLight -> Color(0xFF1C2029)
-                    selected -> Color(0xFF232733)
-                    isLight -> Color(0xFF1C2029).copy(alpha = 0.86f)
-                    else -> Color(0xFF191D26).copy(alpha = 0.90f)
+                    selected && isLight -> Color(0xFF141824)
+                    selected -> Color(0xFF1E2436)
+                    isLight -> Color(0xFF1A1F2C).copy(alpha = 0.88f)
+                    else -> Color(0xFF161A25).copy(alpha = 0.92f)
                 }
-                val tintColor = if (selected) Color.White else Color.White.copy(alpha = 0.72f)
+                val tintColor = if (selected) Color.White else Color.White.copy(alpha = 0.78f)
 
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = pillColor,
                     border = BorderStroke(
-                        width = if (selected) 1.dp else 0.5.dp,
-                        color = if (selected) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.10f)
+                        width = if (selected) 1.2.dp else 0.7.dp,
+                        color = if (selected) IchigoCyan.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.14f)
                     ),
-                    shadowElevation = 6.dp,
+                    shadowElevation = 8.dp,
                     modifier = Modifier
                         .weight(1f)
-                        .height(56.dp)
+                        .height(64.dp)
                         .minimumInteractiveComponentSize()
                         .let { mod ->
                             if (dest.guideTarget != null) mod.registerGuideTarget(dest.guideTarget) else mod
                         }
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(18.dp))
                         .clickable(
                             indication = ripple(bounded = true),
                             interactionSource = remember { MutableInteractionSource() },
@@ -436,7 +528,7 @@ fun <T> FloatingGlassNavBar(
                         verticalArrangement = Arrangement.Center,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                            .padding(horizontal = 6.dp, vertical = 6.dp)
                     ) {
                         val icon = if (selected) dest.selectedIcon else dest.unselectedIcon
                         if (dest.badgeCount > 0) {
@@ -454,7 +546,7 @@ fun <T> FloatingGlassNavBar(
                                     imageVector = icon,
                                     contentDescription = dest.label,
                                     tint = tintColor,
-                                    modifier = Modifier.size(21.dp)
+                                    modifier = Modifier.size(24.dp)
                                 )
                             }
                         } else {
@@ -462,14 +554,14 @@ fun <T> FloatingGlassNavBar(
                                 imageVector = icon,
                                 contentDescription = dest.label,
                                 tint = tintColor,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
 
                         Text(
                             text = dest.label,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                             color = tintColor,
                             maxLines = 1
                         )

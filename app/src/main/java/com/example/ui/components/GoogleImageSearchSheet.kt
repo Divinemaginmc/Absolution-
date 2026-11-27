@@ -244,388 +244,281 @@ fun GoogleImageSearchSheet(
                 .fillMaxSize()
                 .testTag("google_image_search_dialog")
         ) {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
             ) {
-                // Compact Top Google Search Bar
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth()
+                // Full-bleed WebView (no top search header, no bottom action bar)
+                if (webViewUnavailable) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp)
                     ) {
-                        if (canGoBack) {
-                            IconButton(
-                                onClick = { webViewRef?.goBack() },
-                                modifier = Modifier.size(38.dp)
+                        GlassSurface(
+                            shape = RoundedCornerShape(22.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.padding(24.dp)
                             ) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Text(
+                                    text = "Search Renderer Paused",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "The embedded web renderer stopped on this device. Reload in safe software mode or open in your browser.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            rendererCrashCount = 0
+                                            useSoftwareLayer = true
+                                            webViewUnavailable = false
+                                            webViewInstanceKey++
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Reload Safe")
+                                    }
+                                    Button(
+                                        onClick = { YouTubeUtils.openExternalUrl(context, currentWebUrl) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Open Browser")
+                                    }
+                                }
                             }
                         }
+                    }
+                } else {
+                    key(webViewInstanceKey) {
+                        AndroidView(
+                            factory = { ctx ->
+                                try {
+                                    WebView(ctx).apply {
+                                        layoutParams = ViewGroup.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.MATCH_PARENT
+                                        )
+                                        isNestedScrollingEnabled = true
+                                        overScrollMode = View.OVER_SCROLL_ALWAYS
+                                        WebViewSafety.configureLayerAndRenderer(this, useSoftwareLayer)
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        settings.allowFileAccess = false
+                                        settings.loadWithOverviewMode = true
+                                        settings.useWideViewPort = true
+                                        settings.cacheMode = WebSettings.LOAD_DEFAULT
+                                        addJavascriptInterface(
+                                            ImageClickJsBridge { imgUrl ->
+                                                selectedImageUrl = imgUrl
+                                            },
+                                            "MaginImageBridge"
+                                        )
+                                        setOnTouchListener { v, event ->
+                                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                                            if (event.action == MotionEvent.ACTION_UP) {
+                                                val hit = (v as WebView).hitTestResult
+                                                if (hit.type == WebView.HitTestResult.IMAGE_TYPE ||
+                                                    hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                                                ) {
+                                                    val extraUrl = hit.extra?.trim()
+                                                    if (!extraUrl.isNullOrBlank() &&
+                                                        (extraUrl.startsWith("http") || extraUrl.startsWith("data:image"))
+                                                    ) {
+                                                        selectedImageUrl = extraUrl
+                                                    }
+                                                }
+                                            }
+                                            false
+                                        }
+                                        webChromeClient = object : WebChromeClient() {
+                                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                                progress = newProgress
+                                            }
+                                        }
+                                        webViewClient = object : WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(
+                                                view: WebView?,
+                                                request: WebResourceRequest?
+                                            ): Boolean = false
 
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            placeholder = {
-                                Text(
-                                    if (searchMode == GoogleSearchMode.IMAGE_SEARCH) {
-                                        "Search Google Images…"
-                                    } else {
-                                        "Search Google…"
+                                            override fun onPageFinished(view: WebView?, url: String?) {
+                                                currentWebUrl = url ?: currentWebUrl
+                                                canGoBack = view?.canGoBack() == true
+                                                view?.evaluateJavascript(IMAGE_CLICK_INJECT_JS, null)
+                                            }
+
+                                            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                                                super.doUpdateVisitedHistory(view, url, isReload)
+                                                currentWebUrl = url ?: currentWebUrl
+                                                canGoBack = view?.canGoBack() == true
+                                                view?.evaluateJavascript(IMAGE_CLICK_INJECT_JS, null)
+                                            }
+
+                                            override fun onRenderProcessGone(
+                                                view: WebView?,
+                                                detail: RenderProcessGoneDetail?
+                                            ): Boolean {
+                                                val crashed = WebViewSafety.didRenderProcessCrash(detail)
+                                                Log.e(
+                                                    "GoogleImageSearch",
+                                                    "WebView renderer process gone (didCrash=$crashed, crashCount=$rendererCrashCount)"
+                                                )
+                                                WebViewSafety.destroyWebViewSafely(view, "MaginImageBridge")
+                                                if (webViewRef === view) {
+                                                    webViewRef = null
+                                                }
+                                                if (rendererCrashCount < 2) {
+                                                    rendererCrashCount += 1
+                                                    useSoftwareLayer = true
+                                                    webViewInstanceKey += 1
+                                                } else {
+                                                    webViewUnavailable = true
+                                                }
+                                                return true
+                                            }
+                                        }
+                                        loadUrl(activeUrl)
+                                        webViewRef = this
                                     }
-                                )
+                                } catch (t: Throwable) {
+                                    Log.e("GoogleImageSearch", "Failed to initialize WebView", t)
+                                    webViewUnavailable = true
+                                    FrameLayout(ctx)
+                                }
                             },
-                            singleLine = true,
-                            leadingIcon = { GoogleGLogo(size = 18.dp) },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
-                            shape = RoundedCornerShape(26.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("image_search_modal_input")
+                            onRelease = { view ->
+                                (view as? WebView)?.let { wv ->
+                                    WebViewSafety.destroyWebViewSafely(wv, "MaginImageBridge")
+                                    if (webViewRef === wv) {
+                                        webViewRef = null
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
                         )
-
-                        Button(
-                            onClick = { submitSearch() },
-                            shape = CircleShape,
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Icon(Icons.Rounded.Search, contentDescription = "Search", modifier = Modifier.size(20.dp))
-                        }
-
-                        IconButton(
-                            onClick = { YouTubeUtils.openExternalUrl(context, currentWebUrl) },
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                contentDescription = "Open in browser",
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .testTag("close_image_search_btn")
-                        ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Close")
-                        }
                     }
                 }
 
                 if (progress in 1..99) {
                     LinearProgressIndicator(
                         progress = { progress / 100f },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter)
                     )
-                } else {
-                    HorizontalDivider()
                 }
 
-                // Full-screen WebView + Floating Shrunken Corner Image Saver
-                Box(modifier = Modifier.weight(1f)) {
-                    if (webViewUnavailable) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(24.dp)
-                        ) {
-                            GlassSurface(
-                                shape = RoundedCornerShape(22.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.padding(24.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Refresh,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(36.dp)
-                                    )
-                                    Text(
-                                        text = "Search Renderer Paused",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "The embedded web renderer stopped on this device. Reload in safe software mode or open in your browser.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        FilledTonalButton(
-                                            onClick = {
-                                                rendererCrashCount = 0
-                                                useSoftwareLayer = true
-                                                webViewUnavailable = false
-                                                webViewInstanceKey++
-                                            },
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text("Reload Safe")
-                                        }
-                                        Button(
-                                            onClick = { YouTubeUtils.openExternalUrl(context, currentWebUrl) },
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text("Open Browser")
-                                        }
-                                    }
-                                }
+                // Minimal Top-Left Close Button
+                Surface(
+                    onClick = onDismiss,
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(12.dp)
+                        .size(44.dp)
+                        .testTag("close_image_search_btn")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
+                // Floating Shrunken Clicked Image at Top-Right -> Tap to Spin & Save to Memories
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !selectedImageUrl.isNullOrBlank(),
+                    enter = fadeIn() + scaleIn(),
+                    exit = fadeOut() + scaleOut(),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 12.dp, end = 12.dp)
+                ) {
+                    val pickedUrl = selectedImageUrl.orEmpty()
+                    val req = remember(pickedUrl, context) {
+                        ImageRequest.Builder(context).data(pickedUrl).build()
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 10.dp,
+                        border = BorderStroke(
+                            2.dp,
+                            if (savedConfirm) YtEmerald else MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier
+                            .size(72.dp)
+                            .graphicsLayer {
+                                rotationZ = spinRotation.value
+                                scaleX = thumbScale.value
+                                scaleY = thumbScale.value
                             }
-                        }
-                    } else {
-                        key(webViewInstanceKey) {
-                            AndroidView(
-                                factory = { ctx ->
-                                    try {
-                                        WebView(ctx).apply {
-                                            layoutParams = ViewGroup.LayoutParams(
-                                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                                ViewGroup.LayoutParams.MATCH_PARENT
-                                            )
-                                            isNestedScrollingEnabled = true
-                                            overScrollMode = View.OVER_SCROLL_ALWAYS
-                                            WebViewSafety.configureLayerAndRenderer(this, useSoftwareLayer)
-                                            settings.javaScriptEnabled = true
-                                            settings.domStorageEnabled = true
-                                            settings.allowFileAccess = false
-                                            settings.loadWithOverviewMode = true
-                                            settings.useWideViewPort = true
-                                            settings.cacheMode = WebSettings.LOAD_DEFAULT
-                                            addJavascriptInterface(
-                                                ImageClickJsBridge { imgUrl ->
-                                                    selectedImageUrl = imgUrl
-                                                },
-                                                "MaginImageBridge"
-                                            )
-                                            setOnTouchListener { v, event ->
-                                                v.parent?.requestDisallowInterceptTouchEvent(true)
-                                                if (event.action == MotionEvent.ACTION_UP) {
-                                                    val hit = (v as WebView).hitTestResult
-                                                    if (hit.type == WebView.HitTestResult.IMAGE_TYPE ||
-                                                        hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
-                                                    ) {
-                                                        val extraUrl = hit.extra?.trim()
-                                                        if (!extraUrl.isNullOrBlank() &&
-                                                            (extraUrl.startsWith("http") || extraUrl.startsWith("data:image"))
-                                                        ) {
-                                                            selectedImageUrl = extraUrl
-                                                        }
-                                                    }
-                                                }
-                                                false
-                                            }
-                                            webChromeClient = object : WebChromeClient() {
-                                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                                    progress = newProgress
-                                                }
-                                            }
-                                            webViewClient = object : WebViewClient() {
-                                                override fun shouldOverrideUrlLoading(
-                                                    view: WebView?,
-                                                    request: WebResourceRequest?
-                                                ): Boolean = false
-
-                                                override fun onPageFinished(view: WebView?, url: String?) {
-                                                    currentWebUrl = url ?: currentWebUrl
-                                                    canGoBack = view?.canGoBack() == true
-                                                    view?.evaluateJavascript(IMAGE_CLICK_INJECT_JS, null)
-                                                }
-
-                                                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
-                                                    super.doUpdateVisitedHistory(view, url, isReload)
-                                                    currentWebUrl = url ?: currentWebUrl
-                                                    canGoBack = view?.canGoBack() == true
-                                                    view?.evaluateJavascript(IMAGE_CLICK_INJECT_JS, null)
-                                                }
-
-                                                override fun onRenderProcessGone(
-                                                    view: WebView?,
-                                                    detail: RenderProcessGoneDetail?
-                                                ): Boolean {
-                                                    val crashed = WebViewSafety.didRenderProcessCrash(detail)
-                                                    Log.e(
-                                                        "GoogleImageSearch",
-                                                        "WebView renderer process gone (didCrash=$crashed, crashCount=$rendererCrashCount)"
-                                                    )
-                                                    WebViewSafety.destroyWebViewSafely(view, "MaginImageBridge")
-                                                    if (webViewRef === view) {
-                                                        webViewRef = null
-                                                    }
-                                                    if (rendererCrashCount < 2) {
-                                                        rendererCrashCount += 1
-                                                        useSoftwareLayer = true
-                                                        webViewInstanceKey += 1
-                                                    } else {
-                                                        webViewUnavailable = true
-                                                    }
-                                                    return true
-                                                }
-                                            }
-                                            loadUrl(activeUrl)
-                                            webViewRef = this
-                                        }
-                                    } catch (t: Throwable) {
-                                        Log.e("GoogleImageSearch", "Failed to initialize WebView", t)
-                                        webViewUnavailable = true
-                                        FrameLayout(ctx)
-                                    }
-                                },
-                                onRelease = { view ->
-                                    (view as? WebView)?.let { wv ->
-                                        WebViewSafety.destroyWebViewSafely(wv, "MaginImageBridge")
-                                        if (webViewRef === wv) {
-                                            webViewRef = null
-                                        }
-                                    }
-                                },
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { triggerFloatingThumbnailSave(pickedUrl) }
+                            .testTag("floating_shrunken_image_save_btn")
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            AsyncImage(
+                                model = req,
+                                contentDescription = "Tap to save clicked image to Memories",
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
-                        }
-                    }
-
-                    // Floating Shrunken Clicked Image at the Top Corner -> Tap to Spin & Save to Memories
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = !selectedImageUrl.isNullOrBlank(),
-                        enter = fadeIn() + scaleIn(),
-                        exit = fadeOut() + scaleOut(),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 12.dp, end = 12.dp)
-                    ) {
-                        val pickedUrl = selectedImageUrl.orEmpty()
-                        val req = remember(pickedUrl, context) {
-                            ImageRequest.Builder(context).data(pickedUrl).build()
-                        }
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                shadowElevation = 10.dp,
-                                border = BorderStroke(
-                                    2.dp,
-                                    if (savedConfirm) YtEmerald else MaterialTheme.colorScheme.primary
-                                ),
+                            Box(
                                 modifier = Modifier
-                                    .size(72.dp)
-                                    .graphicsLayer {
-                                        rotationZ = spinRotation.value
-                                        scaleX = thumbScale.value
-                                        scaleY = thumbScale.value
-                                    }
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable { triggerFloatingThumbnailSave(pickedUrl) }
-                                    .testTag("floating_shrunken_image_save_btn")
-                            ) {
-                                Box(modifier = Modifier.fillMaxSize()) {
-                                    AsyncImage(
-                                        model = req,
-                                        contentDescription = "Tap to save clicked image to Memories",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .background(
+                                        if (savedConfirm) YtEmerald.copy(alpha = 0.9f)
+                                        else Color.Black.copy(alpha = 0.68f)
                                     )
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .fillMaxWidth()
-                                            .background(
-                                                if (savedConfirm) YtEmerald.copy(alpha = 0.9f)
-                                                else Color.Black.copy(alpha = 0.68f)
-                                            )
-                                            .padding(vertical = 2.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (savedConfirm) Icons.Rounded.Check else Icons.Rounded.BookmarkAdd,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(11.dp)
-                                            )
-                                            Text(
-                                                text = if (savedConfirm) "Saved" else "Save",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White
-                                            )
-                                        }
-                                    }
+                                    .padding(vertical = 2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (savedConfirm) Icons.Rounded.Check else Icons.Rounded.BookmarkAdd,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Text(
+                                        text = if (savedConfirm) "Saved" else "Save",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
                                 }
                             }
-                        }
-                    }
-                }
-
-                // Bottom Save Discovery to Memory bar
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (selectedImageUrl != null) "Tap the top-corner image to spin & save" else "Tap any image to preview & save",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = currentWebUrl,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Button(
-                            onClick = {
-                                val currentImg = selectedImageUrl
-                                if (!currentImg.isNullOrBlank()) {
-                                    triggerFloatingThumbnailSave(currentImg)
-                                } else {
-                                    onAttachReferenceToMemory(query, currentWebUrl)
-                                    onDismiss()
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.testTag("save_image_search_to_memory")
-                        ) {
-                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (selectedImageUrl != null) "Save Image" else "Attach Note")
                         }
                     }
                 }

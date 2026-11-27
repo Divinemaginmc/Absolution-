@@ -158,9 +158,9 @@ object WalkthroughCatalog {
         ),
         WalkthroughStepSpec(
             target = GuideTarget.UNIFIED_CAPTURE_BAR,
-            title = "Tap to Write or Speak Hands-Free",
-            subtitle = "Tap the center bar to open the expandable ink composer and save notes, quotes, or reminder links. Or tap the Mic icon on the right to dictate memories straight from your voice.",
-            gestureHint = "Tap center bar or Mic icon to capture",
+            title = "Tap to Write or Search Hands-Free",
+            subtitle = "Tap the unified capture bar to expand the full-screen Writing Studio where you can write, attach links or reminders, Save to Memories, or Search in Google. Or tap Mic to dictate.",
+            gestureHint = "Tap bar to expand full-screen Writing Studio",
             codexTag = "CODEX II · LUMINOUS STILLNESS",
             accentColor = Color(0xFF38BDF8),
             icon = Icons.Rounded.Mic
@@ -175,19 +175,10 @@ object WalkthroughCatalog {
             icon = Icons.Rounded.AddCircleOutline
         ),
         WalkthroughStepSpec(
-            target = GuideTarget.GOOGLE_SEARCH,
-            title = "Search Images & Web In-App",
-            subtitle = "Tap the Google 'G' icon to launch Google Image Search or web search right inside the app, then save discoveries straight to your Memories board.",
-            gestureHint = "Tap G for Image or Normal Search",
-            codexTag = "CODEX IV · COSMIC ARCHITECT",
-            accentColor = IchigoGold,
-            icon = Icons.Rounded.Search
-        ),
-        WalkthroughStepSpec(
             target = GuideTarget.NAV_SAVED_TAB,
-            title = "Pinterest-Style Saved Vault",
-            subtitle = "Switch to Saved to browse your staggered masonry board of photos, videos, notes, and recalls. Scroll to collapse the header, tap any video to auto-play, or visit People & Music Studio.",
-            gestureHint = "Tap Saved & scroll your memory grid",
+            title = "Pinterest-Style Memory Vault",
+            subtitle = "Switch to Memory to browse your staggered masonry board of photos, videos, notes, anime character art, and recalls. Scroll to collapse the header or tap any video to watch.",
+            gestureHint = "Tap Memory & scroll your memory grid",
             codexTag = "CODEX III · LIVING MEMORY",
             accentColor = Color(0xFFB366FF),
             icon = Icons.Rounded.PhotoLibrary
@@ -195,7 +186,7 @@ object WalkthroughCatalog {
         WalkthroughStepSpec(
             target = GuideTarget.NAV_YOUTUBE_TAB,
             title = "Built-In YouTube Watch Studio",
-            subtitle = "Open Watch to browse and play YouTube directly inside Absolute Magin. Tap the Star button anytime to save videos or creator channels into your vault.",
+            subtitle = "Open Watch to browse and play YouTube directly inside Absolution with synced sign-in. Tap the Star button anytime to save videos or creator channels into your vault.",
             gestureHint = "Tap Watch & tap ★ to save clips",
             codexTag = "CODEX V · UNBOUND IMAGINATION",
             accentColor = IchigoCrimson,
@@ -203,8 +194,8 @@ object WalkthroughCatalog {
         ),
         WalkthroughStepSpec(
             target = GuideTarget.SETTINGS_GEAR,
-            title = "Themes, Music Studio & Codex",
-            subtitle = "Tap the top-left gear to unlock Ichigo Neon & dark themes, custom artwork backdrops, startup jingles, looping studio music, and the full Absolute Magin Codex.",
+            title = "Themes & Music Studio",
+            subtitle = "Tap the top-left gear to unlock Ichigo Neon & dark themes, custom artwork backdrops, startup jingles, looping studio music, and vault preferences.",
             gestureHint = "Tap Settings gear to customize everything",
             codexTag = "CODEX I · SOVEREIGN CONTROL",
             accentColor = IchigoCyan,
@@ -212,9 +203,9 @@ object WalkthroughCatalog {
         ),
         WalkthroughStepSpec(
             target = GuideTarget.DOCK_TOGGLE,
-            title = "Auto-Hiding Focus Navigation",
-            subtitle = "On the Plus studio tab, the bottom dock fades away after 3 seconds for distraction-free writing. Tap this top-right toggle anytime to reveal or hide the dock.",
-            gestureHint = "Tap corner toggle to show or hide dock",
+            title = "Pin or Auto-Hide Navigation Dock",
+            subtitle = "On the Plus studio tab, the bottom dock fades away after 6.5 seconds for distraction-free focus. Tap this top-right toggle to pin it open until you switch tabs or tap the screen.",
+            gestureHint = "Tap corner toggle to pin or hide dock",
             codexTag = "CODEX II · ZERO FRICTION",
             accentColor = IchigoGold,
             icon = Icons.Rounded.Swipe

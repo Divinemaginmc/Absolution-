@@ -86,6 +86,7 @@ import com.example.model.AppSettings
 import com.example.ui.components.AtmosphericBackdrop
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.GlowingBrandLogo
+import com.example.ui.components.ProfileAvatar
 import com.example.ui.theme.IchigoCrimson
 import com.example.ui.theme.IchigoCyan
 import com.example.ui.theme.IchigoGold
@@ -359,7 +360,7 @@ fun AuthScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Absolute Magin",
+                        text = "Absolution",
                         style = MaterialTheme.typography.displaySmall,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onBackground
@@ -392,34 +393,14 @@ fun AuthScreen(
                                 },
                             contentAlignment = Alignment.BottomEnd
                         ) {
-                            if (!pickedAvatarUri.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = remember(pickedAvatarUri, context) {
-                                        ImageRequest.Builder(context).data(pickedAvatarUri).build()
-                                    },
-                                    contentDescription = "Chosen profile picture",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(76.dp)
-                                        .clip(CircleShape)
-                                        .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(76.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = nameInput.trim().take(1).uppercase().ifBlank { "M" },
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            }
+                            ProfileAvatar(
+                                avatarUri = pickedAvatarUri,
+                                displayName = nameInput,
+                                size = 76.dp,
+                                borderWidth = 2.dp,
+                                borderColor = MaterialTheme.colorScheme.primary,
+                                contentDescription = "Chosen profile picture"
+                            )
                             Box(
                                 modifier = Modifier
                                     .size(26.dp)
@@ -618,37 +599,19 @@ fun NeonManifestoScreen(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(CircleShape)
-                            .background(IchigoCyan.copy(alpha = 0.16f))
-                            .border(2.dp, IchigoCyan, CircleShape)
-                            .clickable {
-                                avatarPicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (!avatarUri.isNullOrBlank()) {
-                            AsyncImage(
-                                model = remember(avatarUri, context) {
-                                    ImageRequest.Builder(context).data(avatarUri).build()
-                                },
-                                contentDescription = "Your photo",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.CameraAlt,
-                                contentDescription = "Pick profile photo",
-                                tint = IchigoCyan,
-                                modifier = Modifier.size(26.dp)
+                    ProfileAvatar(
+                        avatarUri = avatarUri,
+                        displayName = displayName,
+                        size = 64.dp,
+                        borderWidth = 2.dp,
+                        borderColor = IchigoCyan,
+                        contentDescription = "Your photo",
+                        modifier = Modifier.clickable {
+                            avatarPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         }
-                    }
+                    )
 
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
@@ -703,7 +666,7 @@ fun NeonManifestoScreen(
                         )
 
                         Text(
-                            text = "Absolute Magins doesn't just compete—it completely clears the field. While other apps trap you behind paywalls, bloated menus, and rigid templates, Absolute Magins delivers raw speed, frictionless control, and a zero-nonsense experience built for people who actually get things done.",
+                            text = "Absolution doesn't just compete—it completely clears the field. While other apps trap you behind paywalls, bloated menus, and rigid templates, Absolution delivers raw speed, frictionless control, and a zero-nonsense experience built for people who actually get things done.",
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = Color(0xFFF0F9FF),
@@ -735,7 +698,7 @@ fun NeonManifestoScreen(
                         .testTag("manifesto_enter_button")
                 ) {
                     Text(
-                        text = "Enter Absolute Magin",
+                        text = "Enter Absolution",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Black
                     )
@@ -798,34 +761,14 @@ fun LaunchWelcomeOverlay(
                         },
                     contentAlignment = Alignment.BottomEnd
                 ) {
-                    if (!avatarUri.isNullOrBlank()) {
-                        AsyncImage(
-                            model = remember(avatarUri, context) {
-                                ImageRequest.Builder(context).data(avatarUri).build()
-                            },
-                            contentDescription = "Your picture",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(84.dp)
-                                .clip(CircleShape)
-                                .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(84.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = displayName.take(1).uppercase().ifBlank { "M" },
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
+                    ProfileAvatar(
+                        avatarUri = avatarUri,
+                        displayName = displayName,
+                        size = 84.dp,
+                        borderWidth = 2.dp,
+                        borderColor = MaterialTheme.colorScheme.primary,
+                        contentDescription = "Your picture"
+                    )
                     Box(
                         modifier = Modifier
                             .size(26.dp)

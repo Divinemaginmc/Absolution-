@@ -55,6 +55,7 @@ import coil.request.ImageRequest
 import com.example.model.UserProfile
 import com.example.model.YouTubeUtils
 import com.example.ui.components.GlassSurface
+import com.example.ui.components.ProfileAvatar
 import com.example.ui.theme.IchigoCrimson
 import com.example.ui.theme.IchigoCyan
 import com.example.ui.theme.IchigoViolet
@@ -156,46 +157,20 @@ fun DiscoverUsersScreen(
                                         contentAlignment = Alignment.BottomEnd,
                                         modifier = Modifier.size(62.dp)
                                     ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .border(
-                                                    width = 2.5.dp,
-                                                    brush = Brush.linearGradient(
-                                                        colors = if (isSelf) {
-                                                            listOf(IchigoCyan, YtEmerald)
-                                                        } else {
-                                                            listOf(IchigoCrimson, IchigoViolet, IchigoCyan)
-                                                        }
-                                                    ),
-                                                    shape = CircleShape
-                                                )
-                                                .padding(4.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                        ) {
-                                            if (!profile.avatarUri.isNullOrBlank()) {
-                                                AsyncImage(
-                                                    model = remember(profile.avatarUri, context) {
-                                                        ImageRequest.Builder(context)
-                                                            .data(profile.avatarUri)
-                                                            .crossfade(false)
-                                                            .build()
-                                                    },
-                                                    contentDescription = profile.displayName,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.fillMaxSize()
-                                                )
-                                            } else {
-                                                Text(
-                                                    text = profile.displayName.take(1).uppercase().ifBlank { "U" },
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-                                        }
+                                        ProfileAvatar(
+                                            avatarUri = profile.avatarUri,
+                                            displayName = profile.displayName,
+                                            size = 62.dp,
+                                            borderWidth = 2.5.dp,
+                                            borderBrush = Brush.linearGradient(
+                                                colors = if (isSelf) {
+                                                    listOf(IchigoCyan, YtEmerald)
+                                                } else {
+                                                    listOf(IchigoCrimson, IchigoViolet, IchigoCyan)
+                                                }
+                                            ),
+                                            contentDescription = profile.displayName
+                                        )
 
                                         Box(
                                             modifier = Modifier
@@ -303,38 +278,14 @@ fun DiscoverUsersScreen(
                                         contentAlignment = Alignment.BottomEnd,
                                         modifier = Modifier.size(50.dp)
                                     ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            border = BorderStroke(1.5.dp, if (isSelf) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
-                                            modifier = Modifier.fillMaxSize()
-                                        ) {
-                                            if (!profile.avatarUri.isNullOrBlank()) {
-                                                AsyncImage(
-                                                    model = remember(profile.avatarUri, context) {
-                                                        ImageRequest.Builder(context)
-                                                            .data(profile.avatarUri)
-                                                            .crossfade(false)
-                                                            .build()
-                                                    },
-                                                    contentDescription = "User Avatar",
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.fillMaxSize()
-                                                )
-                                            } else {
-                                                Box(
-                                                    modifier = Modifier.fillMaxSize(),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Text(
-                                                        text = profile.displayName.take(1).uppercase().ifBlank { "U" },
-                                                        style = MaterialTheme.typography.titleMedium,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.primary
-                                                    )
-                                                }
-                                            }
-                                        }
+                                        ProfileAvatar(
+                                            avatarUri = profile.avatarUri,
+                                            displayName = profile.displayName,
+                                            size = 50.dp,
+                                            borderWidth = 1.5.dp,
+                                            borderColor = if (isSelf) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                            contentDescription = "User Avatar"
+                                        )
                                         Box(
                                             modifier = Modifier
                                                 .size(13.dp)

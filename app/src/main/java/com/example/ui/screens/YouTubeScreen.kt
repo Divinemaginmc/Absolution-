@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -95,6 +96,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.model.AppSettings
@@ -102,6 +105,8 @@ import com.example.model.UserProfile
 import com.example.model.YouTubeStarBehavior
 import com.example.model.YouTubeUtils
 import com.example.ui.components.GlassSurface
+import com.example.ui.components.ImmersiveDialogSystemBarsEffect
+import com.example.ui.theme.IchigoCyan
 import com.example.ui.theme.YtAmber
 import com.example.ui.theme.YtBlue
 import com.example.ui.theme.YtRed
@@ -155,6 +160,8 @@ fun YouTubeScreen(
 
     var customFullscreenView by remember { mutableStateOf<View?>(null) }
     var customFullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    var isYouTubeSignedIn by remember { mutableStateOf(hasYouTubeAuthCookie()) }
+    var dismissSignInSyncPill by remember { mutableStateOf(false) }
 
     // For ASK_NOTE_FIRST behavior
     var pendingStarDialogUrl by remember { mutableStateOf<String?>(null) }
@@ -163,10 +170,16 @@ fun YouTubeScreen(
     var starSaveMemories by remember { mutableStateOf(true) }
     var starSaveFavorites by remember { mutableStateOf(true) }
 
-    BackHandler(enabled = customFullscreenView != null) {
-        customFullscreenCallback?.onCustomViewHidden()
+    fun exitWebFullscreen() {
+        val view = customFullscreenView
+        (view?.parent as? ViewGroup)?.removeView(view)
+        runCatching { customFullscreenCallback?.onCustomViewHidden() }
         customFullscreenView = null
         customFullscreenCallback = null
+    }
+
+    BackHandler(enabled = customFullscreenView != null) {
+        exitWebFullscreen()
     }
 
     BackHandler(enabled = customFullscreenView == null && !showSavedLibrary && canGoBack) {
@@ -369,73 +382,87 @@ fun YouTubeScreen(
                                         isNestedScrollingEnabled = true
                                         overScrollMode = View.OVER_SCROLL_ALWAYS
                                         isVerticalScrollBarEnabled = true
-                                        WebViewSafety.configureLayerAndRenderer(this, useSoftwareLayer)
-                                        setOnTouchListener { v, _ ->
-                                            v.parent?.requestDisallowInterceptTouchEvent(true)
-                                            false
-                                        }
-                                        this@apply.getSettings().apply {
-                                            javaScriptEnabled = true
-                                            domStorageEnabled = true
-                                            allowFileAccess = false
-                                            mediaPlaybackRequiresUserGesture = false
-                                            loadWithOverviewMode = true
-                                            useWideViewPort = true
-                                            cacheMode = WebSettings.LOAD_DEFAULT
-                                        }
-                                        webChromeClient = object : WebChromeClient() {
-                                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                                webProgress = newProgress
-                                                if (newProgress >= 95) {
-                                                    onPageLoadFinished()
-                                                }
-                                            }
+                                         WebViewSafety.configureLayerAndRenderer(this, useSoftwareLayer)
+                                         val webView = this
+                                         runCatching {
+                                             CookieManager.getInstance().apply {
+                                                 setAcceptCookie(true)
+                                                 setAcceptThirdPartyCookies(webView, true)
+                                             }
+                                         }
+                                         setOnTouchListener { v, _ ->
+                                             v.parent?.requestDisallowInterceptTouchEvent(true)
+                                             false
+                                         }
+                                         this@apply.getSettings().apply {
+                                             javaScriptEnabled = true
+                                             domStorageEnabled = true
+                                             allowFileAccess = false
+                                             mediaPlaybackRequiresUserGesture = false
+                                             loadWithOverviewMode = true
+                                             useWideViewPort = true
+                                             cacheMode = WebSettings.LOAD_DEFAULT
+                                         }
+                                         webChromeClient = object : WebChromeClient() {
+                                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                                 webProgress = newProgress
+                                                 if (newProgress >= 95) {
+                                                     onPageLoadFinished()
+                                                 }
+                                             }
 
-                                            override fun onReceivedTitle(view: WebView?, title: String?) {
-                                                if (!title.isNullOrBlank()) {
-                                                    currentWebTitle = title
-                                                }
-                                            }
+                                             override fun onReceivedTitle(view: WebView?, title: String?) {
+                                                 if (!title.isNullOrBlank()) {
+                                                     currentWebTitle = title
+                                                 }
+                                             }
 
-                                            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                                                customFullscreenCallback?.onCustomViewHidden()
-                                                customFullscreenView = view
-                                                customFullscreenCallback = callback
-                                            }
+                                             override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                                 if (view == null) {
+                                                     callback?.onCustomViewHidden()
+                                                     return
+                                                 }
+                                                 if (customFullscreenView != null) {
+                                                     callback?.onCustomViewHidden()
+                                                     return
+                                                 }
+                                                 customFullscreenView = view
+                                                 customFullscreenCallback = callback
+                                             }
 
-                                            override fun onHideCustomView() {
-                                                customFullscreenCallback?.onCustomViewHidden()
-                                                customFullscreenView = null
-                                                customFullscreenCallback = null
-                                            }
-                                        }
-                                        webViewClient = object : WebViewClient() {
-                                            override fun shouldOverrideUrlLoading(
-                                                view: WebView?,
-                                                request: WebResourceRequest?
-                                            ): Boolean = false
+                                             override fun onHideCustomView() {
+                                                 exitWebFullscreen()
+                                             }
+                                         }
+                                         webViewClient = object : WebViewClient() {
+                                             override fun shouldOverrideUrlLoading(
+                                                 view: WebView?,
+                                                 request: WebResourceRequest?
+                                             ): Boolean = false
 
-                                            override fun doUpdateVisitedHistory(
-                                                view: WebView?,
-                                                url: String?,
-                                                isReload: Boolean
-                                            ) {
-                                                if (!url.isNullOrBlank()) {
-                                                    currentWebUrl = url
-                                                }
-                                                canGoBack = view?.canGoBack() == true
-                                            }
+                                             override fun doUpdateVisitedHistory(
+                                                 view: WebView?,
+                                                 url: String?,
+                                                 isReload: Boolean
+                                             ) {
+                                                 if (!url.isNullOrBlank()) {
+                                                     currentWebUrl = url
+                                                 }
+                                                 canGoBack = view?.canGoBack() == true
+                                             }
 
-                                            override fun onPageFinished(view: WebView?, url: String?) {
-                                                if (!url.isNullOrBlank()) {
-                                                    currentWebUrl = url
-                                                }
-                                                if (!view?.title.isNullOrBlank()) {
-                                                    currentWebTitle = view?.title ?: currentWebTitle
-                                                }
-                                                canGoBack = view?.canGoBack() == true
-                                                onPageLoadFinished()
-                                            }
+                                             override fun onPageFinished(view: WebView?, url: String?) {
+                                                 if (!url.isNullOrBlank()) {
+                                                     currentWebUrl = url
+                                                 }
+                                                 if (!view?.title.isNullOrBlank()) {
+                                                     currentWebTitle = view?.title ?: currentWebTitle
+                                                 }
+                                                 canGoBack = view?.canGoBack() == true
+                                                 runCatching { CookieManager.getInstance().flush() }
+                                                 isYouTubeSignedIn = hasYouTubeAuthCookie()
+                                                 onPageLoadFinished()
+                                             }
 
                                             override fun onRenderProcessGone(
                                                 view: WebView?,
@@ -495,6 +522,55 @@ fun YouTubeScreen(
                     )
                 }
 
+                if (!isYouTubeSignedIn && !dismissSignInSyncPill && !currentWebUrl.contains("accounts.google.com", ignoreCase = true)) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xCC111622),
+                        border = BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.55f)),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 14.dp, bottom = 28.dp)
+                            .testTag("youtube_sync_signin_btn")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clickable {
+                                    loadUrlInBrowser(
+                                        "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fm.youtube.com"
+                                    )
+                                }
+                                .padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = IchigoCyan,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Sync Google / YouTube",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            IconButton(
+                                onClick = { dismissSignInSyncPill = true },
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Dismiss",
+                                    tint = Color.White.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Blended, Semi-Transparent Floating Star HUD with Anime Burst Animation
                 Box(
                     modifier = Modifier
@@ -540,35 +616,71 @@ fun YouTubeScreen(
             }
         }
 
-        if (customFullscreenView != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-            ) {
-                AndroidView(
-                    factory = { _ ->
-                        customFullscreenView ?: FrameLayout(context)
-                    },
-                    modifier = Modifier.fillMaxSize()
+        val fsView = customFullscreenView
+        if (fsView != null) {
+            Dialog(
+                onDismissRequest = { exitWebFullscreen() },
+                properties = DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false
                 )
-                IconButton(
-                    onClick = {
-                        customFullscreenCallback?.onCustomViewHidden()
-                        customFullscreenView = null
-                        customFullscreenCallback = null
-                    },
+            ) {
+                ImmersiveDialogSystemBarsEffect()
+                BackHandler { exitWebFullscreen() }
+                Box(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(16.dp)
-                        .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+                        .fillMaxSize()
+                        .background(Color.Black)
+                        .testTag("youtube_fullscreen_dialog")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Exit Fullscreen",
-                        tint = Color.White
+                    AndroidView(
+                        factory = { ctx ->
+                            FrameLayout(ctx).apply {
+                                (fsView.parent as? ViewGroup)?.removeView(fsView)
+                                addView(
+                                    fsView,
+                                    FrameLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT
+                                    )
+                                )
+                            }
+                        },
+                        update = { container ->
+                            if (fsView.parent !== container) {
+                                (fsView.parent as? ViewGroup)?.removeView(fsView)
+                                container.removeAllViews()
+                                container.addView(
+                                    fsView,
+                                    FrameLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT
+                                    )
+                                )
+                            }
+                        },
+                        onRelease = { container ->
+                            container.removeAllViews()
+                        },
+                        modifier = Modifier.fillMaxSize()
                     )
+                    IconButton(
+                        onClick = { exitWebFullscreen() },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .statusBarsPadding()
+                            .padding(16.dp)
+                            .size(48.dp)
+                            .background(Color.Black.copy(alpha = 0.68f), CircleShape)
+                            .testTag("youtube_exit_fullscreen_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Exit Fullscreen",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
             }
         }
@@ -868,3 +980,12 @@ fun AnimeStarParticleBurst(
         }
     }
 }
+
+private fun hasYouTubeAuthCookie(): Boolean = runCatching {
+    val cookies = CookieManager.getInstance().getCookie("https://m.youtube.com").orEmpty() +
+        ";" + CookieManager.getInstance().getCookie("https://youtube.com").orEmpty()
+    cookies.contains("LOGIN_INFO=", ignoreCase = false) ||
+        cookies.contains("SAPISID=", ignoreCase = false) ||
+        cookies.contains("__Secure-3PSID=", ignoreCase = false) ||
+        cookies.contains("SID=", ignoreCase = false)
+}.getOrDefault(false)

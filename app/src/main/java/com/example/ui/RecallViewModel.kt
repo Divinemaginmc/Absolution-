@@ -131,6 +131,10 @@ class RecallViewModel(
     private val _isYouTubeLoadPending = MutableStateFlow(false)
     val isYouTubeLoadPending: StateFlow<Boolean> = _isYouTubeLoadPending.asStateFlow()
 
+    private val _lastPoppedMemoryId = MutableStateFlow<String?>(null)
+    val lastPoppedMemoryId: StateFlow<String?> = _lastPoppedMemoryId.asStateFlow()
+    private var popResetJob: Job? = null
+
     val currentMusicTrack: StateFlow<MusicTrack> = MaginMusicEngine.currentTrackFlow
     val isMusicPlaying: StateFlow<Boolean> = MaginMusicEngine.isPlayingFlow
 
@@ -372,7 +376,7 @@ class RecallViewModel(
     }
 
     fun triggerActionPulse(titleAbove: String, messageBelow: String) {
-        triggerMinorHud(titleAbove, messageBelow)
+        // Minor actions do not display the full-screen HUD logo overlay.
     }
 
     fun triggerMajorHud(
@@ -398,16 +402,19 @@ class RecallViewModel(
         messageBelow: String,
         tone: HudTone = HudTone.DEFAULT
     ) {
-        val singleEntry = com.example.ui.components.AbsoluteMaginCodex.selectSingleCodexForAction(titleAbove)
-        _actionPulse.value = ActionPulseEvent(
-            id = System.nanoTime(),
-            titleAbove = titleAbove,
-            messageBelow = messageBelow,
-            isMajorTransition = false,
-            codexEntries = listOf(singleEntry),
-            tone = tone,
-            holdUntilReady = false
-        )
+        // Minor actions intentionally skip the full-screen HUD logo overlay.
+    }
+
+    private fun triggerMemoryPop(memoryId: String) {
+        if (memoryId.isBlank()) return
+        _lastPoppedMemoryId.value = memoryId
+        popResetJob?.cancel()
+        popResetJob = viewModelScope.launch {
+            delay(800L)
+            if (_lastPoppedMemoryId.value == memoryId) {
+                _lastPoppedMemoryId.value = null
+            }
+        }
     }
 
     fun startYouTubeTabTransition(messageBelow: String = "Loading YouTube studio") {
@@ -456,10 +463,8 @@ class RecallViewModel(
         viewModelScope.launch { settingsRepository.setSelectedMusicTrack(track) }
         if (track == MusicTrack.OFF) {
             MaginMusicEngine.stopTrack()
-            triggerMinorHud("Music Paused", "Studio audio muted")
         } else {
             MaginMusicEngine.playTrack(track, viewModelScope, settings.value.musicVolume)
-            triggerMinorHud("Music Track", track.displayName)
         }
     }
 
@@ -481,7 +486,6 @@ class RecallViewModel(
     fun setAppStartJingle(jingle: AppStartJingle) {
         viewModelScope.launch { settingsRepository.setAppStartJingle(jingle) }
         MaginMusicEngine.playAppStartJingle(jingle, viewModelScope, settings.value.musicVolume)
-        triggerMinorHud("Startup Sound", jingle.displayName)
     }
 
     fun previewAppStartJingle(jingle: AppStartJingle) {
@@ -490,7 +494,6 @@ class RecallViewModel(
 
     fun setAutoPlayMusicOnStart(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setAutoPlayMusicOnStart(enabled) }
-        triggerMinorHud("Auto-Play Music", if (enabled) "Plays on app start" else "Manual start")
     }
 
     fun setMusicVolume(volume: Float) {
@@ -502,22 +505,18 @@ class RecallViewModel(
     // --- Transformative Settings Actions ---
     fun setThemeMode(mode: AppThemeMode) {
         viewModelScope.launch { settingsRepository.setThemeMode(mode) }
-        triggerActionPulse("Theme Shifted", mode.displayName)
     }
 
     fun setAccentPalette(palette: AccentPalette) {
         viewModelScope.launch { settingsRepository.setAccentPalette(palette) }
-        triggerActionPulse("Accent Charged", palette.displayName)
     }
 
     fun setBackdropMode(mode: BackdropMode) {
         viewModelScope.launch { settingsRepository.setBackdropMode(mode) }
-        triggerActionPulse("Backdrop Applied", mode.displayName)
     }
 
     fun setCustomBackdropUri(uri: String?) {
         viewModelScope.launch { settingsRepository.setCustomBackdropUri(uri) }
-        triggerActionPulse("Canvas Updated", "Custom backdrop selected")
     }
 
     fun setBackdropBlurDp(blurDp: Float) {
@@ -534,12 +533,10 @@ class RecallViewModel(
 
     fun setWatermarkEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setWatermarkEnabled(enabled) }
-        triggerActionPulse("Watermark", if (enabled) "Overlay Enabled" else "Overlay Hidden")
     }
 
     fun setWatermarkText(text: String) {
         viewModelScope.launch { settingsRepository.setWatermarkText(text) }
-        triggerActionPulse("Watermark Set", text.trim().ifBlank { "ABSOLUTION" }.uppercase())
     }
 
     fun setWatermarkOpacity(opacity: Float) {
@@ -548,12 +545,10 @@ class RecallViewModel(
 
     fun setFontScalePreset(preset: FontScalePreset) {
         viewModelScope.launch { settingsRepository.setFontScalePreset(preset) }
-        triggerActionPulse("Text Scale", preset.displayName)
     }
 
     fun setFontStylePreset(preset: FontStylePreset) {
         viewModelScope.launch { settingsRepository.setFontStylePreset(preset) }
-        triggerActionPulse("Font Shifted", preset.displayName)
     }
 
     fun cycleFontStylePreset() {
@@ -563,12 +558,10 @@ class RecallViewModel(
 
     fun setReducedMotion(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setReducedMotion(enabled) }
-        triggerActionPulse("Motion Profile", if (enabled) "Reduced Motion" else "Smooth Motion")
     }
 
     fun setShowWelcomeOnLaunch(show: Boolean) {
         viewModelScope.launch { settingsRepository.setShowWelcomeOnLaunch(show) }
-        triggerActionPulse("Launch Greeting", if (show) "Enabled" else "Disabled")
     }
 
     fun setShowWelcomeBanner(show: Boolean) {
@@ -589,44 +582,36 @@ class RecallViewModel(
 
     fun setMemoriesLayout(layout: MemoriesLayoutMode) {
         viewModelScope.launch { settingsRepository.setMemoriesLayout(layout) }
-        triggerActionPulse("Memories View", layout.displayName)
     }
 
     fun setAiAutoOrganizeSetting(enabled: Boolean) {
         _aiAutoOrganizeEnabled.value = enabled
         viewModelScope.launch { settingsRepository.setAiAutoOrganize(enabled) }
-        triggerActionPulse("Magin AI", if (enabled) "Auto-Organize Active" else "Manual Mode")
     }
 
     fun setAiTrendingSuggestions(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setAiTrendingSuggestions(enabled) }
-        triggerActionPulse("Ink Suggestions", if (enabled) "Suggestions On" else "Suggestions Off")
     }
 
     fun setAiProactiveReminders(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setAiProactiveReminders(enabled) }
-        triggerActionPulse("Proactive Recalls", if (enabled) "Active" else "Paused")
     }
 
     fun setSearchEngine(engine: SearchEngineOption) {
         viewModelScope.launch { settingsRepository.setSearchEngine(engine) }
-        triggerActionPulse("Search Engine", engine.displayName)
     }
 
     fun setYouTubePlaybackMode(mode: YouTubePlaybackMode) {
         viewModelScope.launch { settingsRepository.setYouTubePlaybackMode(mode) }
-        triggerActionPulse("YouTube Mode", mode.displayName)
     }
 
     fun setYouTubeStarBehavior(behavior: YouTubeStarBehavior) {
         viewModelScope.launch { settingsRepository.setYouTubeStarBehavior(behavior) }
-        triggerActionPulse("Star ★ Behavior", behavior.displayName)
     }
 
     fun setAlarmSoundPreference(preference: AlarmSoundPreference) {
         _taskTimerState.value = _taskTimerState.value.copy(soundPreference = preference)
         viewModelScope.launch { settingsRepository.setAlarmSound(preference) }
-        triggerActionPulse("Alarm Chime", preference.displayName)
     }
 
     fun updateDisplayName(newName: String) {
@@ -848,7 +833,7 @@ class RecallViewModel(
                 }
 
                 val result = if (isGuestMode || repository == null) {
-                    localVault.createMemory(
+                    val localId = localVault.createMemory(
                         ownerId = currentUserId,
                         title = title,
                         content = finalContent,
@@ -866,7 +851,7 @@ class RecallViewModel(
                         aiOrganized = aiOrganized,
                         aiNote = aiNote
                     )
-                    Result.success("local")
+                    Result.success(localId)
                 } else {
                     repository.createMemory(
                         title = title,
@@ -888,12 +873,13 @@ class RecallViewModel(
                     )
                 }
 
-                result.onSuccess {
+                result.onSuccess { createdId ->
                     _captureText.value = ""
                     _pendingPhotoUri.value = null
                     _pendingVideoUri.value = null
                     _pendingYouTubeUrl.value = null
                     _pendingReminderMillis.value = null
+                    triggerMemoryPop(createdId)
                     _snackbarMessage.value = if (aiOrganized) "Saved under ${category.displayName}" else "Saved to Memories"
                     onSaved?.invoke()
                 }.onFailure { err ->
@@ -942,7 +928,7 @@ class RecallViewModel(
                     if (isChannel) add("channel") else add("video")
                 }
                 val memResult = if (isGuestMode || repository == null) {
-                    localVault.createMemory(
+                    val localId = localVault.createMemory(
                         ownerId = currentUserId,
                         title = fallbackTitle.take(140),
                         content = contentText,
@@ -963,7 +949,7 @@ class RecallViewModel(
                             "Video starred in YouTube browser — add a recall reminder anytime."
                         }
                     )
-                    Result.success("local")
+                    Result.success(localId)
                 } else {
                     repository.createMemory(
                         title = fallbackTitle.take(140),
@@ -981,7 +967,9 @@ class RecallViewModel(
                         }
                     )
                 }
-                memResult.onFailure { err ->
+                memResult.onSuccess { createdId ->
+                    triggerMemoryPop(createdId)
+                }.onFailure { err ->
                     _snackbarMessage.value = "Could not star to Memories: ${err.localizedMessage ?: "Error"}"
                 }
             }
@@ -1122,6 +1110,7 @@ class RecallViewModel(
         } else {
             MemoryStatus.COMPLETED
         }
+        triggerMemoryPop(memory.id)
         setStatus(memory, next)
     }
 
@@ -1415,7 +1404,7 @@ class RecallViewModel(
 
         viewModelScope.launch {
             val result = if (isGuestMode || repository == null) {
-                localVault.createMemory(
+                val localId = localVault.createMemory(
                     ownerId = currentUserId,
                     title = title,
                     content = content,
@@ -1430,9 +1419,9 @@ class RecallViewModel(
                     photoUri = cleanUrl,
                     youtubeUrl = null,
                     aiOrganized = true,
-                    aiNote = "Saved from full-screen Google Image Search."
+                    aiNote = "Saved image discovery to Memories."
                 )
-                Result.success("local")
+                Result.success(localId)
             } else {
                 repository.createMemory(
                     title = title,
@@ -1448,11 +1437,12 @@ class RecallViewModel(
                     photoUri = cleanUrl,
                     youtubeUrl = null,
                     aiOrganized = true,
-                    aiNote = "Saved from full-screen Google Image Search."
+                    aiNote = "Saved image discovery to Memories."
                 )
             }
 
-            result.onSuccess {
+            result.onSuccess { createdId ->
+                triggerMemoryPop(createdId)
                 _snackbarMessage.value = "Image saved to Memories"
                 onSaved?.invoke()
             }.onFailure { err ->
@@ -1534,6 +1524,7 @@ class RecallViewModel(
 
                     val createdId = saveResult.getOrNull()
                     if (createdId != null) {
+                        triggerMemoryPop(createdId)
                         _assistantMessages.value = _assistantMessages.value + AssistantMessage(
                             id = UUID.randomUUID().toString(),
                             isUser = false,
@@ -1614,7 +1605,7 @@ class RecallViewModel(
         val tags = (listOf("ai", "automatic") + organized.tags).distinct().take(6)
         viewModelScope.launch {
             val result = if (isGuestMode || repository == null) {
-                localVault.createMemory(
+                val localId = localVault.createMemory(
                     ownerId = currentUserId,
                     title = organized.title,
                     content = clean,
@@ -1632,7 +1623,7 @@ class RecallViewModel(
                     aiOrganized = true,
                     aiNote = "Saved directly from Magin AI assistant."
                 )
-                Result.success("local")
+                Result.success(localId)
             } else {
                 repository.createMemory(
                     title = organized.title,
@@ -1649,7 +1640,8 @@ class RecallViewModel(
                     aiNote = "Saved directly from Magin AI assistant."
                 )
             }
-            result.onSuccess {
+            result.onSuccess { createdId ->
+                triggerMemoryPop(createdId)
                 _snackbarMessage.value = "Saved AI idea to Memories"
             }.onFailure { err ->
                 _snackbarMessage.value = "Failed to save idea: ${err.localizedMessage ?: "Error"}"

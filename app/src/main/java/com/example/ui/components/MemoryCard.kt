@@ -30,6 +30,9 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,14 +40,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +69,7 @@ import com.example.ui.theme.YtEmerald
 import com.example.ui.theme.YtRed
 import com.example.util.TimeUtils
 import com.example.util.WebSearchUtils
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -73,9 +82,25 @@ fun MemoryCard(
     onOpenReminderPicker: () -> Unit,
     onStartTimer: () -> Unit,
     onOpenYouTube: ((String) -> Unit)? = null,
+    isPopping: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val popScope = rememberCoroutineScope()
+    val popScale = remember { Animatable(1f) }
+    LaunchedEffect(isPopping) {
+        if (isPopping) {
+            popScale.snapTo(1.10f)
+            popScale.animateTo(
+                1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+    }
     val isArchived = item.statusEnum == MemoryStatus.COMPLETED
     val isOverdue = item.isOverdue(nowMillis)
     val ytThumb = remember(item.youtubeUrl) { YouTubeUtils.getThumbnailUrl(item.youtubeUrl) }
@@ -107,6 +132,10 @@ fun MemoryCard(
         onClick = onCardClick,
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = popScale.value
+                scaleY = popScale.value
+            }
             .testTag("memory_card_${item.id}")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -301,7 +330,20 @@ fun MemoryCard(
                     }
 
                     IconButton(
-                        onClick = onToggleCompleted,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            popScope.launch {
+                                popScale.snapTo(1.10f)
+                                popScale.animateTo(
+                                    1f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                )
+                            }
+                            onToggleCompleted()
+                        },
                         modifier = Modifier
                             .size(36.dp)
                             .testTag("toggle_archive_${item.id}")

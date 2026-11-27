@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -63,6 +66,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +97,7 @@ import com.example.model.SharedList
 import com.example.model.YouTubeUtils
 import com.example.ui.UiState
 import com.example.ui.WorkspaceFilters
+import com.example.ui.components.AnimeCharacterSearchSheet
 import com.example.ui.components.GlowingBrandLogo
 import com.example.ui.components.MemoryCard
 import com.example.ui.components.MemorySkeletonList
@@ -127,12 +132,15 @@ fun MemoriesScreen(
     onOpenYouTube: ((String) -> Unit)? = null,
     onOpenPeople: () -> Unit = {},
     onOpenMusicStudio: () -> Unit = {},
+    lastPoppedMemoryId: String? = null,
+    onSaveImageMemory: (imageUrl: String, query: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val nowMillis = remember(filteredMemories.size) { System.currentTimeMillis() }
     val allMemories = (memoriesState as? UiState.Success)?.data ?: emptyList()
     var showSearchDrawer by remember { mutableStateOf(filters.searchQuery.isNotBlank()) }
+    var showAnimeCharacterSearch by remember { mutableStateOf(false) }
 
     val gridState = rememberLazyStaggeredGridState()
     val feedState = rememberLazyListState()
@@ -167,111 +175,174 @@ fun MemoriesScreen(
                 .widthIn(max = 840.dp)
                 .fillMaxSize()
         ) {
-            // Collapsible Pinterest-Inspired Top Brand Bar ("Absolute Magin" wordmark + quick studio actions)
-            val expandedHeightDp = ((1f - headerCollapse) * 44f).dp
-            if (expandedHeightDp > 1.dp) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+            // Collapsible Enlarged Top Brand & Studio Header ("Absolution" + People/Music/Search + Anime Art & AI)
+            val expandedHeightDp = ((1f - headerCollapse) * 102f).dp
+            if (expandedHeightDp > 2.dp) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(expandedHeightDp)
                         .clip(RoundedCornerShape(0.dp))
                         .graphicsLayer {
                             alpha = (1f - headerCollapse * 1.25f).coerceIn(0f, 1f)
-                            translationY = -headerCollapse * 14f
+                            translationY = -headerCollapse * 18f
                         }
-                        .padding(start = 12.dp, end = 10.dp, top = 6.dp)
+                        .padding(start = 14.dp, end = 12.dp, top = 8.dp)
                         .testTag("memories_collapsible_brand_header")
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        GlowingBrandLogo(size = 24.dp, cornerRadius = 7.dp)
-                        Text(
-                            text = "Absolute Magin",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = PlayfairDisplayFontFamily,
-                                fontSize = 19.sp
-                            ),
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            GlowingBrandLogo(size = 34.dp, cornerRadius = 10.dp)
+                            Text(
+                                text = "Absolution",
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontFamily = PlayfairDisplayFontFamily,
+                                    fontSize = 24.sp
+                                ),
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            IconButton(
+                                onClick = onOpenPeople,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .testTag("memories_open_people_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Group,
+                                    contentDescription = "Signed-in People",
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(23.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = onOpenMusicStudio,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .testTag("memories_open_music_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = "Music & Start Sound",
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(23.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { showSearchDrawer = !showSearchDrawer },
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .testTag("memories_toggle_search_btn")
+                            ) {
+                                Icon(
+                                    imageVector = if (showSearchDrawer) Icons.Rounded.Close else Icons.Rounded.Search,
+                                    contentDescription = "Search & Filter Memories",
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(23.dp)
+                                )
+                            }
+                        }
                     }
 
+                    // Enlarged Anime Character Art & AI buttons right side-by-side in Memory tab
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        IconButton(
-                            onClick = onOpenPeople,
+                        Surface(
+                            onClick = { showAnimeCharacterSearch = true },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)),
                             modifier = Modifier
-                                .size(38.dp)
-                                .testTag("memories_open_people_btn")
+                                .weight(1f)
+                                .height(42.dp)
+                                .testTag("memories_anime_character_btn")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Group,
-                                contentDescription = "Signed-in People",
-                                tint = MaterialTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ImageSearch,
+                                    contentDescription = "Anime Character Art",
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(7.dp))
+                                Text(
+                                    text = "Anime Art",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1
+                                )
+                            }
                         }
-                        IconButton(
-                            onClick = onOpenMusicStudio,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .testTag("memories_open_music_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MusicNote,
-                                contentDescription = "Music & Start Sound",
-                                tint = MaterialTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = { showSearchDrawer = !showSearchDrawer },
-                            modifier = Modifier
-                                .size(38.dp)
-                                .testTag("memories_toggle_search_btn")
-                        ) {
-                            Icon(
-                                imageVector = if (showSearchDrawer) Icons.Rounded.Close else Icons.Rounded.Search,
-                                contentDescription = "Search & Filter Memories",
-                                tint = MaterialTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        IconButton(
+
+                        Surface(
                             onClick = onOpenAssistant,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                             modifier = Modifier
-                                .size(38.dp)
+                                .weight(1f)
+                                .height(42.dp)
                                 .testTag("open_local_ai_btn")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = "Ask Local AI",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = "Ask Local AI",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(7.dp))
+                                Text(
+                                    text = "Magin AI",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // Pinned Pinterest-Style Minimal Underline Top Bar (space at right preserved for Back HUD)
+            // Pinned Minimal Underline Top Bar (space at right preserved for Back HUD)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 12.dp, end = 52.dp, top = 6.dp, bottom = 6.dp)
+                    .padding(start = 14.dp, end = 56.dp, top = 6.dp, bottom = 6.dp)
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .weight(1f)
@@ -297,24 +368,35 @@ fun MemoriesScreen(
                 if (headerCollapse > 0.55f) {
                     IconButton(
                         onClick = { showSearchDrawer = !showSearchDrawer },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(38.dp)
                     ) {
                         Icon(
                             imageVector = if (showSearchDrawer) Icons.Rounded.Close else Icons.Rounded.Search,
                             contentDescription = "Search & Filter Memories",
                             tint = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { showAnimeCharacterSearch = true },
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ImageSearch,
+                            contentDescription = "Anime Character Art",
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                     IconButton(
                         onClick = onOpenAssistant,
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(38.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
                             contentDescription = "Ask Local AI",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -550,6 +632,7 @@ fun MemoriesScreen(
                                     index = index,
                                     nowMillis = nowMillis,
                                     settings = settings,
+                                    isPopping = item.id == lastPoppedMemoryId,
                                     onClick = { onMemoryClick(item) },
                                     onMoreClick = { onOpenMoreOptions(item) },
                                     onOpenYouTube = onOpenYouTube
@@ -584,6 +667,7 @@ fun MemoriesScreen(
                                     item = item,
                                     nowMillis = nowMillis,
                                     searchEngine = settings.searchEngine,
+                                    isPopping = item.id == lastPoppedMemoryId,
                                     onCardClick = { onMemoryClick(item) },
                                     onToggleCompleted = { onToggleCompleted(item) },
                                     onOpenReminderPicker = { onOpenReminderPicker(item) },
@@ -597,6 +681,16 @@ fun MemoriesScreen(
             }
         }
     }
+
+    if (showAnimeCharacterSearch) {
+        AnimeCharacterSearchSheet(
+            initialQuery = filters.searchQuery.ifBlank { "Ichigo Kurosaki" },
+            onSaveImage = { imgUrl, charQuery ->
+                onSaveImageMemory(imgUrl, charQuery)
+            },
+            onDismiss = { showAnimeCharacterSearch = false }
+        )
+    }
 }
 
 @Composable
@@ -608,26 +702,26 @@ private fun PinterestUnderlineTab(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 4.dp)
+            .padding(horizontal = 2.dp, vertical = 8.dp)
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
             color = if (selected) {
                 MaterialTheme.colorScheme.onBackground
             } else {
-                MaterialTheme.colorScheme.onBackground.copy(alpha = 0.56f)
+                MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f)
             },
             maxLines = 1
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(5.dp))
         Box(
             modifier = Modifier
-                .width(if (selected) 24.dp else 0.dp)
-                .height(2.5.dp)
+                .width(if (selected) 28.dp else 0.dp)
+                .height(3.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.onBackground)
         )
@@ -640,12 +734,33 @@ private fun PinterestMasonryTile(
     index: Int,
     nowMillis: Long,
     settings: AppSettings,
+    isPopping: Boolean = false,
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
     onOpenYouTube: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val activeFont = remember(settings.fontStylePreset) { fontFamilyForPreset(settings.fontStylePreset) }
+    val popScale = remember(item.id) { Animatable(1f) }
+    LaunchedEffect(isPopping) {
+        if (isPopping) {
+            popScale.snapTo(0.92f)
+            popScale.animateTo(
+                targetValue = 1.07f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+            popScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessLow
+                )
+            )
+        }
+    }
     val mediaUrl = remember(item.photoUri, item.youtubeUrl) {
         item.photoUri?.takeIf { it.isNotBlank() } ?: YouTubeUtils.getThumbnailUrl(item.youtubeUrl)
     }
@@ -665,6 +780,10 @@ private fun PinterestMasonryTile(
         verticalArrangement = Arrangement.spacedBy(2.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = popScale.value
+                scaleY = popScale.value
+            }
             .testTag("pinterest_tile_${item.id}")
     ) {
         Surface(

@@ -206,12 +206,12 @@ fun NeonIchigoActionHud(
     if (event == null) return
 
     val holdReadyState by rememberUpdatedState(isHoldingUntilReady)
-    val scaleAnim = remember(event.id) { Animatable(if (reducedMotion) 1f else 0.72f) }
-    val inkReveal = remember(event.id) { Animatable(0f) }
+    val scaleAnim = remember(event.id) { Animatable(if (reducedMotion) 1f else 0.92f) }
+    val inkReveal = remember(event.id) { Animatable(1f) }
     val ringRotation = remember(event.id) { Animatable(0f) }
     val slashSweep = remember(event.id) { Animatable(0f) }
     val auraPulse = remember(event.id) { Animatable(0f) }
-    val hudAlpha = remember(event.id) { Animatable(0f) }
+    val hudAlpha = remember(event.id) { Animatable(1f) }
 
     val singleCodex = remember(event.id) {
         event.codexEntries.firstOrNull()
@@ -220,13 +220,14 @@ fun NeonIchigoActionHud(
     val palette = remember(event.tone) { paletteForTone(event.tone) }
 
     LaunchedEffect(event.id, reducedMotion) {
+        // Immediately opaque at alpha = 1f with zero fade-in
+        hudAlpha.snapTo(1f)
         if (reducedMotion) {
-            hudAlpha.snapTo(1f)
             scaleAnim.snapTo(1f)
             inkReveal.snapTo(1f)
             slashSweep.snapTo(1f)
+            delay(2000L)
             var waited = 0L
-            delay(1000L)
             while (holdReadyState && waited < 10_000L) {
                 delay(120L)
                 waited += 120L
@@ -246,7 +247,7 @@ fun NeonIchigoActionHud(
                 }
             }
             val slashJob = launch {
-                slashSweep.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
+                slashSweep.animateTo(1f, tween(650, easing = FastOutSlowInEasing))
             }
             val springJob = launch {
                 scaleAnim.animateTo(
@@ -257,26 +258,21 @@ fun NeonIchigoActionHud(
                     )
                 )
             }
-            val inkJob = launch {
-                inkReveal.animateTo(1f, tween(1400, easing = FastOutSlowInEasing))
-            }
 
-            // 1. Exact 2-second fade-in to full opacity
-            hudAlpha.animateTo(1f, tween(2000, easing = FastOutSlowInEasing))
+            // 1. Hold immediately opaque for exact 2 seconds
+            delay(2000L)
             springJob.join()
-            inkJob.join()
             slashJob.join()
 
-            // 2. At least 1-second opaque hold; extend while YouTube/page is still loading (safety cap 12s)
-            delay(1000L)
+            // 2. Extend opaque hold only while YouTube/page load is still active (safety cap 12s)
             var extraWaited = 0L
             while (holdReadyState && extraWaited < 12_000L) {
                 delay(120L)
                 extraWaited += 120L
             }
 
-            // 3. Exact 2-second fade-out
-            hudAlpha.animateTo(0f, tween(2000, easing = FastOutSlowInEasing))
+            // 3. Smooth fade-out
+            hudAlpha.animateTo(0f, tween(550, easing = FastOutSlowInEasing))
             spinJob.cancel()
             auraJob.cancel()
             onFinished(event.id)
@@ -501,7 +497,7 @@ fun NeonIchigoActionHud(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.ic_absolute_magin_icon),
-                        contentDescription = "Absolute Magin Crest",
+                        contentDescription = "Absolution Crest",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()

@@ -124,7 +124,7 @@ import com.example.ui.theme.YtRed
 import kotlin.math.roundToInt
 
 private enum class SettingsBranch(val title: String, val subtitle: String) {
-    ROOT("Settings", "Customize every layer of Absolute Magin"),
+    ROOT("Settings", "Customize every layer of Absolution"),
     APPEARANCE("Appearance & Theme", "Themes, accents, writing fonts & motion speed"),
     BACKDROP("Backdrop & Glass", "Canvas imagery, blur depth, glass opacity & watermark"),
     YOUTUBE("YouTube & Star (★)", "Capture rules & saved clip playback behavior"),
@@ -132,7 +132,7 @@ private enum class SettingsBranch(val title: String, val subtitle: String) {
     MUSIC_STUDIO("Music & Start Sound", "Generated tracks, looping studio audio & phone startup chimes"),
     ALARMS("Alarm & Recall Chimes", "Self-reminder chimes & timer feedback"),
     ACCOUNT_VAULT("Account & Cloud Vault", "Profile photo, Google sync, friends & vault"),
-    CODEX("Absolute Magin Codex", "The living architecture of arcane sovereignty")
+    CODEX("Absolution Codex", "The living architecture of arcane sovereignty")
 }
 
 private data class BranchTileSpec(
@@ -350,73 +350,6 @@ fun SettingsSheet(
                         ) {
                             when (branch) {
                                 SettingsBranch.ROOT -> {
-                                    // Discover the Absolute Magin Codex Hero Card
-                                    Surface(
-                                        onClick = {
-                                            activeBranch = SettingsBranch.CODEX
-                                            viewModel.triggerMajorHud("Codex Opened", "The Absolute Magin")
-                                        },
-                                        shape = RoundedCornerShape(24.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("settings_codex_hero_card")
-                                    ) {
-                                        Column(
-                                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                                            modifier = Modifier.padding(18.dp)
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                                ) {
-                                                    Surface(
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        shape = RoundedCornerShape(16.dp),
-                                                        modifier = Modifier.size(44.dp)
-                                                    ) {
-                                                        Box(contentAlignment = Alignment.Center) {
-                                                            Icon(
-                                                                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                                                                contentDescription = null,
-                                                                tint = Color.White,
-                                                                modifier = Modifier.size(22.dp)
-                                                            )
-                                                        }
-                                                    }
-                                                    Text(
-                                                        text = "Your guide, at your pace",
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                                    )
-                                                }
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                                )
-                                            }
-
-                                            Text(
-                                                text = "Read Absolute Magin Codex",
-                                                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = PlayfairDisplayFontFamily),
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Text(
-                                                text = "Explore stylized chapters on unconditional arcane sovereignty, restraint, and living memory.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-
                                     // Rounded "Search settings" bar
                                     OutlinedTextField(
                                         value = searchQuery,
@@ -442,9 +375,75 @@ fun SettingsSheet(
                                             spec = spec,
                                             onClick = {
                                                 activeBranch = spec.branch
-                                                viewModel.triggerMajorHud("Opening ${spec.branch.title}", spec.branch.subtitle)
                                             }
                                         )
+                                    }
+
+                                    // Discreet bottom appendix disclosure for the Codex (hidden away from top)
+                                    var showCodexHint by remember { mutableStateOf(false) }
+                                    Spacer(Modifier.height(6.dp))
+                                    Surface(
+                                        onClick = { showCodexHint = !showCodexHint },
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("settings_codex_bottom_disclosure")
+                                    ) {
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(17.dp)
+                                                    )
+                                                    Text(
+                                                        text = "Codex Appendix",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                Icon(
+                                                    imageVector = if (showCodexHint) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                            AnimatedVisibility(visible = showCodexHint) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text(
+                                                        text = "Read full Codex chapters",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    TextButton(
+                                                        onClick = { activeBranch = SettingsBranch.CODEX },
+                                                        modifier = Modifier.testTag("settings_codex_hero_card")
+                                                    ) {
+                                                        Text("Open")
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
 
@@ -572,7 +571,7 @@ fun SettingsSheet(
                                     BranchSwitchCard(
                                         icon = Icons.Rounded.WavingHand,
                                         title = "Launch Welcome Greeting",
-                                        description = "Show the animated ink-drawn welcome shimmer when launching Absolute Magin.",
+                                        description = "Show the animated ink-drawn welcome shimmer when launching Absolution.",
                                         checked = settings.showWelcomeOnLaunch,
                                         onCheckedChange = { viewModel.setShowWelcomeOnLaunch(it) }
                                     )
@@ -588,7 +587,7 @@ fun SettingsSheet(
                                     ExpandableBranchCard(
                                         id = "hud_transition_pacing",
                                         title = "HUD & Transition Pacing",
-                                        summary = "2s fade-in · 1s+ hold · 2s fade-out",
+                                        summary = "Instant opaque 2s+ hold · smooth fade-out",
                                         description = "Tab-colored opaque anime crest transitions with a single Codex card (no skip overlay).",
                                         isExpanded = expandedItemId == "hud_transition_pacing",
                                         onToggleExpand = {
@@ -600,7 +599,7 @@ fun SettingsSheet(
                                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                                         ) {
                                             Text(
-                                                text = "Major switches fade into an opaque canvas over 2 seconds, hold at full opacity for at least 1 second (or until YouTube finishes loading), display 1 Codex highlight, and fade out smoothly over 2 seconds.",
+                                                text = "Major switches snap immediately to full opacity, hold for at least 2 seconds (or until YouTube finishes loading), display 1 Codex highlight, and fade out smoothly.",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -806,9 +805,9 @@ fun SettingsSheet(
                                         val selected = settings.youtubeStarBehavior == behavior
                                         Surface(
                                             color = if (selected) {
-                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                                MaterialTheme.colorScheme.primaryContainer
                                             } else {
-                                                MaterialTheme.colorScheme.surfaceContainerLow
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
                                             },
                                             shape = RoundedCornerShape(18.dp),
                                             border = BorderStroke(
@@ -926,8 +925,8 @@ fun SettingsSheet(
                                     val displayTrack = if (currentMusicTrack != MusicTrack.OFF) currentMusicTrack else settings.selectedMusicTrack
                                     Surface(
                                         shape = RoundedCornerShape(20.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Row(
@@ -972,7 +971,7 @@ fun SettingsSheet(
                                     BranchSwitchCard(
                                         icon = Icons.Rounded.MusicNote,
                                         title = "Auto-Play Music on App Start",
-                                        description = "Automatically begin your chosen music track whenever you launch Absolute Magin.",
+                                        description = "Automatically begin your chosen music track whenever you launch Absolution.",
                                         checked = settings.autoPlayMusicOnStart,
                                         onCheckedChange = { viewModel.setAutoPlayMusicOnStart(it) }
                                     )
@@ -1004,9 +1003,9 @@ fun SettingsSheet(
                                         val selected = settings.appStartJingle == jingle
                                         Surface(
                                             color = if (selected) {
-                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                                MaterialTheme.colorScheme.primaryContainer
                                             } else {
-                                                MaterialTheme.colorScheme.surfaceContainerLow
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
                                             },
                                             shape = RoundedCornerShape(16.dp),
                                             border = BorderStroke(
@@ -1054,9 +1053,9 @@ fun SettingsSheet(
                                         val activePlaying = isMusicPlaying && currentMusicTrack == track
                                         Surface(
                                             color = if (selected) {
-                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                                MaterialTheme.colorScheme.primaryContainer
                                             } else {
-                                                MaterialTheme.colorScheme.surfaceContainerLow
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
                                             },
                                             shape = RoundedCornerShape(16.dp),
                                             border = BorderStroke(
@@ -1120,9 +1119,9 @@ fun SettingsSheet(
                                         val selected = settings.alarmSound == sound
                                         Surface(
                                             color = if (selected) {
-                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                                MaterialTheme.colorScheme.primaryContainer
                                             } else {
-                                                MaterialTheme.colorScheme.surfaceContainerLow
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
                                             },
                                             shape = RoundedCornerShape(16.dp),
                                             border = BorderStroke(
@@ -1184,32 +1183,11 @@ fun SettingsSheet(
                                                     contentAlignment = Alignment.BottomEnd
                                                 ) {
                                                     val avatar = userProfile?.avatarUri ?: settings.guestAvatarUri
-                                                    if (!avatar.isNullOrBlank()) {
-                                                        AsyncImage(
-                                                            model = remember(avatar, context) {
-                                                                ImageRequest.Builder(context).data(avatar).build()
-                                                            },
-                                                            contentDescription = "Profile photo",
-                                                            contentScale = ContentScale.Crop,
-                                                            modifier = Modifier
-                                                                .size(58.dp)
-                                                                .clip(CircleShape)
-                                                        )
-                                                    } else {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(58.dp)
-                                                                .clip(CircleShape)
-                                                                .background(MaterialTheme.colorScheme.primaryContainer),
-                                                            contentAlignment = Alignment.Center
-                                                        ) {
-                                                            Text(
-                                                                text = nameInput.take(1).uppercase().ifBlank { "M" },
-                                                                style = MaterialTheme.typography.titleLarge,
-                                                                fontWeight = FontWeight.Bold
-                                                            )
-                                                        }
-                                                    }
+                                                    ProfileAvatar(
+                                                        avatarUri = avatar,
+                                                        displayName = nameInput,
+                                                        size = 58.dp
+                                                    )
                                                     Box(
                                                         modifier = Modifier
                                                             .size(22.dp)
@@ -1383,9 +1361,6 @@ fun SettingsSheet(
                                                 .clip(RoundedCornerShape(20.dp))
                                                 .clickable {
                                                     expandedChapterId = if (isChapOpen) null else chapter.id
-                                                    if (!isChapOpen) {
-                                                        viewModel.triggerMajorHud("Codex Chapter ${chapter.roman}", chapter.title)
-                                                    }
                                                 }
                                         ) {
                                             Column(modifier = Modifier.padding(16.dp)) {
@@ -1450,9 +1425,6 @@ fun SettingsSheet(
                                                                     .clip(RoundedCornerShape(14.dp))
                                                                     .clickable {
                                                                         expandedSubsectionId = if (isSubOpen) null else sub.id
-                                                                        if (!isSubOpen) {
-                                                                            viewModel.triggerMajorHud(sub.title, "Codex Insight Opened")
-                                                                        }
                                                                     }
                                                             ) {
                                                                 Column(
@@ -1554,7 +1526,7 @@ private fun BranchSummaryRowCard(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
@@ -1653,7 +1625,7 @@ private fun ExpandableBranchCard(
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(
             width = 1.dp,
             color = if (isExpanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
@@ -1717,7 +1689,7 @@ private fun BranchSwitchCard(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()

@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Absolute Magin"
+rootProject.name = "Absolution"
 
 include(":app")

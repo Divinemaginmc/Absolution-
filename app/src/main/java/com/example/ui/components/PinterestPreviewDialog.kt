@@ -4,11 +4,14 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.media.MediaPlayer
 import android.net.Uri
+import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
@@ -44,8 +47,10 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkAdded
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -167,6 +172,18 @@ fun PinterestPinDetailDialog(
     val rightRelated = remember(relatedPins) { relatedPins.filterIndexed { i, _ -> i % 2 == 1 } }
     val isArchived = item.statusEnum == MemoryStatus.COMPLETED
     var expandNotes by remember(item.id) { mutableStateOf(false) }
+    var customWebFullscreenView by remember(item.id) { mutableStateOf<View?>(null) }
+    var customWebFullscreenCallback by remember(item.id) { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    var isLocalVideoFullscreen by remember(item.id) { mutableStateOf(false) }
+    var isYouTubeInlineFullscreen by remember(item.id) { mutableStateOf(false) }
+
+    fun exitWebFullscreen() {
+        val v = customWebFullscreenView
+        (v?.parent as? ViewGroup)?.removeView(v)
+        runCatching { customWebFullscreenCallback?.onCustomViewHidden() }
+        customWebFullscreenView = null
+        customWebFullscreenCallback = null
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -238,66 +255,90 @@ fun PinterestPinDetailDialog(
                                         )
                                     }
                                 } else {
-                                    AndroidView(
-                                        factory = { ctx ->
-                                            VideoView(ctx).apply {
-                                                layoutParams = ViewGroup.LayoutParams(
-                                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                                )
-                                                val controller = MediaController(ctx)
-                                                controller.setAnchorView(this)
-                                                setMediaController(controller)
-                                                setOnErrorListener { _, _, _ ->
-                                                    hasVideoError = true
-                                                    true
+                                    if (!isLocalVideoFullscreen) {
+                                        AndroidView(
+                                            factory = { ctx ->
+                                                VideoView(ctx).apply {
+                                                    layoutParams = ViewGroup.LayoutParams(
+                                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                                        ViewGroup.LayoutParams.MATCH_PARENT
+                                                    )
+                                                    val controller = MediaController(ctx)
+                                                    controller.setAnchorView(this)
+                                                    setMediaController(controller)
+                                                    setOnErrorListener { _, _, _ ->
+                                                        hasVideoError = true
+                                                        true
+                                                    }
+                                                    setOnPreparedListener { mp ->
+                                                        mediaPlayerRef = mp
+                                                        mp.isLooping = true
+                                                        val vol = if (isMuted) 0f else 1f
+                                                        runCatching { mp.setVolume(vol, vol) }
+                                                        if (isPlayingVideo) start()
+                                                    }
+                                                    setVideoURI(Uri.parse(item.videoUri))
                                                 }
-                                                setOnPreparedListener { mp ->
-                                                    mediaPlayerRef = mp
-                                                    mp.isLooping = true
+                                            },
+                                            update = { vv ->
+                                                mediaPlayerRef?.let { mp ->
                                                     val vol = if (isMuted) 0f else 1f
                                                     runCatching { mp.setVolume(vol, vol) }
-                                                    if (isPlayingVideo) start()
                                                 }
-                                                setVideoURI(Uri.parse(item.videoUri))
-                                            }
-                                        },
-                                        update = { vv ->
-                                            mediaPlayerRef?.let { mp ->
-                                                val vol = if (isMuted) 0f else 1f
-                                                runCatching { mp.setVolume(vol, vol) }
-                                            }
-                                            if (!hasVideoError) {
-                                                if (isPlayingVideo && !vv.isPlaying) {
-                                                    vv.start()
-                                                } else if (!isPlayingVideo && vv.isPlaying) {
-                                                    vv.pause()
+                                                if (!hasVideoError) {
+                                                    if (isPlayingVideo && !vv.isPlaying) {
+                                                        vv.start()
+                                                    } else if (!isPlayingVideo && vv.isPlaying) {
+                                                        vv.pause()
+                                                    }
                                                 }
-                                            }
-                                        },
-                                        onRelease = { vv ->
-                                            mediaPlayerRef = null
-                                            runCatching { vv.stopPlayback() }
-                                        },
-                                        modifier = Modifier.fillMaxSize()
-                                    )
+                                            },
+                                            onRelease = { vv ->
+                                                mediaPlayerRef = null
+                                                runCatching { vv.stopPlayback() }
+                                            },
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
 
-                                    Surface(
-                                        onClick = { isMuted = !isMuted },
-                                        shape = CircleShape,
-                                        color = Color.Black.copy(alpha = 0.56f),
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
                                             .align(Alignment.BottomStart)
                                             .padding(14.dp)
-                                            .size(38.dp)
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                                                contentDescription = if (isMuted) "Unmute video" else "Mute video",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(19.dp)
-                                            )
+                                        Surface(
+                                            onClick = { isMuted = !isMuted },
+                                            shape = CircleShape,
+                                            color = Color.Black.copy(alpha = 0.56f),
+                                            modifier = Modifier.size(38.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                                    contentDescription = if (isMuted) "Unmute video" else "Mute video",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(19.dp)
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            onClick = { isLocalVideoFullscreen = true },
+                                            shape = CircleShape,
+                                            color = Color.Black.copy(alpha = 0.56f),
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .testTag("pinterest_detail_video_fullscreen_btn")
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Fullscreen,
+                                                    contentDescription = "Fullscreen video",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(21.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -305,8 +346,8 @@ fun PinterestPinDetailDialog(
                         }
 
                         ytVideoId != null -> {
-                            val embedAutoPlayUrl = remember(ytVideoId) {
-                                "https://www.youtube.com/embed/$ytVideoId?autoplay=1&playsinline=1&rel=0"
+                            val iframeHtml = remember(ytVideoId) {
+                                buildYouTubeEmbedHtml(ytVideoId)
                             }
                             Box(
                                 modifier = Modifier
@@ -315,64 +356,119 @@ fun PinterestPinDetailDialog(
                                     .background(Color.Black),
                                 contentAlignment = Alignment.Center
                             ) {
-                                AndroidView(
-                                    factory = { ctx ->
-                                        WebView(ctx).apply {
-                                            layoutParams = ViewGroup.LayoutParams(
-                                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                                ViewGroup.LayoutParams.MATCH_PARENT
-                                            )
-                                            WebViewSafety.configureLayerAndRenderer(this, useSoftwareLayer = false)
-                                            getSettings().apply {
-                                                javaScriptEnabled = true
-                                                domStorageEnabled = true
-                                                allowFileAccess = false
-                                                mediaPlaybackRequiresUserGesture = false
-                                                loadWithOverviewMode = true
-                                                useWideViewPort = true
-                                                cacheMode = WebSettings.LOAD_DEFAULT
-                                            }
-                                            webChromeClient = WebChromeClient()
-                                            webViewClient = WebViewClient()
-                                            loadUrl(embedAutoPlayUrl)
-                                        }
-                                    },
-                                    onRelease = { wv ->
-                                        WebViewSafety.destroyWebViewSafely(wv)
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .testTag("pinterest_detail_yt_autoplay_webview")
-                                )
+                                if (!isYouTubeInlineFullscreen && customWebFullscreenView == null) {
+                                    AndroidView(
+                                        factory = { ctx ->
+                                            WebView(ctx).apply {
+                                                layoutParams = ViewGroup.LayoutParams(
+                                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                                )
+                                                WebViewSafety.configureLayerAndRenderer(this, useSoftwareLayer = false)
+                                                val webView = this
+                                                runCatching {
+                                                    CookieManager.getInstance().apply {
+                                                        setAcceptCookie(true)
+                                                        setAcceptThirdPartyCookies(webView, true)
+                                                    }
+                                                }
+                                                getSettings().apply {
+                                                    javaScriptEnabled = true
+                                                    domStorageEnabled = true
+                                                    allowFileAccess = false
+                                                    mediaPlaybackRequiresUserGesture = false
+                                                    loadWithOverviewMode = true
+                                                    useWideViewPort = true
+                                                    cacheMode = WebSettings.LOAD_DEFAULT
+                                                }
+                                                webChromeClient = object : WebChromeClient() {
+                                                    override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                                        if (view == null) {
+                                                            callback?.onCustomViewHidden()
+                                                            return
+                                                        }
+                                                        if (customWebFullscreenView != null) {
+                                                            callback?.onCustomViewHidden()
+                                                            return
+                                                        }
+                                                        customWebFullscreenView = view
+                                                        customWebFullscreenCallback = callback
+                                                    }
 
-                                if (onOpenYouTube != null && !item.youtubeUrl.isNullOrBlank()) {
-                                    Surface(
-                                        onClick = {
-                                            onDismiss()
-                                            onOpenYouTube(item.youtubeUrl)
+                                                    override fun onHideCustomView() {
+                                                        exitWebFullscreen()
+                                                    }
+                                                }
+                                                webViewClient = WebViewClient()
+                                                loadDataWithBaseURL(
+                                                    "https://www.youtube.com",
+                                                    iframeHtml,
+                                                    "text/html",
+                                                    "UTF-8",
+                                                    null
+                                                )
+                                            }
                                         },
-                                        shape = RoundedCornerShape(50),
+                                        onRelease = { wv ->
+                                            WebViewSafety.destroyWebViewSafely(wv)
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .testTag("pinterest_detail_yt_autoplay_webview")
+                                    )
+                                }
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(12.dp)
+                                ) {
+                                    if (onOpenYouTube != null && !item.youtubeUrl.isNullOrBlank()) {
+                                        Surface(
+                                            onClick = {
+                                                onDismiss()
+                                                onOpenYouTube(item.youtubeUrl)
+                                            },
+                                            shape = RoundedCornerShape(50),
+                                            color = Color.Black.copy(alpha = 0.72f)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PlayArrow,
+                                                    contentDescription = null,
+                                                    tint = YtRed,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    text = "Watch Tab",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Surface(
+                                        onClick = { isYouTubeInlineFullscreen = true },
+                                        shape = CircleShape,
                                         color = Color.Black.copy(alpha = 0.72f),
                                         modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .padding(12.dp)
+                                            .size(34.dp)
+                                            .testTag("pinterest_detail_yt_fullscreen_btn")
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                        ) {
+                                        Box(contentAlignment = Alignment.Center) {
                                             Icon(
-                                                imageVector = Icons.Rounded.PlayArrow,
-                                                contentDescription = null,
-                                                tint = YtRed,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Text(
-                                                text = "Watch Tab",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White
+                                                imageVector = Icons.Rounded.Fullscreen,
+                                                contentDescription = "Fullscreen YouTube video",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(19.dp)
                                             )
                                         }
                                     }
@@ -667,33 +763,11 @@ fun PinterestPinDetailDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (!creatorAvatarUri.isNullOrBlank()) {
-                            AsyncImage(
-                                model = remember(creatorAvatarUri, context) {
-                                    ImageRequest.Builder(context).data(creatorAvatarUri).build()
-                                },
-                                contentDescription = creatorName,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                            )
-                        } else {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer)
-                            ) {
-                                Text(
-                                    text = creatorName.take(1).uppercase().ifBlank { "M" },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-                        }
+                        ProfileAvatar(
+                            avatarUri = creatorAvatarUri,
+                            displayName = creatorName.ifBlank { item.sharedListName },
+                            size = 26.dp
+                        )
                         Text(
                             text = creatorName.ifBlank { item.sharedListName }.uppercase(),
                             style = MaterialTheme.typography.labelMedium,
@@ -787,6 +861,219 @@ fun PinterestPinDetailDialog(
             }
         }
     }
+
+    // Native HTML5 Fullscreen Dialog for WebChromeClient.onShowCustomView
+    val fsView = customWebFullscreenView
+    if (fsView != null) {
+        Dialog(
+            onDismissRequest = { exitWebFullscreen() },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            ImmersiveDialogSystemBarsEffect()
+            BackHandler { exitWebFullscreen() }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .testTag("pinterest_yt_native_fullscreen_dialog")
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        FrameLayout(ctx).apply {
+                            (fsView.parent as? ViewGroup)?.removeView(fsView)
+                            addView(
+                                fsView,
+                                FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                            )
+                        }
+                    },
+                    onRelease = { container -> container.removeAllViews() },
+                    modifier = Modifier.fillMaxSize()
+                )
+                IconButton(
+                    onClick = { exitWebFullscreen() },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(16.dp)
+                        .size(48.dp)
+                        .background(Color.Black.copy(alpha = 0.68f), CircleShape)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Exit Fullscreen",
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    // Dedicated Compose Fullscreen Player Dialog for YouTube embed inside Memory tab
+    if (isYouTubeInlineFullscreen && ytVideoId != null) {
+        val fsHtml = remember(ytVideoId) { buildYouTubeEmbedHtml(ytVideoId) }
+        Dialog(
+            onDismissRequest = { isYouTubeInlineFullscreen = false },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            ImmersiveDialogSystemBarsEffect()
+            BackHandler { isYouTubeInlineFullscreen = false }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .testTag("pinterest_yt_compose_fullscreen_dialog")
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            WebViewSafety.configureLayerAndRenderer(this, useSoftwareLayer = false)
+                            val webView = this
+                            runCatching {
+                                CookieManager.getInstance().apply {
+                                    setAcceptCookie(true)
+                                    setAcceptThirdPartyCookies(webView, true)
+                                }
+                            }
+                            getSettings().apply {
+                                javaScriptEnabled = true
+                                domStorageEnabled = true
+                                allowFileAccess = false
+                                mediaPlaybackRequiresUserGesture = false
+                                loadWithOverviewMode = true
+                                useWideViewPort = true
+                                cacheMode = WebSettings.LOAD_DEFAULT
+                            }
+                            webChromeClient = WebChromeClient()
+                            webViewClient = WebViewClient()
+                            loadDataWithBaseURL(
+                                "https://www.youtube.com",
+                                fsHtml,
+                                "text/html",
+                                "UTF-8",
+                                null
+                            )
+                        }
+                    },
+                    onRelease = { wv -> WebViewSafety.destroyWebViewSafely(wv) },
+                    modifier = Modifier.fillMaxSize()
+                )
+                IconButton(
+                    onClick = { isYouTubeInlineFullscreen = false },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(16.dp)
+                        .size(48.dp)
+                        .background(Color.Black.copy(alpha = 0.68f), CircleShape)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Exit Fullscreen",
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    // Dedicated Compose Fullscreen Player Dialog for local VideoView inside Memory tab
+    if (isLocalVideoFullscreen && !item.videoUri.isNullOrBlank()) {
+        Dialog(
+            onDismissRequest = { isLocalVideoFullscreen = false },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            ImmersiveDialogSystemBarsEffect()
+            BackHandler { isLocalVideoFullscreen = false }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .testTag("pinterest_local_video_fullscreen_dialog")
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        VideoView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            val controller = MediaController(ctx)
+                            controller.setAnchorView(this)
+                            setMediaController(controller)
+                            setOnPreparedListener { mp ->
+                                mp.isLooping = true
+                                start()
+                            }
+                            setVideoURI(Uri.parse(item.videoUri))
+                        }
+                    },
+                    onRelease = { vv -> runCatching { vv.stopPlayback() } },
+                    modifier = Modifier.fillMaxSize()
+                )
+                IconButton(
+                    onClick = { isLocalVideoFullscreen = false },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(16.dp)
+                        .size(48.dp)
+                        .background(Color.Black.copy(alpha = 0.68f), CircleShape)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Exit Fullscreen",
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun buildYouTubeEmbedHtml(videoId: String): String {
+    val safeId = videoId.replace(Regex("[^A-Za-z0-9_-]"), "")
+    return """
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+            <style>
+                html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000000; overflow: hidden; }
+                iframe { width: 100%; height: 100%; border: 0; display: block; }
+            </style>
+        </head>
+        <body>
+            <iframe
+                src="https://www.youtube.com/embed/$safeId?autoplay=1&playsinline=1&rel=0&enablejsapi=1"
+                title="YouTube video player"
+                referrerpolicy="strict-origin-when-cross-origin"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                allowfullscreen>
+            </iframe>
+        </body>
+        </html>
+    """.trimIndent()
 }
 
 @Composable

@@ -62,8 +62,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.model.AppSettings
 import com.example.model.MemoryCategory
 import com.example.model.MemoryItem
@@ -73,6 +71,7 @@ import com.example.model.SpaceCategory
 import com.example.model.UserProfile
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.GoogleImageSearchSheet
+import com.example.ui.components.ProfileAvatar
 import com.example.ui.theme.CapCutHeroCardSky
 import com.example.ui.theme.YtAmber
 import com.example.ui.theme.YtEmerald
@@ -211,38 +210,21 @@ fun AccountScreen(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Box(
+                ProfileAvatar(
+                    avatarUri = activeAvatar,
+                    displayName = activeName.ifBlank { "Creator" },
+                    size = 76.dp,
+                    borderWidth = 2.dp,
+                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                    contentDescription = "Profile photo",
                     modifier = Modifier
-                        .size(76.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer)
-                        .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), CircleShape)
                         .clickable {
                             avatarPicker.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         }
-                        .testTag("account_avatar_picker"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (!activeAvatar.isNullOrBlank()) {
-                        AsyncImage(
-                            model = remember(activeAvatar, context) {
-                                ImageRequest.Builder(context).data(activeAvatar).build()
-                            },
-                            contentDescription = "Profile photo",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Text(
-                            text = activeName.take(1).uppercase().ifBlank { "M" },
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
+                        .testTag("account_avatar_picker")
+                )
 
                 Column(
                     verticalArrangement = Arrangement.spacedBy(4.dp),

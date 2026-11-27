@@ -2,6 +2,7 @@ package com.example
 
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
+import android.webkit.CookieManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -36,7 +37,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.ai.RecallAiService
 import com.example.auth.AuthScreen
 import com.example.auth.NeonInkWelcomeOverlay
-import com.example.auth.NeonManifestoScreen
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOut
 import com.example.core.configureAppCheck
@@ -65,6 +65,10 @@ class MainActivity : ComponentActivity() {
 
         configureAppCheck(this, intent)
         com.example.util.NotificationHelper.createNotificationChannels(this)
+        try {
+            CookieManager.getInstance().setAcceptCookie(true)
+        } catch (_: Exception) {
+        }
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
@@ -154,6 +158,11 @@ fun AppContent() {
             AuthScreen(
                 settings = appSettings,
                 onAuthSuccess = { preferredName, preferredAvatarUri ->
+                    try {
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().flush()
+                    } catch (_: Exception) {
+                    }
                     scope.launch {
                         settingsRepo.updateGuestProfile(
                             displayName = preferredName.ifBlank { null },
@@ -185,28 +194,9 @@ fun AppContent() {
         }
         val resolvedAvatarUri = appSettings.guestAvatarUri ?: user?.photoUrl?.toString()
 
-        var skippedWelcomeAfterManifesto by rememberSaveable(resolvedUid) {
-            mutableStateOf(false)
-        }
-
-        if (!appSettings.hasSeenManifestoFor(resolvedUid)) {
-            NeonManifestoScreen(
-                displayName = resolvedName,
-                avatarUri = resolvedAvatarUri,
-                onPickPhoto = { uri ->
-                    scope.launch { settingsRepo.updateGuestProfile(avatarUri = uri) }
-                },
-                onContinue = {
-                    skippedWelcomeAfterManifesto = true
-                    scope.launch { settingsRepo.markManifestoSeenFor(resolvedUid) }
-                }
-            )
-            return@RecallTheme
-        }
-
         val credentialManager = remember(context) { CredentialManager.create(context) }
         var showLaunchWelcome by rememberSaveable(resolvedUid) {
-            mutableStateOf(appSettings.showWelcomeOnLaunch && !skippedWelcomeAfterManifesto)
+            mutableStateOf(appSettings.showWelcomeOnLaunch)
         }
 
         val lifecycleOwner = LocalLifecycleOwner.current
@@ -270,6 +260,11 @@ fun AppContent() {
                                 context = context,
                                 credentialManager = credentialManager,
                                 onAuthSuccess = {
+                                    try {
+                                        CookieManager.getInstance().setAcceptCookie(true)
+                                        CookieManager.getInstance().flush()
+                                    } catch (_: Exception) {
+                                    }
                                     scope.launch { settingsRepo.setGuestModeEnabled(false) }
                                     currentUser = Firebase.auth.currentUser
                                 },

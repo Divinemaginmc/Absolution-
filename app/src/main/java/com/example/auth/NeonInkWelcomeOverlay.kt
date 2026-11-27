@@ -62,14 +62,14 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.example.model.AppSettings
-import com.example.ui.components.GlowingBrandLogo
+import com.example.ui.components.ProfileAvatar
 import com.example.ui.theme.IchigoCrimson
 import com.example.ui.theme.IchigoCyan
 import com.example.ui.theme.IchigoGold
 import kotlinx.coroutines.delay
 
 private val CURATED_ADVICE_POOL = listOf(
-    "Absolute Magin delivers raw speed, zero-distraction workflow, and frictionless memory recall.",
+    "Absolution delivers raw speed, zero-distraction workflow, and frictionless memory recall.",
     "Save what matters in a single tap—Local AI indexes your notes, photos, and YouTube clips instantly.",
     "Every tap is intentional. No paywalls, no bloat—just pure utility designed to get things done.",
     "Turn today's fleeting thoughts into tomorrow's organized insights with offline recall self-reminders.",
@@ -189,32 +189,15 @@ fun NeonInkWelcomeOverlay(
                             style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
                         )
                     }
-                    if (!avatarUri.isNullOrBlank()) {
-                        AsyncImage(
-                            model = remember(avatarUri, context) {
-                                ImageRequest.Builder(context).data(avatarUri).build()
-                            },
-                            contentDescription = "User profile picture",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(92.dp)
-                                .clip(CircleShape)
-                                .border(1.5.dp, Color.White.copy(alpha = 0.7f), CircleShape)
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(92.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(listOf(Color(0xFF0E1B2E), Color(0xFF280D2B)))
-                                )
-                                .border(1.5.dp, IchigoCyan.copy(alpha = 0.75f), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            GlowingBrandLogo(size = 86.dp, cornerRadius = 43.dp)
-                        }
-                    }
+                    ProfileAvatar(
+                        avatarUri = avatarUri,
+                        displayName = displayName,
+                        size = 92.dp,
+                        borderWidth = 1.8.dp,
+                        borderColor = IchigoCyan.copy(alpha = 0.85f),
+                        showBrandLogoFallback = false,
+                        contentDescription = "User profile picture"
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(18.dp))
@@ -282,7 +265,7 @@ fun NeonInkWelcomeOverlay(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Absolute Magin · Memory Vault",
+                                text = "Absolution · Memory Vault",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = IchigoCyan
@@ -310,7 +293,7 @@ fun NeonInkWelcomeOverlay(
             }
 
             Text(
-                text = "made by absolute magin",
+                text = "made by absolution",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 2.5.sp,
