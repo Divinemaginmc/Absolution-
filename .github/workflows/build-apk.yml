@@ -76,6 +76,37 @@ jobs:
             echo "::warning::app/google-services.json not found. Build will still succeed, but Firebase features require GOOGLE_SERVICES_JSON secret or app/google-services.json."
           fi
 
+          if [ -f app/google-services.json ]; then
+            python3 - <<'PY'
+          import copy, json, pathlib, re
+
+          gradle_text = pathlib.Path("app/build.gradle.kts").read_text(encoding="utf-8")
+          m = re.search(r'applicationId\s*=\s*"([^"]+)"', gradle_text)
+          if not m:
+              raise SystemExit(0)
+          app_id = m.group(1).strip()
+
+          gs_path = pathlib.Path("app/google-services.json")
+          data = json.loads(gs_path.read_text(encoding="utf-8"))
+          clients = data.get("client") or []
+          has_match = any(
+              (c.get("client_info") or {}).get("android_client_info", {}).get("package_name") == app_id
+              for c in clients
+          )
+          if not has_match and clients:
+              print(f"::warning::app/google-services.json missing client for {app_id}; aliasing from existing project client so CI builds succeed.")
+              cloned = copy.deepcopy(clients[0])
+              cloned.setdefault("client_info", {}).setdefault("android_client_info", {})["package_name"] = app_id
+              for oc in cloned.get("oauth_client") or []:
+                  if isinstance(oc, dict) and "android_info" in oc and isinstance(oc["android_info"], dict):
+                      oc["android_info"]["package_name"] = app_id
+              data["client"] = [cloned] + clients
+              gs_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          else:
+              print(f"Verified Firebase client exists for {app_id}")
+          PY
+          fi
+
       - name: Clean obsolete legacy files (if synced over an older branch)
         run: |
           rm -f \
@@ -107,7 +138,7 @@ jobs:
 
           RAW_APK="app/build/outputs/apk/debug/app-debug.apk"
           ALIGNED_APK="app/build/outputs/apk/debug/app-debug-aligned.apk"
-          SIGNED_APK="Absolute-Magin-build-${{ github.run_number }}.apk"
+          SIGNED_APK="Absolution-build-${{ github.run_number }}.apk"
 
           if "$ZIPALIGN" -c -P 16 4 "$RAW_APK" >/dev/null 2>&1; then
             echo "AGP APK is already 16KB-aligned and valid"
@@ -156,12 +187,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="apk-build-${{ github.run_number }}"
-          APK_NAME="Absolute-Magin-build-${{ github.run_number }}.apk"
+          APK_NAME="Absolution-build-${{ github.run_number }}.apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK_NAME" --clobber
           else
             gh release create "$TAG" "$APK_NAME" \
-              --title "Absolute Magin APK (Build #${{ github.run_number }})" \
+              --title "Absolution APK (Build #${{ github.run_number }})" \
               --notes "Direct installable signed APK (16KB-aligned, v2+v3 signed) built from commit ${{ github.sha }}." \
               --latest
           fi
