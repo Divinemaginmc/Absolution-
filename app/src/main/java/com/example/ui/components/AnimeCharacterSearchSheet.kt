@@ -83,10 +83,12 @@ import coil.request.ImageRequest
 import com.example.ui.theme.IchigoCyan
 import com.example.ui.theme.IchigoViolet
 import com.example.ui.theme.PlayfairDisplayFontFamily
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -129,20 +131,30 @@ fun AnimeCharacterSearchSheet(
     var results by remember { mutableStateOf<List<AnimeImageResult>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var activeSearchJob by remember { mutableStateOf<Job?>(null) }
     val savedUrls = remember { mutableStateMapOf<String, Boolean>() }
 
     fun runSearch(target: String) {
         val cleaned = target.trim().ifBlank { "Ichigo Kurosaki" }
         activeSearchedQuery = cleaned
         keyboardController?.hide()
-        scope.launch {
+        activeSearchJob?.cancel()
+        activeSearchJob = scope.launch {
             isLoading = true
             errorMessage = null
-            val fetched = fetchPureAnimeCharacterImages(cleaned)
-            results = fetched
-            isLoading = false
-            if (fetched.isEmpty()) {
-                errorMessage = "No artwork returned for \"$cleaned\". Try another character name."
+            try {
+                val fetched = fetchPureAnimeCharacterImages(cleaned)
+                results = fetched
+                if (fetched.isEmpty()) {
+                    errorMessage = "No artwork returned for \"$cleaned\". Check your connection or try another character name."
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                results = emptyList()
+                errorMessage = "Could not load artwork for \"$cleaned\". Tap Retry to try again."
+            } finally {
+                isLoading = false
             }
         }
     }
@@ -497,35 +509,41 @@ private fun AnimeArtworkTile(
     }
 }
 
-private suspend fun fetchPureAnimeCharacterImages(query: String): List<AnimeImageResult> = coroutineScope {
-    val encoded = withContext(Dispatchers.IO) { URLEncoder.encode(query, "UTF-8") }
+private suspend fun fetchPureAnimeCharacterImages(query: String): List<AnimeImageResult> = supervisorScope {
+    val encoded = withContext(Dispatchers.IO) {
+        runCatching { URLEncoder.encode(query, "UTF-8") }.getOrDefault(query)
+    }
 
     val googleDeferred = async(Dispatchers.IO) { fetchFromGoogleImagesHtml(encoded, query) }
     val jikanDeferred = async(Dispatchers.IO) { fetchFromJikanCharacters(encoded, query) }
+    val anilistDeferred = async(Dispatchers.IO) { fetchFromAniListCharacters(query) }
 
     val googleImages = runCatching { googleDeferred.await() }.getOrDefault(emptyList())
     val jikanImages = runCatching { jikanDeferred.await() }.getOrDefault(emptyList())
+    val anilistImages = runCatching { anilistDeferred.await() }.getOrDefault(emptyList())
 
     val combined = LinkedHashMap<String, AnimeImageResult>()
-    // Interleave high-res Google image hits and Jikan character portraits, deduplicated by URL
-    val maxCount = maxOf(googleImages.size, jikanImages.size)
+    // Interleave AniList, Jikan, and Google image hits, deduplicated by URL
+    val maxCount = maxOf(googleImages.size, jikanImages.size, anilistImages.size)
     for (i in 0 until maxCount) {
+        anilistImages.getOrNull(i)?.let { combined.putIfAbsent(it.imageUrl, it) }
         jikanImages.getOrNull(i)?.let { combined.putIfAbsent(it.imageUrl, it) }
         googleImages.getOrNull(i)?.let { combined.putIfAbsent(it.imageUrl, it) }
     }
-    combined.values.take(28)
+    combined.values.take(30)
 }
 
 private fun fetchFromJikanCharacters(encodedQuery: String, fallbackLabel: String): List<AnimeImageResult> {
-    val url = URL("https://api.jikan.moe/v4/characters?q=$encodedQuery&limit=14")
-    val conn = (url.openConnection() as HttpURLConnection).apply {
-        requestMethod = "GET"
-        connectTimeout = 5000
-        readTimeout = 5000
-        setRequestProperty("Accept", "application/json")
-        setRequestProperty("User-Agent", "AbsolutionAndroid/1.0")
-    }
+    var conn: HttpURLConnection? = null
     return try {
+        val url = URL("https://api.jikan.moe/v4/characters?q=$encodedQuery&limit=14")
+        conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 4500
+            readTimeout = 4500
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "AbsolutionAndroid/1.0")
+        }
         if (conn.responseCode !in 200..299) return emptyList()
         val body = conn.inputStream.bufferedReader().use { it.readText() }
         val root = JSONObject(body)
@@ -543,25 +561,87 @@ private fun fetchFromJikanCharacters(encodedQuery: String, fallbackLabel: String
             out += AnimeImageResult(imageUrl = imgUrl, label = name)
         }
         out
+    } catch (_: Throwable) {
+        emptyList()
     } finally {
-        conn.disconnect()
+        runCatching { conn?.disconnect() }
+    }
+}
+
+private fun fetchFromAniListCharacters(query: String): List<AnimeImageResult> {
+    var conn: HttpURLConnection? = null
+    return try {
+        val url = URL("https://graphql.anilist.co")
+        conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 5000
+            readTimeout = 5000
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "AbsolutionAndroid/1.0")
+        }
+        val graphql = """
+            query (${'$'}search: String) {
+              Page(page: 1, perPage: 12) {
+                characters(search: ${'$'}search, sort: FAVOURITES_DESC) {
+                  name { full }
+                  image { large medium }
+                }
+              }
+            }
+        """.trimIndent()
+        val payload = JSONObject().apply {
+            put("query", graphql)
+            put("variables", JSONObject().apply { put("search", query) })
+        }.toString()
+
+        conn.outputStream.use { os ->
+            os.write(payload.toByteArray(Charsets.UTF_8))
+        }
+        if (conn.responseCode !in 200..299) return emptyList()
+        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        val chars = JSONObject(body)
+            .optJSONObject("data")
+            ?.optJSONObject("Page")
+            ?.optJSONArray("characters")
+            ?: return emptyList()
+
+        val out = mutableListOf<AnimeImageResult>()
+        for (i in 0 until chars.length()) {
+            val item = chars.optJSONObject(i) ?: continue
+            val name = item.optJSONObject("name")?.optString("full")?.ifBlank { query } ?: query
+            val imgObj = item.optJSONObject("image") ?: continue
+            val imgUrl = imgObj.optString("large")
+                .takeIf { it.startsWith("http") && !it.contains("default.jpg", ignoreCase = true) }
+                ?: imgObj.optString("medium")
+                    .takeIf { it.startsWith("http") && !it.contains("default.jpg", ignoreCase = true) }
+                ?: continue
+            out += AnimeImageResult(imageUrl = imgUrl, label = name)
+        }
+        out
+    } catch (_: Throwable) {
+        emptyList()
+    } finally {
+        runCatching { conn?.disconnect() }
     }
 }
 
 private fun fetchFromGoogleImagesHtml(encodedQuery: String, label: String): List<AnimeImageResult> {
-    val searchQuery = URLEncoder.encode("$label anime character art", "UTF-8")
-    val url = URL("https://www.google.com/search?tbm=isch&q=$searchQuery&safe=active")
-    val conn = (url.openConnection() as HttpURLConnection).apply {
-        requestMethod = "GET"
-        connectTimeout = 5500
-        readTimeout = 5500
-        setRequestProperty(
-            "User-Agent",
-            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
-        )
-        setRequestProperty("Accept-Language", "en-US,en;q=0.9")
-    }
+    var conn: HttpURLConnection? = null
     return try {
+        val searchQuery = URLEncoder.encode("$label anime character art", "UTF-8")
+        val url = URL("https://www.google.com/search?tbm=isch&q=$searchQuery&safe=active")
+        conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 5000
+            readTimeout = 5000
+            setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+            )
+            setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+        }
         if (conn.responseCode !in 200..299) return emptyList()
         val html = conn.inputStream.bufferedReader().use { it.readText() }
         val regex = Regex("""https://[^"'\s<>\\]+\.(?:jpg|jpeg|png|webp)(?:\?[^"'\s<>\\]*)?""", RegexOption.IGNORE_CASE)
@@ -573,7 +653,9 @@ private fun fetchFromGoogleImagesHtml(encodedQuery: String, label: String): List
                 .replace("\\/", "/")
             val lower = raw.lowercase()
             val isGoogleUiAsset = lower.contains("google.com") ||
-                lower.contains("gstatic.com") ||
+                lower.contains("www.gstatic.com") ||
+                lower.contains("ssl.gstatic.com") ||
+                lower.contains("fonts.gstatic.com") ||
                 lower.contains("googleapis.com") ||
                 lower.contains("googleusercontent.com") ||
                 lower.contains("schema.org") ||
@@ -584,7 +666,9 @@ private fun fetchFromGoogleImagesHtml(encodedQuery: String, label: String): List
             }
         }
         seen.map { AnimeImageResult(imageUrl = it, label = label) }
+    } catch (_: Throwable) {
+        emptyList()
     } finally {
-        conn.disconnect()
+        runCatching { conn?.disconnect() }
     }
 }
