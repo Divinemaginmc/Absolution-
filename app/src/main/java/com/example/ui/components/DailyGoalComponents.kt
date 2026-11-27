@@ -125,9 +125,12 @@ fun DailyTaskProgressCard(
     val animatedProgress by animateFloatAsState(
         targetValue = stats.tasksProgress,
         animationSpec = if (reducedMotion) {
-            tween(0)
+            spring(stiffness = Spring.StiffnessHigh)
         } else {
-            tween(durationMillis = 520, easing = CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f))
+            spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessLow
+            )
         },
         label = "daily_tasks_progress_bar"
     )
