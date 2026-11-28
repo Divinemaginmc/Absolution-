@@ -124,11 +124,13 @@ import com.example.ui.components.ReminderPickerDialog
 import com.example.ui.components.SettingsSheet
 import com.example.ui.components.ShadowVaultPinDialog
 import com.example.ui.components.SplitCompareDialog
+import com.example.ui.components.SquadCommsDialog
 import com.example.ui.components.TaskTimerSheet
 import com.example.ui.components.VaultStoryViewerDialog
 import com.example.ui.components.registerGuideTarget
 import com.example.ui.theme.YtRed
 import com.example.util.MaginMusicEngine
+import com.example.util.SquadCommsWebViewHost
 import kotlinx.coroutines.delay
 
 enum class RecallTab(val label: String) {
@@ -145,6 +147,8 @@ fun RecallHomeScreen(
     isLaunchWelcomeVisible: Boolean = false,
     incomingShare: IncomingSharePayload? = null,
     onShareConsumed: () -> Unit = {},
+    incomingCommsRoomCode: String? = null,
+    onCommsRoomConsumed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -188,6 +192,9 @@ fun RecallHomeScreen(
     val activeYouTubeUrl by viewModel.activeYouTubeUrl.collectAsStateWithLifecycle()
     val lastPoppedMemoryId by viewModel.lastPoppedMemoryId.collectAsStateWithLifecycle()
     val dailyTaskStats by viewModel.dailyTaskStats.collectAsStateWithLifecycle()
+    val squadMessages by viewModel.squadMessages.collectAsStateWithLifecycle()
+    val squadConnectionStatus by viewModel.squadConnectionStatus.collectAsStateWithLifecycle()
+    val squadPeerCount by viewModel.squadPeerCount.collectAsStateWithLifecycle()
     val musicScope = rememberCoroutineScope()
 
     var currentTab by rememberSaveable { mutableStateOf(RecallTab.ADD) }
@@ -234,6 +241,7 @@ fun RecallHomeScreen(
     var showAssistantSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showCommunityDialog by remember { mutableStateOf(false) }
+    var showCloudFriendsDialog by remember { mutableStateOf(false) }
     var showTimerSheet by remember { mutableStateOf(false) }
     var showAmbientMixerDialog by remember { mutableStateOf(false) }
     var showShadowPinDialog by remember { mutableStateOf(false) }
@@ -267,6 +275,13 @@ fun RecallHomeScreen(
         currentTab = RecallTab.ADD
         showFloatingBars = true
         onShareConsumed()
+    }
+
+    LaunchedEffect(incomingCommsRoomCode) {
+        val room = incomingCommsRoomCode?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        viewModel.joinSquadRoom(room)
+        showCommunityDialog = true
+        onCommsRoomConsumed()
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -430,6 +445,11 @@ fun RecallHomeScreen(
         }
     ) {
         AtmosphericBackdrop(settings = settings, modifier = modifier) {
+            SquadCommsWebViewHost(
+                bridge = viewModel.squadBridge,
+                roomCode = settings.squadRoomCode,
+                shinobiHandle = settings.shinobiHandle
+            )
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 760.dp
 
@@ -972,10 +992,39 @@ fun RecallHomeScreen(
         )
     }
 
-    // Community / Collaborators Dialog
+    // Real-Time P2P Squad Comms Messenger & Pin Sharing
     if (showCommunityDialog) {
+        SquadCommsDialog(
+            shinobiHandle = settings.shinobiHandle,
+            roomCode = settings.squadRoomCode,
+            localPeerId = viewModel.squadLocalPeerId,
+            connectionStatus = squadConnectionStatus,
+            peerCount = squadPeerCount,
+            messages = squadMessages,
+            savedMemories = allMemories,
+            onUpdateShinobiHandle = viewModel::updateShinobiHandle,
+            onCreateNewRoom = { viewModel.createNewSquadRoom() },
+            onJoinRoom = viewModel::joinSquadRoom,
+            onSendText = viewModel::sendSquadText,
+            onDropPin = { memory -> viewModel.sendSquadPin(memory) },
+            onToggleReaction = viewModel::toggleSquadReaction,
+            onSaveSharedPin = viewModel::saveSharedSquadPin,
+            onOpenSharedYouTube = { ytUrl ->
+                showCommunityDialog = false
+                viewModel.openYouTubeVideoInApp(ytUrl)
+            },
+            onShowToast = viewModel::showMessage,
+            onOpenCloudFriends = if (!viewModel.isGuestMode) {
+                { showCloudFriendsDialog = true }
+            } else null,
+            onDismiss = { showCommunityDialog = false }
+        )
+    }
+
+    // Cloud Friends Directory (optional secondary dialog for signed-in Google users)
+    if (showCloudFriendsDialog) {
         Dialog(
-            onDismissRequest = { showCommunityDialog = false },
+            onDismissRequest = { showCloudFriendsDialog = false },
             properties = DialogProperties(
                 usePlatformDefaultWidth = false,
                 decorFitsSystemWindows = false
@@ -988,7 +1037,12 @@ fun RecallHomeScreen(
                 shape = RoundedCornerShape(0.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1001,7 +1055,10 @@ fun RecallHomeScreen(
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
-                        IconButton(onClick = { showCommunityDialog = false }) {
+                        IconButton(
+                            onClick = { showCloudFriendsDialog = false },
+                            modifier = Modifier.size(48.dp)
+                        ) {
                             Icon(Icons.Rounded.Close, contentDescription = "Close")
                         }
                     }

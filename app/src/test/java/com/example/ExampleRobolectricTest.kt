@@ -135,11 +135,11 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `default app settings match clean light, photo grid, watermark, and local ai defaults`() {
+  fun `default app settings match ichigo neon cyber hud, photo grid, watermark, and local ai defaults`() {
     val defaults = AppSettings()
-    assertEquals(AppThemeMode.CLEAN_LIGHT, defaults.themeMode)
-    assertEquals(AccentPalette.SKY_BLUE, defaults.accentPalette)
-    assertEquals(BackdropMode.CLEAN_SURFACE, defaults.backdropMode)
+    assertEquals(AppThemeMode.ICHIGO_NEON, defaults.themeMode)
+    assertEquals(AccentPalette.NEON_CYAN, defaults.accentPalette)
+    assertEquals(BackdropMode.ICHIGO_ARTWORK, defaults.backdropMode)
     assertEquals(MemoriesLayoutMode.GRID, defaults.memoriesLayout)
     assertTrue(defaults.watermarkEnabled)
     assertEquals("ABSOLUTION", defaults.watermarkText)
@@ -151,6 +151,8 @@ class ExampleRobolectricTest {
     assertFalse(defaults.hasSeenManifesto)
     assertTrue(defaults.showWelcomeOnLaunch)
     assertTrue(defaults.showWelcomeBanner)
+    assertEquals("Shadow_01", defaults.shinobiHandle)
+    assertEquals("KAGE-904", defaults.squadRoomCode)
   }
 
   @Test
@@ -379,5 +381,34 @@ class ExampleRobolectricTest {
     assertEquals(2, full.totalTasks)
     assertEquals(1f, full.tasksProgress)
     assertTrue(full.isAchieved)
+  }
+
+  @Test
+  fun `squad json codec round trips pin messages and reactions cleanly`() {
+    val msg = com.example.model.SquadMessage(
+      id = "pin_test_1",
+      roomCode = "KAGE-904",
+      senderHandle = "Shadow_01",
+      senderId = "peer_abc",
+      text = "Check this sakuga breakdown",
+      timestampMillis = 1_760_000_000_000L,
+      sharedPin = com.example.model.SquadPinPayload(
+        title = "Dynamic Sakuga Motion Clip",
+        content = "Impact frame study",
+        category = MemoryCategory.YOUTUBE.name,
+        youtubeUrl = "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+        elementMood = "LIGHTNING"
+      ),
+      reactions = mapOf("fire" to listOf("Shadow_01", "Kage_02"))
+    )
+
+    val json = com.example.util.SquadJsonCodec.messageToJson(msg).toString()
+    val decoded = com.example.util.SquadJsonCodec.messageFromJson(json)
+    assertNotNull(decoded)
+    assertEquals(msg.id, decoded!!.id)
+    assertEquals("KAGE-904", decoded.roomCode)
+    assertEquals("Dynamic Sakuga Motion Clip", decoded.sharedPin?.title)
+    assertEquals("https://www.youtube.com/watch?v=aqz-KE-bpKQ", decoded.sharedPin?.youtubeUrl)
+    assertEquals(listOf("Shadow_01", "Kage_02"), decoded.reactions["fire"])
   }
 }

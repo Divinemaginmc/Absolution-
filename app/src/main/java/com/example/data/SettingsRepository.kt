@@ -80,6 +80,8 @@ class SettingsRepository(private val context: Context) {
         val AMBIENT_CYBER_VOLUME = floatPreferencesKey("ambient_cyber_volume")
         val MINI_PLAYER_OFFSET_X = floatPreferencesKey("mini_player_offset_x")
         val MINI_PLAYER_OFFSET_Y = floatPreferencesKey("mini_player_offset_y")
+        val SHINOBI_HANDLE = stringPreferencesKey("shinobi_handle")
+        val SQUAD_ROOM_CODE = stringPreferencesKey("squad_room_code")
     }
 
     val settingsFlow: Flow<AppSettings> = context.maginSettingsDataStore.data
@@ -133,7 +135,9 @@ class SettingsRepository(private val context: Context) {
                 ambientVinylVolume = (prefs[Keys.AMBIENT_VINYL_VOLUME] ?: 0f).coerceIn(0f, 1f),
                 ambientCyberVolume = (prefs[Keys.AMBIENT_CYBER_VOLUME] ?: 0f).coerceIn(0f, 1f),
                 miniPlayerOffsetX = prefs[Keys.MINI_PLAYER_OFFSET_X] ?: 0f,
-                miniPlayerOffsetY = prefs[Keys.MINI_PLAYER_OFFSET_Y] ?: 0f
+                miniPlayerOffsetY = prefs[Keys.MINI_PLAYER_OFFSET_Y] ?: 0f,
+                shinobiHandle = prefs[Keys.SHINOBI_HANDLE]?.ifBlank { "Shadow_01" } ?: "Shadow_01",
+                squadRoomCode = prefs[Keys.SQUAD_ROOM_CODE]?.ifBlank { "KAGE-904" } ?: "KAGE-904"
             )
         }
 
@@ -365,5 +369,15 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.MINI_PLAYER_OFFSET_X] = x
             prefs[Keys.MINI_PLAYER_OFFSET_Y] = y
         }
+    }
+
+    suspend fun setShinobiHandle(handle: String) {
+        val clean = handle.trim().replace(Regex("\\s+"), "_").take(24).ifBlank { "Shadow_01" }
+        context.maginSettingsDataStore.edit { it[Keys.SHINOBI_HANDLE] = clean }
+    }
+
+    suspend fun setSquadRoomCode(code: String) {
+        val clean = code.trim().uppercase().replace(Regex("[^A-Z0-9-]"), "").take(16).ifBlank { "KAGE-904" }
+        context.maginSettingsDataStore.edit { it[Keys.SQUAD_ROOM_CODE] = clean }
     }
 }

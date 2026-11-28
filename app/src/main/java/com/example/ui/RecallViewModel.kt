@@ -31,6 +31,10 @@ import com.example.model.SearchEngineOption
 import com.example.model.SharedList
 import com.example.model.SpaceAccent
 import com.example.model.SpaceCategory
+import com.example.model.SquadConnectionStatus
+import com.example.model.SquadMessage
+import com.example.model.SquadPinPayload
+import com.example.model.SquadReactionType
 import com.example.model.TaskTimerState
 import com.example.model.TrendingSuggestion
 import com.example.model.UserProfile
@@ -47,8 +51,11 @@ import com.example.util.MaginMusicEngine
 import com.example.util.NotificationHelper
 import com.example.util.ProceduralAmbientMixer
 import com.example.util.ReminderPreset
+import com.example.util.SquadCommsBridge
 import com.example.util.TimeUtils
 import com.example.util.VaultBackupCodec
+import com.example.util.generateLocalPeerId
+import com.example.util.generateSecretSquadRoomCode
 import com.example.util.triggerHapticPulse
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -187,6 +194,45 @@ class RecallViewModel(
     val taskTimerState: StateFlow<TaskTimerState> = _taskTimerState.asStateFlow()
     private var timerJob: Job? = null
     private val notifiedReminderIds = mutableSetOf<String>()
+
+    val squadLocalPeerId: String = generateLocalPeerId()
+    private val _squadMessagesByRoom = MutableStateFlow<Map<String, List<SquadMessage>>>(emptyMap())
+    val squadMessages: StateFlow<List<SquadMessage>> = combine(
+        _squadMessagesByRoom,
+        settings
+    ) { byRoom, appSettings ->
+        val room = appSettings.squadRoomCode.ifBlank { "KAGE-904" }
+        (byRoom[room] ?: emptyList()).sortedBy { it.timestampMillis }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = emptyList()
+    )
+
+    private val _squadConnectionStatus = MutableStateFlow(SquadConnectionStatus.CONNECTING)
+    val squadConnectionStatus: StateFlow<SquadConnectionStatus> = _squadConnectionStatus.asStateFlow()
+
+    private val _squadPeerCount = MutableStateFlow(1)
+    val squadPeerCount: StateFlow<Int> = _squadPeerCount.asStateFlow()
+
+    private val notifiedSquadPinMessageIds = mutableSetOf<String>()
+    private val notifiedSquadPeers = mutableSetOf<String>()
+
+    val squadBridge: SquadCommsBridge = SquadCommsBridge(
+        localPeerId = squadLocalPeerId,
+        onStatusChanged = { status, peerCount ->
+            _squadConnectionStatus.value = status
+            _squadPeerCount.value = peerCount
+        },
+        onMessageReceived = { incoming ->
+            onIncomingSquadMessage(incoming)
+        },
+        onPeerJoined = { handle, peerId ->
+            if (peerId != squadLocalPeerId && notifiedSquadPeers.add("$peerId:${settings.value.squadRoomCode}")) {
+                enqueueToast("@$handle joined room ${settings.value.squadRoomCode}")
+            }
+        }
+    )
 
     private val _briefingText = MutableStateFlow<String?>(null)
     val briefingText: StateFlow<String?> = _briefingText.asStateFlow()
@@ -523,26 +569,26 @@ class RecallViewModel(
 
     private fun startReminderMonitor() {
         viewModelScope.launch {
+            delay(1_500L)
             while (true) {
-                delay(15_000L)
                 val list = (memoriesState.value as? UiState.Success)?.data.orEmpty()
                 val now = System.currentTimeMillis()
                 val due = list.filter { item ->
+                    val effectiveDueAt = item.snoozedUntilMillis ?: item.reminderAtMillis
                     item.statusEnum == MemoryStatus.ACTIVE &&
-                        item.reminderAtMillis != null &&
-                        item.reminderAtMillis <= now &&
-                        item.reminderAtMillis >= now - 6L * 60L * 60L * 1000L &&
+                        effectiveDueAt != null &&
+                        effectiveDueAt <= now &&
                         !notifiedReminderIds.contains(item.id)
                 }
                 due.forEach { item ->
                     notifiedReminderIds.add(item.id)
-                    _snackbarMessage.value = "Reminder: ${item.title}"
+                    enqueueToast("Overdue reminder: ${item.title}")
                     appContext?.let { ctx ->
                         NotificationHelper.showTaskReminderNotification(
                             context = ctx,
                             memoryId = item.id,
                             title = "Absolution Recall: ${item.title}",
-                            content = item.content.take(120)
+                            content = item.content.ifBlank { "Scheduled memory recall is due now." }.take(120)
                         )
                         AlarmSoundPlayer.playAlarm(
                             context = ctx,
@@ -552,6 +598,7 @@ class RecallViewModel(
                         )
                     }
                 }
+                delay(10_000L)
             }
         }
     }
@@ -2459,6 +2506,200 @@ class RecallViewModel(
         val summary = changes.joinToString("; ")
         _snackbarMessage.value = summary
         return "Done — updated settings directly: $summary."
+    }
+
+    // -------------------------------------------------------------------------
+    // Squad Comms (Real-Time P2P Messaging & Pin Sharing)
+    // -------------------------------------------------------------------------
+
+    fun updateShinobiHandle(handle: String) {
+        val clean = handle.trim().replace(Regex("\\s+"), "_").take(24)
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            settingsRepository.setShinobiHandle(clean)
+            squadBridge.joinRoom(settings.value.squadRoomCode, clean)
+            enqueueToast("Shinobi handle set to @$clean")
+        }
+    }
+
+    fun createNewSquadRoom(): String {
+        val code = generateSecretSquadRoomCode()
+        viewModelScope.launch {
+            settingsRepository.setSquadRoomCode(code)
+            squadBridge.joinRoom(code, settings.value.shinobiHandle)
+            enqueueToast("Created secret room $code")
+        }
+        return code
+    }
+
+    fun joinSquadRoom(rawCode: String) {
+        val clean = rawCode.trim().uppercase().replace(Regex("[^A-Z0-9-]"), "").take(16)
+        if (clean.isBlank()) {
+            enqueueToast("Enter a valid room code")
+            return
+        }
+        viewModelScope.launch {
+            settingsRepository.setSquadRoomCode(clean)
+            squadBridge.joinRoom(clean, settings.value.shinobiHandle)
+            enqueueToast("Connected to room $clean")
+        }
+    }
+
+    fun sendSquadText(text: String) {
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        val room = settings.value.squadRoomCode.ifBlank { "KAGE-904" }
+        val handle = settings.value.shinobiHandle.ifBlank { "Shadow_01" }
+        val msg = SquadMessage(
+            id = "msg_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}",
+            roomCode = room,
+            senderHandle = handle,
+            senderId = squadLocalPeerId,
+            text = clean,
+            timestampMillis = System.currentTimeMillis(),
+            delivered = true
+        )
+        upsertSquadMessage(msg)
+        squadBridge.sendMessage(msg)
+    }
+
+    fun sendSquadPin(memory: MemoryItem, caption: String = "") {
+        val room = settings.value.squadRoomCode.ifBlank { "KAGE-904" }
+        val handle = settings.value.shinobiHandle.ifBlank { "Shadow_01" }
+        val pinPhoto = memory.photoUri?.takeUnless { it.startsWith("content://") }
+        val pinPayload = SquadPinPayload(
+            title = memory.title.ifBlank { "Saved Pin" },
+            content = memory.content.take(280),
+            category = memory.category,
+            youtubeUrl = memory.youtubeUrl,
+            photoUri = pinPhoto,
+            elementMood = memory.primaryElementMood?.name
+        )
+        val msg = SquadMessage(
+            id = "pin_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}",
+            roomCode = room,
+            senderHandle = handle,
+            senderId = squadLocalPeerId,
+            text = caption.trim().ifBlank { "Dropped a pin from my vault" },
+            timestampMillis = System.currentTimeMillis(),
+            sharedPin = pinPayload,
+            delivered = true
+        )
+        upsertSquadMessage(msg)
+        squadBridge.sendMessage(msg)
+        enqueueToast("Dropped pin to room $room")
+    }
+
+    fun toggleSquadReaction(messageId: String, reaction: SquadReactionType) {
+        val room = settings.value.squadRoomCode.ifBlank { "KAGE-904" }
+        val handle = settings.value.shinobiHandle.ifBlank { "Shadow_01" }
+        val currentMap = _squadMessagesByRoom.value.toMutableMap()
+        val roomList = (currentMap[room] ?: emptyList()).toMutableList()
+        val idx = roomList.indexOfFirst { it.id == messageId }
+        if (idx < 0) return
+
+        val existing = roomList[idx]
+        val nextReactions = existing.reactions.toMutableMap()
+        val currentReactors = (nextReactions[reaction.key] ?: emptyList()).toMutableList()
+        if (currentReactors.contains(handle)) {
+            currentReactors.remove(handle)
+        } else {
+            currentReactors.add(handle)
+        }
+        if (currentReactors.isEmpty()) {
+            nextReactions.remove(reaction.key)
+        } else {
+            nextReactions[reaction.key] = currentReactors.distinct()
+        }
+        val updated = existing.copy(reactions = nextReactions)
+        roomList[idx] = updated
+        currentMap[room] = roomList
+        _squadMessagesByRoom.value = currentMap
+        squadBridge.sendMessage(updated)
+    }
+
+    fun saveSharedSquadPin(pin: SquadPinPayload) {
+        viewModelScope.launch {
+            val category = MemoryCategory.fromRaw(pin.category)
+            val mood = ElementMood.entries.firstOrNull { it.name == pin.elementMood }
+            val tags = buildList {
+                add("squad")
+                if (!pin.youtubeUrl.isNullOrBlank()) add("youtube")
+                if (mood != null) add(mood.tagKey)
+            }.distinct()
+
+            val result = if (isGuestMode || repository == null) {
+                val localId = localVault.createMemory(
+                    ownerId = currentUserId,
+                    title = pin.title,
+                    content = pin.content.ifBlank { "Saved from Squad Comms" },
+                    category = category,
+                    status = MemoryStatus.ACTIVE,
+                    actionableTask = false,
+                    tags = tags,
+                    subtasks = emptyList(),
+                    sharedListId = null,
+                    sharedListName = "Personal",
+                    reminderAtMillis = null,
+                    photoUri = pin.photoUri,
+                    videoUri = null,
+                    youtubeUrl = pin.youtubeUrl,
+                    aiOrganized = false,
+                    aiNote = "Saved from Squad Comms room ${settings.value.squadRoomCode}"
+                )
+                Result.success(localId)
+            } else {
+                repository.createMemory(
+                    title = pin.title,
+                    content = pin.content.ifBlank { "Saved from Squad Comms" },
+                    category = category,
+                    status = MemoryStatus.ACTIVE,
+                    actionableTask = false,
+                    tags = tags,
+                    subtasks = emptyList(),
+                    sharedListId = null,
+                    sharedListName = "Personal",
+                    reminderAtMillis = null,
+                    photoUri = pin.photoUri,
+                    videoUri = null,
+                    youtubeUrl = pin.youtubeUrl,
+                    aiOrganized = false,
+                    aiNote = "Saved from Squad Comms room ${settings.value.squadRoomCode}"
+                )
+            }
+
+            result.onSuccess { createdId ->
+                triggerMemoryPop(createdId)
+                enqueueToast("Saved pin to My Board")
+            }.onFailure { err ->
+                enqueueToast("Could not save pin: ${err.localizedMessage ?: "Error"}")
+            }
+        }
+    }
+
+    private fun onIncomingSquadMessage(incoming: SquadMessage) {
+        val isNewPinFromRemote = incoming.sharedPin != null &&
+            incoming.senderId != squadLocalPeerId &&
+            notifiedSquadPinMessageIds.add(incoming.id)
+        upsertSquadMessage(incoming)
+        if (isNewPinFromRemote) {
+            enqueueToast("New pin from @${incoming.senderHandle}")
+        }
+    }
+
+    private fun upsertSquadMessage(msg: SquadMessage) {
+        val currentMap = _squadMessagesByRoom.value.toMutableMap()
+        val roomList = (currentMap[msg.roomCode] ?: emptyList()).toMutableList()
+        val idx = roomList.indexOfFirst { it.id == msg.id }
+        if (idx >= 0) {
+            val prev = roomList[idx]
+            val mergedReactions = if (msg.reactions.isNotEmpty()) msg.reactions else prev.reactions
+            roomList[idx] = msg.copy(reactions = mergedReactions, delivered = true)
+        } else {
+            roomList.add(msg)
+        }
+        currentMap[msg.roomCode] = roomList.sortedBy { it.timestampMillis }.takeLast(120)
+        _squadMessagesByRoom.value = currentMap
     }
 
     private companion object {

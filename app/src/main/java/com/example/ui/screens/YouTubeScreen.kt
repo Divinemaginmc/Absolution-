@@ -491,7 +491,7 @@ fun YouTubeScreen(
                                                      currentWebUrl = url
                                                  }
                                                  if (!view?.title.isNullOrBlank()) {
-                                                     currentWebTitle = view?.title ?: currentWebTitle
+                                                     currentWebTitle = view.title ?: currentWebTitle
                                                  }
                                                  canGoBack = view?.canGoBack() == true
                                                  runCatching { CookieManager.getInstance().flush() }

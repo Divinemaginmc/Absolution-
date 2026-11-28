@@ -369,7 +369,9 @@ data class AppSettings(
     val ambientVinylVolume: Float = 0f,
     val ambientCyberVolume: Float = 0f,
     val miniPlayerOffsetX: Float = 0f,
-    val miniPlayerOffsetY: Float = 0f
+    val miniPlayerOffsetY: Float = 0f,
+    val shinobiHandle: String = "Shadow_01",
+    val squadRoomCode: String = "KAGE-904"
 ) {
     fun hasSeenManifestoFor(uid: String): Boolean {
         return manifestoSeenUids.contains(uid) || ((uid == "local_guest" || uid == "guest_local") && hasSeenManifesto)
@@ -689,3 +691,46 @@ object YouTubeUtils {
         }
     }
 }
+
+enum class SquadReactionType(val key: String, val label: String) {
+    FIRE("fire", "Fire"),
+    BOLT("bolt", "Spark"),
+    EYES("eyes", "Watch"),
+    HEART("heart", "Love");
+
+    companion object {
+        fun fromKey(raw: String?): SquadReactionType? {
+            return entries.firstOrNull { it.key.equals(raw?.trim(), ignoreCase = true) }
+        }
+    }
+}
+
+enum class SquadConnectionStatus(val label: String) {
+    OFFLINE("Offline"),
+    CONNECTING("Connecting P2P..."),
+    LOCAL_RELAY("Online // Local Relay"),
+    P2P_SYNCED("Online // P2P Synced")
+}
+
+@Immutable
+data class SquadPinPayload(
+    val title: String,
+    val content: String = "",
+    val category: String = MemoryCategory.YOUTUBE.name,
+    val youtubeUrl: String? = null,
+    val photoUri: String? = null,
+    val elementMood: String? = null
+)
+
+@Immutable
+data class SquadMessage(
+    val id: String,
+    val roomCode: String,
+    val senderHandle: String,
+    val senderId: String,
+    val text: String = "",
+    val timestampMillis: Long = System.currentTimeMillis(),
+    val sharedPin: SquadPinPayload? = null,
+    val reactions: Map<String, List<String>> = emptyMap(),
+    val delivered: Boolean = true
+)

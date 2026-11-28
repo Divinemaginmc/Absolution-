@@ -75,6 +75,7 @@ data class IncomingSharePayload(
 
 class MainActivity : ComponentActivity() {
     private val incomingShareFlow = MutableStateFlow<IncomingSharePayload?>(null)
+    private val incomingCommsRoomFlow = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -95,9 +96,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val pendingShare by incomingShareFlow.collectAsStateWithLifecycle()
+            val pendingCommsRoom by incomingCommsRoomFlow.collectAsStateWithLifecycle()
             AppContent(
                 incomingShare = pendingShare,
-                onShareConsumed = { incomingShareFlow.value = null }
+                onShareConsumed = { incomingShareFlow.value = null },
+                incomingCommsRoomCode = pendingCommsRoom,
+                onCommsRoomConsumed = { incomingCommsRoomFlow.value = null }
             )
         }
     }
@@ -146,6 +150,11 @@ class MainActivity : ComponentActivity() {
                             imageUri = null
                         )
                     }
+                } else if (data.scheme == "absolution" && data.host == "comms") {
+                    val room = data.getQueryParameter("room")?.trim()?.uppercase()
+                    if (!room.isNullOrBlank()) {
+                        incomingCommsRoomFlow.value = room
+                    }
                 }
             }
         }
@@ -178,7 +187,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AppContent(
     incomingShare: IncomingSharePayload? = null,
-    onShareConsumed: () -> Unit = {}
+    onShareConsumed: () -> Unit = {},
+    incomingCommsRoomCode: String? = null,
+    onCommsRoomConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -378,6 +389,8 @@ fun AppContent(
                     },
                     incomingShare = incomingShare,
                     onShareConsumed = onShareConsumed,
+                    incomingCommsRoomCode = incomingCommsRoomCode,
+                    onCommsRoomConsumed = onCommsRoomConsumed,
                     isLaunchWelcomeVisible = showLaunchWelcome && appSettings.showWelcomeOnLaunch
                 )
 

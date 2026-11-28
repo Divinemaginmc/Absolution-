@@ -52,7 +52,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
+import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Casino
@@ -61,13 +63,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.ImageSearch
-import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -358,6 +359,31 @@ fun MemoriesScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
+                            IconButton(
+                                onClick = {
+                                    triggerHapticPulse(context, 12L)
+                                    onOpenPeople()
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("memories_open_squad_comms_btn")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Group,
+                                        contentDescription = "Open Squad Comms",
+                                        tint = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF22C55E))
+                                    )
+                                }
+                            }
                             IconButton(
                                 onClick = onToggleTheme,
                                 modifier = Modifier
@@ -1038,7 +1064,7 @@ fun MemoriesScreen(
                                 .size(48.dp)
                                 .testTag("batch_move_board_btn")
                         ) {
-                            Icon(Icons.Rounded.DriveFileMove, contentDescription = "Move to Board", tint = ObsidianPrimaryText)
+                            Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = "Move to Board", tint = ObsidianPrimaryText)
                         }
                         IconButton(
                             onClick = { showBatchElementDialog = true },
@@ -1046,7 +1072,7 @@ fun MemoriesScreen(
                                 .size(48.dp)
                                 .testTag("batch_tag_element_btn")
                         ) {
-                            Icon(Icons.Rounded.Label, contentDescription = "Tag Element Mood", tint = IchigoCyan)
+                            Icon(Icons.AutoMirrored.Rounded.Label, contentDescription = "Tag Element Mood", tint = IchigoCyan)
                         }
                         IconButton(
                             onClick = {
