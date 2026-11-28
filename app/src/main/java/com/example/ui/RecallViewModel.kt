@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.content.ClipboardManager
 import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -9,13 +10,14 @@ import com.example.data.LocalVaultStore
 import com.example.data.RecallRepository
 import com.example.data.SettingsRepository
 import com.example.model.AccentPalette
-import com.example.model.AlarmSoundPreference
 import com.example.model.ActionPulseEvent
+import com.example.model.AlarmSoundPreference
 import com.example.model.AppSettings
 import com.example.model.AppStartJingle
 import com.example.model.AppThemeMode
 import com.example.model.AssistantMessage
 import com.example.model.BackdropMode
+import com.example.model.ElementMood
 import com.example.model.FontScalePreset
 import com.example.model.FontStylePreset
 import com.example.model.HudTone
@@ -35,17 +37,24 @@ import com.example.model.UserProfile
 import com.example.model.YouTubePlaybackMode
 import com.example.model.YouTubeStarBehavior
 import com.example.model.YouTubeUtils
+import com.example.model.withElementMood
+import com.example.model.withShadowVault
 import com.example.ui.components.DailyTaskStats
 import com.example.ui.components.computeDailyTaskStats
 import com.example.util.AlarmSoundPlayer
+import com.example.util.BitmapStudioUtils
 import com.example.util.MaginMusicEngine
 import com.example.util.NotificationHelper
+import com.example.util.ProceduralAmbientMixer
 import com.example.util.ReminderPreset
 import com.example.util.TimeUtils
+import com.example.util.VaultBackupCodec
+import com.example.util.triggerHapticPulse
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -53,6 +62,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -77,7 +87,9 @@ data class WorkspaceFilters(
     val selectedCategory: MemoryCategory? = null,
     val selectedStatus: MemoryStatus? = null,
     val selectedReminderFilter: ReminderFilter = ReminderFilter.ALL,
-    val selectedSpaceName: String? = null
+    val selectedSpaceName: String? = null,
+    val selectedElementMood: ElementMood? = null,
+    val includeShadowVault: Boolean = false
 )
 
 class RecallViewModel(
@@ -87,7 +99,8 @@ class RecallViewModel(
     private val settingsRepository: SettingsRepository,
     val currentUserId: String,
     val currentDisplayName: String,
-    val isGuestMode: Boolean
+    val isGuestMode: Boolean,
+    private val appContext: Context? = null
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = settingsRepository.settingsFlow
@@ -124,6 +137,36 @@ class RecallViewModel(
     private val _pendingYouTubeUrl = MutableStateFlow<String?>(null)
     val pendingYouTubeUrl: StateFlow<String?> = _pendingYouTubeUrl.asStateFlow()
 
+    private val _pendingElementMood = MutableStateFlow<ElementMood?>(null)
+    val pendingElementMood: StateFlow<ElementMood?> = _pendingElementMood.asStateFlow()
+
+    private val _pendingShadowVault = MutableStateFlow(false)
+    val pendingShadowVault: StateFlow<Boolean> = _pendingShadowVault.asStateFlow()
+
+    private val _shadowVaultUnlocked = MutableStateFlow(false)
+    val shadowVaultUnlocked: StateFlow<Boolean> = _shadowVaultUnlocked.asStateFlow()
+
+    private val _gachaMemory = MutableStateFlow<MemoryItem?>(null)
+    val gachaMemory: StateFlow<MemoryItem?> = _gachaMemory.asStateFlow()
+
+    private val _miniPlayerMemory = MutableStateFlow<MemoryItem?>(null)
+    val miniPlayerMemory: StateFlow<MemoryItem?> = _miniPlayerMemory.asStateFlow()
+
+    private val _boardPlayQueue = MutableStateFlow<List<MemoryItem>>(emptyList())
+    val boardPlayQueue: StateFlow<List<MemoryItem>> = _boardPlayQueue.asStateFlow()
+
+    private val _boardQueueIndex = MutableStateFlow(0)
+    val boardQueueIndex: StateFlow<Int> = _boardQueueIndex.asStateFlow()
+
+    private val _duplicateYouTubePin = MutableStateFlow<MemoryItem?>(null)
+    val duplicateYouTubePin: StateFlow<MemoryItem?> = _duplicateYouTubePin.asStateFlow()
+
+    private val _clipboardDetectedUrl = MutableStateFlow<String?>(null)
+    val clipboardDetectedUrl: StateFlow<String?> = _clipboardDetectedUrl.asStateFlow()
+    private var lastInspectedClipboardUrl: String? = null
+
+    private val toastChannel = Channel<String>(Channel.UNLIMITED)
+
     private val _activeYouTubeUrl = MutableStateFlow<String?>(null)
     val activeYouTubeUrl: StateFlow<String?> = _activeYouTubeUrl.asStateFlow()
 
@@ -143,6 +186,7 @@ class RecallViewModel(
     private val _taskTimerState = MutableStateFlow(TaskTimerState())
     val taskTimerState: StateFlow<TaskTimerState> = _taskTimerState.asStateFlow()
     private var timerJob: Job? = null
+    private val notifiedReminderIds = mutableSetOf<String>()
 
     private val _briefingText = MutableStateFlow<String?>(null)
     val briefingText: StateFlow<String?> = _briefingText.asStateFlow()
@@ -290,7 +334,17 @@ class RecallViewModel(
                 ReminderFilter.HAS_REMINDER -> item.reminderAtMillis != null
             }
 
-            matchesQuery && matchesCategory && matchesStatus && matchesSpace && matchesReminder
+            val matchesElement = activeFilters.selectedElementMood == null ||
+                item.elementMoods.contains(activeFilters.selectedElementMood)
+
+            val matchesShadow = if (activeFilters.includeShadowVault) {
+                item.isShadowVault
+            } else {
+                !item.isShadowVault
+            }
+
+            matchesQuery && matchesCategory && matchesStatus && matchesSpace &&
+                matchesReminder && matchesElement && matchesShadow
         }.sortedWith(
             compareBy<MemoryItem>(
                 { it.statusEnum == MemoryStatus.COMPLETED },
@@ -331,6 +385,172 @@ class RecallViewModel(
                 if (state is UiState.Success) {
                     val result = aiService.generateBriefingText(state.data)
                     result.onSuccess { _briefingText.value = it }
+                }
+            }
+        }
+        viewModelScope.launch {
+            val persistedSettings = settingsRepository.settingsFlow.first()
+            if ((isGuestMode || repository == null) && !persistedSettings.hasSeededDemoPins) {
+                val existing = localVault.memoriesFlow.first()
+                if (existing.isEmpty()) {
+                    seedStarterDemoPins()
+                }
+                settingsRepository.markDemoPinsSeeded()
+            }
+        }
+        viewModelScope.launch {
+            for (msg in toastChannel) {
+                _snackbarMessage.value = msg
+                delay(2600L)
+                _snackbarMessage.value = null
+                delay(340L) // allow 320ms slide-down + fade-out exit animation before unmount/next toast
+            }
+        }
+        startReminderMonitor()
+    }
+
+    private suspend fun seedStarterDemoPins() {
+        val upcomingMillis = System.currentTimeMillis() + 45L * 60L * 1000L
+        localVault.createMemory(
+            ownerId = currentUserId,
+            title = "Lofi Rain Study Session",
+            content = "Pinned ambient synth + rain loop for late-night sketching and recall blocks.",
+            category = MemoryCategory.YOUTUBE,
+            status = MemoryStatus.ACTIVE,
+            actionableTask = false,
+            tags = listOf("youtube", "lofi", "focus"),
+            subtasks = listOf("00:45 - Warm electric piano drop", "04:12 - Deep recall loop"),
+            sharedListId = null,
+            sharedListName = "Personal",
+            reminderAtMillis = null,
+            photoUri = null,
+            videoUri = null,
+            youtubeUrl = "https://www.youtube.com/watch?v=jfKfPfyJRdk",
+            aiOrganized = true,
+            aiNote = "Saved widescreen YouTube study reference with Kunai timestamp pins."
+        )
+        localVault.createMemory(
+            ownerId = currentUserId,
+            title = "Dynamic Sakuga Motion Clip #shorts",
+            content = "Vertical camera whip-pan and impact frame breakdown to study speed lines.",
+            category = MemoryCategory.YOUTUBE,
+            status = MemoryStatus.ACTIVE,
+            actionableTask = false,
+            tags = listOf("youtube", "shorts", "animation"),
+            subtasks = listOf("00:08 - Keyframe smear", "00:19 - Camera whip pan"),
+            sharedListId = null,
+            sharedListName = "Personal",
+            reminderAtMillis = null,
+            photoUri = null,
+            videoUri = null,
+            youtubeUrl = "https://www.youtube.com/shorts/aqz-KE-bpKQ",
+            aiOrganized = true,
+            aiNote = "Vertical Shorts clip saved for rapid motion reference."
+        )
+        localVault.createMemory(
+            ownerId = currentUserId,
+            title = "Soul Society Neon Crest",
+            content = "High-contrast cyan and crimson palette reference for dark anime UI styling.",
+            category = MemoryCategory.PHOTOS,
+            status = MemoryStatus.ACTIVE,
+            actionableTask = false,
+            tags = listOf("anime", "art", "neon"),
+            subtasks = emptyList(),
+            sharedListId = null,
+            sharedListName = "Personal",
+            reminderAtMillis = null,
+            photoUri = "android.resource://com.example/drawable/bg_ichigo_neon",
+            videoUri = null,
+            youtubeUrl = null,
+            aiOrganized = true,
+            aiNote = "Visual moodboard pin stored in your vault."
+        )
+        localVault.createMemory(
+            ownerId = currentUserId,
+            title = "Twilight Shrine Reflection",
+            content = "Atmospheric dusk composition study for calm backgrounds and lighting.",
+            category = MemoryCategory.PHOTOS,
+            status = MemoryStatus.ACTIVE,
+            actionableTask = false,
+            tags = listOf("aesthetic", "calm", "reference"),
+            subtasks = emptyList(),
+            sharedListId = null,
+            sharedListName = "Personal",
+            reminderAtMillis = null,
+            photoUri = "android.resource://com.example/drawable/img_calm_hero",
+            videoUri = null,
+            youtubeUrl = null,
+            aiOrganized = true,
+            aiNote = "Saved atmosphere artwork pin."
+        )
+        localVault.createMemory(
+            ownerId = currentUserId,
+            title = "Character Arc Beats — Act II",
+            content = "Key turning point: the seal isn't a cage, it's a compass pointing back to the first promise. Keep dialogue sparse during the rooftop confrontation.",
+            category = MemoryCategory.WRITINGS,
+            status = MemoryStatus.ACTIVE,
+            actionableTask = false,
+            tags = listOf("writing", "story", "notes"),
+            subtasks = emptyList(),
+            sharedListId = null,
+            sharedListName = "Personal",
+            reminderAtMillis = null,
+            photoUri = null,
+            videoUri = null,
+            youtubeUrl = null,
+            aiOrganized = true,
+            aiNote = "Captured story beat under Writings."
+        )
+        localVault.createMemory(
+            ownerId = currentUserId,
+            title = "Review Sketchbook Poses & Timestamps",
+            content = "Revisit saved sakuga keyframes and log two gesture pose studies before evening.",
+            category = MemoryCategory.REMINDERS,
+            status = MemoryStatus.ACTIVE,
+            actionableTask = true,
+            tags = listOf("reminder", "sketch", "recall"),
+            subtasks = listOf("Check 00:08 keyframe smear", "Sketch 2 silhouette thumbnails"),
+            sharedListId = null,
+            sharedListName = "Personal",
+            reminderAtMillis = upcomingMillis,
+            photoUri = "android.resource://com.example/drawable/img_splash_logo",
+            videoUri = null,
+            youtubeUrl = null,
+            aiOrganized = true,
+            aiNote = "Upcoming recall alert active in 45 minutes."
+        )
+    }
+
+    private fun startReminderMonitor() {
+        viewModelScope.launch {
+            while (true) {
+                delay(15_000L)
+                val list = (memoriesState.value as? UiState.Success)?.data.orEmpty()
+                val now = System.currentTimeMillis()
+                val due = list.filter { item ->
+                    item.statusEnum == MemoryStatus.ACTIVE &&
+                        item.reminderAtMillis != null &&
+                        item.reminderAtMillis <= now &&
+                        item.reminderAtMillis >= now - 6L * 60L * 60L * 1000L &&
+                        !notifiedReminderIds.contains(item.id)
+                }
+                due.forEach { item ->
+                    notifiedReminderIds.add(item.id)
+                    _snackbarMessage.value = "Reminder: ${item.title}"
+                    appContext?.let { ctx ->
+                        NotificationHelper.showTaskReminderNotification(
+                            context = ctx,
+                            memoryId = item.id,
+                            title = "Absolution Recall: ${item.title}",
+                            content = item.content.take(120)
+                        )
+                        AlarmSoundPlayer.playAlarm(
+                            context = ctx,
+                            preference = settings.value.alarmSound,
+                            loop = false,
+                            scope = viewModelScope
+                        )
+                    }
                 }
             }
         }
@@ -628,6 +848,10 @@ class RecallViewModel(
         viewModelScope.launch { settingsRepository.setAlarmSound(preference) }
     }
 
+    fun setBackButtonOffset(x: Float, y: Float) {
+        viewModelScope.launch { settingsRepository.setBackButtonOffset(x, y) }
+    }
+
     fun updateDisplayName(newName: String) {
         val clean = newName.trim()
         if (clean.isBlank()) return
@@ -698,21 +922,42 @@ class RecallViewModel(
     }
 
     fun setPendingPhotoUri(uri: String?) {
-        _pendingPhotoUri.value = uri
-        if (!uri.isNullOrBlank()) {
-            _snackbarMessage.value = "Photo attached to Plus composer"
+        if (uri.isNullOrBlank()) {
+            _pendingPhotoUri.value = null
+            return
+        }
+        val ctx = appContext
+        if (ctx != null && uri.startsWith("content://", ignoreCase = true)) {
+            viewModelScope.launch {
+                val compressed = BitmapStudioUtils.compressImageToVaultWebP(ctx, uri) ?: uri
+                _pendingPhotoUri.value = compressed
+                enqueueToast("Image compressed & attached to Plus Studio")
+            }
+        } else {
+            _pendingPhotoUri.value = uri
+            enqueueToast("Photo attached to Plus Studio")
         }
     }
 
     fun setPendingVideoUri(uri: String?) {
         _pendingVideoUri.value = uri
         if (!uri.isNullOrBlank()) {
-            _snackbarMessage.value = "Video attached to Plus composer"
+            enqueueToast("Video attached to Plus Studio")
         }
     }
 
     fun setPendingYouTubeUrl(url: String?) {
-        _pendingYouTubeUrl.value = YouTubeUtils.normalizeStarTarget(url) ?: url?.trim()?.takeIf { it.isNotBlank() }
+        val normalized = YouTubeUtils.normalizeStarTarget(url) ?: url?.trim()?.takeIf { it.isNotBlank() }
+        _pendingYouTubeUrl.value = normalized
+        _duplicateYouTubePin.value = findDuplicateYouTubeMemory(normalized)
+    }
+
+    fun setPendingElementMood(mood: ElementMood?) {
+        _pendingElementMood.value = mood
+    }
+
+    fun setPendingShadowVault(enabled: Boolean) {
+        _pendingShadowVault.value = enabled
     }
 
     fun setPendingReminderPreset(preset: ReminderPreset?) {
@@ -733,6 +978,7 @@ class RecallViewModel(
 
     fun selectCategoryFilter(category: MemoryCategory?) {
         _filters.value = _filters.value.copy(
+            includeShadowVault = false,
             selectedCategory = if (_filters.value.selectedCategory == category) null else category
         )
     }
@@ -757,6 +1003,40 @@ class RecallViewModel(
         _filters.value = _filters.value.copy(selectedSpaceName = spaceName)
     }
 
+    fun selectElementFilter(mood: ElementMood?) {
+        _filters.value = _filters.value.copy(
+            selectedElementMood = if (_filters.value.selectedElementMood == mood) null else mood
+        )
+    }
+
+    fun setShadowVaultViewActive(active: Boolean) {
+        if (active && !_shadowVaultUnlocked.value) return
+        _filters.value = _filters.value.copy(
+            includeShadowVault = active,
+            selectedCategory = null,
+            selectedSpaceName = null
+        )
+    }
+
+    fun unlockShadowVault() {
+        _shadowVaultUnlocked.value = true
+        _filters.value = _filters.value.copy(includeShadowVault = true, selectedCategory = null)
+        enqueueToast("Shadow Vault unlocked")
+    }
+
+    fun lockShadowVault() {
+        _shadowVaultUnlocked.value = false
+        _filters.value = _filters.value.copy(includeShadowVault = false)
+        enqueueToast("Shadow Vault locked")
+    }
+
+    fun updateShadowVaultPin(pin: String) {
+        viewModelScope.launch {
+            settingsRepository.setShadowVaultPin(pin)
+            enqueueToast("Shadow Vault PIN updated")
+        }
+    }
+
     fun clearAllFilters() {
         _filters.value = WorkspaceFilters()
     }
@@ -766,7 +1046,76 @@ class RecallViewModel(
     }
 
     fun showMessage(message: String) {
-        _snackbarMessage.value = message
+        enqueueToast(message)
+    }
+
+    private fun enqueueToast(message: String) {
+        if (message.isBlank()) return
+        toastChannel.trySend(message)
+    }
+
+    fun findDuplicateYouTubeMemory(url: String?): MemoryItem? {
+        val vid = YouTubeUtils.extractVideoId(url) ?: return null
+        val all = (memoriesState.value as? UiState.Success)?.data ?: return null
+        return all.firstOrNull { YouTubeUtils.extractVideoId(it.youtubeUrl) == vid }
+    }
+
+    fun dismissDuplicateYouTubeGuard() {
+        _duplicateYouTubePin.value = null
+    }
+
+    fun handleIncomingShare(
+        sharedTitle: String?,
+        sharedText: String?,
+        sharedImageUri: String?,
+        context: Context
+    ) {
+        val combinedText = listOfNotNull(sharedTitle?.trim(), sharedText?.trim())
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString("\n")
+        val extractedYt = YouTubeUtils.findFirstYouTubeUrl(combinedText)
+        if (!extractedYt.isNullOrBlank()) {
+            _pendingYouTubeUrl.value = extractedYt
+            _duplicateYouTubePin.value = findDuplicateYouTubeMemory(extractedYt)
+        }
+        if (combinedText.isNotBlank()) {
+            _captureText.value = combinedText
+        }
+        if (!sharedImageUri.isNullOrBlank()) {
+            viewModelScope.launch {
+                val compressed = BitmapStudioUtils.compressImageToVaultWebP(context, sharedImageUri) ?: sharedImageUri
+                _pendingPhotoUri.value = compressed
+            }
+        }
+        triggerHapticPulse(context, 15L)
+        enqueueToast("Shared into Plus Studio — tap Shuriken to save!")
+    }
+
+    fun checkClipboardForYouTube(context: Context) {
+        runCatching {
+            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+            val clipText = cb.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+            val ytUrl = YouTubeUtils.findFirstYouTubeUrl(clipText) ?: return
+            if (ytUrl == lastInspectedClipboardUrl) return
+            lastInspectedClipboardUrl = ytUrl
+            _clipboardDetectedUrl.value = ytUrl
+            val dup = findDuplicateYouTubeMemory(ytUrl)
+            if (dup != null) {
+                enqueueToast("Clipboard link already saved: ${dup.title.take(28)}")
+            }
+        }
+    }
+
+    fun applyClipboardYouTubeUrl() {
+        val url = _clipboardDetectedUrl.value ?: return
+        setPendingYouTubeUrl(url)
+        _clipboardDetectedUrl.value = null
+        enqueueToast("Loaded YouTube link from clipboard")
+    }
+
+    fun dismissClipboardDetectedUrl() {
+        _clipboardDetectedUrl.value = null
     }
 
     fun previewLocalAiOrganization(rawText: String, hasPhoto: Boolean, youtubeUrl: String?) =
@@ -806,6 +1155,8 @@ class RecallViewModel(
                 }
                 var actionable = manualReminder != null
                 var tags = if (attachedVideo != null) listOf("video") else emptyList()
+                val chosenMood = _pendingElementMood.value
+                val shadowLocked = _pendingShadowVault.value
                 var reminderMillis = manualReminder
                 var aiOrganized = false
                 var aiNote: String? = null
@@ -836,6 +1187,7 @@ class RecallViewModel(
                         }
                     }
                 }
+                tags = tags.withElementMood(chosenMood).withShadowVault(shadowLocked)
 
                 val finalContent = raw.ifBlank {
                     when {
@@ -893,11 +1245,21 @@ class RecallViewModel(
                     _pendingVideoUri.value = null
                     _pendingYouTubeUrl.value = null
                     _pendingReminderMillis.value = null
+                    _pendingElementMood.value = null
+                    _pendingShadowVault.value = false
+                    _duplicateYouTubePin.value = null
+                    triggerHapticPulse(appContext, 15L)
                     triggerMemoryPop(createdId)
-                    _snackbarMessage.value = if (aiOrganized) "Saved under ${category.displayName}" else "Saved to Memories"
+                    enqueueToast(
+                        when {
+                            shadowLocked -> "Saved privately to Shadow Vault"
+                            aiOrganized -> "Saved under ${category.displayName}"
+                            else -> "Saved to Memories"
+                        }
+                    )
                     onSaved?.invoke()
                 }.onFailure { err ->
-                    _snackbarMessage.value = "Failed to save: ${err.localizedMessage ?: "Error"}"
+                    enqueueToast("Failed to save: ${err.localizedMessage ?: "Error"}")
                 }
             } finally {
                 _isCapturing.value = false
@@ -1129,6 +1491,7 @@ class RecallViewModel(
     }
 
     fun updateReminder(memory: MemoryItem, reminderMillis: Long?) {
+        notifiedReminderIds.remove(memory.id)
         viewModelScope.launch {
             val nextStatus = if (reminderMillis != null && memory.statusEnum == MemoryStatus.SNOOZED) {
                 MemoryStatus.ACTIVE
@@ -1163,6 +1526,27 @@ class RecallViewModel(
                     }
                 }.onFailure { err ->
                     _snackbarMessage.value = "Failed to update reminder: ${err.localizedMessage ?: "Error"}"
+                }
+            }
+        }
+    }
+
+    fun addTimestampPin(memory: MemoryItem, pinEntry: String) {
+        val clean = pinEntry.trim().take(120)
+        if (clean.isBlank()) return
+        val updatedSubtasks = (memory.subtasks + clean).distinct().take(10)
+        viewModelScope.launch {
+            if (isGuestMode || repository == null) {
+                localVault.updateMemory(memory.copy(subtasks = updatedSubtasks))
+                _snackbarMessage.value = "Kunai pinned at $clean"
+            } else {
+                repository.updateMemory(
+                    memory = memory,
+                    subtasks = updatedSubtasks
+                ).onSuccess {
+                    _snackbarMessage.value = "Kunai pinned at $clean"
+                }.onFailure { err ->
+                    _snackbarMessage.value = "Could not pin timestamp: ${err.localizedMessage ?: "Error"}"
                 }
             }
         }
@@ -1229,14 +1613,246 @@ class RecallViewModel(
         viewModelScope.launch {
             if (isGuestMode || repository == null) {
                 localVault.deleteMemory(memoryId)
-                _snackbarMessage.value = "Memory deleted"
+                enqueueToast("Memory slashed")
             } else {
                 repository.deleteMemory(memoryId).onSuccess {
-                    _snackbarMessage.value = "Memory deleted"
+                    enqueueToast("Memory slashed")
                 }.onFailure { err ->
-                    _snackbarMessage.value = "Delete failed: ${err.localizedMessage ?: "Error"}"
+                    enqueueToast("Delete failed: ${err.localizedMessage ?: "Error"}")
                 }
             }
+        }
+    }
+
+    // --- GODMODE Batch Multi-Select, Element Moods, Gacha, Board Queue, Mini-Player, Ambient & Backup ---
+
+    fun updateMemoryElementAndShadow(memory: MemoryItem, mood: ElementMood?, shadowVault: Boolean) {
+        val nextTags = memory.tags.withElementMood(mood).withShadowVault(shadowVault)
+        updateMemoryFull(
+            memory = memory,
+            title = memory.title,
+            content = memory.content,
+            category = memory.categoryEnum,
+            status = memory.statusEnum,
+            actionableTask = memory.actionableTask,
+            tags = nextTags,
+            subtasks = memory.subtasks,
+            space = null,
+            reminderMillis = memory.reminderAtMillis
+        )
+    }
+
+    fun assignMemoryToBoard(memory: MemoryItem, board: SharedList) {
+        updateMemoryFull(
+            memory = memory,
+            title = memory.title,
+            content = memory.content,
+            category = memory.categoryEnum,
+            status = memory.statusEnum,
+            actionableTask = memory.actionableTask,
+            tags = memory.tags,
+            subtasks = memory.subtasks,
+            space = board,
+            reminderMillis = memory.reminderAtMillis
+        )
+        enqueueToast("Pinned to ${board.name}")
+    }
+
+    fun batchMoveToBoard(ids: Set<String>, board: SharedList) {
+        val all = (memoriesState.value as? UiState.Success)?.data ?: return
+        val targets = all.filter { ids.contains(it.id) }
+        targets.forEach { m -> assignMemoryToBoard(m, board) }
+        enqueueToast("Moved ${targets.size} pins to ${board.name}")
+    }
+
+    fun batchSetElementMood(ids: Set<String>, mood: ElementMood?) {
+        val all = (memoriesState.value as? UiState.Success)?.data ?: return
+        val targets = all.filter { ids.contains(it.id) }
+        targets.forEach { m -> updateMemoryElementAndShadow(m, mood, m.isShadowVault) }
+        enqueueToast("Tagged ${targets.size} pins as ${mood?.displayName ?: "Neutral"}")
+    }
+
+    fun batchDeleteMemories(ids: Set<String>) {
+        viewModelScope.launch {
+            ids.forEach { id ->
+                if (isGuestMode || repository == null) {
+                    localVault.deleteMemory(id)
+                } else {
+                    repository.deleteMemory(id)
+                }
+            }
+            enqueueToast("Slashed ${ids.size} pins")
+        }
+    }
+
+    fun pullRandomGachaMemory() {
+        val all = (memoriesState.value as? UiState.Success)?.data.orEmpty()
+        val pool = all.filter { !it.isShadowVault || _shadowVaultUnlocked.value }
+        if (pool.isEmpty()) {
+            enqueueToast("Save a pin first to pull a Gacha recall")
+            return
+        }
+        val currentId = _gachaMemory.value?.id
+        val next = pool.filter { it.id != currentId }.randomOrNull() ?: pool.random()
+        _gachaMemory.value = next
+    }
+
+    fun dismissGachaMemory() {
+        _gachaMemory.value = null
+    }
+
+    fun startBoardPlayAll(boardName: String): MemoryItem? {
+        val all = (memoriesState.value as? UiState.Success)?.data.orEmpty()
+        val queue = all.filter {
+            it.sharedListName == boardName &&
+                !it.youtubeUrl.isNullOrBlank() &&
+                (!it.isShadowVault || _shadowVaultUnlocked.value)
+        }
+        if (queue.isEmpty()) {
+            enqueueToast("No YouTube clips inside \"$boardName\" yet")
+            return null
+        }
+        _boardPlayQueue.value = queue
+        _boardQueueIndex.value = 0
+        enqueueToast("Playing ${queue.size} clips from $boardName")
+        return queue.first()
+    }
+
+    fun advanceBoardPlayQueue(delta: Int): MemoryItem? {
+        val queue = _boardPlayQueue.value
+        if (queue.isEmpty()) return null
+        val nextIdx = (_boardQueueIndex.value + delta).mod(queue.size)
+        _boardQueueIndex.value = nextIdx
+        return queue[nextIdx]
+    }
+
+    fun stopBoardPlayQueue() {
+        _boardPlayQueue.value = emptyList()
+        _boardQueueIndex.value = 0
+    }
+
+    fun minimizeToMiniPlayer(memory: MemoryItem) {
+        if (YouTubeUtils.extractVideoId(memory.youtubeUrl) == null) return
+        _miniPlayerMemory.value = memory
+    }
+
+    fun closeMiniPlayer() {
+        _miniPlayerMemory.value = null
+    }
+
+    fun setMiniPlayerOffset(x: Float, y: Float) {
+        viewModelScope.launch { settingsRepository.setMiniPlayerOffset(x, y) }
+    }
+
+    fun stepMusicTrack(delta: Int) {
+        val tracks = MusicTrack.entries.filter { it != MusicTrack.OFF }
+        val current = settings.value.selectedMusicTrack
+        val curIdx = tracks.indexOf(current).let { if (it < 0) 0 else it }
+        val next = tracks[(curIdx + delta).mod(tracks.size)]
+        selectAndPlayMusicTrack(next)
+        enqueueToast("Playing ${next.displayName}")
+    }
+
+    fun setAmbientVolumes(rain: Float, vinyl: Float, cyber: Float) {
+        ProceduralAmbientMixer.updateLevels(rain, vinyl, cyber, muted = false)
+        viewModelScope.launch { settingsRepository.setAmbientVolumes(rain, vinyl, cyber) }
+    }
+
+    fun buildVaultJsonString(): String {
+        val mems = (memoriesState.value as? UiState.Success)?.data.orEmpty()
+        val boards = (sharedListsState.value as? UiState.Success)?.data.orEmpty()
+        return VaultBackupCodec.exportVaultJson(mems, boards)
+    }
+
+    fun exportVaultJsonAndShare(context: Context) {
+        viewModelScope.launch {
+            val json = buildVaultJsonString()
+            val file = VaultBackupCodec.writeJsonBackupFile(context, json)
+            val ok = VaultBackupCodec.shareFileViaIntent(
+                context = context,
+                file = file,
+                mimeType = "application/json",
+                chooserTitle = "Export Absolution JSON Backup"
+            )
+            enqueueToast(if (ok) "Exported JSON vault backup" else "Could not open Android share sheet")
+        }
+    }
+
+    fun importVaultJson(rawJson: String) {
+        val parsed = VaultBackupCodec.importVaultJson(rawJson, currentUserId)
+        parsed.onFailure { err ->
+            enqueueToast("Invalid JSON backup: ${err.localizedMessage ?: "Parse error"}")
+        }.onSuccess { bundle ->
+            viewModelScope.launch {
+                val existingBoards = (sharedListsState.value as? UiState.Success)?.data.orEmpty()
+                bundle.spaces.forEach { b ->
+                    if (existingBoards.none { it.name.equals(b.name, ignoreCase = true) }) {
+                        if (isGuestMode || repository == null) {
+                            localVault.createSpace(currentUserId, b.name, b.description, b.accentEnum, b.categoryEnum)
+                        } else {
+                            repository.createSharedList(b.name, b.description, b.accentEnum, b.categoryEnum, null)
+                        }
+                    }
+                }
+                var imported = 0
+                bundle.memories.forEach { m ->
+                    val res = if (isGuestMode || repository == null) {
+                        localVault.createMemory(
+                            ownerId = currentUserId,
+                            title = m.title,
+                            content = m.content,
+                            category = m.categoryEnum,
+                            status = m.statusEnum,
+                            actionableTask = m.actionableTask,
+                            tags = m.tags,
+                            subtasks = m.subtasks,
+                            sharedListId = m.sharedListId,
+                            sharedListName = m.sharedListName,
+                            reminderAtMillis = m.reminderAtMillis,
+                            photoUri = m.photoUri,
+                            videoUri = m.videoUri,
+                            youtubeUrl = m.youtubeUrl,
+                            aiOrganized = m.aiOrganized,
+                            aiNote = m.aiNote
+                        )
+                        Result.success(m.id)
+                    } else {
+                        repository.createMemory(
+                            title = m.title,
+                            content = m.content,
+                            category = m.categoryEnum,
+                            status = m.statusEnum,
+                            actionableTask = m.actionableTask,
+                            tags = m.tags,
+                            subtasks = m.subtasks,
+                            sharedListId = m.sharedListId,
+                            sharedListName = m.sharedListName,
+                            reminderAtMillis = m.reminderAtMillis,
+                            photoUri = m.photoUri,
+                            videoUri = m.videoUri,
+                            youtubeUrl = m.youtubeUrl,
+                            aiOrganized = m.aiOrganized,
+                            aiNote = m.aiNote
+                        )
+                    }
+                    if (res.isSuccess) imported++
+                }
+                enqueueToast("Restored $imported pins into your Vault")
+            }
+        }
+    }
+
+    fun exportHtmlCapsuleAndShare(context: Context) {
+        viewModelScope.launch {
+            val mems = (memoriesState.value as? UiState.Success)?.data.orEmpty()
+            val file = VaultBackupCodec.generateHtmlCapsule(context, mems, currentDisplayName)
+            val ok = VaultBackupCodec.shareFileViaIntent(
+                context = context,
+                file = file,
+                mimeType = "text/html",
+                chooserTitle = "Export Single-File .html Vault Capsule"
+            )
+            enqueueToast(if (ok) "Exported portable .html Vault Capsule" else "Could not open Android share sheet")
         }
     }
 
@@ -1498,6 +2114,19 @@ class RecallViewModel(
         viewModelScope.launch {
             _assistantState.value = AssistantUiState.Loading
             try {
+                if (attachedImageUri.isNullOrBlank()) {
+                    val settingsReply = parseAndApplySettingsCommand(effectiveQuestion)
+                    if (settingsReply != null) {
+                        _assistantMessages.value = _assistantMessages.value + AssistantMessage(
+                            id = UUID.randomUUID().toString(),
+                            isUser = false,
+                            text = settingsReply
+                        )
+                        _assistantState.value = AssistantUiState.Idle
+                        return@launch
+                    }
+                }
+
                 if (conversationalAuto != null) {
                     val saveResult = if (isGuestMode || repository == null) {
                         val id = localVault.createMemory(
@@ -1672,6 +2301,164 @@ class RecallViewModel(
     fun resetAssistantChat() {
         _assistantMessages.value = emptyList()
         _assistantState.value = AssistantUiState.Idle
+    }
+
+    private suspend fun parseAndApplySettingsCommand(question: String): String? {
+        val q = question.trim().lowercase()
+        val hasIntent = q.contains("mode") || q.contains("theme") || q.contains("layout") ||
+            q.contains("grid") || q.contains("feed") || q.contains("alarm") ||
+            q.contains("sound") || q.contains("silent") || q.contains("mute") ||
+            q.contains("font") || q.contains("text") || q.contains("motion") ||
+            q.contains("animation") || q.contains("watermark") || q.contains("music") ||
+            q.contains("lofi") || q.contains("lo-fi") || q.contains("auto organize") ||
+            q.contains("auto-organize") || q.contains("amoled") || q.contains("ichigo") ||
+            q.contains("dark") || q.contains("light")
+        if (!hasIntent) return null
+
+        val changes = mutableListOf<String>()
+
+        when {
+            q.contains("amoled") || q.contains("oled") || q.contains("pure black") -> {
+                settingsRepository.setThemeMode(AppThemeMode.AMOLED_BLACK)
+                changes += "Theme set to AMOLED Black"
+            }
+            q.contains("ichigo") || q.contains("neon dark") -> {
+                settingsRepository.setThemeMode(AppThemeMode.ICHIGO_NEON)
+                changes += "Theme set to Ichigo Neon"
+            }
+            q.contains("youtube dark") -> {
+                settingsRepository.setThemeMode(AppThemeMode.YOUTUBE_DARK)
+                changes += "Theme set to YouTube Dark"
+            }
+            q.contains("dark mode") || q.contains("dark theme") || q.contains("switch to dark") || q.contains("enable dark") -> {
+                settingsRepository.setThemeMode(AppThemeMode.ICHIGO_NEON)
+                changes += "Dark mode enabled (Ichigo Neon)"
+            }
+            q.contains("light mode") || q.contains("light theme") || q.contains("clean light") || q.contains("switch to light") -> {
+                settingsRepository.setThemeMode(AppThemeMode.CLEAN_LIGHT)
+                changes += "Light mode enabled (Clean Light)"
+            }
+            q.contains("system theme") -> {
+                settingsRepository.setThemeMode(AppThemeMode.SYSTEM)
+                changes += "Theme set to Follow System"
+            }
+        }
+
+        when {
+            q.contains("feed layout") || q.contains("feed view") || q.contains("list layout") || q.contains("list view") -> {
+                settingsRepository.setMemoriesLayout(MemoriesLayoutMode.FEED)
+                changes += "Vault layout switched to Feed"
+            }
+            q.contains("grid layout") || q.contains("masonry") || q.contains("pinterest layout") -> {
+                settingsRepository.setMemoriesLayout(MemoriesLayoutMode.GRID)
+                changes += "Vault layout switched to Pinterest Masonry Grid"
+            }
+        }
+
+        when {
+            q.contains("silent alarm") || q.contains("no sound alarm") || q.contains("mute alarm") || q.contains("alarm silent") -> {
+                setAlarmSoundPreference(AlarmSoundPreference.SILENT)
+                changes += "Reminder alarm sound set to No Sound (Silent)"
+            }
+            q.contains("zen bell") -> {
+                setAlarmSoundPreference(AlarmSoundPreference.ZEN_BELL)
+                changes += "Reminder alarm sound set to Zen Bell"
+            }
+            q.contains("anime bell") || q.contains("shrine bell") -> {
+                setAlarmSoundPreference(AlarmSoundPreference.ANIME_BELL)
+                changes += "Reminder alarm sound set to Shrine Spirit Bell"
+            }
+            q.contains("cyber ring") -> {
+                setAlarmSoundPreference(AlarmSoundPreference.CYBER_RING)
+                changes += "Reminder alarm sound set to Cyber Phone Ring"
+            }
+            q.contains("marimba") -> {
+                setAlarmSoundPreference(AlarmSoundPreference.MARIMBA_PHONE)
+                changes += "Reminder alarm sound set to Phone Marimba"
+            }
+        }
+
+        when {
+            q.contains("mono font") || q.contains("monospace") -> {
+                settingsRepository.setFontStylePreset(FontStylePreset.MONO)
+                changes += "Font style changed to JetBrains Mono"
+            }
+            q.contains("serif font") || q.contains("editorial font") -> {
+                settingsRepository.setFontStylePreset(FontStylePreset.EDITORIAL)
+                changes += "Font style changed to Playfair Serif"
+            }
+            q.contains("handwritten") || q.contains("ink font") -> {
+                settingsRepository.setFontStylePreset(FontStylePreset.HANDWRITTEN)
+                changes += "Font style changed to Caveat Ink"
+            }
+            q.contains("modern font") || q.contains("sans font") -> {
+                settingsRepository.setFontStylePreset(FontStylePreset.MODERN)
+                changes += "Font style changed to Jakarta Sans"
+            }
+        }
+
+        when {
+            q.contains("large text") || q.contains("bigger font") || q.contains("large font") -> {
+                settingsRepository.setFontScalePreset(FontScalePreset.LARGE)
+                changes += "Text scale set to Large"
+            }
+            q.contains("compact text") || q.contains("small font") || q.contains("smaller text") -> {
+                settingsRepository.setFontScalePreset(FontScalePreset.COMPACT)
+                changes += "Text scale set to Compact"
+            }
+            q.contains("standard text") || q.contains("normal text") || q.contains("default font size") -> {
+                settingsRepository.setFontScalePreset(FontScalePreset.STANDARD)
+                changes += "Text scale set to Standard"
+            }
+        }
+
+        when {
+            q.contains("reduce motion") || q.contains("reduced motion") || q.contains("disable animation") -> {
+                settingsRepository.setReducedMotion(true)
+                changes += "Reduced motion enabled"
+            }
+            q.contains("full motion") || q.contains("enable animation") -> {
+                settingsRepository.setReducedMotion(false)
+                changes += "Full spring animations enabled"
+            }
+        }
+
+        when {
+            q.contains("hide watermark") || q.contains("disable watermark") || q.contains("watermark off") -> {
+                settingsRepository.setWatermarkEnabled(false)
+                changes += "Background watermark hidden"
+            }
+            q.contains("show watermark") || q.contains("enable watermark") || q.contains("watermark on") -> {
+                settingsRepository.setWatermarkEnabled(true)
+                changes += "Background watermark enabled"
+            }
+        }
+
+        when {
+            q.contains("stop music") || q.contains("pause music") || q.contains("mute music") || q.contains("music off") -> {
+                MaginMusicEngine.stopTrack()
+                changes += "Background music stopped"
+            }
+            q.contains("play music") || q.contains("start music") || q.contains("play lofi") || q.contains("play lo-fi") -> {
+                val track = settings.value.selectedMusicTrack.takeIf { it != MusicTrack.OFF } ?: MusicTrack.NEON_RAIN_LOFI
+                settingsRepository.setSelectedMusicTrack(track)
+                MaginMusicEngine.playTrack(track, viewModelScope, settings.value.musicVolume)
+                changes += "Playing ${track.displayName}"
+            }
+        }
+
+        if (q.contains("auto organize off") || q.contains("disable auto organize")) {
+            setAiAutoOrganizeSetting(false)
+            changes += "AI auto-organize turned off"
+        } else if (q.contains("auto organize on") || q.contains("enable auto organize")) {
+            setAiAutoOrganizeSetting(true)
+            changes += "AI auto-organize turned on"
+        }
+
+        if (changes.isEmpty()) return null
+        val summary = changes.joinToString("; ")
+        _snackbarMessage.value = summary
+        return "Done — updated settings directly: $summary."
     }
 
     private companion object {

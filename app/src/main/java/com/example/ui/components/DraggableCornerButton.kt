@@ -45,7 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.model.RecallTab
+import com.example.ui.screens.RecallTab
 import com.example.ui.theme.IchigoCyan
 import kotlin.math.roundToInt
 

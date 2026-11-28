@@ -18,6 +18,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -70,16 +71,19 @@ import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -130,22 +134,29 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.model.AiOrganizedResult
 import com.example.model.AppSettings
+import com.example.model.ElementMood
 import com.example.model.GoogleSearchMode
+import com.example.model.MemoryItem
 import com.example.model.SharedList
 import com.example.model.SpaceAccent
 import com.example.model.SpaceCategory
 import com.example.model.TrendingSuggestion
+import com.example.ui.components.CyberHudFrameCard
+import com.example.ui.components.ElementMoodChipRow
 import com.example.ui.components.GeminiSparkleBotIcon
 import com.example.ui.components.GoogleGLogo
 import com.example.ui.components.GoogleImageSearchSheet
 import com.example.ui.components.GuideTarget
+import com.example.ui.components.NarutoShurikenIcon
 import com.example.ui.components.registerGuideTarget
 import com.example.ui.theme.IchigoCyan
+import com.example.ui.theme.ObsidianMemoryAmber
 import com.example.ui.theme.YtBlue
 import com.example.ui.theme.YtRed
 import com.example.ui.theme.fontFamilyForPreset
 import com.example.util.ReminderPreset
 import com.example.util.TimeUtils
+import com.example.util.triggerHapticPulse
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -184,6 +195,16 @@ fun AddMemoryScreen(
     onUpdateAvatar: (String) -> Unit,
     onSaveImageMemory: (imageUrl: String, query: String) -> Unit = { _, _ -> },
     onWritingStateChange: (Boolean) -> Unit = {},
+    pendingElementMood: ElementMood? = null,
+    onSelectElementMood: (ElementMood?) -> Unit = {},
+    pendingShadowVault: Boolean = false,
+    onToggleShadowVault: (Boolean) -> Unit = {},
+    duplicateYouTubePin: MemoryItem? = null,
+    onOpenDuplicatePin: (MemoryItem) -> Unit = {},
+    onDismissDuplicateGuard: () -> Unit = {},
+    clipboardDetectedUrl: String? = null,
+    onUseClipboardUrl: () -> Unit = {},
+    onDismissClipboardUrl: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -749,16 +770,105 @@ fun AddMemoryScreen(
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            // 2. MERGED BORDERLESS UNIFIED CAPTURE BAR (Tap anywhere in center to open Full-Screen Writing Studio)
+            // 2. CYBER HUD CAPTURE BAR + CLIPBOARD/DUPLICATE GUARD
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Surface(
-                    shape = RoundedCornerShape(30.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.62f),
-                    border = null,
-                    shadowElevation = 0.dp,
+                AnimatedVisibility(visible = !clipboardDetectedUrl.isNullOrBlank() && pendingYouTubeUrl != clipboardDetectedUrl) {
+                    CyberHudFrameCard(
+                        cutCorner = 10.dp,
+                        accentColor = IchigoCyan,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("clipboard_youtube_banner")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentPaste,
+                                contentDescription = null,
+                                tint = IchigoCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "YouTube link on clipboard",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = {
+                                    triggerHapticPulse(context, 15L)
+                                    onUseClipboardUrl()
+                                    isComposerExpanded = true
+                                },
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text("Pin Link", fontWeight = FontWeight.Bold, color = IchigoCyan)
+                            }
+                            IconButton(onClick = onDismissClipboardUrl, modifier = Modifier.size(48.dp)) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Dismiss clipboard link", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = duplicateYouTubePin != null) {
+                    duplicateYouTubePin?.let { dup ->
+                        CyberHudFrameCard(
+                            cutCorner = 10.dp,
+                            accentColor = ObsidianMemoryAmber,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("duplicate_youtube_guard_banner")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = ObsidianMemoryAmber,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Already in Vault: ${dup.title}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = ObsidianMemoryAmber,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = { onOpenDuplicatePin(dup) },
+                                    modifier = Modifier.height(48.dp)
+                                ) {
+                                    Text("Jump", fontWeight = FontWeight.Bold, color = IchigoCyan)
+                                }
+                                IconButton(onClick = onDismissDuplicateGuard, modifier = Modifier.size(48.dp)) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Dismiss duplicate warning", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                CyberHudFrameCard(
+                    cutCorner = 16.dp,
+                    accentColor = IchigoCyan,
+                    backgroundColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.84f),
                     modifier = Modifier
                         .fillMaxWidth()
                         .registerGuideTarget(GuideTarget.UNIFIED_CAPTURE_BAR)
@@ -824,9 +934,12 @@ fun AddMemoryScreen(
                             )
                         }
 
-                        // Voice Dictation Microphone Button
+                        // Voice Dictation Microphone Button (48.dp+ touch target)
                         IconButton(
-                            onClick = { onMicButtonClick() },
+                            onClick = {
+                                triggerHapticPulse(context, 15L)
+                                onMicButtonClick()
+                            },
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
@@ -1189,13 +1302,34 @@ fun AddMemoryScreen(
                         )
                     }
 
-                    // Quick Chips Row: Attach Media + YouTube Link + Remind Tomorrow
+                    // Element Mood Selector & Shadow Vault Lock
+                    ElementMoodChipRow(
+                        selectedMood = pendingElementMood,
+                        onSelectMood = onSelectElementMood,
+                        includeAllChip = false
+                    )
+
+                    // Quick Chips Row: Attach Media + YouTube Link + Remind Tomorrow + Shadow Vault
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
                     ) {
+                        FilterChip(
+                            selected = pendingShadowVault,
+                            onClick = { onToggleShadowVault(!pendingShadowVault) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (pendingShadowVault) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                    contentDescription = null,
+                                    tint = if (pendingShadowVault) Color(0xFFA855F7) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text(if (pendingShadowVault) "Shadow Locked" else "Shadow Vault") },
+                            modifier = Modifier.testTag("studio_shadow_vault_chip")
+                        )
                         FilterChip(
                             selected = false,
                             onClick = {
@@ -1246,7 +1380,14 @@ fun AddMemoryScreen(
                         )
                     }
 
-                    // Bottom Action Row: "Save to Memory" & Google "G" Logo (Image or Text chooser)
+                    // Bottom Action Row: Glowing 4-pt Shuriken "Save to Memory" & Google "G" Logo
+                    val saveSpinTransition = rememberInfiniteTransition(label = "save_shuriken_spin")
+                    val saveSpinDegrees by saveSpinTransition.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 360f,
+                        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Restart),
+                        label = "save_shuriken_deg"
+                    )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1254,6 +1395,7 @@ fun AddMemoryScreen(
                     ) {
                         Button(
                             onClick = {
+                                triggerHapticPulse(context, 15L)
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 isComposerExpanded = false
                                 onSaveMemory()
@@ -1276,8 +1418,13 @@ fun AddMemoryScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                             } else {
-                                Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
+                                NarutoShurikenIcon(
+                                    modifier = Modifier.size(19.dp),
+                                    tint = Color.White,
+                                    ringGleam = IchigoCyan,
+                                    rotationDegrees = if (settings.reducedMotion) 0f else saveSpinDegrees
+                                )
+                                Spacer(Modifier.width(8.dp))
                                 Text("Save to Memory", fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                         }

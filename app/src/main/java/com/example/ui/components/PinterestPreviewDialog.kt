@@ -10,6 +10,7 @@ import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
@@ -25,8 +26,6 @@ import android.media.MediaMetadataRetriever
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.wrapContentHeight
-import com.example.ui.components.NarutoCinematicSaveOverlay
-import com.example.ui.components.NarutoShurikenIcon
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -35,9 +34,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,6 +50,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -52,31 +58,47 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkAdded
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.ImageSearch
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,6 +106,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,10 +118,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -109,16 +136,24 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.model.AppSettings
+import com.example.model.ElementMood
 import com.example.model.MemoryItem
 import com.example.model.MemoryStatus
+import com.example.model.SharedList
 import com.example.model.YouTubeUtils
+import com.example.ui.theme.IchigoCyan
+import com.example.ui.theme.ObsidianMemoryAmber
+import com.example.ui.theme.YtAmber
 import com.example.ui.theme.YtRed
 import com.example.ui.theme.fontFamilyForPreset
+import com.example.util.BitmapStudioUtils
 import com.example.util.MaginMusicEngine
 import com.example.util.TimeUtils
 import com.example.util.WebNavigationDecision
 import com.example.util.WebSearchUtils
 import com.example.util.WebViewSafety
+import com.example.util.triggerHapticPulse
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -128,6 +163,7 @@ import kotlinx.coroutines.launch
  * metadata + creator row with Share, `...`, bold `#E60023` Save pill,
  * expandable `v` note chevron, and "More to explore" 2-column grid below.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun PinterestPinDetailDialog(
@@ -141,9 +177,19 @@ fun PinterestPinDetailDialog(
     onToggleArchive: (MemoryItem) -> Unit,
     onOpenReminderPicker: (MemoryItem) -> Unit,
     onOpenYouTube: ((String) -> Unit)? = null,
+    onAddTimestampPin: ((MemoryItem, String) -> Unit)? = null,
+    onShowToast: ((String) -> Unit)? = null,
+    spaces: List<SharedList> = emptyList(),
+    onAssignToBoard: (MemoryItem, SharedList) -> Unit = { _, _ -> },
+    onUpdateElementAndShadow: (MemoryItem, ElementMood?, Boolean) -> Unit = { _, _, _ -> },
+    onMinimizeToMiniPlayer: ((MemoryItem) -> Unit)? = null,
+    boardQueue: List<MemoryItem> = emptyList(),
+    boardQueueIndex: Int = 0,
+    onAdvanceBoardQueue: (Int) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val activeFont = remember(settings.fontStylePreset) { fontFamilyForPreset(settings.fontStylePreset) }
     val scaleAnim = remember(item.id) { Animatable(if (settings.reducedMotion) 1f else 0.94f) }
@@ -194,8 +240,33 @@ fun PinterestPinDetailDialog(
     var customWebFullscreenCallback by remember(item.id) { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
     var isLocalVideoFullscreen by remember(item.id) { mutableStateOf(false) }
     var isYouTubeInlineFullscreen by remember(item.id) { mutableStateOf(false) }
+    var isMediaLightboxOpen by remember(item.id) { mutableStateOf(false) }
     var userVideoRatioOverride by remember(item.id) { mutableStateOf<Float?>(null) }
     var showAnimeSaveOverlay by remember { mutableStateOf(false) }
+    var ytMuted by remember(item.id) { mutableStateOf(true) }
+    var ytStartSeconds by remember(item.id) { mutableIntStateOf(0) }
+    var ytSeekNonce by remember(item.id) { mutableIntStateOf(0) }
+    var ytSpeed by remember(item.id) { mutableFloatStateOf(1f) }
+    var ytLoopEnabled by remember(item.id) { mutableStateOf(false) }
+    var ytRelativeSeek by remember(item.id) { mutableStateOf<Pair<Float, Int>?>(null) }
+    var seekFlashLabel by remember(item.id) { mutableStateOf<String?>(null) }
+    var kunaiTimeInput by remember(item.id) { mutableStateOf("00:30") }
+    var kunaiNoteInput by remember(item.id) { mutableStateOf("") }
+    var paletteHexes by remember(item.photoUri, ytThumb) { mutableStateOf<List<String>>(emptyList()) }
+
+    LaunchedEffect(seekFlashLabel) {
+        if (seekFlashLabel != null) {
+            delay(750L)
+            seekFlashLabel = null
+        }
+    }
+
+    LaunchedEffect(item.photoUri, ytThumb) {
+        val targetMedia = item.photoUri?.takeIf { it.isNotBlank() } ?: ytThumb
+        if (!targetMedia.isNullOrBlank()) {
+            paletteHexes = BitmapStudioUtils.extractPaletteHexColors(context, targetMedia)
+        }
+    }
 
     val isYouTubeShorts = remember(item.youtubeUrl, item.tags, item.title) {
         val url = item.youtubeUrl?.lowercase().orEmpty()
@@ -254,6 +325,7 @@ fun PinterestPinDetailDialog(
                 }
                 .testTag("pinterest_pin_detail_dialog")
         ) {
+            Box(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -373,7 +445,7 @@ fun PinterestPinDetailDialog(
                                         }
                                         Surface(
                                             onClick = {
-                                                userVideoRatioOverride = if (effectiveLocalRatio < 1.0f) (16f / 9f) else (9f / 16f)
+                                                userVideoRatioOverride = cycleAspectRatio(effectiveLocalRatio)
                                             },
                                             shape = RoundedCornerShape(50),
                                             color = Color.Black.copy(alpha = 0.56f),
@@ -381,7 +453,7 @@ fun PinterestPinDetailDialog(
                                         ) {
                                             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
                                                 Text(
-                                                    text = if (effectiveLocalRatio < 1.0f) "9:16" else "16:9",
+                                                    text = formatAspectRatioLabel(effectiveLocalRatio),
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = Color.White
@@ -423,7 +495,19 @@ fun PinterestPinDetailDialog(
                             ) {
                                 if (!isYouTubeInlineFullscreen && customWebFullscreenView == null) {
                                     SafeYouTubeWatchWebView(
+                                        videoId = ytVideoId,
                                         watchUrl = mobileWatchUrl,
+                                        isMuted = ytMuted,
+                                        seekSeconds = ytStartSeconds,
+                                        seekNonce = ytSeekNonce,
+                                        playbackSpeed = ytSpeed,
+                                        relativeSeek = ytRelativeSeek,
+                                        loopEnabled = ytLoopEnabled,
+                                        onVideoEnded = {
+                                            if (boardQueue.size > 1) {
+                                                onAdvanceBoardQueue(1)
+                                            }
+                                        },
                                         onShowCustomView = { view, callback ->
                                             if (view == null) {
                                                 callback?.onCustomViewHidden()
@@ -439,15 +523,172 @@ fun PinterestPinDetailDialog(
                                             .fillMaxSize()
                                             .testTag("pinterest_detail_yt_autoplay_webview")
                                     )
+                                    // Transparent tap / double-tap overlay: single-tap toggles mute, double-tap left/right jumps -5s/+5s
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .pointerInput(item.id) {
+                                                detectTapGestures(
+                                                    onTap = { ytMuted = !ytMuted },
+                                                    onDoubleTap = { offset ->
+                                                        val delta = if (offset.x < size.width / 2f) -5f else 5f
+                                                        val nextNonce = (ytRelativeSeek?.second ?: 0) + 1
+                                                        ytRelativeSeek = delta to nextNonce
+                                                        seekFlashLabel = if (delta < 0f) "-5s" else "+5s"
+                                                        triggerHapticPulse(context, 12L)
+                                                    }
+                                                )
+                                            }
+                                    )
+                                }
+
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = !seekFlashLabel.isNullOrBlank(),
+                                    modifier = Modifier.align(Alignment.Center)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.Black.copy(alpha = 0.78f),
+                                        border = BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.7f))
+                                    ) {
+                                        Text(
+                                            text = seekFlashLabel.orEmpty(),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = IchigoCyan,
+                                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
+                                        )
+                                    }
                                 }
 
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier
                                         .align(Alignment.BottomStart)
-                                        .padding(12.dp)
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(start = 12.dp, end = 54.dp, bottom = 12.dp, top = 8.dp)
                                 ) {
+                                    Surface(
+                                        onClick = { ytMuted = !ytMuted },
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.Black.copy(alpha = 0.74f),
+                                        modifier = Modifier.testTag("pinterest_detail_yt_mute_btn")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (ytMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                                contentDescription = if (ytMuted) "Unmute" else "Mute",
+                                                tint = if (ytMuted) Color.White else IchigoCyan,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                text = if (ytMuted) "Unmute" else "Sound On",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+
+                                    // Speed cycle pill (0.5x / 1x / 1.5x)
+                                    Surface(
+                                        onClick = {
+                                            ytSpeed = when {
+                                                ytSpeed < 0.8f -> 1f
+                                                ytSpeed < 1.2f -> 1.5f
+                                                else -> 0.5f
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.Black.copy(alpha = 0.74f),
+                                        modifier = Modifier.testTag("pinterest_detail_yt_speed_btn")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Speed,
+                                                contentDescription = "Cycle speed",
+                                                tint = if (ytSpeed != 1f) IchigoCyan else Color.White,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = if (ytSpeed == 1f) "1x" else "${ytSpeed}x",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+
+                                    // Precision Frame Step -0.1s / +0.1s
+                                    Surface(
+                                        onClick = {
+                                            val nextNonce = (ytRelativeSeek?.second ?: 0) + 1
+                                            ytRelativeSeek = (-0.1f) to nextNonce
+                                            seekFlashLabel = "-0.1s"
+                                        },
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.Black.copy(alpha = 0.74f),
+                                        modifier = Modifier.testTag("pinterest_detail_frame_back_btn")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.FastRewind, contentDescription = "Back 0.1s", tint = Color.White, modifier = Modifier.size(14.dp))
+                                            Text("0.1s", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                        }
+                                    }
+
+                                    Surface(
+                                        onClick = {
+                                            val nextNonce = (ytRelativeSeek?.second ?: 0) + 1
+                                            ytRelativeSeek = 0.1f to nextNonce
+                                            seekFlashLabel = "+0.1s"
+                                        },
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.Black.copy(alpha = 0.74f),
+                                        modifier = Modifier.testTag("pinterest_detail_frame_fwd_btn")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                        ) {
+                                            Text("0.1s", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                            Icon(Icons.Rounded.FastForward, contentDescription = "Forward 0.1s", tint = Color.White, modifier = Modifier.size(14.dp))
+                                        }
+                                    }
+
+                                    // A-B Loop pill
+                                    Surface(
+                                        onClick = {
+                                            ytLoopEnabled = !ytLoopEnabled
+                                            onShowToast?.invoke(if (ytLoopEnabled) "8s A-B Loop active" else "A-B Loop off")
+                                        },
+                                        shape = RoundedCornerShape(50),
+                                        color = if (ytLoopEnabled) IchigoCyan.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.74f),
+                                        border = if (ytLoopEnabled) BorderStroke(1.dp, IchigoCyan) else null,
+                                        modifier = Modifier.testTag("pinterest_detail_ab_loop_btn")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Repeat, contentDescription = null, tint = if (ytLoopEnabled) IchigoCyan else Color.White, modifier = Modifier.size(14.dp))
+                                            Text("A-B", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                        }
+                                    }
+
                                     if (onOpenYouTube != null && !item.youtubeUrl.isNullOrBlank()) {
                                         Surface(
                                             onClick = {
@@ -455,18 +696,18 @@ fun PinterestPinDetailDialog(
                                                 onOpenYouTube(item.youtubeUrl)
                                             },
                                             shape = RoundedCornerShape(50),
-                                            color = Color.Black.copy(alpha = 0.72f)
+                                            color = Color.Black.copy(alpha = 0.74f)
                                         ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.PlayArrow,
                                                     contentDescription = null,
                                                     tint = YtRed,
-                                                    modifier = Modifier.size(16.dp)
+                                                    modifier = Modifier.size(15.dp)
                                                 )
                                                 Text(
                                                     text = "Watch Tab",
@@ -480,19 +721,19 @@ fun PinterestPinDetailDialog(
 
                                     Surface(
                                         onClick = {
-                                            userVideoRatioOverride = if (effectiveYtRatio < 1.0f) (16f / 9f) else (9f / 16f)
+                                            userVideoRatioOverride = cycleAspectRatio(effectiveYtRatio)
                                         },
                                         shape = RoundedCornerShape(50),
-                                        color = Color.Black.copy(alpha = 0.72f),
+                                        color = Color.Black.copy(alpha = 0.74f),
                                         modifier = Modifier.testTag("pinterest_detail_aspect_toggle_btn")
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
                                         ) {
                                             Text(
-                                                text = if (effectiveYtRatio < 1.0f) "9:16 Shorts" else "16:9 Wide",
+                                                text = formatAspectRatioLabel(effectiveYtRatio),
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color.White
@@ -503,7 +744,7 @@ fun PinterestPinDetailDialog(
                                     Surface(
                                         onClick = { isYouTubeInlineFullscreen = true },
                                         shape = CircleShape,
-                                        color = Color.Black.copy(alpha = 0.72f),
+                                        color = Color.Black.copy(alpha = 0.74f),
                                         modifier = Modifier
                                             .size(34.dp)
                                             .testTag("pinterest_detail_yt_fullscreen_btn")
@@ -525,14 +766,39 @@ fun PinterestPinDetailDialog(
                             val req = remember(item.photoUri, context) {
                                 ImageRequest.Builder(context).data(item.photoUri).build()
                             }
-                            AsyncImage(
-                                model = req,
-                                contentDescription = item.title,
-                                contentScale = ContentScale.FillWidth,
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .wrapContentHeight()
-                            )
+                                    .clickable { isMediaLightboxOpen = true }
+                            ) {
+                                AsyncImage(
+                                    model = req,
+                                    contentDescription = item.title,
+                                    contentScale = ContentScale.FillWidth,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .wrapContentHeight()
+                                )
+                                Surface(
+                                    onClick = { isMediaLightboxOpen = true },
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.56f),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(12.dp)
+                                        .size(36.dp)
+                                        .testTag("pinterest_detail_lightbox_btn")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Fullscreen,
+                                            contentDescription = "Open full screen image",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         !ytThumb.isNullOrBlank() -> {
@@ -652,32 +918,60 @@ fun PinterestPinDetailDialog(
                         }
                     }
 
-                    if (item.reminderAtMillis != null) {
-                        Surface(
-                            onClick = { onOpenReminderPicker(item) },
-                            shape = RoundedCornerShape(50),
-                            color = Color.Black.copy(alpha = 0.68f),
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(12.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(12.dp)
+                    ) {
+                        if (item.reminderAtMillis != null) {
+                            Surface(
+                                onClick = { onOpenReminderPicker(item) },
+                                shape = RoundedCornerShape(50),
+                                color = Color.Black.copy(alpha = 0.68f)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.NotificationsActive,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = TimeUtils.formatReminderRelative(item.reminderAtMillis),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.NotificationsActive,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = TimeUtils.formatReminderRelative(item.reminderAtMillis),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+
+                        if (ytVideoId != null && onMinimizeToMiniPlayer != null) {
+                            Surface(
+                                onClick = {
+                                    onMinimizeToMiniPlayer(item)
+                                    onDismiss()
+                                },
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = 0.68f),
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .testTag("pinterest_detail_minimize_btn")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PictureInPictureAlt,
+                                        contentDescription = "Minimize to corner player",
+                                        tint = IchigoCyan,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -706,7 +1000,46 @@ fun PinterestPinDetailDialog(
                     }
                 }
 
-                Spacer(Modifier.height(14.dp))
+                // Active Board Queue Bar (when Play All is active)
+                if (boardQueue.size > 1) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = IchigoCyan.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "BOARD QUEUE ${boardQueueIndex + 1}/${boardQueue.size}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = IchigoCyan
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { onAdvanceBoardQueue(-1) },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous video")
+                                }
+                                IconButton(
+                                    onClick = { onAdvanceBoardQueue(1) },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next video")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
 
                 // Pinterest Bottom Action Row: Metadata Left + Share + `•••` + `#E60023` Save Pill
                 Row(
@@ -867,6 +1200,234 @@ fun PinterestPinDetailDialog(
                             }
                         }
                     }
+
+                    // 5-Color Bitmap Palette Swatches (tap to copy hex)
+                    if (paletteHexes.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Palette,
+                                contentDescription = "Extracted Color Palette",
+                                tint = IchigoCyan,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            paletteHexes.forEach { hex ->
+                                val swatchColor = remember(hex) {
+                                    runCatching { Color(android.graphics.Color.parseColor(hex)) }
+                                        .getOrDefault(IchigoCyan)
+                                }
+                                Surface(
+                                    onClick = {
+                                        triggerHapticPulse(context, 12L)
+                                        clipboardManager.setText(AnnotatedString(hex))
+                                        onShowToast?.invoke("Copied $hex")
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.testTag("palette_swatch_$hex")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(14.dp)
+                                                .clip(CircleShape)
+                                                .background(swatchColor)
+                                        )
+                                        Text(
+                                            text = hex,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Quick Board Assignment + Element Mood + Shadow Vault Controls
+                    Spacer(Modifier.height(6.dp))
+                    if (spaces.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderSpecial,
+                                contentDescription = "Save to Board",
+                                tint = ObsidianMemoryAmber,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            spaces.forEach { board ->
+                                val isMember = item.sharedListName == board.name
+                                FilterChip(
+                                    selected = isMember,
+                                    onClick = {
+                                        triggerHapticPulse(context, 12L)
+                                        onAssignToBoard(item, board)
+                                    },
+                                    label = { Text(board.name) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = IchigoCyan.copy(alpha = 0.2f),
+                                        selectedLabelColor = IchigoCyan
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            ElementMoodChipRow(
+                                selectedMood = item.primaryElementMood,
+                                onSelectMood = { mood ->
+                                    onUpdateElementAndShadow(item, mood, item.isShadowVault)
+                                }
+                            )
+                        }
+                        FilterChip(
+                            selected = item.isShadowVault,
+                            onClick = {
+                                triggerHapticPulse(context, 15L)
+                                onUpdateElementAndShadow(item, item.primaryElementMood, !item.isShadowVault)
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (item.isShadowVault) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            },
+                            label = { Text(if (item.isShadowVault) "Shadow" else "Lock") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color(0xFFA855F7).copy(alpha = 0.22f),
+                                selectedLabelColor = Color(0xFFA855F7)
+                            )
+                        )
+                    }
+
+                    // Kunai Timestamp Pinning for Videos
+                    if (ytVideoId != null || !item.videoUri.isNullOrBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(14.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PushPin,
+                                        contentDescription = null,
+                                        tint = YtAmber,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Throw Kunai Timestamp Pins",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+
+                                if (item.subtasks.isNotEmpty()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        item.subtasks.forEach { pinText ->
+                                            val parsedSeconds = remember(pinText) { parseTimestampSeconds(pinText) }
+                                            Surface(
+                                                onClick = {
+                                                    if (parsedSeconds != null) {
+                                                        ytStartSeconds = parsedSeconds
+                                                        ytSeekNonce++
+                                                        onShowToast?.invoke("Kunai jumped to ${pinText.substringBefore(" ")}")
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(50),
+                                                color = YtAmber.copy(alpha = 0.16f),
+                                                border = BorderStroke(1.dp, YtAmber.copy(alpha = 0.55f))
+                                            ) {
+                                                Text(
+                                                    text = pinText,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (onAddTimestampPin != null) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        OutlinedTextField(
+                                            value = kunaiTimeInput,
+                                            onValueChange = { kunaiTimeInput = it.take(5) },
+                                            placeholder = { Text("04:12") },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.width(86.dp)
+                                        )
+                                        OutlinedTextField(
+                                            value = kunaiNoteInput,
+                                            onValueChange = { kunaiNoteInput = it },
+                                            placeholder = { Text("Moment note...") },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        FilledTonalButton(
+                                            onClick = {
+                                                val cleanTime = kunaiTimeInput.trim().ifBlank { "00:30" }
+                                                val cleanNote = kunaiNoteInput.trim().ifBlank { "Key moment" }
+                                                val formatted = "$cleanTime - $cleanNote"
+                                                onAddTimestampPin(item, formatted)
+                                                kunaiNoteInput = ""
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Add, contentDescription = "Pin timestamp", modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Pin", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if (relatedPins.isNotEmpty()) {
@@ -907,7 +1468,24 @@ fun PinterestPinDetailDialog(
                     }
                 }
             }
+
+            NarutoCinematicSaveOverlay(
+                visible = showAnimeSaveOverlay,
+                onDismiss = { showAnimeSaveOverlay = false },
+                titleText = if (isArchived) "RESTORED TO ACTIVE" else "SAVED TO MEMORY",
+                subText = item.title.ifBlank { "Shinobi Memory Vault" }
+            )
+            }
         }
+    }
+
+    // Full-Screen Artist Reference Studio Lightbox Dialog (Zoom/Pan, Mirror, Grid, Grayscale, Sobel Lineart)
+    if (isMediaLightboxOpen && !item.photoUri.isNullOrBlank()) {
+        ArtistReferenceLightboxDialog(
+            imageUrl = item.photoUri,
+            title = item.title,
+            onDismiss = { isMediaLightboxOpen = false }
+        )
     }
 
     // Native HTML5 Fullscreen Dialog for WebChromeClient.onShowCustomView
@@ -983,7 +1561,11 @@ fun PinterestPinDetailDialog(
                     .testTag("pinterest_yt_compose_fullscreen_dialog")
             ) {
                 SafeYouTubeWatchWebView(
+                    videoId = ytVideoId,
                     watchUrl = fsWatchUrl,
+                    isMuted = false,
+                    seekSeconds = ytStartSeconds,
+                    seekNonce = ytSeekNonce,
                     onShowCustomView = { _, callback -> callback?.onCustomViewHidden() },
                     onHideCustomView = {},
                     modifier = Modifier.fillMaxSize()
@@ -1070,7 +1652,15 @@ fun PinterestPinDetailDialog(
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun SafeYouTubeWatchWebView(
+    videoId: String,
     watchUrl: String,
+    isMuted: Boolean,
+    seekSeconds: Int = 0,
+    seekNonce: Int = 0,
+    playbackSpeed: Float = 1f,
+    relativeSeek: Pair<Float, Int>? = null,
+    loopEnabled: Boolean = false,
+    onVideoEnded: (() -> Unit)? = null,
     onShowCustomView: (View?, WebChromeClient.CustomViewCallback?) -> Unit,
     onHideCustomView: () -> Unit,
     modifier: Modifier = Modifier
@@ -1081,6 +1671,61 @@ private fun SafeYouTubeWatchWebView(
     var useSoftwareLayer by remember { mutableStateOf(WebViewSafety.defaultUseSoftwareLayer()) }
     var webViewUnavailable by remember { mutableStateOf(false) }
     var webErrorMessage by remember { mutableStateOf<String?>(null) }
+    var fallbackToMobileWatch by remember(videoId) { mutableStateOf(false) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    val safeId = remember(videoId) { videoId.replace(Regex("[^A-Za-z0-9_-]"), "") }
+    val cleanEmbedHtml = remember(safeId) {
+        buildCleanYouTubeEmbedHtml(videoId = safeId, startSeconds = seekSeconds, initialMuted = isMuted)
+    }
+
+    LaunchedEffect(isMuted, webViewRef, fallbackToMobileWatch) {
+        if (!fallbackToMobileWatch) {
+            val cmd = if (isMuted) "mute" else "unMute"
+            webViewRef?.evaluateJavascript(
+                "window.postYtCommand && window.postYtCommand('$cmd', []);",
+                null
+            )
+        }
+    }
+
+    LaunchedEffect(seekNonce, webViewRef, fallbackToMobileWatch) {
+        if (seekNonce > 0 && !fallbackToMobileWatch) {
+            webViewRef?.evaluateJavascript(
+                "window.__ytCurrentTime = $seekSeconds; window.postYtCommand && window.postYtCommand('seekTo', [$seekSeconds, true]); window.postYtCommand && window.postYtCommand('playVideo', []);",
+                null
+            )
+        }
+    }
+
+    LaunchedEffect(playbackSpeed, webViewRef, fallbackToMobileWatch) {
+        if (!fallbackToMobileWatch) {
+            webViewRef?.evaluateJavascript(
+                "window.postYtCommand && window.postYtCommand('setPlaybackRate', [$playbackSpeed]);",
+                null
+            )
+        }
+    }
+
+    LaunchedEffect(relativeSeek?.second, webViewRef, fallbackToMobileWatch) {
+        val delta = relativeSeek?.first ?: return@LaunchedEffect
+        if (!fallbackToMobileWatch) {
+            val fn = if (kotlin.math.abs(delta) <= 0.2f) "frameStepYt" else "seekRelativeYt"
+            webViewRef?.evaluateJavascript(
+                "window.$fn && window.$fn($delta);",
+                null
+            )
+        }
+    }
+
+    LaunchedEffect(loopEnabled, webViewRef, fallbackToMobileWatch) {
+        if (!fallbackToMobileWatch) {
+            webViewRef?.evaluateJavascript(
+                "window.setYtLoopBounds && window.setYtLoopBounds($loopEnabled);",
+                null
+            )
+        }
+    }
 
     Box(
         modifier = modifier.background(Color.Black),
@@ -1137,7 +1782,7 @@ private fun SafeYouTubeWatchWebView(
                 }
             }
         } else {
-            key(watchUrl, webViewInstanceKey) {
+            key(safeId, fallbackToMobileWatch, webViewInstanceKey) {
                 AndroidView(
                     factory = { ctx ->
                         try {
@@ -1146,8 +1791,27 @@ private fun SafeYouTubeWatchWebView(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                     ViewGroup.LayoutParams.MATCH_PARENT
                                 )
+                                setBackgroundColor(android.graphics.Color.BLACK)
                                 WebViewSafety.configureLayerAndRenderer(this, useSoftwareLayer)
                                 WebViewSafety.applyStandardSettings(this, enableCookies = true)
+                                addJavascriptInterface(
+                                    object {
+                                        @JavascriptInterface
+                                        fun onEmbedError(code: Int) {
+                                            post {
+                                                fallbackToMobileWatch = true
+                                            }
+                                        }
+
+                                        @JavascriptInterface
+                                        fun onVideoEnded() {
+                                            post {
+                                                onVideoEnded?.invoke()
+                                            }
+                                        }
+                                    },
+                                    "AbsolutionYtBridge"
+                                )
                                 webChromeClient = object : WebChromeClient() {
                                     override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                                         onShowCustomView(view, callback)
@@ -1162,7 +1826,13 @@ private fun SafeYouTubeWatchWebView(
                                         view: WebView?,
                                         request: WebResourceRequest?
                                     ): Boolean {
-                                        return when (val decision = WebViewSafety.resolveNavigationUrl(request?.url?.toString())) {
+                                        val reqUrl = request?.url?.toString().orEmpty()
+                                        if (reqUrl.contains("accounts.google.com", ignoreCase = true) ||
+                                            reqUrl.contains("accounts.youtube.com", ignoreCase = true)
+                                        ) {
+                                            return true
+                                        }
+                                        return when (val decision = WebViewSafety.resolveNavigationUrl(reqUrl)) {
                                             WebNavigationDecision.AllowInWebView -> false
                                             is WebNavigationDecision.LoadRedirect -> {
                                                 view?.loadUrl(decision.safeUrl)
@@ -1220,7 +1890,8 @@ private fun SafeYouTubeWatchWebView(
                                             "PinterestPreview",
                                             "WebView renderer process gone (didCrash=$crashed, crashCount=$rendererCrashCount)"
                                         )
-                                        WebViewSafety.destroyWebViewSafely(view)
+                                        WebViewSafety.destroyWebViewSafely(view, jsInterfaceName = "AbsolutionYtBridge")
+                                        if (webViewRef === view) webViewRef = null
                                         if (rendererCrashCount < 2) {
                                             rendererCrashCount += 1
                                             useSoftwareLayer = true
@@ -1231,7 +1902,18 @@ private fun SafeYouTubeWatchWebView(
                                         return true
                                     }
                                 }
-                                loadUrl(watchUrl)
+                                if (fallbackToMobileWatch) {
+                                    loadUrl(watchUrl)
+                                } else {
+                                    loadDataWithBaseURL(
+                                        "https://www.youtube-nocookie.com",
+                                        cleanEmbedHtml,
+                                        "text/html",
+                                        "UTF-8",
+                                        null
+                                    )
+                                }
+                                webViewRef = this
                             }
                         } catch (t: Throwable) {
                             Log.e("PinterestPreview", "Failed to initialize WebView", t)
@@ -1241,7 +1923,8 @@ private fun SafeYouTubeWatchWebView(
                     },
                     onRelease = { view ->
                         (view as? WebView)?.let { wv ->
-                            WebViewSafety.destroyWebViewSafely(wv)
+                            if (webViewRef === wv) webViewRef = null
+                            WebViewSafety.destroyWebViewSafely(wv, jsInterfaceName = "AbsolutionYtBridge")
                         }
                     },
                     modifier = Modifier.fillMaxSize()
@@ -1249,6 +1932,149 @@ private fun SafeYouTubeWatchWebView(
             }
         }
     }
+}
+
+private fun buildCleanYouTubeEmbedHtml(
+    videoId: String,
+    startSeconds: Int,
+    initialMuted: Boolean
+): String {
+    val muteFlag = if (initialMuted) 1 else 0
+    val safeStart = startSeconds.coerceAtLeast(0)
+    val embedSrc =
+        "https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&mute=$muteFlag&loop=1&playlist=$videoId&controls=0&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&playsinline=1&disablekb=1&enablejsapi=1&start=$safeStart"
+    return """
+        <!DOCTYPE html>
+        <html>
+        <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+        <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background: #000;
+            overflow: hidden;
+        }
+        .crop-wrap {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #000;
+        }
+        #ytplayer {
+            position: absolute;
+            width: 135%;
+            height: 135%;
+            left: -17.5%;
+            top: -17.5%;
+            border: 0;
+            pointer-events: none;
+        }
+        </style>
+        </head>
+        <body>
+        <div class="crop-wrap">
+            <iframe id="ytplayer"
+                src="$embedSrc"
+                allow="autoplay; encrypted-media; picture-in-picture"
+                allowfullscreen>
+            </iframe>
+        </div>
+        <script>
+        window.__ytCurrentTime = $safeStart;
+        window.__ytLoopA = null;
+        window.__ytLoopB = null;
+        window.postYtCommand = function(func, args) {
+            var frame = document.getElementById('ytplayer');
+            if (frame && frame.contentWindow) {
+                frame.contentWindow.postMessage(JSON.stringify({
+                    event: 'command',
+                    func: func,
+                    args: args || []
+                }), '*');
+            }
+        };
+        window.seekRelativeYt = function(delta) {
+            var t = Math.max(0, (window.__ytCurrentTime || 0) + Number(delta || 0));
+            window.__ytCurrentTime = t;
+            window.postYtCommand('seekTo', [t, true]);
+        };
+        window.frameStepYt = function(delta) {
+            window.postYtCommand('pauseVideo', []);
+            var t = Math.max(0, (window.__ytCurrentTime || 0) + Number(delta || 0));
+            window.__ytCurrentTime = t;
+            window.postYtCommand('seekTo', [t, true]);
+        };
+        window.setYtLoopBounds = function(enabled) {
+            if (!enabled) {
+                window.__ytLoopA = null;
+                window.__ytLoopB = null;
+            } else {
+                var a = Math.max(0, Math.floor(window.__ytCurrentTime || 0));
+                window.__ytLoopA = a;
+                window.__ytLoopB = a + 8;
+            }
+        };
+        function sendListening() {
+            var frame = document.getElementById('ytplayer');
+            if (frame && frame.contentWindow) {
+                frame.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1 }), '*');
+            }
+        }
+        document.getElementById('ytplayer').addEventListener('load', function() {
+            sendListening();
+            setTimeout(sendListening, 1000);
+        });
+        window.addEventListener('message', function(e) {
+            try {
+                var data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+                if (data && data.event === 'infoDelivery' && data.info) {
+                    if (typeof data.info.currentTime === 'number') {
+                        window.__ytCurrentTime = data.info.currentTime;
+                        if (window.__ytLoopA !== null && window.__ytLoopB !== null &&
+                            data.info.currentTime >= window.__ytLoopB) {
+                            window.__ytCurrentTime = window.__ytLoopA;
+                            window.postYtCommand('seekTo', [window.__ytLoopA, true]);
+                        }
+                    }
+                    if (data.info.playerState === 0) {
+                        window.AbsolutionYtBridge && window.AbsolutionYtBridge.onVideoEnded();
+                    }
+                }
+                if (data && data.event === 'onError') {
+                    var errCode = Number(data.info || 0);
+                    if (errCode === 101 || errCode === 150 || errCode === 153 || errCode === 100) {
+                        window.AbsolutionYtBridge && window.AbsolutionYtBridge.onEmbedError(errCode);
+                    }
+                }
+            } catch (err) {}
+        });
+        </script>
+        </body>
+        </html>
+    """.trimIndent()
+}
+
+private fun cycleAspectRatio(current: Float): Float = when {
+    current < 0.85f -> 16f / 9f
+    current < 2.2f -> 19f / 7f
+    else -> 9f / 16f
+}
+
+private fun formatAspectRatioLabel(ratio: Float): String = when {
+    ratio < 0.85f -> "9:16 Shorts"
+    ratio < 2.2f -> "16:9 Wide"
+    else -> "19:7 Cinema"
+}
+
+private fun parseTimestampSeconds(pinText: String): Int? {
+    val match = Regex("^(\\d{1,2}):(\\d{2})").find(pinText.trim()) ?: return null
+    val mins = match.groupValues[1].toIntOrNull() ?: return null
+    val secs = match.groupValues[2].toIntOrNull() ?: return null
+    return (mins * 60 + secs).coerceAtLeast(0)
 }
 
 @Composable

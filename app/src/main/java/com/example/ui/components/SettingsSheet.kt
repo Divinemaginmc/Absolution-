@@ -47,12 +47,16 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
@@ -62,9 +66,11 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.WavingHand
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -93,11 +99,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -170,6 +179,7 @@ fun SettingsSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val actionPulse by viewModel.actionPulse.collectAsStateWithLifecycle()
     val currentMusicTrack by viewModel.currentMusicTrack.collectAsStateWithLifecycle()
     val isMusicPlaying by viewModel.isMusicPlaying.collectAsStateWithLifecycle()
@@ -196,6 +206,9 @@ fun SettingsSheet(
         mutableStateOf(settings.watermarkText)
     }
     var confirmClearVault by remember { mutableStateOf(false) }
+    var showJsonRestoreDialog by remember { mutableStateOf(false) }
+    var restoreJsonInput by remember { mutableStateOf("") }
+    var showSetShadowPinDialog by remember { mutableStateOf(false) }
 
     val avatarPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -258,7 +271,7 @@ fun SettingsSheet(
                 icon = Icons.Rounded.Person,
                 badgeBg = Color(0xFFE7E0EC),
                 badgeTint = Color(0xFF49454F),
-                keywords = "profile avatar name google sync friends collaborators clear vault sign out"
+                keywords = "profile avatar name google sync friends collaborators clear vault sign out json backup restore html capsule share pin shadow vault"
             )
         )
     }
@@ -1396,6 +1409,138 @@ fun SettingsSheet(
                                         }
                                     }
 
+                                    // Portable Backup, HTML Capsule, Native Share Hub & Shadow Vault PIN
+                                    CyberHudFrameCard(
+                                        cutCorner = 14.dp,
+                                        accentColor = IchigoCyan,
+                                        backgroundColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier.padding(16.dp)
+                                        ) {
+                                            Text(
+                                                text = "VAULT BACKUP & PORTABLE CAPSULE",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = IchigoCyan
+                                            )
+                                            Text(
+                                                text = "Export your entire vault as portable JSON or a self-contained single-file .html capsule you can open offline in any browser forever.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Button(
+                                                    onClick = { viewModel.exportVaultJsonAndShare(context) },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(48.dp)
+                                                        .testTag("export_json_backup_btn")
+                                                ) {
+                                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("Export JSON", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { showJsonRestoreDialog = true },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(48.dp)
+                                                        .testTag("restore_json_backup_btn")
+                                                ) {
+                                                    Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("Restore JSON", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        val json = viewModel.buildVaultJsonString()
+                                                        clipboardManager.setText(AnnotatedString(json))
+                                                        viewModel.showMessage("Copied JSON Vault to clipboard")
+                                                    },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(48.dp)
+                                                        .testTag("copy_json_backup_btn")
+                                                ) {
+                                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("Copy JSON", fontSize = 12.sp)
+                                                }
+                                                Button(
+                                                    onClick = { viewModel.exportHtmlCapsuleAndShare(context) },
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = IchigoCyan,
+                                                        contentColor = Color(0xFF002026)
+                                                    ),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(48.dp)
+                                                        .testTag("export_html_capsule_btn")
+                                                ) {
+                                                    Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(".html Capsule", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.padding(16.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.Share, contentDescription = null, tint = IchigoCyan, modifier = Modifier.size(18.dp))
+                                                Text(
+                                                    text = "Android Share Target & Shadow Lock",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            Text(
+                                                text = "Tap Share -> Absolution inside YouTube or Chrome (or open absolution://share) to launch directly into Plus Studio pre-filled.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            OutlinedButton(
+                                                onClick = { showSetShadowPinDialog = true },
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(48.dp)
+                                                    .testTag("change_shadow_pin_btn")
+                                            ) {
+                                                Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFFA855F7))
+                                                Spacer(Modifier.width(8.dp))
+                                                Text("Change 4-Digit Shadow Vault PIN (Default 0000)")
+                                            }
+                                        }
+                                    }
+
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         modifier = Modifier.fillMaxWidth()
@@ -1625,6 +1770,59 @@ fun SettingsSheet(
                     Text("Cancel")
                 }
             }
+        )
+    }
+
+    if (showJsonRestoreDialog) {
+        AlertDialog(
+            onDismissRequest = { showJsonRestoreDialog = false },
+            title = { Text("Restore Vault from JSON") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Paste an exported Absolution JSON backup below to merge boards and pins into your vault.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = restoreJsonInput,
+                        onValueChange = { restoreJsonInput = it },
+                        placeholder = { Text("{\"version\":1,\"memories\":[...]}") },
+                        minLines = 4,
+                        maxLines = 8,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.importVaultJson(restoreJsonInput)
+                        restoreJsonInput = ""
+                        showJsonRestoreDialog = false
+                    },
+                    enabled = restoreJsonInput.isNotBlank()
+                ) {
+                    Text("Restore")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showJsonRestoreDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showSetShadowPinDialog) {
+        ShadowVaultPinDialog(
+            expectedPin = settings.shadowVaultPin,
+            isSettingNewPin = true,
+            onUnlocked = {},
+            onSaveNewPin = { newPin ->
+                viewModel.updateShadowVaultPin(newPin)
+                showSetShadowPinDialog = false
+            },
+            onDismiss = { showSetShadowPinDialog = false }
         )
     }
 }

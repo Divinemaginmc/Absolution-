@@ -1,12 +1,16 @@
 package com.example
 
+import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.webkit.CookieManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.Immutable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,16 +54,28 @@ import com.example.ui.RecallViewModel
 import com.example.ui.screens.RecallHomeScreen
 import com.example.ui.theme.RecallTheme
 import com.example.util.MaginMusicEngine
+import com.example.util.ProceduralAmbientMixer
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+@Immutable
+data class IncomingSharePayload(
+    val id: Long,
+    val title: String?,
+    val text: String?,
+    val imageUri: String?
+)
+
 class MainActivity : ComponentActivity() {
+    private val incomingShareFlow = MutableStateFlow<IncomingSharePayload?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -69,6 +85,7 @@ class MainActivity : ComponentActivity() {
             CookieManager.getInstance().setAcceptCookie(true)
         } catch (_: Exception) {
         }
+        parseIncomingShareIntent(intent)
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
@@ -77,7 +94,60 @@ class MainActivity : ComponentActivity() {
         applyImmersiveFullscreen()
 
         setContent {
-            AppContent()
+            val pendingShare by incomingShareFlow.collectAsStateWithLifecycle()
+            AppContent(
+                incomingShare = pendingShare,
+                onShareConsumed = { incomingShareFlow.value = null }
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        parseIncomingShareIntent(intent)
+    }
+
+    private fun parseIncomingShareIntent(intent: Intent?) {
+        if (intent == null) return
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                @Suppress("DEPRECATION")
+                val streamUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                val imgStr = streamUri?.toString()
+                if (!subject.isNullOrBlank() || !sharedText.isNullOrBlank() || !imgStr.isNullOrBlank()) {
+                    incomingShareFlow.value = IncomingSharePayload(
+                        id = System.nanoTime(),
+                        title = subject,
+                        text = sharedText,
+                        imageUri = imgStr
+                    )
+                }
+            }
+            Intent.ACTION_VIEW -> {
+                val data = intent.data ?: return
+                if (data.scheme == "absolution" && data.host == "share") {
+                    val title = data.getQueryParameter("title")
+                    val text = listOfNotNull(
+                        data.getQueryParameter("text"),
+                        data.getQueryParameter("url")
+                    ).filter { it.isNotBlank() }.joinToString("\n")
+                    if (!title.isNullOrBlank() || text.isNotBlank()) {
+                        incomingShareFlow.value = IncomingSharePayload(
+                            id = System.nanoTime(),
+                            title = title,
+                            text = text,
+                            imageUri = null
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -106,7 +176,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun AppContent() {
+fun AppContent(
+    incomingShare: IncomingSharePayload? = null,
+    onShareConsumed: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settingsRepo = remember(context) { SettingsRepository(context.applicationContext) }
@@ -208,10 +281,17 @@ fun AppContent() {
         }
 
         val lifecycleOwner = LocalLifecycleOwner.current
-        DisposableEffect(lifecycleOwner) {
+        DisposableEffect(lifecycleOwner, appSettings.ambientRainVolume, appSettings.ambientVinylVolume, appSettings.ambientCyberVolume) {
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_STOP) {
                     MaginMusicEngine.pauseOnBackground()
+                    ProceduralAmbientMixer.pauseOnBackground()
+                } else if (event == Lifecycle.Event.ON_RESUME) {
+                    ProceduralAmbientMixer.resumeIfConfigured(
+                        appSettings.ambientRainVolume,
+                        appSettings.ambientVinylVolume,
+                        appSettings.ambientCyberVolume
+                    )
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
@@ -224,6 +304,11 @@ fun AppContent() {
             if (persisted.autoPlayMusicOnStart && persisted.selectedMusicTrack != MusicTrack.OFF) {
                 MaginMusicEngine.playTrack(persisted.selectedMusicTrack, scope, persisted.musicVolume)
             }
+            ProceduralAmbientMixer.resumeIfConfigured(
+                persisted.ambientRainVolume,
+                persisted.ambientVinylVolume,
+                persisted.ambientCyberVolume
+            )
         }
 
         key(resolvedUid, inGuestMode) {
@@ -247,7 +332,8 @@ fun AppContent() {
                             settingsRepository = SettingsRepository(app),
                             currentUserId = resolvedUid,
                             currentDisplayName = resolvedName,
-                            isGuestMode = inGuestMode
+                            isGuestMode = inGuestMode,
+                            appContext = app.applicationContext
                         )
                     }
                 }
@@ -290,6 +376,8 @@ fun AppContent() {
                             }
                         }
                     },
+                    incomingShare = incomingShare,
+                    onShareConsumed = onShareConsumed,
                     isLaunchWelcomeVisible = showLaunchWelcome && appSettings.showWelcomeOnLaunch
                 )
 

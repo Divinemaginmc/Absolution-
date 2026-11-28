@@ -177,7 +177,6 @@ fun YouTubeScreen(
     var customFullscreenView by remember { mutableStateOf<View?>(null) }
     var customFullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
     var isYouTubeSignedIn by remember { mutableStateOf(hasYouTubeAuthCookie()) }
-    var dismissSignInSyncPill by remember { mutableStateOf(false) }
     var showAnimeSaveEffect by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -453,13 +452,12 @@ fun YouTubeScreen(
                                                  request: WebResourceRequest?
                                              ): Boolean {
                                                  val reqUrl = request?.url?.toString().orEmpty()
-                                                 if (reqUrl.contains("accounts.google.com/ServiceLogin", ignoreCase = true) ||
-                                                     reqUrl.contains("accounts.google.com/signin", ignoreCase = true) ||
-                                                     reqUrl.contains("accounts.google.com/v3/signin", ignoreCase = true)
+                                                 if (reqUrl.contains("accounts.google.com", ignoreCase = true) ||
+                                                     reqUrl.contains("accounts.youtube.com", ignoreCase = true)
                                                  ) {
                                                      autoSignInYouTubeSession()
                                                      isYouTubeSignedIn = true
-                                                     onMessage("⚡ YouTube session auto-synchronized")
+                                                     onMessage("YouTube session active")
                                                      view?.loadUrl("https://m.youtube.com")
                                                      return true
                                                  }

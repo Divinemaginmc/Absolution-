@@ -1,8 +1,11 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -11,9 +14,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,14 +29,18 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
@@ -43,21 +55,38 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Compare
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FolderSpecial
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.ImageSearch
+import androidx.compose.material.icons.rounded.Label
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,6 +95,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -76,8 +106,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -90,27 +122,44 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.model.AppSettings
+import com.example.model.ElementMood
 import com.example.model.MemoriesLayoutMode
 import com.example.model.MemoryCategory
 import com.example.model.MemoryItem
+import com.example.model.MusicTrack
 import com.example.model.ReminderFilter
 import com.example.model.SharedList
 import com.example.model.YouTubeUtils
 import com.example.ui.UiState
 import com.example.ui.WorkspaceFilters
 import com.example.ui.components.AnimeCharacterSearchSheet
-import com.example.ui.components.DailyTaskProgressCard
+import com.example.ui.components.CyberHudFrameCard
 import com.example.ui.components.DailyTaskStats
+import com.example.ui.components.ElementMoodBadge
+import com.example.ui.components.ElementMoodChipRow
 import com.example.ui.components.GlowingBrandLogo
 import com.example.ui.components.MemoryCard
 import com.example.ui.components.MemorySkeletonList
-import com.example.ui.components.ProactiveBriefingCard
+import com.example.ui.components.MiniMusicStudioEqualizerCard
+import com.example.ui.components.accentColor
+import com.example.ui.components.iconVector
+import com.example.ui.theme.IchigoCrimson
+import com.example.ui.theme.IchigoCyan
+import com.example.ui.theme.ObsidianCardSurface
+import com.example.ui.theme.ObsidianHairlineBorder
+import com.example.ui.theme.ObsidianMemoryAmber
+import com.example.ui.theme.ObsidianPrimaryText
 import com.example.ui.theme.PlayfairDisplayFontFamily
+import com.example.ui.theme.YtAmber
 import com.example.ui.theme.YtRed
 import com.example.ui.theme.fontFamilyForPreset
 import com.example.util.TimeUtils
 import com.example.util.WebSearchUtils
+import com.example.util.triggerHapticPulse
+import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalFoundationApi::class)
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun MemoriesScreen(
     memoriesState: UiState<List<MemoryItem>>,
@@ -140,6 +189,29 @@ fun MemoriesScreen(
     dailyTaskStats: DailyTaskStats = DailyTaskStats(),
     onCelebrateDailyGoal: () -> Unit = {},
     onSaveImageMemory: (imageUrl: String, query: String) -> Unit = { _, _ -> },
+    activeReminderCount: Int = 0,
+    isDarkTheme: Boolean = false,
+    onToggleTheme: () -> Unit = {},
+    onDeleteMemory: ((MemoryItem) -> Unit)? = null,
+    backButtonNearTopLeft: Boolean = false,
+    musicTrack: MusicTrack = MusicTrack.OFF,
+    isMusicPlaying: Boolean = false,
+    onToggleMusicPlayPause: () -> Unit = {},
+    onPrevMusicTrack: () -> Unit = {},
+    onNextMusicTrack: () -> Unit = {},
+    shadowVaultUnlocked: Boolean = false,
+    onRequestShadowVaultUnlock: () -> Unit = {},
+    onLockShadowVault: () -> Unit = {},
+    onSelectShadowTab: (Boolean) -> Unit = {},
+    onSelectElementFilter: (ElementMood?) -> Unit = {},
+    onOpenGacha: () -> Unit = {},
+    onOpenAmbientMixer: () -> Unit = {},
+    onOpenStoryGroup: (title: String, items: List<MemoryItem>) -> Unit = { _, _ -> },
+    onStartBoardPlayAll: (boardName: String) -> Unit = {},
+    onCompareTwoPins: (MemoryItem, MemoryItem) -> Unit = { _, _ -> },
+    onBatchMoveToBoard: (Set<String>, SharedList) -> Unit = { _, _ -> },
+    onBatchSetElement: (Set<String>, ElementMood?) -> Unit = { _, _ -> },
+    onBatchDelete: (Set<String>) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -147,6 +219,19 @@ fun MemoriesScreen(
     val allMemories = (memoriesState as? UiState.Success)?.data ?: emptyList()
     var showSearchDrawer by remember { mutableStateOf(filters.searchQuery.isNotBlank()) }
     var showAnimeCharacterSearch by remember { mutableStateOf(false) }
+    var showBoardsView by remember { mutableStateOf(false) }
+    var selectedPinIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBatchMoveDialog by remember { mutableStateOf(false) }
+    var showBatchElementDialog by remember { mutableStateOf(false) }
+    val isMultiSelectActive = selectedPinIds.isNotEmpty()
+
+    BackHandler(enabled = isMultiSelectActive || showBoardsView) {
+        if (isMultiSelectActive) {
+            selectedPinIds = emptySet()
+        } else {
+            showBoardsView = false
+        }
+    }
 
     val gridState = rememberLazyStaggeredGridState()
     val feedState = rememberLazyListState()
@@ -167,11 +252,6 @@ fun MemoriesScreen(
         label = "pinterest_brand_collapse"
     )
 
-    val showBriefing = settings.aiProactiveReminders &&
-        filters.searchQuery.isBlank() &&
-        filters.selectedCategory == null &&
-        filters.selectedSpaceName == null
-
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -180,8 +260,9 @@ fun MemoriesScreen(
             modifier = Modifier
                 .widthIn(max = 840.dp)
                 .fillMaxSize()
+                .statusBarsPadding()
         ) {
-            // Collapsible Enlarged Top Brand & Studio Header ("Absolution" + People/Music/Search + Anime Art & AI)
+            // Collapsible Minimal Pinterest Brand & Studio Header
             val expandedHeightDp = ((1f - headerCollapse) * 102f).dp
             if (expandedHeightDp > 2.dp) {
                 Column(
@@ -194,7 +275,11 @@ fun MemoriesScreen(
                             alpha = (1f - headerCollapse * 1.25f).coerceIn(0f, 1f)
                             translationY = -headerCollapse * 18f
                         }
-                        .padding(start = 14.dp, end = 12.dp, top = 8.dp)
+                        .padding(
+                            start = if (backButtonNearTopLeft) 56.dp else 14.dp,
+                            end = 12.dp,
+                            top = 6.dp
+                        )
                         .testTag("memories_collapsible_brand_header")
                 ) {
                     Row(
@@ -204,110 +289,186 @@ fun MemoriesScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .combinedClickable(
+                                    onClick = {},
+                                    onLongClick = {
+                                        triggerHapticPulse(context, 15L)
+                                        if (shadowVaultUnlocked) onLockShadowVault() else onRequestShadowVaultUnlock()
+                                    }
+                                )
+                                .padding(vertical = 2.dp)
+                                .testTag("memories_brand_shadow_trigger")
                         ) {
-                            GlowingBrandLogo(size = 34.dp, cornerRadius = 10.dp)
+                            GlowingBrandLogo(size = 32.dp, cornerRadius = 10.dp)
                             Text(
                                 text = "Absolution",
                                 style = MaterialTheme.typography.headlineSmall.copy(
                                     fontFamily = PlayfairDisplayFontFamily,
-                                    fontSize = 24.sp
+                                    fontSize = 21.sp
                                 ),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onBackground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (shadowVaultUnlocked) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LockOpen,
+                                    contentDescription = "Shadow Vault unlocked",
+                                    tint = Color(0xFFA855F7),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            if (activeReminderCount > 0) {
+                                val remindersSelected = filters.selectedReminderFilter == ReminderFilter.HAS_REMINDER
+                                Surface(
+                                    onClick = { onSelectReminderFilter(ReminderFilter.HAS_REMINDER) },
+                                    shape = RoundedCornerShape(50),
+                                    color = if (remindersSelected) YtAmber else YtAmber.copy(alpha = 0.18f),
+                                    border = BorderStroke(1.dp, YtAmber.copy(alpha = 0.65f)),
+                                    modifier = Modifier.testTag("memories_reminder_count_badge")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.NotificationsActive,
+                                            contentDescription = "Active reminders",
+                                            tint = if (remindersSelected) Color.Black else YtAmber,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "$activeReminderCount",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (remindersSelected) Color.Black else YtAmber
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
                             IconButton(
-                                onClick = onOpenPeople,
+                                onClick = onToggleTheme,
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .testTag("memories_open_people_btn")
+                                    .size(48.dp)
+                                    .testTag("memories_toggle_theme_btn")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Group,
-                                    contentDescription = "Signed-in People",
+                                    imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                    contentDescription = if (isDarkTheme) "Switch to Light Mode" else "Switch to Dark Mode",
                                     tint = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(23.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = onOpenMusicStudio,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .testTag("memories_open_music_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MusicNote,
-                                    contentDescription = "Music & Start Sound",
-                                    tint = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(23.dp)
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
                             IconButton(
                                 onClick = { showSearchDrawer = !showSearchDrawer },
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(48.dp)
                                     .testTag("memories_toggle_search_btn")
                             ) {
                                 Icon(
                                     imageVector = if (showSearchDrawer) Icons.Rounded.Close else Icons.Rounded.Search,
                                     contentDescription = "Search & Filter Memories",
                                     tint = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(23.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                             IconButton(
                                 onClick = onOpenSettings,
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(48.dp)
                                     .testTag("memories_open_settings_btn")
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Settings,
                                     contentDescription = "Open Settings",
                                     tint = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
                         }
                     }
 
-                    // Enlarged Anime Character Art & AI buttons right side-by-side in Memory tab
+                    // Action Pills Strip: Gacha, Ambient Mixer, Anime Art & Magin AI (48.dp height touch targets)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
                     ) {
+                        Surface(
+                            onClick = {
+                                triggerHapticPulse(context, 15L)
+                                onOpenGacha()
+                            },
+                            shape = CircleShape,
+                            color = ObsidianMemoryAmber.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, ObsidianMemoryAmber.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .height(42.dp)
+                                .testTag("memories_gacha_btn")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            ) {
+                                Icon(Icons.Rounded.Casino, contentDescription = "Gacha Recall", tint = ObsidianMemoryAmber, modifier = Modifier.size(18.dp))
+                                Text("Gacha", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = ObsidianMemoryAmber)
+                            }
+                        }
+
+                        Surface(
+                            onClick = onOpenAmbientMixer,
+                            shape = CircleShape,
+                            color = IchigoCyan.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .height(42.dp)
+                                .testTag("memories_ambient_mixer_btn")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            ) {
+                                Icon(Icons.Rounded.GraphicEq, contentDescription = "Ambient Mixer", tint = IchigoCyan, modifier = Modifier.size(18.dp))
+                                Text("Ambient", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = IchigoCyan)
+                            }
+                        }
+
                         Surface(
                             onClick = { showAnimeCharacterSearch = true },
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.secondaryContainer,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)),
                             modifier = Modifier
-                                .weight(1f)
                                 .height(42.dp)
                                 .testTag("memories_anime_character_btn")
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.padding(horizontal = 12.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.ImageSearch,
                                     contentDescription = "Anime Character Art",
                                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                Spacer(Modifier.width(7.dp))
                                 Text(
                                     text = "Anime Art",
                                     style = MaterialTheme.typography.labelLarge,
@@ -324,22 +485,20 @@ fun MemoriesScreen(
                             color = MaterialTheme.colorScheme.primaryContainer,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                             modifier = Modifier
-                                .weight(1f)
                                 .height(42.dp)
                                 .testTag("open_local_ai_btn")
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.padding(horizontal = 12.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.AutoAwesome,
                                     contentDescription = "Ask Local AI",
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                Spacer(Modifier.width(7.dp))
                                 Text(
                                     text = "Magin AI",
                                     style = MaterialTheme.typography.labelLarge,
@@ -353,12 +512,12 @@ fun MemoriesScreen(
                 }
             }
 
-            // Pinned Minimal Underline Top Bar (space at right preserved for Back HUD)
+            // Pinned Minimal Underline Category Tab Bar (with Boards & unlocked Shadow Vault)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 14.dp, end = 56.dp, top = 6.dp, bottom = 6.dp)
+                    .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 6.dp)
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -369,17 +528,40 @@ fun MemoriesScreen(
                 ) {
                     PinterestUnderlineTab(
                         label = "All",
-                        selected = filters.selectedCategory == null && filters.selectedReminderFilter == ReminderFilter.ALL,
+                        selected = !showBoardsView && !filters.includeShadowVault && filters.selectedCategory == null && filters.selectedReminderFilter == ReminderFilter.ALL,
                         onClick = {
+                            showBoardsView = false
+                            onSelectShadowTab(false)
                             onSelectCategory(null)
                             onSelectReminderFilter(ReminderFilter.ALL)
+                        }
+                    )
+                    PinterestUnderlineTab(
+                        label = "Boards",
+                        selected = showBoardsView,
+                        onClick = {
+                            showBoardsView = true
                         }
                     )
                     MemoryCategory.entries.forEach { cat ->
                         PinterestUnderlineTab(
                             label = cat.displayName,
-                            selected = filters.selectedCategory == cat,
-                            onClick = { onSelectCategory(cat) }
+                            selected = !showBoardsView && !filters.includeShadowVault && filters.selectedCategory == cat,
+                            onClick = {
+                                showBoardsView = false
+                                onSelectShadowTab(false)
+                                onSelectCategory(cat)
+                            }
+                        )
+                    }
+                    if (shadowVaultUnlocked) {
+                        PinterestUnderlineTab(
+                            label = "Shadow Vault",
+                            selected = !showBoardsView && filters.includeShadowVault,
+                            onClick = {
+                                showBoardsView = false
+                                onSelectShadowTab(true)
+                            }
                         )
                     }
                 }
@@ -387,7 +569,7 @@ fun MemoriesScreen(
                 if (headerCollapse > 0.55f) {
                     IconButton(
                         onClick = { showSearchDrawer = !showSearchDrawer },
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = if (showSearchDrawer) Icons.Rounded.Close else Icons.Rounded.Search,
@@ -397,19 +579,8 @@ fun MemoriesScreen(
                         )
                     }
                     IconButton(
-                        onClick = { showAnimeCharacterSearch = true },
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ImageSearch,
-                            contentDescription = "Anime Character Art",
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
                         onClick = onOpenAssistant,
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
@@ -420,7 +591,7 @@ fun MemoriesScreen(
                     }
                     IconButton(
                         onClick = onOpenSettings,
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
@@ -578,49 +749,117 @@ fun MemoriesScreen(
                 }
 
                 is UiState.Success -> {
-                    if (filteredMemories.isEmpty()) {
-                        Box(
+                    val storyGroups = remember(allMemories, spaces, shadowVaultUnlocked) {
+                        buildList {
+                            val visible = allMemories.filter { !it.isShadowVault || shadowVaultUnlocked }
+                            val boardNames = (listOf("Personal") + spaces.map { it.name }).distinct()
+                            boardNames.forEach { boardName ->
+                                val list = visible.filter { it.sharedListName == boardName }
+                                if (list.isNotEmpty()) {
+                                    add(Triple(boardName, list, IchigoCyan))
+                                }
+                            }
+                            ElementMood.entries.forEach { mood ->
+                                val list = visible.filter { it.primaryElementMood == mood }
+                                if (list.isNotEmpty()) {
+                                    add(Triple(mood.displayName, list, mood.accentColor()))
+                                }
+                            }
+                        }
+                    }
+
+                    if (showBoardsView) {
+                        val visibleAll = remember(allMemories, shadowVaultUnlocked) {
+                            allMemories.filter { !it.isShadowVault || shadowVaultUnlocked }
+                        }
+                        val boardBuckets = remember(visibleAll, spaces) {
+                            val names = (listOf("Personal") + spaces.map { it.name } + visibleAll.map { it.sharedListName }).distinct()
+                            names.map { board ->
+                                board to visibleAll.filter { it.sharedListName == board }
+                            }.filter { it.second.isNotEmpty() || spaces.any { s -> s.name == it.first } }
+                        }
+                        LazyColumn(
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(24.dp),
-                            contentAlignment = Alignment.Center
+                                .testTag("visual_boards_list")
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.widthIn(max = 360.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PhotoLibrary,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(48.dp)
-                                )
-                                Text(
-                                    text = if (allMemories.isEmpty()) "Your Memories Board is Empty" else "No matching pins",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = if (allMemories.isEmpty()) {
-                                        "Save images, gallery videos, writings, and YouTube stars from the Plus hub to fill your Pinterest board."
-                                    } else {
-                                        "Try picking All or clearing the search filter."
+                            items(boardBuckets, key = { it.first }) { (boardName, boardPins) ->
+                                VisualBoardCollageCard(
+                                    boardName = boardName,
+                                    pins = boardPins,
+                                    onOpenBoard = {
+                                        showBoardsView = false
+                                        onSelectSpaceFilter(boardName)
                                     },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
+                                    onPlayAll = { onStartBoardPlayAll(boardName) }
                                 )
-                                if (allMemories.isEmpty()) {
-                                    Button(
-                                        onClick = onGoToAddTab,
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.primary,
-                                            contentColor = Color.White
-                                        ),
-                                        shape = RoundedCornerShape(50)
-                                    ) {
-                                        Text("Add First Memory", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    } else if (filteredMemories.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            ElementMoodChipRow(
+                                selectedMood = filters.selectedElementMood,
+                                onSelectMood = onSelectElementFilter
+                            )
+                            MiniMusicStudioEqualizerCard(
+                                activeTrack = musicTrack,
+                                isPlaying = isMusicPlaying,
+                                onTogglePlayPause = onToggleMusicPlayPause,
+                                onPrevTrack = onPrevMusicTrack,
+                                onNextTrack = onNextMusicTrack,
+                                onOpenStudio = onOpenMusicStudio
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.widthIn(max = 360.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PhotoLibrary,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(48.dp)
+                                    )
+                                    Text(
+                                        text = if (allMemories.isEmpty()) "Your Memories Board is Empty" else "No matching pins",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = if (allMemories.isEmpty()) {
+                                            "Save images, gallery videos, writings, and YouTube stars from the Plus hub to fill your Pinterest board."
+                                        } else {
+                                            "Try picking All or clearing the search filter."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    if (allMemories.isEmpty()) {
+                                        Button(
+                                            onClick = onGoToAddTab,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.primary,
+                                                contentColor = Color.White
+                                            ),
+                                            shape = RoundedCornerShape(50)
+                                        ) {
+                                            Text("Add First Memory", fontWeight = FontWeight.Bold)
+                                        }
                                     }
                                 }
                             }
@@ -629,56 +868,67 @@ fun MemoriesScreen(
                         LazyVerticalStaggeredGrid(
                             state = gridState,
                             columns = StaggeredGridCells.Fixed(2),
-                            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 36.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalItemSpacing = 10.dp,
+                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = if (isMultiSelectActive) 110.dp else 36.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalItemSpacing = 14.dp,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .testTag("pinterest_masonry_grid")
                         ) {
-                            if (allMemories.isNotEmpty() && filters.searchQuery.isBlank()) {
-                                item(
-                                    key = "daily_task_progress_masonry",
-                                    span = StaggeredGridItemSpan.FullLine,
-                                    contentType = "progress_card"
-                                ) {
-                                    DailyTaskProgressCard(
-                                        stats = dailyTaskStats,
-                                        reducedMotion = settings.reducedMotion,
-                                        onCelebrateClick = onCelebrateDailyGoal
+                            if (storyGroups.isNotEmpty()) {
+                                item(span = StaggeredGridItemSpan.FullLine, key = "vault_stories_bar") {
+                                    VaultStoriesStrip(
+                                        stories = storyGroups,
+                                        onOpenStory = onOpenStoryGroup,
+                                        modifier = Modifier.padding(horizontal = 4.dp)
                                     )
                                 }
                             }
-
-                            if (showBriefing) {
-                                item(
-                                    key = "proactive_briefing_masonry",
-                                    span = StaggeredGridItemSpan.FullLine,
-                                    contentType = "briefing"
-                                ) {
-                                    ProactiveBriefingCard(
-                                        memories = allMemories,
-                                        briefingText = briefingText,
-                                        nowMillis = nowMillis,
-                                        onRefreshBriefing = onRefreshBriefing,
-                                        onStartFocusTimer = onStartTimer
-                                    )
-                                }
+                            item(span = StaggeredGridItemSpan.FullLine, key = "element_mood_strip") {
+                                ElementMoodChipRow(
+                                    selectedMood = filters.selectedElementMood,
+                                    onSelectMood = onSelectElementFilter,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
                             }
-
+                            item(span = StaggeredGridItemSpan.FullLine, key = "mini_music_studio_card") {
+                                MiniMusicStudioEqualizerCard(
+                                    activeTrack = musicTrack,
+                                    isPlaying = isMusicPlaying,
+                                    onTogglePlayPause = onToggleMusicPlayPause,
+                                    onPrevTrack = onPrevMusicTrack,
+                                    onNextTrack = onNextMusicTrack,
+                                    onOpenStudio = onOpenMusicStudio,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
+                            }
                             itemsIndexed(
                                 items = filteredMemories,
                                 key = { _, item -> item.id },
                                 contentType = { _, _ -> "pinterest_pin" }
                             ) { index, item ->
+                                val selected = selectedPinIds.contains(item.id)
                                 PinterestMasonryTile(
                                     item = item,
                                     index = index,
                                     nowMillis = nowMillis,
                                     settings = settings,
                                     isPopping = item.id == lastPoppedMemoryId,
-                                    onClick = { onMemoryClick(item) },
+                                    isMultiSelectActive = isMultiSelectActive,
+                                    isSelected = selected,
+                                    onClick = {
+                                        if (isMultiSelectActive) {
+                                            selectedPinIds = if (selected) selectedPinIds - item.id else selectedPinIds + item.id
+                                        } else {
+                                            onMemoryClick(item)
+                                        }
+                                    },
+                                    onLongPressMultiSelect = {
+                                        triggerHapticPulse(context, 15L)
+                                        selectedPinIds = if (selected) selectedPinIds - item.id else selectedPinIds + item.id
+                                    },
                                     onMoreClick = { onOpenMoreOptions(item) },
+                                    onDelete = onDeleteMemory?.let { del -> { del(item) } },
                                     onOpenYouTube = onOpenYouTube
                                 )
                             }
@@ -686,32 +936,31 @@ fun MemoriesScreen(
                     } else {
                         LazyColumn(
                             state = feedState,
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 36.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = if (isMultiSelectActive) 110.dp else 36.dp),
+                            verticalArrangement = Arrangement.spacedBy(20.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            if (allMemories.isNotEmpty() && filters.searchQuery.isBlank()) {
-                                item(key = "daily_task_progress_feed", contentType = "progress_card") {
-                                    DailyTaskProgressCard(
-                                        stats = dailyTaskStats,
-                                        reducedMotion = settings.reducedMotion,
-                                        onCelebrateClick = onCelebrateDailyGoal
-                                    )
+                            if (storyGroups.isNotEmpty()) {
+                                item(key = "vault_stories_bar_feed") {
+                                    VaultStoriesStrip(stories = storyGroups, onOpenStory = onOpenStoryGroup)
                                 }
                             }
-
-                            if (showBriefing) {
-                                item(key = "proactive_briefing", contentType = "briefing") {
-                                    ProactiveBriefingCard(
-                                        memories = allMemories,
-                                        briefingText = briefingText,
-                                        nowMillis = nowMillis,
-                                        onRefreshBriefing = onRefreshBriefing,
-                                        onStartFocusTimer = onStartTimer
-                                    )
-                                }
+                            item(key = "element_mood_strip_feed") {
+                                ElementMoodChipRow(
+                                    selectedMood = filters.selectedElementMood,
+                                    onSelectMood = onSelectElementFilter
+                                )
                             }
-
+                            item(key = "mini_music_studio_card_feed") {
+                                MiniMusicStudioEqualizerCard(
+                                    activeTrack = musicTrack,
+                                    isPlaying = isMusicPlaying,
+                                    onTogglePlayPause = onToggleMusicPlayPause,
+                                    onPrevTrack = onPrevMusicTrack,
+                                    onNextTrack = onNextMusicTrack,
+                                    onOpenStudio = onOpenMusicStudio
+                                )
+                            }
                             items(
                                 items = filteredMemories,
                                 key = { it.id },
@@ -734,6 +983,162 @@ fun MemoriesScreen(
                 }
             }
         }
+
+        // Long-Press Multi-Select Batch Action Bar
+        AnimatedVisibility(
+            visible = isMultiSelectActive,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            CyberHudFrameCard(
+                cutCorner = 14.dp,
+                accentColor = IchigoCyan,
+                backgroundColor = Color(0xF010131C),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("batch_multiselect_bar")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "${selectedPinIds.size} selected",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = IchigoCyan
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (selectedPinIds.size == 2) {
+                            IconButton(
+                                onClick = {
+                                    val pair = filteredMemories.filter { selectedPinIds.contains(it.id) }
+                                    if (pair.size == 2) {
+                                        onCompareTwoPins(pair[0], pair[1])
+                                        selectedPinIds = emptySet()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("batch_compare_5050_btn")
+                            ) {
+                                Icon(Icons.Rounded.Compare, contentDescription = "50/50 Compare", tint = ObsidianMemoryAmber)
+                            }
+                        }
+                        IconButton(
+                            onClick = { showBatchMoveDialog = true },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("batch_move_board_btn")
+                        ) {
+                            Icon(Icons.Rounded.DriveFileMove, contentDescription = "Move to Board", tint = ObsidianPrimaryText)
+                        }
+                        IconButton(
+                            onClick = { showBatchElementDialog = true },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("batch_tag_element_btn")
+                        ) {
+                            Icon(Icons.Rounded.Label, contentDescription = "Tag Element Mood", tint = IchigoCyan)
+                        }
+                        IconButton(
+                            onClick = {
+                                onBatchDelete(selectedPinIds)
+                                selectedPinIds = emptySet()
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("batch_delete_btn")
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Slash Delete Selected", tint = IchigoCrimson)
+                        }
+                        IconButton(
+                            onClick = { selectedPinIds = emptySet() },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Cancel selection", tint = Color(0xFF9CA3AF))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showBatchMoveDialog) {
+        AlertDialog(
+            onDismissRequest = { showBatchMoveDialog = false },
+            title = { Text("Move ${selectedPinIds.size} Pins to Board") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (spaces.isEmpty()) {
+                        Text("Create a Board first from Plus Studio.")
+                    } else {
+                        spaces.forEach { board ->
+                            OutlinedButton(
+                                onClick = {
+                                    onBatchMoveToBoard(selectedPinIds, board)
+                                    selectedPinIds = emptySet()
+                                    showBatchMoveDialog = false
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                            ) {
+                                Text(board.name)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showBatchMoveDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showBatchElementDialog) {
+        AlertDialog(
+            onDismissRequest = { showBatchElementDialog = false },
+            title = { Text("Tag Element Mood (${selectedPinIds.size})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ElementMood.entries.forEach { mood ->
+                        OutlinedButton(
+                            onClick = {
+                                onBatchSetElement(selectedPinIds, mood)
+                                selectedPinIds = emptySet()
+                                showBatchElementDialog = false
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                        ) {
+                            Icon(mood.iconVector(), contentDescription = null, tint = mood.accentColor())
+                            Spacer(Modifier.width(8.dp))
+                            Text(mood.displayName)
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            onBatchSetElement(selectedPinIds, null)
+                            selectedPinIds = emptySet()
+                            showBatchElementDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Clear Element Tag")
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showBatchElementDialog = false }) { Text("Cancel") } }
+        )
     }
 
     if (showAnimeCharacterSearch) {
@@ -753,6 +1158,14 @@ private fun PinterestUnderlineTab(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val underlineWidth by animateDpAsState(
+        targetValue = if (selected) 28.dp else 0.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "tab_underline_width"
+    )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -774,7 +1187,7 @@ private fun PinterestUnderlineTab(
         Spacer(Modifier.height(5.dp))
         Box(
             modifier = Modifier
-                .width(if (selected) 28.dp else 0.dp)
+                .width(underlineWidth)
                 .height(3.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.onBackground)
@@ -782,6 +1195,7 @@ private fun PinterestUnderlineTab(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PinterestMasonryTile(
     item: MemoryItem,
@@ -789,12 +1203,54 @@ private fun PinterestMasonryTile(
     nowMillis: Long,
     settings: AppSettings,
     isPopping: Boolean = false,
+    isMultiSelectActive: Boolean = false,
+    isSelected: Boolean = false,
     onClick: () -> Unit,
+    onLongPressMultiSelect: () -> Unit = {},
     onMoreClick: () -> Unit,
+    onDelete: (() -> Unit)? = null,
     onOpenYouTube: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val activeFont = remember(settings.fontStylePreset) { fontFamilyForPreset(settings.fontStylePreset) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.96f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "tile_press_scale"
+    )
+
+    val enterAlpha = remember(item.id) { Animatable(if (settings.reducedMotion) 1f else 0f) }
+    val enterOffsetY = remember(item.id) { Animatable(if (settings.reducedMotion) 0f else 28f) }
+    LaunchedEffect(item.id, settings.reducedMotion) {
+        if (!settings.reducedMotion) {
+            kotlinx.coroutines.delay((index.coerceAtMost(8) * 32).toLong())
+            launch { enterAlpha.animateTo(1f, tween(240)) }
+            launch {
+                enterOffsetY.animateTo(
+                    0f,
+                    spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
+                )
+            }
+        }
+    }
+
+    var isSlashing by remember(item.id) { mutableStateOf(false) }
+    val slashProgress = remember(item.id) { Animatable(0f) }
+    LaunchedEffect(isSlashing) {
+        if (isSlashing) {
+            slashProgress.snapTo(0f)
+            slashProgress.animateTo(1f, tween(400, easing = FastOutSlowInEasing))
+            onDelete?.invoke()
+        }
+    }
+
+    var showPinMenu by remember { mutableStateOf(false) }
+
     val popScale = remember(item.id) { Animatable(1f) }
     LaunchedEffect(isPopping) {
         if (isPopping) {
@@ -820,53 +1276,81 @@ private fun PinterestMasonryTile(
     }
     val hasVideo = !item.videoUri.isNullOrBlank()
     val isYtChannel = remember(item.youtubeUrl) { YouTubeUtils.isYouTubeChannelUrl(item.youtubeUrl) }
+    val isYtShorts = remember(item.youtubeUrl, item.tags, item.title) {
+        val url = item.youtubeUrl?.lowercase().orEmpty()
+        val title = item.title.lowercase()
+        val tags = item.tags.joinToString(" ").lowercase()
+        url.contains("/shorts/") || url.contains("shorts") ||
+            title.contains("#short") || title.contains("#shorts") || title.contains("#tadc") ||
+            tags.contains("short") || tags.contains("shorts") || tags.contains("reel")
+    }
+    val isYtVideo = item.photoUri.isNullOrBlank() && !item.youtubeUrl.isNullOrBlank() && !isYtChannel
     val ytTargetUrl = item.youtubeUrl?.takeIf { it.isNotBlank() && item.photoUri.isNullOrBlank() }
-    val masonryRatio = remember(item.id, index) {
-        when (index % 4) {
-            0 -> 0.72f
-            1 -> 0.94f
-            2 -> 0.66f
-            else -> 0.85f
+    val masonryRatio = remember(item.id, index, isYtVideo, isYtShorts, hasVideo) {
+        when {
+            isYtShorts -> 9f / 16f
+            isYtVideo -> 16f / 9f
+            hasVideo -> if (index % 2 == 0) 9f / 16f else 4f / 5f
+            else -> when (index % 4) {
+                0 -> 0.72f
+                1 -> 0.88f
+                2 -> 0.66f
+                else -> 0.78f
+            }
         }
     }
+
+    val slashShrink = if (isSlashing) 1f - (slashProgress.value * 0.10f) else 1f
+    val slashFade = if (isSlashing) (1f - slashProgress.value * 0.65f).coerceIn(0.25f, 1f) else 1f
 
     Column(
         verticalArrangement = Arrangement.spacedBy(2.dp),
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
-                scaleX = popScale.value
-                scaleY = popScale.value
+                scaleX = popScale.value * pressScale * slashShrink
+                scaleY = popScale.value * pressScale * slashShrink
+                alpha = enterAlpha.value * slashFade
+                translationY = enterOffsetY.value
             }
             .testTag("pinterest_tile_${item.id}")
     ) {
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+            border = BorderStroke(
+                width = if (isSelected) 2.dp else 1.dp,
+                color = if (isSelected) IchigoCyan else ObsidianHairlineBorder
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .clickable {
-                    if (isYtChannel && ytTargetUrl != null && onOpenYouTube != null) {
-                        onOpenYouTube(ytTargetUrl)
-                    } else {
-                        // Opens PinterestPinDetailDialog which immediately auto-plays local videos & YouTube clips
-                        onClick()
+                .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = {
+                        if (!isMultiSelectActive && isYtChannel && ytTargetUrl != null && onOpenYouTube != null) {
+                            onOpenYouTube(ytTargetUrl)
+                        } else {
+                            onClick()
+                        }
+                    },
+                    onLongClick = {
+                        onLongPressMultiSelect()
                     }
-                }
+                )
         ) {
-            when {
-                !mediaUrl.isNullOrBlank() -> {
-                    val req = remember(mediaUrl, context) {
-                        ImageRequest.Builder(context).data(mediaUrl).crossfade(false).build()
-                    }
-                    val isYtVideo = item.photoUri.isNullOrBlank() && !item.youtubeUrl.isNullOrBlank()
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(masonryRatio)
-                    ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                when {
+                    !mediaUrl.isNullOrBlank() -> {
+                        val req = remember(mediaUrl, context) {
+                            ImageRequest.Builder(context).data(mediaUrl).crossfade(false).build()
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(masonryRatio)
+                        ) {
                         AsyncImage(
                             model = req,
                             contentDescription = item.title,
@@ -1067,11 +1551,64 @@ private fun PinterestMasonryTile(
                             )
                         }
                     }
+                    }
+                }
+                if (isSelected) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = "Selected pin",
+                        tint = IchigoCyan,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .size(22.dp)
+                    )
+                } else {
+                    item.primaryElementMood?.let { mood ->
+                        ElementMoodBadge(
+                            mood = mood,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(6.dp)
+                        )
+                    }
+                }
+                if (item.isShadowVault) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = "Shadow Vault pin",
+                        tint = Color(0xFFA855F7),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(6.dp)
+                            .size(16.dp)
+                    )
+                }
+                if (isSlashing) {
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        val p = slashProgress.value.coerceIn(0f, 1f)
+                        val start = Offset(0f, size.height * 0.85f)
+                        val end = Offset(size.width * p, size.height * (0.85f - 0.75f * p))
+                        drawLine(
+                            color = IchigoCrimson.copy(alpha = 0.85f),
+                            start = start,
+                            end = end,
+                            strokeWidth = 10.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = Color.White,
+                            start = start,
+                            end = end,
+                            strokeWidth = 4.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
                 }
             }
         }
 
-        // Exact Pinterest Footer beneath tile: Title snippet (optional) + `•••` button
+        // Exact Pinterest Footer beneath tile: Title snippet + `•••` menu
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1087,19 +1624,239 @@ private fun PinterestMasonryTile(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            IconButton(
-                onClick = onMoreClick,
+            Box {
+                IconButton(
+                    onClick = {
+                        if (onDelete != null) showPinMenu = true else onMoreClick()
+                    },
+                    modifier = Modifier
+                        .size(32.dp)
+                        .testTag("pinterest_tile_more_${item.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreHoriz,
+                        contentDescription = "Pin options and settings",
+                        tint = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                DropdownMenu(
+                    expanded = showPinMenu,
+                    onDismissRequest = { showPinMenu = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Edit & Details") },
+                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                        onClick = {
+                            showPinMenu = false
+                            onMoreClick()
+                        }
+                    )
+                    if (onDelete != null) {
+                        DropdownMenuItem(
+                            text = { Text("Katana Delete", color = IchigoCrimson, fontWeight = FontWeight.Bold) },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = IchigoCrimson)
+                            },
+                            onClick = {
+                                showPinMenu = false
+                                isSlashing = true
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultStoriesStrip(
+    stories: List<Triple<String, List<MemoryItem>, Color>>,
+    onOpenStory: (String, List<MemoryItem>) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("vault_stories_strip")
+    ) {
+        items(stories, key = { it.first }) { (title, itemsList, ringAccent) ->
+            val firstMedia = itemsList.firstNotNullOfOrNull { mem ->
+                mem.photoUri?.takeIf { it.isNotBlank() } ?: YouTubeUtils.getThumbnailUrl(mem.youtubeUrl)
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
-                    .size(30.dp)
-                    .testTag("pinterest_tile_more_${item.id}")
+                    .width(70.dp)
+                    .clickable {
+                        triggerHapticPulse(context, 15L)
+                        onOpenStory(title, itemsList)
+                    }
+                    .testTag("story_avatar_$title")
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreHoriz,
-                    contentDescription = "Pin options and settings",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.size(18.dp)
+                Surface(
+                    shape = CircleShape,
+                    color = ObsidianCardSurface,
+                    border = BorderStroke(2.dp, ringAccent),
+                    modifier = Modifier.size(64.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(3.dp)) {
+                        if (!firstMedia.isNullOrBlank()) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context).data(firstMedia).build(),
+                                contentDescription = title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape)
+                            )
+                        } else {
+                            Text(
+                                text = title.take(2).uppercase(),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = ringAccent
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
     }
 }
+
+@Composable
+private fun VisualBoardCollageCard(
+    boardName: String,
+    pins: List<MemoryItem>,
+    onOpenBoard: () -> Unit,
+    onPlayAll: () -> Unit
+) {
+    val context = LocalContext.current
+    val coverUrls = remember(pins) {
+        pins.mapNotNull { m ->
+            m.photoUri?.takeIf { it.isNotBlank() } ?: YouTubeUtils.getThumbnailUrl(m.youtubeUrl)
+        }.take(3)
+    }
+    val ytCount = remember(pins) { pins.count { !it.youtubeUrl.isNullOrBlank() } }
+
+    CyberHudFrameCard(
+        cutCorner = 14.dp,
+        accentColor = IchigoCyan,
+        backgroundColor = ObsidianCardSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenBoard)
+            .testTag("board_collage_card_$boardName")
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(12.dp)
+        ) {
+            // 3-Image Collage Strip
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(126.dp)
+                    .clip(RoundedCornerShape(12.dp))
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .fillMaxHeight()
+                        .background(Color(0xFF1A1D28))
+                ) {
+                    if (coverUrls.isNotEmpty()) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context).data(coverUrls[0]).build(),
+                            contentDescription = boardName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(Icons.Rounded.FolderSpecial, contentDescription = null, tint = IchigoCyan, modifier = Modifier.size(34.dp))
+                    }
+                }
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    (1..2).forEach { slot ->
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .background(Color(0xFF161923))
+                        ) {
+                            val url = coverUrls.getOrNull(slot)
+                            if (url != null) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context).data(url).build(),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Text(
+                                    text = "${pins.size} pins",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF9CA3AF)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = boardName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = ObsidianPrimaryText
+                    )
+                    Text(
+                        text = "${pins.size} pins · $ytCount YouTube clips",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF9CA3AF)
+                    )
+                }
+                if (ytCount > 0) {
+                    Button(
+                        onClick = onPlayAll,
+                        colors = ButtonDefaults.buttonColors(containerColor = IchigoCyan, contentColor = Color(0xFF002026)),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("board_play_all_$boardName")
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Play All", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+

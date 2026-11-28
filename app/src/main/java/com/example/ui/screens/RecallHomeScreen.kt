@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -17,11 +18,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,17 +34,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Settings
@@ -59,9 +56,9 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,10 +70,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -84,14 +79,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.IncomingSharePayload
 import com.example.model.AppSettings
+import com.example.model.AppThemeMode
+import com.example.model.ElementMood
 import com.example.model.HudTone
 import com.example.model.MemoriesLayoutMode
 import com.example.model.MemoryItem
+import com.example.model.MemoryStatus
+import com.example.model.MusicTrack
 import com.example.model.SharedList
 import com.example.model.TrendingSuggestion
 import com.example.model.UserProfile
@@ -99,25 +101,32 @@ import com.example.ui.RecallViewModel
 import com.example.ui.UiState
 import com.example.ui.components.AiAssistantSheet
 import com.example.ui.components.AlarmRingingDialog
+import com.example.ui.components.AmbientMixerDialog
 import com.example.ui.components.AtmosphericBackdrop
 import com.example.ui.components.DailyGoalAchievedModal
 import com.example.ui.components.DailyTaskStats
+import com.example.ui.components.DraggableCornerButton
 import com.example.ui.components.FirstLaunchGuideOverlay
 import com.example.ui.components.FloatingGlassNavBar
+import com.example.ui.components.FloatingMiniPlayer
 import com.example.ui.components.FloatingMiniTimerBar
 import com.example.ui.components.FloatingNavDestination
+import com.example.ui.components.GachaRecallModal
 import com.example.ui.components.GlowingBrandLogo
 import com.example.ui.components.GuideTarget
 import com.example.ui.components.ImmersiveDialogSystemBarsEffect
 import com.example.ui.components.LocalGuideTargetRegistrar
 import com.example.ui.components.MemoryDetailSheet
+import com.example.ui.components.NarutoShurikenIcon
 import com.example.ui.components.NeonIchigoActionHud
 import com.example.ui.components.PinterestPinDetailDialog
 import com.example.ui.components.ReminderPickerDialog
 import com.example.ui.components.SettingsSheet
+import com.example.ui.components.ShadowVaultPinDialog
+import com.example.ui.components.SplitCompareDialog
 import com.example.ui.components.TaskTimerSheet
+import com.example.ui.components.VaultStoryViewerDialog
 import com.example.ui.components.registerGuideTarget
-import com.example.ui.theme.IchigoCyan
 import com.example.ui.theme.YtRed
 import com.example.util.MaginMusicEngine
 import kotlinx.coroutines.delay
@@ -134,9 +143,12 @@ fun RecallHomeScreen(
     onConnectGoogle: () -> Unit,
     onSignOut: () -> Unit,
     isLaunchWelcomeVisible: Boolean = false,
+    incomingShare: IncomingSharePayload? = null,
+    onShareConsumed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val memoriesState by viewModel.memoriesState.collectAsStateWithLifecycle()
     val filteredMemories by viewModel.filteredMemories.collectAsStateWithLifecycle()
@@ -150,6 +162,17 @@ fun RecallHomeScreen(
     val pendingPhotoUri by viewModel.pendingPhotoUri.collectAsStateWithLifecycle()
     val pendingVideoUri by viewModel.pendingVideoUri.collectAsStateWithLifecycle()
     val pendingYouTubeUrl by viewModel.pendingYouTubeUrl.collectAsStateWithLifecycle()
+    val pendingElementMood by viewModel.pendingElementMood.collectAsStateWithLifecycle()
+    val pendingShadowVault by viewModel.pendingShadowVault.collectAsStateWithLifecycle()
+    val shadowVaultUnlocked by viewModel.shadowVaultUnlocked.collectAsStateWithLifecycle()
+    val gachaMemory by viewModel.gachaMemory.collectAsStateWithLifecycle()
+    val miniPlayerMemory by viewModel.miniPlayerMemory.collectAsStateWithLifecycle()
+    val boardPlayQueue by viewModel.boardPlayQueue.collectAsStateWithLifecycle()
+    val boardQueueIndex by viewModel.boardQueueIndex.collectAsStateWithLifecycle()
+    val duplicateYouTubePin by viewModel.duplicateYouTubePin.collectAsStateWithLifecycle()
+    val clipboardDetectedUrl by viewModel.clipboardDetectedUrl.collectAsStateWithLifecycle()
+    val currentMusicTrack by viewModel.currentMusicTrack.collectAsStateWithLifecycle()
+    val isMusicPlaying by viewModel.isMusicPlaying.collectAsStateWithLifecycle()
     val briefingText by viewModel.briefingText.collectAsStateWithLifecycle()
     val trendingSuggestions by viewModel.trendingSuggestions.collectAsStateWithLifecycle()
     val taskTimerState by viewModel.taskTimerState.collectAsStateWithLifecycle()
@@ -212,6 +235,10 @@ fun RecallHomeScreen(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showCommunityDialog by remember { mutableStateOf(false) }
     var showTimerSheet by remember { mutableStateOf(false) }
+    var showAmbientMixerDialog by remember { mutableStateOf(false) }
+    var showShadowPinDialog by remember { mutableStateOf(false) }
+    var activeStoryGroup by remember { mutableStateOf<Pair<String, List<MemoryItem>>?>(null) }
+    var comparePair by remember { mutableStateOf<Pair<MemoryItem, MemoryItem>?>(null) }
 
     // Plus-tab-only transparent bottom bar with 6.5-second auto-fade & toggle pinning
     var showFloatingBars by rememberSaveable { mutableStateOf(true) }
@@ -226,8 +253,31 @@ fun RecallHomeScreen(
     var showDockRevealTooltip by remember { mutableStateOf(false) }
     var dockFadeCount by rememberSaveable { mutableIntStateOf(0) }
     var barRevealNonce by remember { mutableIntStateOf(0) }
-    var activeToastMessage by remember { mutableStateOf<String?>(null) }
+    var lastRenderedToast by remember { mutableStateOf("") }
     val guideTargets = remember { mutableStateMapOf<GuideTarget, Rect>() }
+
+    LaunchedEffect(incomingShare?.id) {
+        val share = incomingShare ?: return@LaunchedEffect
+        viewModel.handleIncomingShare(
+            sharedTitle = share.title,
+            sharedText = share.text,
+            sharedImageUri = share.imageUri,
+            context = context
+        )
+        currentTab = RecallTab.ADD
+        showFloatingBars = true
+        onShareConsumed()
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.checkClipboardForYouTube(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val isWalkthroughActive = currentTab == RecallTab.ADD &&
         !settings.hasSeenWalkthroughFor(viewModel.currentUserId) &&
@@ -252,18 +302,26 @@ fun RecallHomeScreen(
         val now = System.currentTimeMillis()
         allMemories.count { it.isOverdue(now) }
     }
+    val activeReminderCount = remember(allMemories) {
+        allMemories.count { it.statusEnum == MemoryStatus.ACTIVE && it.reminderAtMillis != null }
+    }
+    val isSystemDark = isSystemInDarkTheme()
+    val isDarkTheme = when (settings.themeMode) {
+        AppThemeMode.CLEAN_LIGHT -> false
+        AppThemeMode.SYSTEM -> isSystemDark
+        AppThemeMode.ICHIGO_NEON,
+        AppThemeMode.YOUTUBE_DARK,
+        AppThemeMode.AMOLED_BLACK -> true
+    }
 
     val activeName = userProfile?.displayName?.ifBlank { viewModel.currentDisplayName } ?: viewModel.currentDisplayName
     val activeAvatar = userProfile?.avatarUri ?: settings.guestAvatarUri
 
-    // Minor status messages render in a clean floating pill toast instead of triggering the full-screen HUD
+    // Queued status messages controlled by RecallViewModel.toastChannel: mirror text so slide-out stays crisp
     LaunchedEffect(snackbarMessage) {
-        val msg = snackbarMessage ?: return@LaunchedEffect
-        activeToastMessage = msg
-        viewModel.clearSnackbar()
-        delay(2600L)
-        if (activeToastMessage == msg) {
-            activeToastMessage = null
+        val msg = snackbarMessage
+        if (!msg.isNullOrBlank()) {
+            lastRenderedToast = msg
         }
     }
 
@@ -469,6 +527,13 @@ fun RecallHomeScreen(
                                 pendingPhotoUri = pendingPhotoUri,
                                 pendingVideoUri = pendingVideoUri,
                                 pendingYouTubeUrl = pendingYouTubeUrl,
+                                pendingElementMood = pendingElementMood,
+                                pendingShadowVault = pendingShadowVault,
+                                duplicateYouTubePin = duplicateYouTubePin,
+                                clipboardDetectedUrl = clipboardDetectedUrl,
+                                musicTrack = currentMusicTrack,
+                                isMusicPlaying = isMusicPlaying,
+                                shadowVaultUnlocked = shadowVaultUnlocked,
                                 briefingText = briefingText,
                                 trendingSuggestions = trendingSuggestions,
                                 userProfile = userProfile,
@@ -476,6 +541,8 @@ fun RecallHomeScreen(
                                 activeYouTubeUrl = activeYouTubeUrl,
                                 lastPoppedMemoryId = lastPoppedMemoryId,
                                 dailyTaskStats = dailyTaskStats,
+                                activeReminderCount = activeReminderCount,
+                                isDarkTheme = isDarkTheme,
                                 onCelebrateDailyGoal = { showDailyGoalAchievedModal = true },
                                 onFullscreenChange = { isYouTubeFullscreen = it },
                                 onNavigateToTab = navigateToTab,
@@ -506,6 +573,15 @@ fun RecallHomeScreen(
                                     viewModel.triggerMajorHud("Opening Settings", "Customizing themes, HUD & preferences")
                                     showSettingsSheet = true
                                 },
+                                onRequestShadowUnlock = { showShadowPinDialog = true },
+                                onOpenAmbientMixer = { showAmbientMixerDialog = true },
+                                onOpenStoryGroup = { title, items -> activeStoryGroup = title to items },
+                                onStartBoardPlayAll = { boardName ->
+                                    viewModel.startBoardPlayAll(boardName)?.let { first ->
+                                        previewMemoryId = first.id
+                                    }
+                                },
+                                onCompareTwoPins = { first, second -> comparePair = first to second },
                                 onWritingStateChange = { writing ->
                                     isWritingInComposer = writing
                                 }
@@ -540,6 +616,13 @@ fun RecallHomeScreen(
                                     pendingPhotoUri = pendingPhotoUri,
                                     pendingVideoUri = pendingVideoUri,
                                     pendingYouTubeUrl = pendingYouTubeUrl,
+                                    pendingElementMood = pendingElementMood,
+                                    pendingShadowVault = pendingShadowVault,
+                                    duplicateYouTubePin = duplicateYouTubePin,
+                                    clipboardDetectedUrl = clipboardDetectedUrl,
+                                    musicTrack = currentMusicTrack,
+                                    isMusicPlaying = isMusicPlaying,
+                                    shadowVaultUnlocked = shadowVaultUnlocked,
                                     briefingText = briefingText,
                                     trendingSuggestions = trendingSuggestions,
                                     userProfile = userProfile,
@@ -547,6 +630,8 @@ fun RecallHomeScreen(
                                     activeYouTubeUrl = activeYouTubeUrl,
                                     lastPoppedMemoryId = lastPoppedMemoryId,
                                     dailyTaskStats = dailyTaskStats,
+                                    activeReminderCount = activeReminderCount,
+                                    isDarkTheme = isDarkTheme,
                                     onCelebrateDailyGoal = { showDailyGoalAchievedModal = true },
                                     onFullscreenChange = { isYouTubeFullscreen = it },
                                     onNavigateToTab = navigateToTab,
@@ -577,6 +662,15 @@ fun RecallHomeScreen(
                                         viewModel.triggerMajorHud("Opening Settings", "Customizing themes, HUD & preferences")
                                         showSettingsSheet = true
                                     },
+                                    onRequestShadowUnlock = { showShadowPinDialog = true },
+                                    onOpenAmbientMixer = { showAmbientMixerDialog = true },
+                                    onOpenStoryGroup = { title, items -> activeStoryGroup = title to items },
+                                    onStartBoardPlayAll = { boardName ->
+                                        viewModel.startBoardPlayAll(boardName)?.let { first ->
+                                            previewMemoryId = first.id
+                                        }
+                                    },
+                                    onCompareTwoPins = { first, second -> comparePair = first to second },
                                     onWritingStateChange = { writing ->
                                         isWritingInComposer = writing
                                     }
@@ -608,132 +702,38 @@ fun RecallHomeScreen(
                         }
                     }
 
-                    // Top-Right Corner Control (hidden while writing in composer or in YouTube fullscreen):
+                    // Freeform Draggable Top-Left Corner Control (saves location across sessions):
                     // - On Plus Tab: pins/toggles floating bottom bar (+ neon halo & tooltip after 6.5s fade)
                     // - On YouTube / Memory: sleek Back button returning to Plus Tab
                     if (!isYouTubeFullscreen && !isWritingInComposer) {
-                        val glowTransition = rememberInfiniteTransition(label = "dock_toggle_glow")
-                        val glowScale by glowTransition.animateFloat(
-                            initialValue = 1.0f,
-                            targetValue = 1.28f,
-                            animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
-                            label = "dock_glow_scale"
-                        )
-                        val glowAlpha by glowTransition.animateFloat(
-                            initialValue = 0.95f,
-                            targetValue = 0.25f,
-                            animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
-                            label = "dock_glow_alpha"
-                        )
-
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        DraggableCornerButton(
+                            currentTab = currentTab,
+                            showFloatingBars = showFloatingBars,
+                            showDockGlowPulse = showDockGlowPulse,
+                            showDockRevealTooltip = showDockRevealTooltip,
+                            initialOffsetX = settings.backButtonOffsetX,
+                            initialOffsetY = settings.backButtonOffsetY,
+                            onOffsetChanged = viewModel::setBackButtonOffset,
+                            onClick = {
+                                if (currentTab == RecallTab.ADD) {
+                                    showDockGlowPulse = false
+                                    showDockRevealTooltip = false
+                                    val next = !showFloatingBars
+                                    showFloatingBars = next
+                                    isDockPinned = next
+                                    if (next) barRevealNonce++
+                                } else {
+                                    navigateToTab(RecallTab.ADD)
+                                }
+                            },
                             modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(end = 8.dp, top = if (currentTab == RecallTab.ADD) 2.dp else 66.dp)
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .let { mod ->
-                                        if (currentTab == RecallTab.ADD) mod.registerGuideTarget(GuideTarget.DOCK_TOGGLE) else mod
-                                    }
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = {
-                                            if (currentTab == RecallTab.ADD) {
-                                                showDockGlowPulse = false
-                                                showDockRevealTooltip = false
-                                                val next = !showFloatingBars
-                                                showFloatingBars = next
-                                                isDockPinned = next
-                                                if (next) barRevealNonce++
-                                            } else {
-                                                navigateToTab(RecallTab.ADD)
-                                            }
-                                        }
-                                    )
-                                    .testTag(
-                                        if (currentTab == RecallTab.ADD) "toggle_floating_bars_btn"
-                                        else "corner_back_to_plus_btn"
-                                    )
-                            ) {
-                                if (currentTab == RecallTab.ADD && showDockGlowPulse) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .graphicsLayer {
-                                                scaleX = glowScale
-                                                scaleY = glowScale
-                                                alpha = glowAlpha
-                                            }
-                                            .border(2.5.dp, IchigoCyan, CircleShape)
-                                    )
+                                .align(Alignment.TopStart)
+                                .statusBarsPadding()
+                                .padding(start = 12.dp, top = if (currentTab == RecallTab.ADD) 4.dp else 8.dp)
+                                .let { mod ->
+                                    if (currentTab == RecallTab.ADD) mod.registerGuideTarget(GuideTarget.DOCK_TOGGLE) else mod
                                 }
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (currentTab == RecallTab.ADD && showDockGlowPulse) {
-                                        IchigoCyan.copy(alpha = 0.24f)
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f)
-                                    },
-                                    border = BorderStroke(
-                                        width = if (currentTab == RecallTab.ADD && showDockGlowPulse) 1.5.dp else 0.75.dp,
-                                        color = if (currentTab == RecallTab.ADD && showDockGlowPulse) {
-                                            IchigoCyan
-                                        } else {
-                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                                        }
-                                    ),
-                                    modifier = Modifier.size(38.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = when {
-                                                currentTab != RecallTab.ADD -> Icons.AutoMirrored.Rounded.ArrowBack
-                                                showFloatingBars -> Icons.Rounded.Close
-                                                else -> Icons.Rounded.MoreHoriz
-                                            },
-                                            contentDescription = when {
-                                                currentTab != RecallTab.ADD -> "Back to Plus tab"
-                                                showFloatingBars -> "Hide bottom bar"
-                                                else -> "Show bottom bar"
-                                            },
-                                            tint = when {
-                                                currentTab == RecallTab.ADD && showDockGlowPulse -> IchigoCyan
-                                                currentTab == RecallTab.ADD && showFloatingBars -> MaterialTheme.colorScheme.primary
-                                                else -> MaterialTheme.colorScheme.onSurface
-                                            },
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            AnimatedVisibility(
-                                visible = currentTab == RecallTab.ADD && showDockRevealTooltip,
-                                enter = fadeIn(tween(200)),
-                                exit = fadeOut(tween(250))
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = Color(0xFF101827),
-                                    border = BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.7f)),
-                                    tonalElevation = 6.dp
-                                ) {
-                                    Text(
-                                        text = "Tap icon to show bar",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = IchigoCyan,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                    )
-                                }
-                            }
-                        }
+                        )
                     }
                 }
             }
@@ -755,32 +755,76 @@ fun RecallHomeScreen(
                 )
             }
 
-            // Floating compact toast pill for minor status messages
+            // Floating Draggable Corner Mini-Player (stays active across tabs when minimized)
+            val activeMiniPlayer = miniPlayerMemory
+            if (activeMiniPlayer != null && previewMemoryId == null && !isYouTubeFullscreen) {
+                FloatingMiniPlayer(
+                    memory = activeMiniPlayer,
+                    initialOffsetX = settings.miniPlayerOffsetX,
+                    initialOffsetY = settings.miniPlayerOffsetY,
+                    onOffsetSaved = viewModel::setMiniPlayerOffset,
+                    onExpand = { m ->
+                        viewModel.closeMiniPlayer()
+                        previewMemoryId = m.id
+                    },
+                    onClose = viewModel::closeMiniPlayer,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 14.dp, bottom = 92.dp)
+                )
+            }
+
+            // Floating compact toast pill with 320ms slide-down exit & spinning mini shuriken for saves
             AnimatedVisibility(
-                visible = !activeToastMessage.isNullOrBlank(),
-                enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
-                exit = fadeOut(tween(220)) + slideOutVertically(tween(220)) { it / 2 },
+                visible = !snackbarMessage.isNullOrBlank(),
+                enter = fadeIn(tween(200)) + slideInVertically(tween(240)) { it },
+                exit = fadeOut(tween(320)) + slideOutVertically(tween(320)) { it },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(horizontal = 24.dp, vertical = 86.dp)
             ) {
+                val toastText = snackbarMessage ?: lastRenderedToast
+                val showShuriken = toastText.contains("Saved", ignoreCase = true) ||
+                    toastText.contains("Kunai", ignoreCase = true) ||
+                    toastText.contains("Pin", ignoreCase = true) ||
+                    toastText.contains("Star", ignoreCase = true) ||
+                    toastText.contains("Shuriken", ignoreCase = true)
+                val toastSpinTransition = rememberInfiniteTransition(label = "toast_shuriken_spin")
+                val toastSpinAngle by toastSpinTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+                    label = "toast_shuriken_angle"
+                )
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                     tonalElevation = 6.dp
                 ) {
-                    Text(
-                        text = activeToastMessage.orEmpty(),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .widthIn(max = 360.dp)
                             .padding(horizontal = 18.dp, vertical = 10.dp)
-                    )
+                    ) {
+                        if (showShuriken) {
+                            NarutoShurikenIcon(
+                                modifier = Modifier.size(18.dp),
+                                rotationDegrees = toastSpinAngle
+                            )
+                        }
+                        Text(
+                            text = toastText,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
@@ -823,7 +867,27 @@ fun RecallHomeScreen(
             onToggleArchive = { target -> viewModel.toggleCompleted(target) },
             onOpenReminderPicker = { target -> reminderTargetMemory = target },
             onOpenYouTube = viewModel::openYouTubeVideoInApp,
-            onDismiss = { previewMemoryId = null }
+            onAddTimestampPin = viewModel::addTimestampPin,
+            onShowToast = viewModel::showMessage,
+            spaces = spaces,
+            onAssignToBoard = viewModel::assignMemoryToBoard,
+            onUpdateElementAndShadow = viewModel::updateMemoryElementAndShadow,
+            onMinimizeToMiniPlayer = { m ->
+                previewMemoryId = null
+                viewModel.minimizeToMiniPlayer(m)
+            },
+            boardQueue = boardPlayQueue,
+            boardQueueIndex = boardQueueIndex,
+            onAdvanceBoardQueue = { delta ->
+                val next = viewModel.advanceBoardPlayQueue(delta)
+                if (next != null) {
+                    previewMemoryId = next.id
+                }
+            },
+            onDismiss = {
+                previewMemoryId = null
+                viewModel.stopBoardPlayQueue()
+            }
         )
     }
 
@@ -993,6 +1057,59 @@ fun RecallHomeScreen(
             onDismiss = { showDailyGoalAchievedModal = false }
         )
     }
+
+    if (showAmbientMixerDialog) {
+        AmbientMixerDialog(
+            initialRain = settings.ambientRainVolume,
+            initialVinyl = settings.ambientVinylVolume,
+            initialCyber = settings.ambientCyberVolume,
+            onLevelsChanged = viewModel::setAmbientVolumes,
+            onDismiss = { showAmbientMixerDialog = false }
+        )
+    }
+
+    gachaMemory?.let { rolled ->
+        GachaRecallModal(
+            memory = rolled,
+            onPullAgain = viewModel::pullRandomGachaMemory,
+            onOpenPin = { target ->
+                viewModel.dismissGachaMemory()
+                previewMemoryId = target.id
+            },
+            onDismiss = viewModel::dismissGachaMemory
+        )
+    }
+
+    if (showShadowPinDialog) {
+        ShadowVaultPinDialog(
+            expectedPin = settings.shadowVaultPin,
+            onUnlocked = {
+                showShadowPinDialog = false
+                viewModel.unlockShadowVault()
+            },
+            onDismiss = { showShadowPinDialog = false }
+        )
+    }
+
+    activeStoryGroup?.let { (storyTitle, storyItems) ->
+        VaultStoryViewerDialog(
+            storyTitle = storyTitle,
+            memories = storyItems,
+            onOpenPin = { target ->
+                activeStoryGroup = null
+                previewMemoryId = target.id
+            },
+            onDismiss = { activeStoryGroup = null }
+        )
+    }
+
+    comparePair?.let { (first, second) ->
+        SplitCompareDialog(
+            first = first,
+            second = second,
+            onDismiss = { comparePair = null }
+        )
+    }
 }
 
 @Composable
@@ -1014,6 +1131,13 @@ private fun TabContent(
     pendingPhotoUri: String?,
     pendingVideoUri: String?,
     pendingYouTubeUrl: String?,
+    pendingElementMood: ElementMood?,
+    pendingShadowVault: Boolean,
+    duplicateYouTubePin: MemoryItem?,
+    clipboardDetectedUrl: String?,
+    musicTrack: MusicTrack,
+    isMusicPlaying: Boolean,
+    shadowVaultUnlocked: Boolean,
     briefingText: String?,
     trendingSuggestions: List<TrendingSuggestion>,
     userProfile: UserProfile?,
@@ -1021,6 +1145,8 @@ private fun TabContent(
     activeYouTubeUrl: String?,
     lastPoppedMemoryId: String?,
     dailyTaskStats: DailyTaskStats,
+    activeReminderCount: Int,
+    isDarkTheme: Boolean,
     onCelebrateDailyGoal: () -> Unit,
     onFullscreenChange: (Boolean) -> Unit,
     onNavigateToTab: (RecallTab) -> Unit,
@@ -1032,6 +1158,11 @@ private fun TabContent(
     onOpenPeople: () -> Unit,
     onOpenMusicStudio: () -> Unit,
     onOpenSettings: () -> Unit,
+    onRequestShadowUnlock: () -> Unit,
+    onOpenAmbientMixer: () -> Unit,
+    onOpenStoryGroup: (String, List<MemoryItem>) -> Unit,
+    onStartBoardPlayAll: (String) -> Unit,
+    onCompareTwoPins: (MemoryItem, MemoryItem) -> Unit,
     onWritingStateChange: (Boolean) -> Unit
 ) {
     when (currentTab) {
@@ -1072,7 +1203,17 @@ private fun TabContent(
             onOpenAssistant = onOpenAssistant,
             onUpdateAvatar = viewModel::updateProfileAvatar,
             onSaveImageMemory = { imgUrl, q -> viewModel.saveImageDiscoveryMemory(imgUrl, q) },
-            onWritingStateChange = onWritingStateChange
+            onWritingStateChange = onWritingStateChange,
+            pendingElementMood = pendingElementMood,
+            onSelectElementMood = viewModel::setPendingElementMood,
+            pendingShadowVault = pendingShadowVault,
+            onToggleShadowVault = viewModel::setPendingShadowVault,
+            duplicateYouTubePin = duplicateYouTubePin,
+            onOpenDuplicatePin = onPreviewMemory,
+            onDismissDuplicateGuard = viewModel::dismissDuplicateYouTubeGuard,
+            clipboardDetectedUrl = clipboardDetectedUrl,
+            onUseClipboardUrl = viewModel::applyClipboardYouTubeUrl,
+            onDismissClipboardUrl = viewModel::dismissClipboardDetectedUrl
         )
 
         RecallTab.MEMORIES -> MemoriesScreen(
@@ -1109,7 +1250,33 @@ private fun TabContent(
             lastPoppedMemoryId = lastPoppedMemoryId,
             dailyTaskStats = dailyTaskStats,
             onCelebrateDailyGoal = onCelebrateDailyGoal,
-            onSaveImageMemory = viewModel::saveImageDiscoveryMemory
+            onSaveImageMemory = viewModel::saveImageDiscoveryMemory,
+            activeReminderCount = activeReminderCount,
+            isDarkTheme = isDarkTheme,
+            onToggleTheme = {
+                val next = if (isDarkTheme) AppThemeMode.CLEAN_LIGHT else AppThemeMode.ICHIGO_NEON
+                viewModel.setThemeMode(next)
+            },
+            onDeleteMemory = { viewModel.deleteMemory(it.id) },
+            backButtonNearTopLeft = settings.backButtonOffsetX < 64f && settings.backButtonOffsetY < 64f,
+            musicTrack = musicTrack,
+            isMusicPlaying = isMusicPlaying,
+            onToggleMusicPlayPause = viewModel::toggleMusicPlayPause,
+            onPrevMusicTrack = { viewModel.stepMusicTrack(-1) },
+            onNextMusicTrack = { viewModel.stepMusicTrack(1) },
+            shadowVaultUnlocked = shadowVaultUnlocked,
+            onRequestShadowVaultUnlock = onRequestShadowUnlock,
+            onLockShadowVault = viewModel::lockShadowVault,
+            onSelectShadowTab = viewModel::setShadowVaultViewActive,
+            onSelectElementFilter = viewModel::selectElementFilter,
+            onOpenGacha = viewModel::pullRandomGachaMemory,
+            onOpenAmbientMixer = onOpenAmbientMixer,
+            onOpenStoryGroup = onOpenStoryGroup,
+            onStartBoardPlayAll = onStartBoardPlayAll,
+            onCompareTwoPins = onCompareTwoPins,
+            onBatchMoveToBoard = viewModel::batchMoveToBoard,
+            onBatchSetElement = viewModel::batchSetElementMood,
+            onBatchDelete = viewModel::batchDeleteMemories
         )
 
         RecallTab.YOUTUBE -> YouTubeScreen(

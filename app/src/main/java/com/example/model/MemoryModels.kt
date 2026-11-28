@@ -146,7 +146,7 @@ enum class AppThemeMode(val displayName: String) {
 
     companion object {
         fun fromRaw(raw: String?): AppThemeMode {
-            return entries.firstOrNull { it.name == raw } ?: CLEAN_LIGHT
+            return entries.firstOrNull { it.name == raw } ?: ICHIGO_NEON
         }
     }
 }
@@ -158,7 +158,7 @@ enum class BackdropMode(val displayName: String) {
 
     companion object {
         fun fromRaw(raw: String?): BackdropMode {
-            return entries.firstOrNull { it.name == raw } ?: CLEAN_SURFACE
+            return entries.firstOrNull { it.name == raw } ?: ICHIGO_ARTWORK
         }
     }
 }
@@ -172,7 +172,25 @@ enum class AccentPalette(val displayName: String) {
 
     companion object {
         fun fromRaw(raw: String?): AccentPalette {
-            return entries.firstOrNull { it.name == raw } ?: SKY_BLUE
+            return entries.firstOrNull { it.name == raw } ?: NEON_CYAN
+        }
+    }
+}
+
+enum class ElementMood(
+    val displayName: String,
+    val tagKey: String,
+    val accentHex: Long
+) {
+    FIRE("Fire", "element:fire", 0xFFEF4444),
+    WATER("Water", "element:water", 0xFF00E5FF),
+    SHADOW("Shadow", "element:shadow", 0xFFA855F7),
+    LIGHTNING("Lightning", "element:lightning", 0xFFF59E0B);
+
+    companion object {
+        fun fromTag(tag: String): ElementMood? {
+            val clean = tag.trim().lowercase()
+            return entries.firstOrNull { clean == it.tagKey || clean == it.name.lowercase() }
         }
     }
 }
@@ -306,9 +324,9 @@ data class TrendingSuggestion(
 
 @Immutable
 data class AppSettings(
-    val themeMode: AppThemeMode = AppThemeMode.CLEAN_LIGHT,
-    val accentPalette: AccentPalette = AccentPalette.SKY_BLUE,
-    val backdropMode: BackdropMode = BackdropMode.CLEAN_SURFACE,
+    val themeMode: AppThemeMode = AppThemeMode.ICHIGO_NEON,
+    val accentPalette: AccentPalette = AccentPalette.NEON_CYAN,
+    val backdropMode: BackdropMode = BackdropMode.ICHIGO_ARTWORK,
     val customBackdropUri: String? = null,
     val backdropBlurDp: Float = 0f,
     val backdropDimAlpha: Float = 0.28f,
@@ -344,7 +362,14 @@ data class AppSettings(
     val autoPlayMusicOnStart: Boolean = false,
     val musicVolume: Float = 0.45f,
     val backButtonOffsetX: Float = 0f,
-    val backButtonOffsetY: Float = 0f
+    val backButtonOffsetY: Float = 0f,
+    val hasSeededDemoPins: Boolean = false,
+    val shadowVaultPin: String = "0000",
+    val ambientRainVolume: Float = 0f,
+    val ambientVinylVolume: Float = 0f,
+    val ambientCyberVolume: Float = 0f,
+    val miniPlayerOffsetX: Float = 0f,
+    val miniPlayerOffsetY: Float = 0f
 ) {
     fun hasSeenManifestoFor(uid: String): Boolean {
         return manifestoSeenUids.contains(uid) || ((uid == "local_guest" || uid == "guest_local") && hasSeenManifesto)
@@ -419,6 +444,24 @@ data class MemoryItem(
     val isShared: Boolean
         get() = memberUids.size > 1
 
+    @get:Exclude
+    val elementMoods: List<ElementMood>
+        get() = tags.mapNotNull { ElementMood.fromTag(it) }.distinct()
+
+    @get:Exclude
+    val primaryElementMood: ElementMood?
+        get() = elementMoods.firstOrNull()
+
+    @get:Exclude
+    val isShadowVault: Boolean
+        get() = tags.any { it.equals("vault:shadow", ignoreCase = true) }
+
+    @get:Exclude
+    val displayTags: List<String>
+        get() = tags.filterNot {
+            it.startsWith("element:", ignoreCase = true) || it.equals("vault:shadow", ignoreCase = true)
+        }
+
     fun isOverdue(nowMillis: Long): Boolean {
         return statusEnum == MemoryStatus.ACTIVE &&
             reminderAtMillis != null &&
@@ -430,6 +473,18 @@ data class MemoryItem(
             reminderAtMillis != null &&
             reminderAtMillis >= nowMillis
     }
+}
+
+const val SHADOW_VAULT_TAG = "vault:shadow"
+
+fun List<String>.withElementMood(mood: ElementMood?): List<String> {
+    val stripped = filterNot { it.startsWith("element:", ignoreCase = true) }
+    return if (mood == null) stripped else (stripped + mood.tagKey).distinct()
+}
+
+fun List<String>.withShadowVault(enabled: Boolean): List<String> {
+    val stripped = filterNot { it.equals(SHADOW_VAULT_TAG, ignoreCase = true) }
+    return if (enabled) (stripped + SHADOW_VAULT_TAG).distinct() else stripped
 }
 
 @Immutable

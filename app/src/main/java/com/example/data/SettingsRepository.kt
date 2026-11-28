@@ -73,6 +73,13 @@ class SettingsRepository(private val context: Context) {
         val MUSIC_VOLUME = floatPreferencesKey("music_volume")
         val BACK_BUTTON_OFFSET_X = floatPreferencesKey("back_button_offset_x")
         val BACK_BUTTON_OFFSET_Y = floatPreferencesKey("back_button_offset_y")
+        val HAS_SEEDED_DEMO_PINS = booleanPreferencesKey("has_seeded_demo_pins")
+        val SHADOW_VAULT_PIN = stringPreferencesKey("shadow_vault_pin")
+        val AMBIENT_RAIN_VOLUME = floatPreferencesKey("ambient_rain_volume")
+        val AMBIENT_VINYL_VOLUME = floatPreferencesKey("ambient_vinyl_volume")
+        val AMBIENT_CYBER_VOLUME = floatPreferencesKey("ambient_cyber_volume")
+        val MINI_PLAYER_OFFSET_X = floatPreferencesKey("mini_player_offset_x")
+        val MINI_PLAYER_OFFSET_Y = floatPreferencesKey("mini_player_offset_y")
     }
 
     val settingsFlow: Flow<AppSettings> = context.maginSettingsDataStore.data
@@ -119,7 +126,14 @@ class SettingsRepository(private val context: Context) {
                 autoPlayMusicOnStart = prefs[Keys.AUTO_PLAY_MUSIC_ON_START] ?: false,
                 musicVolume = (prefs[Keys.MUSIC_VOLUME] ?: 0.45f).coerceIn(0f, 1f),
                 backButtonOffsetX = prefs[Keys.BACK_BUTTON_OFFSET_X] ?: 0f,
-                backButtonOffsetY = prefs[Keys.BACK_BUTTON_OFFSET_Y] ?: 0f
+                backButtonOffsetY = prefs[Keys.BACK_BUTTON_OFFSET_Y] ?: 0f,
+                hasSeededDemoPins = prefs[Keys.HAS_SEEDED_DEMO_PINS] ?: false,
+                shadowVaultPin = prefs[Keys.SHADOW_VAULT_PIN]?.takeIf { it.length == 4 } ?: "0000",
+                ambientRainVolume = (prefs[Keys.AMBIENT_RAIN_VOLUME] ?: 0f).coerceIn(0f, 1f),
+                ambientVinylVolume = (prefs[Keys.AMBIENT_VINYL_VOLUME] ?: 0f).coerceIn(0f, 1f),
+                ambientCyberVolume = (prefs[Keys.AMBIENT_CYBER_VOLUME] ?: 0f).coerceIn(0f, 1f),
+                miniPlayerOffsetX = prefs[Keys.MINI_PLAYER_OFFSET_X] ?: 0f,
+                miniPlayerOffsetY = prefs[Keys.MINI_PLAYER_OFFSET_Y] ?: 0f
             )
         }
 
@@ -326,6 +340,30 @@ class SettingsRepository(private val context: Context) {
         context.maginSettingsDataStore.edit { prefs ->
             prefs[Keys.BACK_BUTTON_OFFSET_X] = x
             prefs[Keys.BACK_BUTTON_OFFSET_Y] = y
+        }
+    }
+
+    suspend fun markDemoPinsSeeded() {
+        context.maginSettingsDataStore.edit { it[Keys.HAS_SEEDED_DEMO_PINS] = true }
+    }
+
+    suspend fun setShadowVaultPin(pin: String) {
+        val clean = pin.filter { it.isDigit() }.take(4).padStart(4, '0')
+        context.maginSettingsDataStore.edit { it[Keys.SHADOW_VAULT_PIN] = clean }
+    }
+
+    suspend fun setAmbientVolumes(rain: Float, vinyl: Float, cyber: Float) {
+        context.maginSettingsDataStore.edit { prefs ->
+            prefs[Keys.AMBIENT_RAIN_VOLUME] = rain.coerceIn(0f, 1f)
+            prefs[Keys.AMBIENT_VINYL_VOLUME] = vinyl.coerceIn(0f, 1f)
+            prefs[Keys.AMBIENT_CYBER_VOLUME] = cyber.coerceIn(0f, 1f)
+        }
+    }
+
+    suspend fun setMiniPlayerOffset(x: Float, y: Float) {
+        context.maginSettingsDataStore.edit { prefs ->
+            prefs[Keys.MINI_PLAYER_OFFSET_X] = x
+            prefs[Keys.MINI_PLAYER_OFFSET_Y] = y
         }
     }
 }

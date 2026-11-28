@@ -149,6 +149,7 @@ fun attemptAutoSignIn(
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                com.example.ui.screens.autoSignInYouTubeSession()
                 onAuthSuccess()
             } else {
                 onUnauthenticated()
