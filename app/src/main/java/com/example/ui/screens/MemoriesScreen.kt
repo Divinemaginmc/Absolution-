@@ -80,6 +80,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Videocam
@@ -210,6 +211,7 @@ fun MemoriesScreen(
     onOpenStoryGroup: (title: String, items: List<MemoryItem>) -> Unit = { _, _ -> },
     onStartBoardPlayAll: (boardName: String) -> Unit = {},
     onCompareTwoPins: (MemoryItem, MemoryItem) -> Unit = { _, _ -> },
+    onOpenPspArcade: () -> Unit = {},
     onBatchMoveToBoard: (Set<String>, SharedList) -> Unit = { _, _ -> },
     onBatchSetElement: (Set<String>, ElementMood?) -> Unit = { _, _ -> },
     onBatchDelete: (Set<String>) -> Unit = {},
@@ -472,6 +474,28 @@ fun MemoriesScreen(
                             ) {
                                 Icon(Icons.Rounded.GraphicEq, contentDescription = "Ambient Mixer", tint = IchigoCyan, modifier = Modifier.size(18.dp))
                                 Text("Ambient", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = IchigoCyan)
+                            }
+                        }
+
+                        Surface(
+                            onClick = {
+                                triggerHapticPulse(context, 16L)
+                                onOpenPspArcade()
+                            },
+                            shape = CircleShape,
+                            color = Color(0xFFEF4444).copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .height(42.dp)
+                                .testTag("memories_psp_arcade_btn")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            ) {
+                                Icon(Icons.Rounded.SportsEsports, contentDescription = "PSP Arcade", tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                                Text("PSP Arcade", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color(0xFFEF4444))
                             }
                         }
 

@@ -125,6 +125,7 @@ import com.example.ui.components.SettingsSheet
 import com.example.ui.components.ShadowVaultPinDialog
 import com.example.ui.components.SplitCompareDialog
 import com.example.ui.components.SquadCommsDialog
+import com.example.ui.components.PspArcadeDialog
 import com.example.ui.components.TaskTimerSheet
 import com.example.ui.components.VaultStoryViewerDialog
 import com.example.ui.components.registerGuideTarget
@@ -242,6 +243,7 @@ fun RecallHomeScreen(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showCommunityDialog by remember { mutableStateOf(false) }
     var showCloudFriendsDialog by remember { mutableStateOf(false) }
+    var showPspArcadeDialog by remember { mutableStateOf(false) }
     var showTimerSheet by remember { mutableStateOf(false) }
     var showAmbientMixerDialog by remember { mutableStateOf(false) }
     var showShadowPinDialog by remember { mutableStateOf(false) }
@@ -602,6 +604,7 @@ fun RecallHomeScreen(
                                     }
                                 },
                                 onCompareTwoPins = { first, second -> comparePair = first to second },
+                                onOpenPspArcade = { showPspArcadeDialog = true },
                                 onWritingStateChange = { writing ->
                                     isWritingInComposer = writing
                                 }
@@ -691,6 +694,7 @@ fun RecallHomeScreen(
                                         }
                                     },
                                     onCompareTwoPins = { first, second -> comparePair = first to second },
+                                    onOpenPspArcade = { showPspArcadeDialog = true },
                                     onWritingStateChange = { writing ->
                                         isWritingInComposer = writing
                                     }
@@ -1082,6 +1086,13 @@ fun RecallHomeScreen(
         }
     }
 
+    if (showPspArcadeDialog) {
+        PspArcadeDialog(
+            onShowToast = viewModel::showMessage,
+            onDismiss = { showPspArcadeDialog = false }
+        )
+    }
+
     // Self-Reminder Alarm / Timer Sheet
     if (showTimerSheet) {
         TaskTimerSheet(
@@ -1220,6 +1231,7 @@ private fun TabContent(
     onOpenStoryGroup: (String, List<MemoryItem>) -> Unit,
     onStartBoardPlayAll: (String) -> Unit,
     onCompareTwoPins: (MemoryItem, MemoryItem) -> Unit,
+    onOpenPspArcade: () -> Unit,
     onWritingStateChange: (Boolean) -> Unit
 ) {
     when (currentTab) {
@@ -1331,6 +1343,7 @@ private fun TabContent(
             onOpenStoryGroup = onOpenStoryGroup,
             onStartBoardPlayAll = onStartBoardPlayAll,
             onCompareTwoPins = onCompareTwoPins,
+            onOpenPspArcade = onOpenPspArcade,
             onBatchMoveToBoard = viewModel::batchMoveToBoard,
             onBatchSetElement = viewModel::batchSetElementMood,
             onBatchDelete = viewModel::batchDeleteMemories
