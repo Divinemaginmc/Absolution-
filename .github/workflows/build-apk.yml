@@ -37,25 +37,75 @@ jobs:
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -f debug.keystore ]; then
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "Decoding DEBUG_KEYSTORE_BASE64 secret"
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
+          elif [ -f debug.keystore ]; then
             echo "Using existing debug.keystore"
           elif [ -f debug.keystore.base64 ]; then
             echo "Decoding debug.keystore.base64"
-            base64 -d debug.keystore.base64 > debug.keystore
-          elif [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            echo "Decoding DEBUG_KEYSTORE_BASE64 secret"
-            echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+            tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
           else
-            echo "Generating CI debug.keystore matching app/build.gradle.kts debugConfig"
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -alias androiddebugkey \
-              -storepass android \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+            echo "Restoring persistent CI debug.keystore so all builds share the same signing certificate"
+            base64 -d <<'B64' > ci-debug-seed.p12
+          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
+          IZHVGqdGBAiseerUK7pcmAICCAA=
+          B64
+            keytool -importkeystore \
+              -srckeystore ci-debug-seed.p12 \
+              -srcstoretype PKCS12 \
+              -srcstorepass android \
+              -destkeystore debug.keystore \
+              -deststoretype PKCS12 \
+              -deststorepass android \
+              -destkeypass android \
+              -noprompt
+            rm -f ci-debug-seed.p12
           fi
           keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
 
@@ -123,6 +173,9 @@ jobs:
             app/src/main/assets/index.html
 
       - name: Run unit tests and build APK
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: "1.0.${{ github.run_number }}"
         run: gradle :app:testDebugUnitTest :app:assembleDebug
 
       - name: Align (16KB) and sign APK (v2 + v3)
@@ -137,21 +190,39 @@ jobs:
           AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
 
           RAW_APK="app/build/outputs/apk/debug/app-debug.apk"
+          UNSIGNED_APK="app/build/outputs/apk/debug/app-debug-unsigned.apk"
           ALIGNED_APK="app/build/outputs/apk/debug/app-debug-aligned.apk"
           SIGNED_APK="Absolution-build-${{ github.run_number }}.apk"
 
-          if "$ZIPALIGN" -c -P 16 4 "$RAW_APK" >/dev/null 2>&1; then
-            echo "AGP APK is already 16KB-aligned and valid"
-            cp "$RAW_APK" "$ALIGNED_APK"
-          else
-            cp "$RAW_APK" "${RAW_APK}.unsigned"
-            zip -d "${RAW_APK}.unsigned" "META-INF/*.SF" "META-INF/*.RSA" "META-INF/*.DSA" "META-INF/*.EC" "META-INF/MANIFEST.MF" >/dev/null 2>&1 || true
-            "$ZIPALIGN" -f -P 16 4 "${RAW_APK}.unsigned" "$ALIGNED_APK"
-            rm -f "${RAW_APK}.unsigned"
-          fi
+          python3 - "$RAW_APK" "$UNSIGNED_APK" <<'PY'
+          import sys, zipfile
+
+          raw_apk, unsigned_apk = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(raw_apk, "r") as zin, zipfile.ZipFile(unsigned_apk, "w") as zout:
+              for item in zin.infolist():
+                  upper = item.filename.upper()
+                  if upper.startswith("META-INF/") and "/" not in upper[9:] and (
+                      upper == "META-INF/MANIFEST.MF"
+                      or upper.endswith((".SF", ".RSA", ".DSA", ".EC"))
+                      or upper.startswith("META-INF/SIG-")
+                  ):
+                      continue
+                  data = zin.read(item.filename)
+                  clean = zipfile.ZipInfo(filename=item.filename, date_time=item.date_time)
+                  clean.compress_type = item.compress_type
+                  clean.create_system = item.create_system
+                  clean.external_attr = item.external_attr
+                  clean.internal_attr = item.internal_attr
+                  clean.flag_bits = item.flag_bits & ~0x08
+                  clean.extra = b""
+                  zout.writestr(clean, data, compress_type=item.compress_type)
+          PY
+
+          "$ZIPALIGN" -f -P 16 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+          rm -f "$UNSIGNED_APK"
 
           if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_KEY_ALIAS" ]; then
-            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > release.jks
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > release.jks
             "$APKSIGNER" sign \
               --ks release.jks \
               --ks-key-alias "$RELEASE_KEY_ALIAS" \
@@ -161,6 +232,7 @@ jobs:
               --v1-signing-enabled true \
               --v2-signing-enabled true \
               --v3-signing-enabled true \
+              --v4-signing-enabled false \
               --out "$SIGNED_APK" \
               "$ALIGNED_APK"
             rm -f release.jks
@@ -174,13 +246,24 @@ jobs:
               --v1-signing-enabled true \
               --v2-signing-enabled true \
               --v3-signing-enabled true \
+              --v4-signing-enabled false \
               --out "$SIGNED_APK" \
               "$ALIGNED_APK"
           fi
 
+          python3 - "$SIGNED_APK" <<'PY'
+          import sys, zipfile
+
+          with zipfile.ZipFile(sys.argv[1], "r") as zf:
+              arsc = zf.getinfo("resources.arsc")
+              if arsc.compress_type != zipfile.ZIP_STORED:
+                  raise SystemExit("ERROR: resources.arsc must remain uncompressed (ZIP_STORED)")
+          PY
+
           "$ZIPALIGN" -c -P 16 4 "$SIGNED_APK"
           "$APKSIGNER" verify -v --min-sdk-version 24 --print-certs "$SIGNED_APK"
-          "$AAPT2" dump badging "$SIGNED_APK" >/dev/null
+          BADGING=$("$AAPT2" dump badging "$SIGNED_APK")
+          printf '%s\n' "$BADGING" | grep -E "^package:|^sdkVersion:|^targetSdkVersion:" || true
 
       - name: Publish direct .apk to GitHub Releases (no .zip)
         env:
