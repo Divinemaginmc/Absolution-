@@ -71,6 +71,8 @@ class SettingsRepository(private val context: Context) {
         val APP_START_JINGLE = stringPreferencesKey("app_start_jingle")
         val AUTO_PLAY_MUSIC_ON_START = booleanPreferencesKey("auto_play_music_on_start")
         val MUSIC_VOLUME = floatPreferencesKey("music_volume")
+        val BACK_BUTTON_OFFSET_X = floatPreferencesKey("back_button_offset_x")
+        val BACK_BUTTON_OFFSET_Y = floatPreferencesKey("back_button_offset_y")
     }
 
     val settingsFlow: Flow<AppSettings> = context.maginSettingsDataStore.data
@@ -115,7 +117,9 @@ class SettingsRepository(private val context: Context) {
                 selectedMusicTrack = MusicTrack.fromRaw(prefs[Keys.SELECTED_MUSIC_TRACK]),
                 appStartJingle = AppStartJingle.fromRaw(prefs[Keys.APP_START_JINGLE]),
                 autoPlayMusicOnStart = prefs[Keys.AUTO_PLAY_MUSIC_ON_START] ?: false,
-                musicVolume = (prefs[Keys.MUSIC_VOLUME] ?: 0.45f).coerceIn(0f, 1f)
+                musicVolume = (prefs[Keys.MUSIC_VOLUME] ?: 0.45f).coerceIn(0f, 1f),
+                backButtonOffsetX = prefs[Keys.BACK_BUTTON_OFFSET_X] ?: 0f,
+                backButtonOffsetY = prefs[Keys.BACK_BUTTON_OFFSET_Y] ?: 0f
             )
         }
 
@@ -316,5 +320,12 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setMusicVolume(volume: Float) {
         context.maginSettingsDataStore.edit { it[Keys.MUSIC_VOLUME] = volume.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setBackButtonOffset(x: Float, y: Float) {
+        context.maginSettingsDataStore.edit { prefs ->
+            prefs[Keys.BACK_BUTTON_OFFSET_X] = x
+            prefs[Keys.BACK_BUTTON_OFFSET_Y] = y
+        }
     }
 }

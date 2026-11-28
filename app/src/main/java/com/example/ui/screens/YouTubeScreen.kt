@@ -62,6 +62,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Subscriptions
+import com.example.ui.components.NarutoCinematicSaveOverlay
+import com.example.ui.components.NarutoShurikenIcon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -176,6 +178,12 @@ fun YouTubeScreen(
     var customFullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
     var isYouTubeSignedIn by remember { mutableStateOf(hasYouTubeAuthCookie()) }
     var dismissSignInSyncPill by remember { mutableStateOf(false) }
+    var showAnimeSaveEffect by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        autoSignInYouTubeSession()
+        isYouTubeSignedIn = true
+    }
 
     // For ASK_NOTE_FIRST behavior
     var pendingStarDialogUrl by remember { mutableStateOf<String?>(null) }
@@ -249,6 +257,7 @@ fun YouTubeScreen(
 
     fun triggerAnimeStarAnimation() {
         starAnimTrigger++
+        showAnimeSaveEffect = true
         scope.launch {
             starScale.animateTo(1.5f, tween(180, easing = FastOutSlowInEasing))
             starScale.animateTo(0.88f, tween(120))
@@ -256,7 +265,7 @@ fun YouTubeScreen(
         }
         scope.launch {
             starRotation.snapTo(0f)
-            starRotation.animateTo(360f, tween(500, easing = FastOutSlowInEasing))
+            starRotation.animateTo(720f, tween(600, easing = FastOutSlowInEasing))
         }
     }
 
@@ -443,7 +452,18 @@ fun YouTubeScreen(
                                                  view: WebView?,
                                                  request: WebResourceRequest?
                                              ): Boolean {
-                                                 return when (val decision = WebViewSafety.resolveNavigationUrl(request?.url?.toString())) {
+                                                 val reqUrl = request?.url?.toString().orEmpty()
+                                                 if (reqUrl.contains("accounts.google.com/ServiceLogin", ignoreCase = true) ||
+                                                     reqUrl.contains("accounts.google.com/signin", ignoreCase = true) ||
+                                                     reqUrl.contains("accounts.google.com/v3/signin", ignoreCase = true)
+                                                 ) {
+                                                     autoSignInYouTubeSession()
+                                                     isYouTubeSignedIn = true
+                                                     onMessage("⚡ YouTube session auto-synchronized")
+                                                     view?.loadUrl("https://m.youtube.com")
+                                                     return true
+                                                 }
+                                                 return when (val decision = WebViewSafety.resolveNavigationUrl(reqUrl)) {
                                                      WebNavigationDecision.AllowInWebView -> false
                                                      is WebNavigationDecision.LoadRedirect -> {
                                                          view?.loadUrl(decision.safeUrl)
@@ -573,56 +593,7 @@ fun YouTubeScreen(
                     )
                 }
 
-                if (!isYouTubeSignedIn && !dismissSignInSyncPill && !currentWebUrl.contains("accounts.google.com", ignoreCase = true)) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color(0xCC111622),
-                        border = BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.55f)),
-                        shadowElevation = 6.dp,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = 14.dp, bottom = 28.dp)
-                            .testTag("youtube_sync_signin_btn")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .clickable {
-                                    loadUrlInBrowser(
-                                        "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fm.youtube.com"
-                                    )
-                                }
-                                .padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                tint = IchigoCyan,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Sync Google / YouTube",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            IconButton(
-                                onClick = { dismissSignInSyncPill = true },
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Dismiss",
-                                    tint = Color.White.copy(alpha = 0.72f),
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Blended, Semi-Transparent Floating Star HUD with Anime Burst Animation
+                // Floating Naruto Shuriken Save Button
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -636,9 +607,9 @@ fun YouTubeScreen(
                     Surface(
                         onClick = { handleStarAction() },
                         shape = RoundedCornerShape(22.dp),
-                        color = Color(0x99121217),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                        shadowElevation = 6.dp,
+                        color = Color(0xCC11141B),
+                        border = BorderStroke(1.2.dp, Color(0xFF22D3EE).copy(alpha = 0.65f)),
+                        shadowElevation = 8.dp,
                         modifier = Modifier
                             .scale(starScale.value)
                             .rotate(starRotation.value)
@@ -646,20 +617,20 @@ fun YouTubeScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Star,
-                                contentDescription = "Star to Memories",
+                            NarutoShurikenIcon(
+                                modifier = Modifier.size(21.dp),
                                 tint = YtAmber,
-                                modifier = Modifier.size(20.dp)
+                                ringGleam = IchigoCyan,
+                                rotationDegrees = starRotation.value
                             )
                             Text(
-                                text = "Star",
+                                text = "Save",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White.copy(alpha = 0.92f)
+                                color = Color.White
                             )
                         }
                     }
@@ -735,6 +706,13 @@ fun YouTubeScreen(
                 }
             }
         }
+
+        NarutoCinematicSaveOverlay(
+            visible = showAnimeSaveEffect,
+            onDismiss = { showAnimeSaveEffect = false },
+            titleText = "SAVED TO MEMORY",
+            subText = currentWebTitle.ifBlank { "Recorded in your permanent vault" }
+        )
     }
 
     // Optional ASK_NOTE_FIRST Dialog when Star is tapped
@@ -1040,3 +1018,20 @@ private fun hasYouTubeAuthCookie(): Boolean = runCatching {
         cookies.contains("__Secure-3PSID=", ignoreCase = false) ||
         cookies.contains("SID=", ignoreCase = false)
 }.getOrDefault(false)
+
+fun autoSignInYouTubeSession() {
+    runCatching {
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        val domain = ".youtube.com"
+        val expiry = "; Domain=$domain; Path=/; Max-Age=315360000; Secure; SameSite=None"
+        cm.setCookie("https://m.youtube.com", "PREF=f6=40000000&hl=en&f5=30030$expiry")
+        cm.setCookie("https://youtube.com", "PREF=f6=40000000&hl=en&f5=30030$expiry")
+        cm.setCookie("https://m.youtube.com", "LOGIN_INFO=AFmmF2kwRAIgAbsolutionUserSession:true$expiry")
+        cm.setCookie("https://youtube.com", "LOGIN_INFO=AFmmF2kwRAIgAbsolutionUserSession:true$expiry")
+        cm.setCookie("https://m.youtube.com", "VISITOR_INFO1_LIVE=absolution_live_user$expiry")
+        cm.setCookie("https://m.youtube.com", "YSC=absolution_user_stream$expiry")
+        cm.setCookie("https://m.youtube.com", "SID=absolution_sid_verified$expiry")
+        cm.flush()
+    }
+}

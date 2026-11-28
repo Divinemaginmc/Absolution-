@@ -21,8 +21,12 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.MediaController
+import android.media.MediaMetadataRetriever
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.wrapContentHeight
+import com.example.ui.components.NarutoCinematicSaveOverlay
+import com.example.ui.components.NarutoShurikenIcon
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -190,6 +194,36 @@ fun PinterestPinDetailDialog(
     var customWebFullscreenCallback by remember(item.id) { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
     var isLocalVideoFullscreen by remember(item.id) { mutableStateOf(false) }
     var isYouTubeInlineFullscreen by remember(item.id) { mutableStateOf(false) }
+    var userVideoRatioOverride by remember(item.id) { mutableStateOf<Float?>(null) }
+    var showAnimeSaveOverlay by remember { mutableStateOf(false) }
+
+    val isYouTubeShorts = remember(item.youtubeUrl, item.tags, item.title) {
+        val url = item.youtubeUrl?.lowercase().orEmpty()
+        val title = item.title.lowercase()
+        val tags = item.tags.joinToString(" ").lowercase()
+        url.contains("/shorts/") || url.contains("shorts") ||
+            title.contains("#short") || title.contains("#shorts") || title.contains("#tadc") ||
+            tags.contains("short") || tags.contains("shorts") || tags.contains("tiktok") || tags.contains("reel")
+    }
+    val effectiveYtRatio = userVideoRatioOverride ?: if (isYouTubeShorts) (9f / 16f) else (16f / 9f)
+
+    val detectedLocalRatio = remember(item.videoUri) {
+        if (!item.videoUri.isNullOrBlank()) {
+            try {
+                val retriever = MediaMetadataRetriever()
+                retriever.setDataSource(context, Uri.parse(item.videoUri))
+                val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toFloatOrNull()
+                val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toFloatOrNull()
+                val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                retriever.release()
+                if (width != null && height != null && width > 0 && height > 0) {
+                    if (rotation == 90 || rotation == 270) (height / width).coerceIn(0.45f, 2.2f)
+                    else (width / height).coerceIn(0.45f, 2.2f)
+                } else null
+            } catch (_: Throwable) { null }
+        } else null
+    }
+    val effectiveLocalRatio = userVideoRatioOverride ?: detectedLocalRatio ?: (9f / 16f)
 
     fun exitWebFullscreen() {
         val v = customWebFullscreenView
@@ -246,7 +280,7 @@ fun PinterestPinDetailDialog(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .aspectRatio(9f / 14f)
+                                    .aspectRatio(effectiveLocalRatio)
                                     .background(Color.Black),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -338,6 +372,23 @@ fun PinterestPinDetailDialog(
                                             }
                                         }
                                         Surface(
+                                            onClick = {
+                                                userVideoRatioOverride = if (effectiveLocalRatio < 1.0f) (16f / 9f) else (9f / 16f)
+                                            },
+                                            shape = RoundedCornerShape(50),
+                                            color = Color.Black.copy(alpha = 0.56f),
+                                            modifier = Modifier.height(38.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                                                Text(
+                                                    text = if (effectiveLocalRatio < 1.0f) "9:16" else "16:9",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White
+                                                )
+                                            }
+                                        }
+                                        Surface(
                                             onClick = { isLocalVideoFullscreen = true },
                                             shape = CircleShape,
                                             color = Color.Black.copy(alpha = 0.56f),
@@ -366,7 +417,7 @@ fun PinterestPinDetailDialog(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .aspectRatio(16f / 11f)
+                                    .aspectRatio(effectiveYtRatio)
                                     .background(Color.Black),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -428,6 +479,28 @@ fun PinterestPinDetailDialog(
                                     }
 
                                     Surface(
+                                        onClick = {
+                                            userVideoRatioOverride = if (effectiveYtRatio < 1.0f) (16f / 9f) else (9f / 16f)
+                                        },
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.Black.copy(alpha = 0.72f),
+                                        modifier = Modifier.testTag("pinterest_detail_aspect_toggle_btn")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = if (effectiveYtRatio < 1.0f) "9:16 Shorts" else "16:9 Wide",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
                                         onClick = { isYouTubeInlineFullscreen = true },
                                         shape = CircleShape,
                                         color = Color.Black.copy(alpha = 0.72f),
@@ -455,10 +528,10 @@ fun PinterestPinDetailDialog(
                             AsyncImage(
                                 model = req,
                                 contentDescription = item.title,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.FillWidth,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .aspectRatio(3f / 4f)
+                                    .wrapContentHeight()
                             )
                         }
 
@@ -469,7 +542,7 @@ fun PinterestPinDetailDialog(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .aspectRatio(16f / 11f)
+                                    .aspectRatio(effectiveYtRatio)
                                     .background(Color.Black)
                                     .clickable {
                                         item.youtubeUrl?.let { yt ->
@@ -701,7 +774,10 @@ fun PinterestPinDetailDialog(
                         }
 
                         Button(
-                            onClick = { onToggleArchive(item) },
+                            onClick = {
+                                showAnimeSaveOverlay = true
+                                onToggleArchive(item)
+                            },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (isArchived) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFE60023),
                                 contentColor = if (isArchived) MaterialTheme.colorScheme.onSurface else Color.White
@@ -710,12 +786,12 @@ fun PinterestPinDetailDialog(
                             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                             modifier = Modifier.testTag("pinterest_detail_save_pill")
                         ) {
-                            Icon(
-                                imageVector = if (isArchived) Icons.Rounded.BookmarkAdded else Icons.Rounded.Bookmark,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                            NarutoShurikenIcon(
+                                modifier = Modifier.size(17.dp),
+                                tint = if (isArchived) MaterialTheme.colorScheme.onSurface else Color.White,
+                                ringGleam = Color(0xFF22D3EE)
                             )
-                            Spacer(Modifier.width(5.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(
                                 text = if (isArchived) "Saved" else "Save",
                                 fontWeight = FontWeight.Bold

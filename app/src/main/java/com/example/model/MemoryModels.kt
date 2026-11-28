@@ -79,6 +79,7 @@ enum class ReminderFilter(val displayName: String) {
 }
 
 enum class AlarmSoundPreference(val displayName: String, val description: String) {
+    SILENT("No Sound (Silent)", "Gentle vibration only without audible chime"),
     ZEN_BELL("Zen Bell", "Harmonic calm resonance"),
     GENTLE_MELODY("Gentle Melody", "Warm acoustic marimba chime"),
     DIGITAL_PULSE("Digital Pulse", "Modern crisp synth pulse"),
@@ -341,7 +342,9 @@ data class AppSettings(
     val selectedMusicTrack: MusicTrack = MusicTrack.OFF,
     val appStartJingle: AppStartJingle = AppStartJingle.MAGIN_OVERTURE,
     val autoPlayMusicOnStart: Boolean = false,
-    val musicVolume: Float = 0.45f
+    val musicVolume: Float = 0.45f,
+    val backButtonOffsetX: Float = 0f,
+    val backButtonOffsetY: Float = 0f
 ) {
     fun hasSeenManifestoFor(uid: String): Boolean {
         return manifestoSeenUids.contains(uid) || ((uid == "local_guest" || uid == "guest_local") && hasSeenManifesto)

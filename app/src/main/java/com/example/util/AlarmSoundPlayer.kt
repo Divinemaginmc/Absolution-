@@ -41,7 +41,14 @@ object AlarmSoundPlayer {
         activeJob = scope.launch(Dispatchers.Default) {
             triggerVibration(context, loop)
             try {
-                if (preference == AlarmSoundPreference.SYSTEM_DEFAULT) {
+                if (preference == AlarmSoundPreference.SILENT) {
+                    if (loop) {
+                        while (isActive) {
+                            delay(2000L)
+                            triggerVibration(context, loop = false)
+                        }
+                    }
+                } else if (preference == AlarmSoundPreference.SYSTEM_DEFAULT) {
                     playSystemRingtone(context, loop)
                 } else {
                     do {
@@ -65,7 +72,10 @@ object AlarmSoundPlayer {
         stopAlarm(context)
         activeJob = scope.launch(Dispatchers.Default) {
             try {
-                if (preference == AlarmSoundPreference.SYSTEM_DEFAULT) {
+                triggerVibration(context, loop = false)
+                if (preference == AlarmSoundPreference.SILENT) {
+                    // Vibration only
+                } else if (preference == AlarmSoundPreference.SYSTEM_DEFAULT) {
                     playSystemRingtone(context, loop = false)
                 } else {
                     playSynthesizedSound(preference)
@@ -147,6 +157,7 @@ object AlarmSoundPlayer {
     }
 
     private fun playSynthesizedSound(preference: AlarmSoundPreference) {
+        if (preference == AlarmSoundPreference.SILENT) return
         val pcm = when (preference) {
             AlarmSoundPreference.ZEN_BELL -> generateZenBellPcm()
             AlarmSoundPreference.GENTLE_MELODY -> generateGentleMelodyPcm()
@@ -156,7 +167,8 @@ object AlarmSoundPlayer {
             AlarmSoundPreference.CYBER_RING -> generateCyberRingPcm()
             AlarmSoundPreference.GLASS_RIPPLE -> generateGlassRipplePcm()
             AlarmSoundPreference.ANIME_BELL -> generateAnimeBellPcm()
-            AlarmSoundPreference.SYSTEM_DEFAULT -> generateZenBellPcm()
+            AlarmSoundPreference.SYSTEM_DEFAULT,
+            AlarmSoundPreference.SILENT -> generateZenBellPcm()
         }
 
         val minBufferSize = AudioTrack.getMinBufferSize(

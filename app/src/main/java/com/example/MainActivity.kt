@@ -89,11 +89,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyImmersiveFullscreen() {
+        setSystemBarsVisible(false)
+    }
+
+    fun setSystemBarsVisible(visible: Boolean) {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.systemBars())
+        if (visible) {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
     }
 }
 

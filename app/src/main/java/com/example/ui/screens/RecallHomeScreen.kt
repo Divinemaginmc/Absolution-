@@ -267,6 +267,11 @@ fun RecallHomeScreen(
         }
     }
 
+    LaunchedEffect(showFloatingBars) {
+        val activity = context as? com.example.MainActivity
+        activity?.setSystemBarsVisible(showFloatingBars)
+    }
+
     // Show bottom bar on Plus tab for 6.5 seconds (stay hidden while writing in composer)
     LaunchedEffect(currentTab, showFloatingBars, barRevealNonce, isWalkthroughActive, isDockPinned, isWritingInComposer) {
         if (isWritingInComposer) {
