@@ -276,4 +276,72 @@ object BitmapStudioUtils {
             "data:image/webp;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
         }.getOrNull()
     }
+
+    /**
+     * Converts a local file:// or content:// avatar image into an ultra-compact ~72px JPEG data URI
+     * so Photo Picker avatars sync smoothly over MQTT global presence & human chat payloads.
+     */
+    fun encodeCompactAvatarDataUri(context: Context, uriString: String?): String? {
+        if (uriString.isNullOrBlank()) return null
+        if (uriString.startsWith("http://", ignoreCase = true) ||
+            uriString.startsWith("https://", ignoreCase = true) ||
+            uriString.startsWith("data:image/", ignoreCase = true)
+        ) {
+            return uriString
+        }
+        return runCatching {
+            val uri = Uri.parse(uriString)
+            val path = if (uri.scheme == "file") uri.path else null
+            val targetMax = 72
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            if (path != null && File(path).exists()) {
+                BitmapFactory.decodeFile(path, boundsOpts)
+            } else {
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, boundsOpts) }
+            }
+            val origW = boundsOpts.outWidth.coerceAtLeast(1)
+            val origH = boundsOpts.outHeight.coerceAtLeast(1)
+            var sampleSize = 1
+            while ((origW / sampleSize) > targetMax * 2 || (origH / sampleSize) > targetMax * 2) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val bmp = if (path != null && File(path).exists()) {
+                BitmapFactory.decodeFile(path, decodeOpts)
+            } else {
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
+            } ?: return null
+
+            val ratio = min(targetMax.toFloat() / bmp.width, targetMax.toFloat() / bmp.height).coerceAtMost(1f)
+            val resized = if (ratio < 1f) {
+                Bitmap.createScaledBitmap(
+                    bmp,
+                    (bmp.width * ratio).toInt().coerceAtLeast(1),
+                    (bmp.height * ratio).toInt().coerceAtLeast(1),
+                    true
+                ).also { if (it !== bmp) bmp.recycle() }
+            } else {
+                bmp
+            }
+
+            val baos = ByteArrayOutputStream()
+            resized.compress(Bitmap.CompressFormat.JPEG, 68, baos)
+            resized.recycle()
+            "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        }.getOrNull()
+    }
+
+    /**
+     * Safely decodes base64 `data:image/...;base64,...` URIs for Compose Image rendering.
+     */
+    fun decodeDataImageUri(dataUri: String?): Bitmap? {
+        if (dataUri.isNullOrBlank() || !dataUri.startsWith("data:image", ignoreCase = true)) return null
+        val commaIdx = dataUri.indexOf(',')
+        if (commaIdx < 0 || commaIdx + 1 >= dataUri.length) return null
+        return runCatching {
+            val encoded = dataUri.substring(commaIdx + 1)
+            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }.getOrNull()
+    }
 }

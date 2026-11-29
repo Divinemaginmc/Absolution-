@@ -50,6 +50,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -64,6 +65,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
@@ -98,6 +100,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -186,6 +189,7 @@ fun PinterestPinDetailDialog(
     boardQueue: List<MemoryItem> = emptyList(),
     boardQueueIndex: Int = 0,
     onAdvanceBoardQueue: (Int) -> Unit = {},
+    onSetAsProfileAvatar: ((String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1252,6 +1256,39 @@ fun PinterestPinDetailDialog(
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    val avatarCandidate = remember(item.photoUri, ytThumb) {
+                        item.photoUri?.takeIf { it.isNotBlank() } ?: ytThumb
+                    }
+                    if (avatarCandidate != null && onSetAsProfileAvatar != null) {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = {
+                                triggerHapticPulse(context, 14L)
+                                onSetAsProfileAvatar(avatarCandidate)
+                                onShowToast?.invoke("Set pin as Profile Avatar")
+                            },
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("pinterest_detail_set_avatar_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AccountCircle,
+                                contentDescription = null,
+                                tint = IchigoCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Set as Profile Avatar",
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         }
                     }
 

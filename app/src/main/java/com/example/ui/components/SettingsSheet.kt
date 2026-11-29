@@ -222,6 +222,18 @@ fun SettingsSheet(
         if (uri != null) viewModel.setCustomBackdropUri(uri.toString())
     }
 
+    val saveCapsuleJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) viewModel.exportVaultBackupToUri(context, uri)
+    }
+
+    val importCapsuleJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.importVaultBackupFromUri(context, uri)
+    }
+
     val branchTiles = remember {
         listOf(
             BranchTileSpec(
@@ -1409,7 +1421,7 @@ fun SettingsSheet(
                                         }
                                     }
 
-                                    // Portable Backup, HTML Capsule, Native Share Hub & Shadow Vault PIN
+                                    // Zero-Loss All-in-One Vault Capsule Backup & Restore
                                     CyberHudFrameCard(
                                         cutCorner = 14.dp,
                                         accentColor = IchigoCyan,
@@ -1421,16 +1433,49 @@ fun SettingsSheet(
                                             modifier = Modifier.padding(16.dp)
                                         ) {
                                             Text(
-                                                text = "VAULT BACKUP & PORTABLE CAPSULE",
+                                                text = "ALL-IN-ONE VAULT CAPSULE (BACKUP & RESTORE)",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = IchigoCyan
                                             )
                                             Text(
-                                                text = "Export your entire vault as portable JSON or a self-contained single-file .html capsule you can open offline in any browser forever.",
+                                                text = "Export everything — Pinterest pins, YouTube timestamps, Boards, custom avatar, Squad chat history, and PSP ROM library — into Absolution-Vault-Backup.json, or restore in 1 tap after updating the APK.",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Button(
+                                                    onClick = { saveCapsuleJsonLauncher.launch("Absolution-Vault-Backup.json") },
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = IchigoCyan,
+                                                        contentColor = Color(0xFF002026)
+                                                    ),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(48.dp)
+                                                        .testTag("save_json_backup_file_btn")
+                                                ) {
+                                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("Save .json File", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { importCapsuleJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(48.dp)
+                                                        .testTag("import_json_backup_file_btn")
+                                                ) {
+                                                    Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("Import Backup", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
                                             Row(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 modifier = Modifier.fillMaxWidth()
@@ -1443,9 +1488,9 @@ fun SettingsSheet(
                                                         .height(48.dp)
                                                         .testTag("export_json_backup_btn")
                                                 ) {
-                                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                                     Spacer(Modifier.width(6.dp))
-                                                    Text("Export JSON", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                    Text("Share JSON", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                                 }
                                                 OutlinedButton(
                                                     onClick = { showJsonRestoreDialog = true },
@@ -1455,9 +1500,9 @@ fun SettingsSheet(
                                                         .height(48.dp)
                                                         .testTag("restore_json_backup_btn")
                                                 ) {
-                                                    Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                                     Spacer(Modifier.width(6.dp))
-                                                    Text("Restore JSON", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                    Text("Paste JSON", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                                 }
                                             }
                                             Row(
@@ -1480,12 +1525,8 @@ fun SettingsSheet(
                                                     Spacer(Modifier.width(6.dp))
                                                     Text("Copy JSON", fontSize = 12.sp)
                                                 }
-                                                Button(
+                                                OutlinedButton(
                                                     onClick = { viewModel.exportHtmlCapsuleAndShare(context) },
-                                                    colors = ButtonDefaults.buttonColors(
-                                                        containerColor = IchigoCyan,
-                                                        contentColor = Color(0xFF002026)
-                                                    ),
                                                     shape = RoundedCornerShape(12.dp),
                                                     modifier = Modifier
                                                         .weight(1f)
@@ -1550,7 +1591,9 @@ fun SettingsSheet(
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
                                             shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
                                         ) {
                                             Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
@@ -1566,6 +1609,7 @@ fun SettingsSheet(
                                             shape = RoundedCornerShape(14.dp),
                                             modifier = Modifier
                                                 .weight(1f)
+                                                .height(48.dp)
                                                 .testTag("sign_out_button")
                                         ) {
                                             Icon(Icons.AutoMirrored.Rounded.ExitToApp, contentDescription = null, modifier = Modifier.size(18.dp))

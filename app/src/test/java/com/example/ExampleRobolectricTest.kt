@@ -411,4 +411,122 @@ class ExampleRobolectricTest {
     assertEquals("https://www.youtube.com/watch?v=aqz-KE-bpKQ", decoded.sharedPin?.youtubeUrl)
     assertEquals(listOf("Shadow_01", "Kage_02"), decoded.reactions["fire"])
   }
+
+  @Test
+  fun `vault backup capsule v2 round trips identity, boards, memories, chat history, and psp roms`() {
+    val boards = listOf(
+      SharedList(id = "b1", ownerId = "local_guest", name = "Anime Sakuga", description = "Frames", accentKey = SpaceAccent.FOREST.name)
+    )
+    val memories = listOf(
+      MemoryItem(
+        id = "m1",
+        ownerId = "local_guest",
+        title = "Itachi Crow Study",
+        content = "Red moon silhouette",
+        category = MemoryCategory.PHOTOS.name,
+        sharedListId = "b1",
+        sharedListName = "Anime Sakuga",
+        photoUri = "https://example.com/itachi.jpg"
+      )
+    )
+    val pspGames = listOf(
+      com.example.data.PspGameEntry(
+        id = "umd_1",
+        title = "Naruto Shippuden Ultimate Ninja Impact",
+        fileName = "NarutoImpact.cso",
+        uriOrPath = "content://com.android.externalstorage.documents/document/NarutoImpact.cso",
+        storageMode = com.example.data.PspStorageMode.LINK,
+        fpsPreset = com.example.data.PspFpsPreset.ANIME_JRPG_HD,
+        lastPlayedAtMillis = 1_760_000_050_000L
+      )
+    )
+    val identity = com.example.util.VaultIdentityBackup(
+      absUid = "abs_test_uid_12",
+      shinobiHandle = "Kage_Hokage",
+      displayName = "Hokage",
+      avatarUri = "https://example.com/avatar.png",
+      squadRoomCode = "DM-AAA-BBB"
+    )
+    val chatHistory = mapOf(
+      "DM-AAA-BBB" to listOf(
+        com.example.model.SquadMessage(
+          id = "chat_1",
+          roomCode = "DM-AAA-BBB",
+          senderHandle = "Kage_Hokage",
+          senderId = "abs_test_uid_12",
+          senderAvatar = "https://example.com/avatar.png",
+          text = "Yo! Check this UMD ROM",
+          timestampMillis = 1_760_000_060_000L
+        )
+      )
+    )
+
+    val exported = com.example.util.VaultBackupCodec.exportVaultJson(
+      memories = memories,
+      spaces = boards,
+      savedVideos = listOf("https://www.youtube.com/watch?v=aqz-KE-bpKQ"),
+      identity = identity,
+      squadChatHistory = chatHistory,
+      pspStorageMode = com.example.data.PspStorageMode.COPY,
+      pspGames = pspGames
+    )
+
+    val imported = com.example.util.VaultBackupCodec.importVaultJson(exported, "local_guest").getOrThrow()
+    assertEquals("abs_test_uid_12", imported.identity?.absUid)
+    assertEquals("Kage_Hokage", imported.identity?.shinobiHandle)
+    assertEquals("https://example.com/avatar.png", imported.identity?.avatarUri)
+    assertEquals(1, imported.spaces.size)
+    assertEquals(1, imported.memories.size)
+    assertEquals("Itachi Crow Study", imported.memories.first().title)
+    assertEquals(1, imported.savedVideos.size)
+    assertEquals(com.example.data.PspStorageMode.COPY, imported.pspStorageMode)
+    assertEquals(1, imported.pspGames.size)
+    assertEquals("Naruto Shippuden Ultimate Ninja Impact", imported.pspGames.first().title)
+    assertEquals("Yo! Check this UMD ROM", imported.squadChatHistory["DM-AAA-BBB"]?.firstOrNull()?.text)
+  }
+
+  @Test
+  fun `direct room code is symmetric regardless of user id order`() {
+    val roomAB = com.example.util.generateDirectRoomCode("abs_9f12a", "abs_1b22c")
+    val roomBA = com.example.util.generateDirectRoomCode("abs_1b22c", "abs_9f12a")
+    assertEquals(roomAB, roomBA)
+    assertTrue(roomAB.startsWith("DM-"))
+  }
+
+  @Test
+  fun `compact avatar data uri round trips local image file and mqtt json codec`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val tempFile = java.io.File(context.cacheDir, "test_avatar.png")
+    val bmp = android.graphics.Bitmap.createBitmap(120, 120, android.graphics.Bitmap.Config.ARGB_8888)
+    bmp.eraseColor(android.graphics.Color.CYAN)
+    java.io.FileOutputStream(tempFile).use { fos ->
+      bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, fos)
+    }
+    bmp.recycle()
+
+    val dataUri = com.example.util.BitmapStudioUtils.encodeCompactAvatarDataUri(
+      context,
+      android.net.Uri.fromFile(tempFile).toString()
+    )
+    assertNotNull(dataUri)
+    assertTrue(dataUri!!.startsWith("data:image/jpeg;base64,"))
+
+    val decoded = com.example.util.BitmapStudioUtils.decodeDataImageUri(dataUri)
+    assertNotNull(decoded)
+    assertTrue(decoded!!.width <= 72 && decoded.height <= 72)
+    decoded.recycle()
+
+    val msg = com.example.model.SquadMessage(
+      id = "msg_avatar_1",
+      roomCode = "KAGE-904",
+      senderHandle = "Hokage",
+      senderId = "abs_uid_99",
+      senderAvatar = dataUri,
+      text = "Avatar synced!"
+    )
+    val encodedMsg = com.example.util.SquadJsonCodec.messageToJson(msg).toString()
+    val decodedMsg = com.example.util.SquadJsonCodec.messageFromJson(encodedMsg)
+    assertEquals(dataUri, decodedMsg?.senderAvatar)
+    tempFile.delete()
+  }
 }

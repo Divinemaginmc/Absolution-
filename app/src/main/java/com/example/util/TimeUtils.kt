@@ -96,6 +96,22 @@ object TimeUtils {
         return fmt.format(Date(millis))
     }
 
+    fun formatRelative(targetMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
+        val diff = nowMillis - targetMillis
+        if (diff < 0L) return formatReminderRelative(targetMillis, nowMillis)
+        val seconds = diff / 1000L
+        val minutes = diff / 60_000L
+        val hours = diff / 3_600_000L
+        val days = diff / 86_400_000L
+        return when {
+            seconds < 45L -> "just now"
+            minutes < 60L -> "${minutes}m ago"
+            hours < 24L -> "${hours}h ago"
+            days < 7L -> "${days}d ago"
+            else -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(targetMillis))
+        }
+    }
+
     fun currentIsoLocalString(nowMillis: Long = System.currentTimeMillis()): String {
         val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
         return fmt.format(Date(nowMillis))

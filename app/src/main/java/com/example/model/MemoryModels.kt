@@ -371,7 +371,8 @@ data class AppSettings(
     val miniPlayerOffsetX: Float = 0f,
     val miniPlayerOffsetY: Float = 0f,
     val shinobiHandle: String = "Shadow_01",
-    val squadRoomCode: String = "KAGE-904"
+    val squadRoomCode: String = "KAGE-904",
+    val absUid: String = ""
 ) {
     fun hasSeenManifestoFor(uid: String): Boolean {
         return manifestoSeenUids.contains(uid) || ((uid == "local_guest" || uid == "guest_local") && hasSeenManifesto)
@@ -706,11 +707,29 @@ enum class SquadReactionType(val key: String, val label: String) {
 }
 
 enum class SquadConnectionStatus(val label: String) {
-    OFFLINE("Offline"),
-    CONNECTING("Connecting P2P..."),
-    LOCAL_RELAY("Online // Local Relay"),
-    P2P_SYNCED("Online // P2P Synced")
+    OFFLINE("Offline / Reconnecting..."),
+    CONNECTING("Connecting to WSS Relay..."),
+    CONNECTED_EMQX("LIVE // Connected to EMQX"),
+    CONNECTED_HIVEMQ("LIVE // Connected to HiveMQ")
 }
+
+@Immutable
+data class OnlineHuman(
+    val userId: String,
+    val handle: String,
+    val avatarUrl: String? = null,
+    val activity: String = "In Absolution",
+    val lastSeenTs: Long = System.currentTimeMillis()
+)
+
+@Immutable
+data class SquadInvite(
+    val roomCode: String,
+    val senderId: String,
+    val senderHandle: String,
+    val senderAvatar: String? = null,
+    val ts: Long = System.currentTimeMillis()
+)
 
 @Immutable
 data class SquadPinPayload(
@@ -728,6 +747,7 @@ data class SquadMessage(
     val roomCode: String,
     val senderHandle: String,
     val senderId: String,
+    val senderAvatar: String? = null,
     val text: String = "",
     val timestampMillis: Long = System.currentTimeMillis(),
     val sharedPin: SquadPinPayload? = null,

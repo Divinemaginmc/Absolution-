@@ -2,11 +2,15 @@ package com.example.ui
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.RecallAiService
 import com.example.data.LocalVaultStore
+import com.example.data.PspGameEntry
+import com.example.data.PspStorageMode
+import com.example.data.PspVaultStore
 import com.example.data.RecallRepository
 import com.example.data.SettingsRepository
 import com.example.model.AccentPalette
@@ -26,12 +30,14 @@ import com.example.model.MemoryCategory
 import com.example.model.MemoryItem
 import com.example.model.MemoryStatus
 import com.example.model.MusicTrack
+import com.example.model.OnlineHuman
 import com.example.model.ReminderFilter
 import com.example.model.SearchEngineOption
 import com.example.model.SharedList
 import com.example.model.SpaceAccent
 import com.example.model.SpaceCategory
 import com.example.model.SquadConnectionStatus
+import com.example.model.SquadInvite
 import com.example.model.SquadMessage
 import com.example.model.SquadPinPayload
 import com.example.model.SquadReactionType
@@ -52,8 +58,11 @@ import com.example.util.NotificationHelper
 import com.example.util.ProceduralAmbientMixer
 import com.example.util.ReminderPreset
 import com.example.util.SquadCommsBridge
+import com.example.util.SquadJsonCodec
 import com.example.util.TimeUtils
 import com.example.util.VaultBackupCodec
+import com.example.util.VaultIdentityBackup
+import com.example.util.generateDirectRoomCode
 import com.example.util.generateLocalPeerId
 import com.example.util.generateSecretSquadRoomCode
 import com.example.util.triggerHapticPulse
@@ -70,6 +79,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -195,7 +205,21 @@ class RecallViewModel(
     private var timerJob: Job? = null
     private val notifiedReminderIds = mutableSetOf<String>()
 
+    private val pspVaultStore: PspVaultStore? = appContext?.let { PspVaultStore(it.applicationContext) }
+    val pspGames: StateFlow<List<PspGameEntry>> = (pspVaultStore?.gamesFlow ?: flowOf(emptyList()))
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
+    private val _absUid = MutableStateFlow("")
+    val absUid: StateFlow<String> = _absUid.asStateFlow()
+
     val squadLocalPeerId: String = generateLocalPeerId()
+    val effectiveSquadUserId: String
+        get() = _absUid.value.ifBlank { squadLocalPeerId }
+
     private val _squadMessagesByRoom = MutableStateFlow<Map<String, List<SquadMessage>>>(emptyMap())
     val squadMessages: StateFlow<List<SquadMessage>> = combine(
         _squadMessagesByRoom,
@@ -215,11 +239,19 @@ class RecallViewModel(
     private val _squadPeerCount = MutableStateFlow(1)
     val squadPeerCount: StateFlow<Int> = _squadPeerCount.asStateFlow()
 
+    private val _onlineHumans = MutableStateFlow<List<OnlineHuman>>(emptyList())
+    val onlineHumans: StateFlow<List<OnlineHuman>> = _onlineHumans.asStateFlow()
+
+    private val _incomingInvite = MutableStateFlow<SquadInvite?>(null)
+    val incomingInvite: StateFlow<SquadInvite?> = _incomingInvite.asStateFlow()
+
+    private val _mqttAvatarPayload = MutableStateFlow<String?>(null)
+    val mqttAvatarPayload: StateFlow<String?> = _mqttAvatarPayload.asStateFlow()
+
     private val notifiedSquadPinMessageIds = mutableSetOf<String>()
     private val notifiedSquadPeers = mutableSetOf<String>()
 
     val squadBridge: SquadCommsBridge = SquadCommsBridge(
-        localPeerId = squadLocalPeerId,
         onStatusChanged = { status, peerCount ->
             _squadConnectionStatus.value = status
             _squadPeerCount.value = peerCount
@@ -228,9 +260,16 @@ class RecallViewModel(
             onIncomingSquadMessage(incoming)
         },
         onPeerJoined = { handle, peerId ->
-            if (peerId != squadLocalPeerId && notifiedSquadPeers.add("$peerId:${settings.value.squadRoomCode}")) {
+            if (peerId != effectiveSquadUserId && notifiedSquadPeers.add("$peerId:${settings.value.squadRoomCode}")) {
                 enqueueToast("@$handle joined room ${settings.value.squadRoomCode}")
             }
+        },
+        onOnlineHumansUpdated = { humans ->
+            _onlineHumans.value = humans
+        },
+        onInviteReceived = { invite ->
+            _incomingInvite.value = invite
+            enqueueToast("@${invite.senderHandle} wants to chat")
         }
     )
 
@@ -431,6 +470,43 @@ class RecallViewModel(
                 if (state is UiState.Success) {
                     val result = aiService.generateBriefingText(state.data)
                     result.onSuccess { _briefingText.value = it }
+                }
+            }
+        }
+        viewModelScope.launch {
+            runCatching {
+                _absUid.value = settingsRepository.getOrCreateAbsUid()
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            combine(userProfile, settings) { profile, appSettings ->
+                profile?.avatarUri ?: appSettings.guestAvatarUri
+            }.collect { rawUri ->
+                val encoded = when {
+                    rawUri.isNullOrBlank() -> null
+                    rawUri.startsWith("http://", ignoreCase = true) ||
+                        rawUri.startsWith("https://", ignoreCase = true) ||
+                        rawUri.startsWith("data:image/", ignoreCase = true) -> rawUri
+                    appContext != null -> BitmapStudioUtils.encodeCompactAvatarDataUri(appContext, rawUri)
+                    else -> null
+                }
+                _mqttAvatarPayload.value = encoded
+            }
+        }
+        viewModelScope.launch {
+            runCatching {
+                val rawHistory = settingsRepository.squadChatHistoryJsonFlow.first()
+                val restored = SquadJsonCodec.chatHistoryMapFromJson(rawHistory)
+                if (restored.isNotEmpty()) {
+                    val merged = restored.toMutableMap()
+                    _squadMessagesByRoom.value.forEach { (room, liveMsgs) ->
+                        val existing = merged[room].orEmpty()
+                        merged[room] = (existing + liveMsgs)
+                            .distinctBy { it.id }
+                            .sortedBy { it.timestampMillis }
+                            .takeLast(120)
+                    }
+                    _squadMessagesByRoom.value = merged
                 }
             }
         }
@@ -921,15 +997,25 @@ class RecallViewModel(
 
     fun updateProfileAvatar(uri: String) {
         viewModelScope.launch {
-            settingsRepository.updateGuestProfile(avatarUri = uri)
+            val persistedUri = if (appContext != null && uri.startsWith("content://", ignoreCase = true)) {
+                BitmapStudioUtils.compressImageToVaultWebP(
+                    context = appContext,
+                    sourceUri = uri,
+                    maxDimension = 512,
+                    quality = 85
+                ) ?: uri
+            } else {
+                uri
+            }
+            settingsRepository.updateGuestProfile(avatarUri = persistedUri)
             if (isGuestMode || repository == null) {
-                _snackbarMessage.value = "Profile picture updated"
+                enqueueToast("Profile picture synced")
             } else {
                 repository.updateUserProfile(
                     userId = currentUserId,
-                    avatarUri = uri
+                    avatarUri = persistedUri
                 ).onSuccess {
-                    _snackbarMessage.value = "Profile picture updated"
+                    enqueueToast("Profile picture synced")
                 }.onFailure { err ->
                     _snackbarMessage.value = "Failed to update photo: ${err.localizedMessage ?: "Error"}"
                 }
@@ -1805,23 +1891,69 @@ class RecallViewModel(
         viewModelScope.launch { settingsRepository.setAmbientVolumes(rain, vinyl, cyber) }
     }
 
-    fun buildVaultJsonString(): String {
+    fun notifyOfflineMode() {
+        enqueueToast("Offline Mode Active — Local Vault Ready")
+    }
+
+    fun buildVaultJsonString(
+        pspStorageMode: PspStorageMode = PspStorageMode.LINK,
+        pspSnapshotGames: List<PspGameEntry> = pspGames.value
+    ): String {
         val mems = (memoriesState.value as? UiState.Success)?.data.orEmpty()
         val boards = (sharedListsState.value as? UiState.Success)?.data.orEmpty()
-        return VaultBackupCodec.exportVaultJson(mems, boards)
+        val savedVids = userProfile.value?.savedVideos.orEmpty()
+        val s = settings.value
+        val identity = VaultIdentityBackup(
+            absUid = _absUid.value.ifBlank { null },
+            shinobiHandle = s.shinobiHandle,
+            displayName = userProfile.value?.displayName ?: s.guestDisplayName,
+            avatarUri = userProfile.value?.avatarUri ?: s.guestAvatarUri,
+            squadRoomCode = s.squadRoomCode
+        )
+        return VaultBackupCodec.exportVaultJson(
+            memories = mems,
+            spaces = boards,
+            savedVideos = savedVids,
+            identity = identity,
+            squadChatHistory = _squadMessagesByRoom.value,
+            pspStorageMode = pspStorageMode,
+            pspGames = pspSnapshotGames
+        )
     }
 
     fun exportVaultJsonAndShare(context: Context) {
         viewModelScope.launch {
-            val json = buildVaultJsonString()
+            val (mode, games) = runCatching { pspVaultStore?.snapshotGames() }.getOrNull()
+                ?: (PspStorageMode.LINK to pspGames.value)
+            val json = buildVaultJsonString(mode, games)
             val file = VaultBackupCodec.writeJsonBackupFile(context, json)
             val ok = VaultBackupCodec.shareFileViaIntent(
                 context = context,
                 file = file,
                 mimeType = "application/json",
-                chooserTitle = "Export Absolution JSON Backup"
+                chooserTitle = "Export Absolution All-in-One Vault Capsule"
             )
-            enqueueToast(if (ok) "Exported JSON vault backup" else "Could not open Android share sheet")
+            enqueueToast(if (ok) "Exported All-in-One Vault Backup" else "Could not open Android share sheet")
+        }
+    }
+
+    fun exportVaultBackupToUri(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            val (mode, games) = runCatching { pspVaultStore?.snapshotGames() }.getOrNull()
+                ?: (PspStorageMode.LINK to pspGames.value)
+            val json = buildVaultJsonString(mode, games)
+            val ok = VaultBackupCodec.writeJsonToUri(context, uri, json)
+            enqueueToast(if (ok) "Saved Absolution-Vault-Backup.json" else "Could not save backup file")
+        }
+    }
+
+    fun importVaultBackupFromUri(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            VaultBackupCodec.readTextFromUri(context, uri)
+                .onSuccess { raw -> importVaultJson(raw) }
+                .onFailure { err ->
+                    enqueueToast("Could not read backup file: ${err.localizedMessage ?: "Error"}")
+                }
         }
     }
 
@@ -1831,6 +1963,28 @@ class RecallViewModel(
             enqueueToast("Invalid JSON backup: ${err.localizedMessage ?: "Parse error"}")
         }.onSuccess { bundle ->
             viewModelScope.launch {
+                bundle.identity?.let { idBackup ->
+                    idBackup.absUid?.let {
+                        settingsRepository.setAbsUid(it)
+                        _absUid.value = it
+                    }
+                    idBackup.shinobiHandle?.let { settingsRepository.setShinobiHandle(it) }
+                    idBackup.squadRoomCode?.let { settingsRepository.setSquadRoomCode(it) }
+                    if (!idBackup.displayName.isNullOrBlank() || !idBackup.avatarUri.isNullOrBlank()) {
+                        settingsRepository.updateGuestProfile(
+                            displayName = idBackup.displayName,
+                            avatarUri = idBackup.avatarUri
+                        )
+                        if (!isGuestMode && repository != null) {
+                            repository.updateUserProfile(
+                                userId = currentUserId,
+                                displayName = idBackup.displayName,
+                                avatarUri = idBackup.avatarUri
+                            )
+                        }
+                    }
+                }
+
                 val existingBoards = (sharedListsState.value as? UiState.Success)?.data.orEmpty()
                 bundle.spaces.forEach { b ->
                     if (existingBoards.none { it.name.equals(b.name, ignoreCase = true) }) {
@@ -1884,7 +2038,42 @@ class RecallViewModel(
                     }
                     if (res.isSuccess) imported++
                 }
-                enqueueToast("Restored $imported pins into your Vault")
+
+                if (bundle.savedVideos.isNotEmpty()) {
+                    val existingVideos = userProfile.value?.savedVideos.orEmpty()
+                    val mergedVideos = (bundle.savedVideos + existingVideos).distinct().take(60)
+                    if (isGuestMode || repository == null) {
+                        localVault.setSavedVideos(mergedVideos)
+                    } else {
+                        repository.updateUserProfile(userId = currentUserId, savedVideos = mergedVideos)
+                    }
+                }
+
+                if (bundle.squadChatHistory.isNotEmpty()) {
+                    val nextChatMap = _squadMessagesByRoom.value.toMutableMap()
+                    bundle.squadChatHistory.forEach { (room, msgs) ->
+                        val mergedMsgs = (nextChatMap[room].orEmpty() + msgs)
+                            .distinctBy { it.id }
+                            .sortedBy { it.timestampMillis }
+                            .takeLast(120)
+                        nextChatMap[room] = mergedMsgs
+                    }
+                    _squadMessagesByRoom.value = nextChatMap
+                    settingsRepository.saveSquadChatHistoryJson(
+                        SquadJsonCodec.chatHistoryMapToJson(nextChatMap).toString()
+                    )
+                }
+
+                val pspRestored = if (bundle.pspGames.isNotEmpty() || bundle.pspStorageMode != null) {
+                    pspVaultStore?.mergeImportedGames(bundle.pspStorageMode, bundle.pspGames) ?: 0
+                } else 0
+
+                val summary = if (pspRestored > 0) {
+                    "Restored Capsule: $imported pins & $pspRestored PSP titles"
+                } else {
+                    "Restored Vault Capsule ($imported pins)"
+                }
+                enqueueToast(summary)
             }
         }
     }
@@ -2509,15 +2698,25 @@ class RecallViewModel(
     }
 
     // -------------------------------------------------------------------------
-    // Squad Comms (Real-Time P2P Messaging & Pin Sharing)
+    // Squad Comms (Real-Time Human MQTT WebSocket Messaging & Lobby)
     // -------------------------------------------------------------------------
+
+    private fun syncableAvatarForMqtt(): String? {
+        _mqttAvatarPayload.value?.let { return it }
+        val raw = userProfile.value?.avatarUri ?: settings.value.guestAvatarUri
+        return raw?.takeIf {
+            it.startsWith("http://", ignoreCase = true) ||
+                it.startsWith("https://", ignoreCase = true) ||
+                it.startsWith("data:image/", ignoreCase = true)
+        }
+    }
 
     fun updateShinobiHandle(handle: String) {
         val clean = handle.trim().replace(Regex("\\s+"), "_").take(24)
         if (clean.isBlank()) return
         viewModelScope.launch {
             settingsRepository.setShinobiHandle(clean)
-            squadBridge.joinRoom(settings.value.squadRoomCode, clean)
+            squadBridge.joinRoom(settings.value.squadRoomCode, clean, effectiveSquadUserId)
             enqueueToast("Shinobi handle set to @$clean")
         }
     }
@@ -2526,23 +2725,58 @@ class RecallViewModel(
         val code = generateSecretSquadRoomCode()
         viewModelScope.launch {
             settingsRepository.setSquadRoomCode(code)
-            squadBridge.joinRoom(code, settings.value.shinobiHandle)
+            squadBridge.joinRoom(code, settings.value.shinobiHandle, effectiveSquadUserId)
             enqueueToast("Created secret room $code")
         }
         return code
     }
 
     fun joinSquadRoom(rawCode: String) {
-        val clean = rawCode.trim().uppercase().replace(Regex("[^A-Z0-9-]"), "").take(16)
+        val clean = rawCode.trim().uppercase().replace(Regex("[^A-Z0-9-]"), "").take(28)
         if (clean.isBlank()) {
             enqueueToast("Enter a valid room code")
             return
         }
         viewModelScope.launch {
             settingsRepository.setSquadRoomCode(clean)
-            squadBridge.joinRoom(clean, settings.value.shinobiHandle)
+            squadBridge.joinRoom(clean, settings.value.shinobiHandle, effectiveSquadUserId)
             enqueueToast("Connected to room $clean")
         }
+    }
+
+    fun reconnectMqtt() {
+        squadBridge.reconnect()
+        enqueueToast("Reconnecting to MQTT WSS relay...")
+    }
+
+    fun startDirectChatWithHuman(human: OnlineHuman): String {
+        val myUid = effectiveSquadUserId
+        val dmRoom = generateDirectRoomCode(myUid, human.userId)
+        val myHandle = settings.value.shinobiHandle.ifBlank { "Shadow_01" }
+        viewModelScope.launch {
+            settingsRepository.setSquadRoomCode(dmRoom)
+            squadBridge.joinRoom(dmRoom, myHandle, myUid)
+            squadBridge.sendDirectInvite(
+                targetUserId = human.userId,
+                roomCode = dmRoom,
+                senderId = myUid,
+                senderHandle = myHandle,
+                senderAvatar = syncableAvatarForMqtt()
+            )
+            enqueueToast("Invited @${human.handle} to $dmRoom")
+        }
+        return dmRoom
+    }
+
+    fun acceptIncomingInvite(): String? {
+        val invite = _incomingInvite.value ?: return null
+        _incomingInvite.value = null
+        joinSquadRoom(invite.roomCode)
+        return invite.roomCode
+    }
+
+    fun dismissIncomingInvite() {
+        _incomingInvite.value = null
     }
 
     fun sendSquadText(text: String) {
@@ -2554,7 +2788,8 @@ class RecallViewModel(
             id = "msg_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}",
             roomCode = room,
             senderHandle = handle,
-            senderId = squadLocalPeerId,
+            senderId = effectiveSquadUserId,
+            senderAvatar = syncableAvatarForMqtt(),
             text = clean,
             timestampMillis = System.currentTimeMillis(),
             delivered = true
@@ -2579,7 +2814,8 @@ class RecallViewModel(
             id = "pin_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}",
             roomCode = room,
             senderHandle = handle,
-            senderId = squadLocalPeerId,
+            senderId = effectiveSquadUserId,
+            senderAvatar = syncableAvatarForMqtt(),
             text = caption.trim().ifBlank { "Dropped a pin from my vault" },
             timestampMillis = System.currentTimeMillis(),
             sharedPin = pinPayload,
@@ -2615,6 +2851,7 @@ class RecallViewModel(
         roomList[idx] = updated
         currentMap[room] = roomList
         _squadMessagesByRoom.value = currentMap
+        persistSquadHistoryAsync(currentMap)
         squadBridge.sendMessage(updated)
     }
 
@@ -2679,7 +2916,7 @@ class RecallViewModel(
 
     private fun onIncomingSquadMessage(incoming: SquadMessage) {
         val isNewPinFromRemote = incoming.sharedPin != null &&
-            incoming.senderId != squadLocalPeerId &&
+            incoming.senderId != effectiveSquadUserId &&
             notifiedSquadPinMessageIds.add(incoming.id)
         upsertSquadMessage(incoming)
         if (isNewPinFromRemote) {
@@ -2700,6 +2937,17 @@ class RecallViewModel(
         }
         currentMap[msg.roomCode] = roomList.sortedBy { it.timestampMillis }.takeLast(120)
         _squadMessagesByRoom.value = currentMap
+        persistSquadHistoryAsync(currentMap)
+    }
+
+    private fun persistSquadHistoryAsync(map: Map<String, List<SquadMessage>>) {
+        viewModelScope.launch {
+            runCatching {
+                settingsRepository.saveSquadChatHistoryJson(
+                    SquadJsonCodec.chatHistoryMapToJson(map).toString()
+                )
+            }
+        }
     }
 
     private companion object {

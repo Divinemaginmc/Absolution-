@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -94,7 +96,8 @@ fun MemoryDetailSheet(
     onDelete: () -> Unit,
     onAddCollaborator: (String) -> Unit,
     onRemoveCollaborator: (String) -> Unit,
-    onOpenYouTube: ((String) -> Unit)? = null
+    onOpenYouTube: ((String) -> Unit)? = null,
+    onSetAsProfileAvatar: ((String) -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     BackHandler(onBack = onDismiss)
@@ -118,6 +121,7 @@ fun MemoryDetailSheet(
             onAddCollaborator = onAddCollaborator,
             onRemoveCollaborator = onRemoveCollaborator,
             onOpenYouTube = onOpenYouTube,
+            onSetAsProfileAvatar = onSetAsProfileAvatar,
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
@@ -152,6 +156,7 @@ fun MemoryDetailContent(
     onAddCollaborator: (String) -> Unit,
     onRemoveCollaborator: (String) -> Unit,
     onOpenYouTube: ((String) -> Unit)? = null,
+    onSetAsProfileAvatar: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -225,6 +230,28 @@ fun MemoryDetailContent(
                     .aspectRatio(16f / 10f)
                     .clip(RoundedCornerShape(16.dp))
             )
+        }
+
+        val avatarCandidate = remember(item.photoUri, item.youtubeUrl) {
+            item.photoUri?.takeIf { it.isNotBlank() } ?: YouTubeUtils.getThumbnailUrl(item.youtubeUrl)
+        }
+        if (avatarCandidate != null && onSetAsProfileAvatar != null) {
+            OutlinedButton(
+                onClick = { onSetAsProfileAvatar(avatarCandidate) },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("detail_set_profile_avatar_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AccountCircle,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Set as Profile Avatar", fontWeight = FontWeight.SemiBold)
+            }
         }
 
         if (!item.videoUri.isNullOrBlank()) {

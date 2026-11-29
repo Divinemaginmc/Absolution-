@@ -2,13 +2,18 @@ package com.example.util
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.core.content.FileProvider
+import com.example.data.PspGameEntry
+import com.example.data.PspStorageMode
+import com.example.data.PspVaultStore
 import com.example.model.MemoryCategory
 import com.example.model.MemoryItem
 import com.example.model.MemoryStatus
 import com.example.model.SharedList
 import com.example.model.SpaceAccent
 import com.example.model.SpaceCategory
+import com.example.model.SquadMessage
 import com.example.model.YouTubeUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,20 +25,51 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
+data class VaultIdentityBackup(
+    val absUid: String? = null,
+    val shinobiHandle: String? = null,
+    val displayName: String? = null,
+    val avatarUri: String? = null,
+    val squadRoomCode: String? = null
+)
+
 data class VaultImportBundle(
     val memories: List<MemoryItem>,
-    val spaces: List<SharedList>
+    val spaces: List<SharedList>,
+    val savedVideos: List<String> = emptyList(),
+    val identity: VaultIdentityBackup? = null,
+    val squadChatHistory: Map<String, List<SquadMessage>> = emptyMap(),
+    val pspStorageMode: PspStorageMode? = null,
+    val pspGames: List<PspGameEntry> = emptyList()
 )
 
 object VaultBackupCodec {
 
     fun exportVaultJson(
         memories: List<MemoryItem>,
-        spaces: List<SharedList>
+        spaces: List<SharedList>,
+        savedVideos: List<String> = emptyList(),
+        identity: VaultIdentityBackup? = null,
+        squadChatHistory: Map<String, List<SquadMessage>> = emptyMap(),
+        pspStorageMode: PspStorageMode = PspStorageMode.LINK,
+        pspGames: List<PspGameEntry> = emptyList()
     ): String {
         val root = JSONObject()
-        root.put("schema", "absolution_godmode_v1")
+        root.put("schema", "absolution_capsule_v2")
         root.put("exportedAtMillis", System.currentTimeMillis())
+
+        if (identity != null) {
+            root.put(
+                "identity",
+                JSONObject().apply {
+                    put("absUid", identity.absUid ?: JSONObject.NULL)
+                    put("shinobiHandle", identity.shinobiHandle ?: JSONObject.NULL)
+                    put("displayName", identity.displayName ?: JSONObject.NULL)
+                    put("avatarUri", identity.avatarUri ?: JSONObject.NULL)
+                    put("squadRoomCode", identity.squadRoomCode ?: JSONObject.NULL)
+                }
+            )
+        }
 
         val spacesArr = JSONArray()
         spaces.forEach { s ->
@@ -75,6 +111,17 @@ object VaultBackupCodec {
             )
         }
         root.put("memories", memArr)
+
+        root.put("savedVideos", JSONArray(savedVideos.distinct()))
+        root.put("squadChatHistory", SquadJsonCodec.chatHistoryMapToJson(squadChatHistory))
+        root.put(
+            "pspLibrary",
+            JSONObject().apply {
+                put("storageMode", pspStorageMode.name)
+                put("games", PspVaultStore.encodeGamesToJsonArray(pspGames))
+            }
+        )
+
         return root.toString(2)
     }
 
@@ -139,7 +186,48 @@ object VaultBackupCodec {
                 aiNote = o.optString("aiNote").takeIf { it.isNotBlank() && it != "null" }
             )
         }
-        VaultImportBundle(memories = memOut, spaces = boardsOut)
+
+        val savedVideosOut = buildList {
+            val arr = root.optJSONArray("savedVideos")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    arr.optString(i).takeIf { it.isNotBlank() && it != "null" }?.let(::add)
+                }
+            }
+        }
+
+        val identityObj = root.optJSONObject("identity")
+        val identity = if (identityObj != null) {
+            VaultIdentityBackup(
+                absUid = identityObj.optString("absUid").takeIf { it.isNotBlank() && it != "null" },
+                shinobiHandle = identityObj.optString("shinobiHandle").takeIf { it.isNotBlank() && it != "null" },
+                displayName = identityObj.optString("displayName").takeIf { it.isNotBlank() && it != "null" },
+                avatarUri = identityObj.optString("avatarUri").takeIf { it.isNotBlank() && it != "null" },
+                squadRoomCode = identityObj.optString("squadRoomCode").takeIf { it.isNotBlank() && it != "null" }
+            )
+        } else null
+
+        val chatHistory = root.optJSONObject("squadChatHistory")?.let {
+            SquadJsonCodec.chatHistoryMapFromJson(it.toString())
+        }.orEmpty()
+
+        val pspObj = root.optJSONObject("pspLibrary")
+        val pspMode = pspObj?.optString("storageMode")?.takeIf { it.isNotBlank() }?.let {
+            PspStorageMode.fromRaw(it)
+        }
+        val pspGames = pspObj?.optJSONArray("games")?.let {
+            PspVaultStore.parseGamesFromJsonArray(it)
+        }.orEmpty()
+
+        VaultImportBundle(
+            memories = memOut,
+            spaces = boardsOut,
+            savedVideos = savedVideosOut,
+            identity = identity,
+            squadChatHistory = chatHistory,
+            pspStorageMode = pspMode,
+            pspGames = pspGames
+        )
     }
 
     suspend fun generateHtmlCapsule(
@@ -231,9 +319,34 @@ object VaultBackupCodec {
         jsonContent: String
     ): File = withContext(Dispatchers.IO) {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-        val outFile = File(context.cacheDir, "Absolution_Backup_$stamp.json")
+        val outFile = File(context.cacheDir, "Absolution-Vault-Backup-$stamp.json")
         outFile.writeText(jsonContent, Charsets.UTF_8)
         outFile
+    }
+
+    suspend fun writeJsonToUri(
+        context: Context,
+        uri: Uri,
+        jsonContent: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(jsonContent.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } ?: error("Cannot open output stream")
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun readTextFromUri(
+        context: Context,
+        uri: Uri
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                it.readText()
+            } ?: error("Cannot read backup file")
+        }
     }
 
     fun shareFileViaIntent(

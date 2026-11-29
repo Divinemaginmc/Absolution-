@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -143,6 +144,7 @@ import com.example.ui.components.GlowingBrandLogo
 import com.example.ui.components.MemoryCard
 import com.example.ui.components.MemorySkeletonList
 import com.example.ui.components.MiniMusicStudioEqualizerCard
+import com.example.ui.components.ProfileAvatar
 import com.example.ui.components.accentColor
 import com.example.ui.components.iconVector
 import com.example.ui.theme.IchigoCrimson
@@ -215,6 +217,9 @@ fun MemoriesScreen(
     onBatchMoveToBoard: (Set<String>, SharedList) -> Unit = { _, _ -> },
     onBatchSetElement: (Set<String>, ElementMood?) -> Unit = { _, _ -> },
     onBatchDelete: (Set<String>) -> Unit = {},
+    avatarUri: String? = null,
+    onlineHumansCount: Int = 0,
+    onOpenProfileSheet: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -295,9 +300,13 @@ fun MemoriesScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
                                 .combinedClickable(
-                                    onClick = {},
+                                    onClick = {
+                                        triggerHapticPulse(context, 10L)
+                                        onOpenProfileSheet()
+                                    },
                                     onLongClick = {
                                         triggerHapticPulse(context, 15L)
                                         if (shadowVaultUnlocked) onLockShadowVault() else onRequestShadowVaultUnlock()
@@ -306,7 +315,26 @@ fun MemoriesScreen(
                                 .padding(vertical = 2.dp)
                                 .testTag("memories_brand_shadow_trigger")
                         ) {
-                            GlowingBrandLogo(size = 32.dp, cornerRadius = 10.dp)
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Transparent,
+                                border = BorderStroke(1.5.dp, IchigoCyan.copy(alpha = 0.72f)),
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("memories_profile_avatar_btn")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    if (!avatarUri.isNullOrBlank()) {
+                                        ProfileAvatar(
+                                            avatarUri = avatarUri,
+                                            displayName = "Absolution",
+                                            size = 34.dp
+                                        )
+                                    } else {
+                                        GlowingBrandLogo(size = 32.dp, cornerRadius = 16.dp)
+                                    }
+                                }
+                            }
                             Text(
                                 text = "Absolution",
                                 style = MaterialTheme.typography.headlineSmall.copy(
@@ -361,29 +389,70 @@ fun MemoriesScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
-                            IconButton(
-                                onClick = {
-                                    triggerHapticPulse(context, 12L)
-                                    onOpenPeople()
-                                },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("memories_open_squad_comms_btn")
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Group,
-                                        contentDescription = "Open Squad Comms",
-                                        tint = MaterialTheme.colorScheme.onBackground,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF22C55E))
-                                    )
+                            if (onlineHumansCount > 0) {
+                                Surface(
+                                    onClick = {
+                                        triggerHapticPulse(context, 12L)
+                                        onOpenPeople()
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0xFF0D2B22),
+                                    border = BorderStroke(1.dp, Color(0xFF22C55E).copy(alpha = 0.72f)),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .padding(vertical = 6.dp)
+                                        .testTag("memories_open_squad_comms_btn")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF22C55E))
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.Group,
+                                            contentDescription = "Active Humans Lobby",
+                                            tint = Color(0xFF67E8F9),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "$onlineHumansCount",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color(0xFF22C55E)
+                                        )
+                                    }
+                                }
+                            } else {
+                                IconButton(
+                                    onClick = {
+                                        triggerHapticPulse(context, 12L)
+                                        onOpenPeople()
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("memories_open_squad_comms_btn")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Group,
+                                            contentDescription = "Open Active Humans & Squad Comms",
+                                            tint = MaterialTheme.colorScheme.onBackground,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF22C55E))
+                                        )
+                                    }
                                 }
                             }
                             IconButton(

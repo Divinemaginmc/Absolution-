@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -72,6 +73,7 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.model.AppSettings
 import com.example.model.BackdropMode
+import com.example.util.BitmapStudioUtils
 import com.example.ui.theme.CapCutSkyWashMid
 import com.example.ui.theme.CapCutSkyWashTop
 import com.example.ui.theme.GoogleBlue
@@ -429,7 +431,27 @@ fun ProfileAvatar(
             )
         }
 
-        if (!avatarUri.isNullOrBlank() && !loadFailed) {
+        val dataImageBitmap = remember(avatarUri) {
+            if (avatarUri?.startsWith("data:image", ignoreCase = true) == true) {
+                BitmapStudioUtils.decodeDataImageUri(avatarUri)?.asImageBitmap()
+            } else {
+                null
+            }
+        }
+
+        if (dataImageBitmap != null) {
+            Image(
+                bitmap = dataImageBitmap,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+            )
+        } else if (!avatarUri.isNullOrBlank() &&
+            !avatarUri.startsWith("data:image", ignoreCase = true) &&
+            !loadFailed
+        ) {
             AsyncImage(
                 model = remember(avatarUri, context) {
                     ImageRequest.Builder(context)

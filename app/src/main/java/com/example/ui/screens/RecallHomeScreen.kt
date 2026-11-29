@@ -35,7 +35,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
@@ -48,6 +50,8 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -120,17 +124,22 @@ import com.example.ui.components.MemoryDetailSheet
 import com.example.ui.components.NarutoShurikenIcon
 import com.example.ui.components.NeonIchigoActionHud
 import com.example.ui.components.PinterestPinDetailDialog
+import com.example.ui.components.ProfileAvatar
+import com.example.ui.components.ProfileIdentitySheet
 import com.example.ui.components.ReminderPickerDialog
 import com.example.ui.components.SettingsSheet
 import com.example.ui.components.ShadowVaultPinDialog
 import com.example.ui.components.SplitCompareDialog
 import com.example.ui.components.SquadCommsDialog
+import com.example.ui.components.SquadDialogSection
 import com.example.ui.components.PspArcadeDialog
 import com.example.ui.components.TaskTimerSheet
 import com.example.ui.components.VaultStoryViewerDialog
 import com.example.ui.components.registerGuideTarget
+import com.example.ui.theme.IchigoCyan
 import com.example.ui.theme.YtRed
 import com.example.util.MaginMusicEngine
+import com.example.util.NetworkMonitor
 import com.example.util.SquadCommsWebViewHost
 import kotlinx.coroutines.delay
 
@@ -196,7 +205,28 @@ fun RecallHomeScreen(
     val squadMessages by viewModel.squadMessages.collectAsStateWithLifecycle()
     val squadConnectionStatus by viewModel.squadConnectionStatus.collectAsStateWithLifecycle()
     val squadPeerCount by viewModel.squadPeerCount.collectAsStateWithLifecycle()
+    val absUid by viewModel.absUid.collectAsStateWithLifecycle()
+    val pspGames by viewModel.pspGames.collectAsStateWithLifecycle()
+    val onlineHumans by viewModel.onlineHumans.collectAsStateWithLifecycle()
+    val incomingInvite by viewModel.incomingInvite.collectAsStateWithLifecycle()
+    val mqttAvatarPayload by viewModel.mqttAvatarPayload.collectAsStateWithLifecycle()
     val musicScope = rememberCoroutineScope()
+
+    val networkMonitor = remember(context) { NetworkMonitor(context) }
+    val isDeviceOnline by networkMonitor.isOnline.collectAsStateWithLifecycle()
+    var wasDeviceOnline by remember { mutableStateOf<Boolean?>(null) }
+
+    DisposableEffect(networkMonitor) {
+        onDispose { networkMonitor.unregister() }
+    }
+
+    LaunchedEffect(isDeviceOnline) {
+        val prev = wasDeviceOnline
+        if ((prev == null && !isDeviceOnline) || (prev == true && !isDeviceOnline)) {
+            viewModel.notifyOfflineMode()
+        }
+        wasDeviceOnline = isDeviceOnline
+    }
 
     var currentTab by rememberSaveable { mutableStateOf(RecallTab.ADD) }
     var youtubeOpenSavedFlag by rememberSaveable { mutableStateOf(false) }
@@ -242,6 +272,8 @@ fun RecallHomeScreen(
     var showAssistantSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showCommunityDialog by remember { mutableStateOf(false) }
+    var squadInitialSection by remember { mutableStateOf(SquadDialogSection.ACTIVE_HUMANS) }
+    var showProfileSheet by remember { mutableStateOf(false) }
     var showCloudFriendsDialog by remember { mutableStateOf(false) }
     var showPspArcadeDialog by remember { mutableStateOf(false) }
     var showTimerSheet by remember { mutableStateOf(false) }
@@ -282,6 +314,7 @@ fun RecallHomeScreen(
     LaunchedEffect(incomingCommsRoomCode) {
         val room = incomingCommsRoomCode?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         viewModel.joinSquadRoom(room)
+        squadInitialSection = SquadDialogSection.ROOM_CHAT
         showCommunityDialog = true
         onCommsRoomConsumed()
     }
@@ -441,6 +474,16 @@ fun RecallHomeScreen(
         )
     }
 
+    val currentActivityLabel = when {
+        showPspArcadeDialog -> "In PSP Vault"
+        showCommunityDialog -> "In Squad Comms"
+        showProfileSheet -> "Viewing Profile"
+        showSettingsSheet -> "Customizing Settings"
+        currentTab == RecallTab.YOUTUBE -> "Watching YouTube"
+        currentTab == RecallTab.MEMORIES -> "Browsing Anime Art"
+        else -> "Capturing Memory"
+    }
+
     CompositionLocalProvider(
         LocalGuideTargetRegistrar provides { target, rect ->
             guideTargets[target] = rect
@@ -449,8 +492,11 @@ fun RecallHomeScreen(
         AtmosphericBackdrop(settings = settings, modifier = modifier) {
             SquadCommsWebViewHost(
                 bridge = viewModel.squadBridge,
+                absUid = absUid,
                 roomCode = settings.squadRoomCode,
-                shinobiHandle = settings.shinobiHandle
+                shinobiHandle = settings.shinobiHandle,
+                avatarUrl = mqttAvatarPayload,
+                currentActivity = currentActivityLabel
             )
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 760.dp
@@ -584,8 +630,13 @@ fun RecallHomeScreen(
                                     showAssistantSheet = true
                                 },
                                 onOpenPeople = {
+                                    squadInitialSection = SquadDialogSection.ACTIVE_HUMANS
                                     showCommunityDialog = true
                                 },
+                                onOpenProfileSheet = {
+                                    showProfileSheet = true
+                                },
+                                onlineHumansCount = onlineHumans.size,
                                 onOpenMusicStudio = {
                                     settingsInitialBranch = "MUSIC_STUDIO"
                                     showSettingsSheet = true
@@ -674,8 +725,13 @@ fun RecallHomeScreen(
                                         showAssistantSheet = true
                                     },
                                     onOpenPeople = {
+                                        squadInitialSection = SquadDialogSection.ACTIVE_HUMANS
                                         showCommunityDialog = true
                                     },
+                                    onOpenProfileSheet = {
+                                        showProfileSheet = true
+                                    },
+                                    onlineHumansCount = onlineHumans.size,
                                     onOpenMusicStudio = {
                                         settingsInitialBranch = "MUSIC_STUDIO"
                                         showSettingsSheet = true
@@ -852,6 +908,86 @@ fun RecallHomeScreen(
                 }
             }
 
+            // Glowing Incoming Direct Chat Invite Banner (from MQTT absolution/global/invites/<uid>)
+            AnimatedVisibility(
+                visible = incomingInvite != null,
+                enter = fadeIn(tween(220)) + slideInVertically(tween(260)) { -it },
+                exit = fadeOut(tween(260)) + slideOutVertically(tween(260)) { -it },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 62.dp)
+            ) {
+                incomingInvite?.let { invite ->
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xFF10131C).copy(alpha = 0.96f),
+                        border = BorderStroke(1.2.dp, IchigoCyan.copy(alpha = 0.8f)),
+                        tonalElevation = 8.dp,
+                        modifier = Modifier
+                            .widthIn(max = 420.dp)
+                            .testTag("incoming_chat_invite_banner")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            ProfileAvatar(
+                                avatarUri = invite.senderAvatar,
+                                displayName = invite.senderHandle,
+                                size = 34.dp
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Direct Chat Invite",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = IchigoCyan
+                                )
+                                Text(
+                                    text = "@${invite.senderHandle} wants to chat",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFF4F4F5),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    viewModel.acceptIncomingInvite()
+                                    squadInitialSection = SquadDialogSection.ROOM_CHAT
+                                    showCommunityDialog = true
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = IchigoCyan,
+                                    contentColor = Color(0xFF002026)
+                                ),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("incoming_chat_invite_accept_btn")
+                            ) {
+                                Text("Accept", fontWeight = FontWeight.ExtraBold)
+                            }
+                            IconButton(
+                                onClick = { viewModel.dismissIncomingInvite() },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("incoming_chat_invite_dismiss_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Dismiss invite",
+                                    tint = Color(0xFF9CA3AF)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
                 // First-Launch Interactive Pointing & Moving Guide
                 if (isWalkthroughActive) {
                     FirstLaunchGuideOverlay(
@@ -908,6 +1044,10 @@ fun RecallHomeScreen(
                     previewMemoryId = next.id
                 }
             },
+            onSetAsProfileAvatar = { uri ->
+                viewModel.updateProfileAvatar(uri)
+                viewModel.showMessage("Synced profile avatar across vault & MQTT")
+            },
             onDismiss = {
                 previewMemoryId = null
                 viewModel.stopBoardPlayQueue()
@@ -945,7 +1085,11 @@ fun RecallHomeScreen(
             },
             onAddCollaborator = { uid -> viewModel.addCollaboratorToMemory(item, uid) },
             onRemoveCollaborator = { uid -> viewModel.removeCollaboratorFromMemory(item, uid) },
-            onOpenYouTube = viewModel::openYouTubeVideoInApp
+            onOpenYouTube = viewModel::openYouTubeVideoInApp,
+            onSetAsProfileAvatar = { uri ->
+                viewModel.updateProfileAvatar(uri)
+                viewModel.showMessage("Synced profile avatar across vault & MQTT")
+            }
         )
     }
 
@@ -979,6 +1123,7 @@ fun RecallHomeScreen(
                 }
             },
             onOpenCommunity = {
+                squadInitialSection = SquadDialogSection.ACTIVE_HUMANS
                 showCommunityDialog = true
             },
             onConnectGoogle = onConnectGoogle,
@@ -996,19 +1141,23 @@ fun RecallHomeScreen(
         )
     }
 
-    // Real-Time P2P Squad Comms Messenger & Pin Sharing
+    // Real-Time MQTT Human-to-Human Squad Comms & Active Humans Lobby
     if (showCommunityDialog) {
         SquadCommsDialog(
             shinobiHandle = settings.shinobiHandle,
             roomCode = settings.squadRoomCode,
-            localPeerId = viewModel.squadLocalPeerId,
+            localPeerId = viewModel.effectiveSquadUserId,
             connectionStatus = squadConnectionStatus,
             peerCount = squadPeerCount,
+            onlineHumans = onlineHumans,
             messages = squadMessages,
             savedMemories = allMemories,
+            initialSection = squadInitialSection,
             onUpdateShinobiHandle = viewModel::updateShinobiHandle,
             onCreateNewRoom = { viewModel.createNewSquadRoom() },
             onJoinRoom = viewModel::joinSquadRoom,
+            onStartChatWithHuman = { human -> viewModel.startDirectChatWithHuman(human) },
+            onReconnectMqtt = viewModel::reconnectMqtt,
             onSendText = viewModel::sendSquadText,
             onDropPin = { memory -> viewModel.sendSquadPin(memory) },
             onToggleReaction = viewModel::toggleSquadReaction,
@@ -1025,6 +1174,29 @@ fun RecallHomeScreen(
         )
     }
 
+    if (showProfileSheet) {
+        ProfileIdentitySheet(
+            absUid = viewModel.effectiveSquadUserId,
+            shinobiHandle = settings.shinobiHandle,
+            avatarUri = activeAvatar,
+            roomCode = settings.squadRoomCode,
+            mqttStatus = squadConnectionStatus,
+            onlineHumansCount = onlineHumans.size,
+            totalSavedPins = allMemories.size,
+            totalPspRoms = pspGames.size,
+            onUpdateShinobiHandle = viewModel::updateShinobiHandle,
+            onUpdateAvatarUri = viewModel::updateProfileAvatar,
+            onReconnectMqtt = viewModel::reconnectMqtt,
+            onOpenSquadLobby = {
+                showProfileSheet = false
+                squadInitialSection = SquadDialogSection.ACTIVE_HUMANS
+                showCommunityDialog = true
+            },
+            onShowToast = viewModel::showMessage,
+            onDismiss = { showProfileSheet = false }
+        )
+    }
+
     // Cloud Friends Directory (optional secondary dialog for signed-in Google users)
     if (showCloudFriendsDialog) {
         Dialog(
@@ -1034,6 +1206,7 @@ fun RecallHomeScreen(
                 decorFitsSystemWindows = false
             )
         ) {
+            BackHandler { showCloudFriendsDialog = false }
             ImmersiveDialogSystemBarsEffect()
 
             Surface(
@@ -1224,6 +1397,8 @@ private fun TabContent(
     onStartTimer: (MemoryItem) -> Unit,
     onOpenAssistant: () -> Unit,
     onOpenPeople: () -> Unit,
+    onOpenProfileSheet: () -> Unit,
+    onlineHumansCount: Int,
     onOpenMusicStudio: () -> Unit,
     onOpenSettings: () -> Unit,
     onRequestShadowUnlock: () -> Unit,
@@ -1314,6 +1489,9 @@ private fun TabContent(
             onGoToAddTab = { onNavigateToTab(RecallTab.ADD) },
             onOpenYouTube = viewModel::openYouTubeVideoInApp,
             onOpenPeople = onOpenPeople,
+            onOpenProfileSheet = onOpenProfileSheet,
+            avatarUri = activeAvatar,
+            onlineHumansCount = onlineHumansCount,
             onOpenMusicStudio = onOpenMusicStudio,
             onOpenSettings = onOpenSettings,
             lastPoppedMemoryId = lastPoppedMemoryId,

@@ -82,6 +82,8 @@ class SettingsRepository(private val context: Context) {
         val MINI_PLAYER_OFFSET_Y = floatPreferencesKey("mini_player_offset_y")
         val SHINOBI_HANDLE = stringPreferencesKey("shinobi_handle")
         val SQUAD_ROOM_CODE = stringPreferencesKey("squad_room_code")
+        val ABS_UID = stringPreferencesKey("abs_uid")
+        val SQUAD_CHAT_HISTORY_JSON = stringPreferencesKey("squad_chat_history_json")
     }
 
     val settingsFlow: Flow<AppSettings> = context.maginSettingsDataStore.data
@@ -137,7 +139,8 @@ class SettingsRepository(private val context: Context) {
                 miniPlayerOffsetX = prefs[Keys.MINI_PLAYER_OFFSET_X] ?: 0f,
                 miniPlayerOffsetY = prefs[Keys.MINI_PLAYER_OFFSET_Y] ?: 0f,
                 shinobiHandle = prefs[Keys.SHINOBI_HANDLE]?.ifBlank { "Shadow_01" } ?: "Shadow_01",
-                squadRoomCode = prefs[Keys.SQUAD_ROOM_CODE]?.ifBlank { "KAGE-904" } ?: "KAGE-904"
+                squadRoomCode = prefs[Keys.SQUAD_ROOM_CODE]?.ifBlank { "KAGE-904" } ?: "KAGE-904",
+                absUid = prefs[Keys.ABS_UID].orEmpty()
             )
         }
 
@@ -379,5 +382,35 @@ class SettingsRepository(private val context: Context) {
     suspend fun setSquadRoomCode(code: String) {
         val clean = code.trim().uppercase().replace(Regex("[^A-Z0-9-]"), "").take(16).ifBlank { "KAGE-904" }
         context.maginSettingsDataStore.edit { it[Keys.SQUAD_ROOM_CODE] = clean }
+    }
+
+    suspend fun getOrCreateAbsUid(): String {
+        var resolved = ""
+        context.maginSettingsDataStore.edit { prefs ->
+            val existing = prefs[Keys.ABS_UID]
+            if (!existing.isNullOrBlank()) {
+                resolved = existing
+            } else {
+                val created = "abs_" + java.util.UUID.randomUUID().toString().replace("-", "").take(8)
+                prefs[Keys.ABS_UID] = created
+                resolved = created
+            }
+        }
+        return resolved
+    }
+
+    suspend fun setAbsUid(uid: String) {
+        val clean = uid.trim().take(32)
+        if (clean.isNotBlank()) {
+            context.maginSettingsDataStore.edit { it[Keys.ABS_UID] = clean }
+        }
+    }
+
+    val squadChatHistoryJsonFlow: Flow<String> = context.maginSettingsDataStore.data
+        .catch { err -> if (err is IOException) emit(emptyPreferences()) else throw err }
+        .map { prefs -> prefs[Keys.SQUAD_CHAT_HISTORY_JSON].orEmpty() }
+
+    suspend fun saveSquadChatHistoryJson(json: String) {
+        context.maginSettingsDataStore.edit { it[Keys.SQUAD_CHAT_HISTORY_JSON] = json }
     }
 }

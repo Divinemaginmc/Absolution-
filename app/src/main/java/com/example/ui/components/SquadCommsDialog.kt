@@ -98,6 +98,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.model.MemoryItem
+import com.example.model.OnlineHuman
 import com.example.model.SquadConnectionStatus
 import com.example.model.SquadMessage
 import com.example.model.SquadPinPayload
@@ -110,10 +111,17 @@ import com.example.ui.theme.ObsidianMutedText
 import com.example.ui.theme.ObsidianPrimaryText
 import com.example.ui.theme.YtEmerald
 import com.example.ui.theme.YtRed
+import com.example.util.TimeUtils
 import com.example.util.triggerHapticPulse
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+enum class SquadDialogSection {
+    ACTIVE_HUMANS,
+    ROOM_CHAT
+}
 
 private val ChromeSpecularBorder = Brush.linearGradient(
     listOf(
@@ -146,11 +154,15 @@ fun SquadCommsDialog(
     localPeerId: String,
     connectionStatus: SquadConnectionStatus,
     peerCount: Int,
+    onlineHumans: List<OnlineHuman>,
     messages: List<SquadMessage>,
     savedMemories: List<MemoryItem>,
+    initialSection: SquadDialogSection = SquadDialogSection.ACTIVE_HUMANS,
     onUpdateShinobiHandle: (String) -> Unit,
     onCreateNewRoom: () -> Unit,
     onJoinRoom: (String) -> Unit,
+    onStartChatWithHuman: (OnlineHuman) -> Unit,
+    onReconnectMqtt: () -> Unit,
     onSendText: (String) -> Unit,
     onDropPin: (MemoryItem) -> Unit,
     onToggleReaction: (String, SquadReactionType) -> Unit,
@@ -164,13 +176,27 @@ fun SquadCommsDialog(
     val clipboard = LocalClipboardManager.current
     val listState = rememberLazyListState()
 
-    var showRoomDeck by remember { mutableStateOf(messages.isEmpty()) }
+    var activeSection by remember(initialSection) { mutableStateOf(initialSection) }
+    var showRoomDeck by remember { mutableStateOf(false) }
     var showPinPicker by remember { mutableStateOf(false) }
     var reactionTargetMessageId by remember { mutableStateOf<String?>(null) }
+    var localToast by remember { mutableStateOf<String?>(null) }
 
     var handleInput by remember(shinobiHandle) { mutableStateOf(shinobiHandle) }
     var joinRoomInput by remember { mutableStateOf("") }
     var messageInput by remember { mutableStateOf("") }
+
+    LaunchedEffect(localToast) {
+        if (!localToast.isNullOrBlank()) {
+            delay(2300)
+            localToast = null
+        }
+    }
+
+    fun emitToast(msg: String) {
+        localToast = msg
+        onShowToast(msg)
+    }
 
     val pulseTransition = rememberInfiniteTransition(label = "squad_status_pulse")
     val pulseAlpha by pulseTransition.animateFloat(
@@ -181,14 +207,14 @@ fun SquadCommsDialog(
     )
 
     val statusDotColor = when (connectionStatus) {
-        SquadConnectionStatus.P2P_SYNCED -> YtEmerald
-        SquadConnectionStatus.LOCAL_RELAY -> IchigoCyan
+        SquadConnectionStatus.CONNECTED_EMQX,
+        SquadConnectionStatus.CONNECTED_HIVEMQ -> YtEmerald
         SquadConnectionStatus.CONNECTING -> ObsidianMemoryAmber
         SquadConnectionStatus.OFFLINE -> YtRed
     }
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
+    LaunchedEffect(messages.size, activeSection) {
+        if (activeSection == SquadDialogSection.ROOM_CHAT && messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.size - 1)
         }
     }
@@ -202,10 +228,11 @@ fun SquadCommsDialog(
     ) {
         ImmersiveDialogSystemBarsEffect()
         BackHandler {
-            if (showPinPicker) {
-                showPinPicker = false
-            } else {
-                onDismiss()
+            when {
+                showPinPicker -> showPinPicker = false
+                reactionTargetMessageId != null -> reactionTargetMessageId = null
+                showRoomDeck -> showRoomDeck = false
+                else -> onDismiss()
             }
         }
 
@@ -295,6 +322,7 @@ fun SquadCommsDialog(
                                     }
                                 }
 
+                                // Live 3D Liquid Chrome Connection Pill
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -306,14 +334,47 @@ fun SquadCommsDialog(
                                             .clip(CircleShape)
                                             .background(statusDotColor)
                                     )
+                                    val statusLine = when (connectionStatus) {
+                                        SquadConnectionStatus.CONNECTING -> "Connecting to WSS Relay..."
+                                        SquadConnectionStatus.CONNECTED_EMQX -> "LIVE // Connected to EMQX ($roomCode) • $peerCount in room"
+                                        SquadConnectionStatus.CONNECTED_HIVEMQ -> "LIVE // Connected to HiveMQ ($roomCode) • $peerCount in room"
+                                        SquadConnectionStatus.OFFLINE -> "Offline / Reconnecting..."
+                                    }
                                     Text(
-                                        text = "${connectionStatus.label}  •  @$shinobiHandle" +
-                                            if (peerCount > 1) " ($peerCount active)" else "",
+                                        text = statusLine,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = ObsidianMutedText,
+                                        color = statusDotColor,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
+                                    if (connectionStatus == SquadConnectionStatus.OFFLINE) {
+                                        Surface(
+                                            onClick = {
+                                                triggerHapticPulse(context, 12L)
+                                                onReconnectMqtt()
+                                                emitToast("Reconnecting to WSS relay...")
+                                            },
+                                            shape = RoundedCornerShape(50),
+                                            color = YtRed.copy(alpha = 0.22f),
+                                            border = BorderStroke(1.dp, YtRed.copy(alpha = 0.65f)),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("squad_reconnect_btn")
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(horizontal = 10.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Reconnect",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = ObsidianPrimaryText
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
@@ -328,6 +389,88 @@ fun SquadCommsDialog(
                                         imageVector = Icons.Rounded.PersonSearch,
                                         contentDescription = "Cloud Friends Directory",
                                         tint = ObsidianMutedText
+                                    )
+                                }
+                            }
+                        }
+
+                        // Section Switcher: Active Humans vs Room Chat
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp)
+                        ) {
+                            val humansSelected = activeSection == SquadDialogSection.ACTIVE_HUMANS
+                            Surface(
+                                onClick = {
+                                    triggerHapticPulse(context, 10L)
+                                    activeSection = SquadDialogSection.ACTIVE_HUMANS
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (humansSelected) YtEmerald.copy(alpha = 0.18f) else Color(0xFF171C28),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (humansSelected) YtEmerald.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.16f)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("squad_tab_active_humans")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(YtEmerald)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "Active Humans (${onlineHumans.size})",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (humansSelected) YtEmerald else ObsidianPrimaryText
+                                    )
+                                }
+                            }
+
+                            val chatSelected = activeSection == SquadDialogSection.ROOM_CHAT
+                            Surface(
+                                onClick = {
+                                    triggerHapticPulse(context, 10L)
+                                    activeSection = SquadDialogSection.ROOM_CHAT
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (chatSelected) IchigoCyan.copy(alpha = 0.18f) else Color(0xFF171C28),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (chatSelected) IchigoCyan.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.16f)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("squad_tab_room_chat")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Group,
+                                        contentDescription = null,
+                                        tint = if (chatSelected) IchigoCyan else ObsidianMutedText,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "Room Chat",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (chatSelected) IchigoCyan else ObsidianPrimaryText
                                     )
                                 }
                             }
@@ -415,7 +558,7 @@ fun SquadCommsDialog(
                                                 triggerHapticPulse(context, 14L)
                                                 val inviteLink = "absolution://comms?room=$roomCode"
                                                 clipboard.setText(AnnotatedString(inviteLink))
-                                                onShowToast("Copied invite link for $roomCode")
+                                                emitToast("Copied invite link for $roomCode")
                                             },
                                             shape = RoundedCornerShape(12.dp),
                                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
@@ -474,122 +617,160 @@ fun SquadCommsDialog(
                     }
                 }
 
-                // Live P2P Messages Stream
-                LazyColumn(
-                    state = listState,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    if (messages.isEmpty()) {
-                        item(key = "squad_empty") {
-                            SquadEmptyStateCard(
-                                roomCode = roomCode,
-                                onDropPinClick = { showPinPicker = true },
-                                onSendGreeting = { onSendText("Squad link active in $roomCode — drop your favorite YouTube or Anime pins!") }
+                if (activeSection == SquadDialogSection.ACTIVE_HUMANS) {
+                    LazyColumn(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        if (onlineHumans.isEmpty()) {
+                            item(key = "no_humans_online") {
+                                ActiveHumansEmptyCard(
+                                    connectionStatus = connectionStatus,
+                                    roomCode = roomCode,
+                                    onReconnect = onReconnectMqtt,
+                                    onOpenRoomChat = { activeSection = SquadDialogSection.ROOM_CHAT }
+                                )
+                            }
+                        } else {
+                            items(onlineHumans, key = { it.userId }) { human ->
+                                ActiveHumanChromeCard(
+                                    human = human,
+                                    onStartChat = {
+                                        triggerHapticPulse(context, 14L)
+                                        onStartChatWithHuman(human)
+                                        activeSection = SquadDialogSection.ROOM_CHAT
+                                        emitToast("Invited @${human.handle} to private DM")
+                                    }
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // Live MQTT Messages Stream
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        if (messages.isEmpty()) {
+                            item(key = "squad_empty") {
+                                SquadEmptyStateCard(
+                                    roomCode = roomCode,
+                                    onDropPinClick = { showPinPicker = true },
+                                    onSendGreeting = {
+                                        onSendText("Squad link active in $roomCode — drop your favorite YouTube or Anime pins!")
+                                    }
+                                )
+                            }
+                        }
+
+                        items(messages, key = { it.id }) { msg ->
+                            val isMine = msg.senderId == localPeerId
+                            SquadChromeMessageBubble(
+                                message = msg,
+                                isMine = isMine,
+                                currentHandle = shinobiHandle,
+                                showReactionPicker = reactionTargetMessageId == msg.id,
+                                onToggleReactionPicker = {
+                                    reactionTargetMessageId = if (reactionTargetMessageId == msg.id) null else msg.id
+                                },
+                                onSelectReaction = { reaction ->
+                                    triggerHapticPulse(context, 10L)
+                                    onToggleReaction(msg.id, reaction)
+                                    reactionTargetMessageId = null
+                                },
+                                onSaveSharedPin = { pin ->
+                                    triggerHapticPulse(context, 18L)
+                                    onSaveSharedPin(pin)
+                                    emitToast("Saved pin to My Board")
+                                },
+                                onOpenYouTubePin = { ytUrl ->
+                                    onOpenSharedYouTube(ytUrl)
+                                }
                             )
                         }
                     }
-
-                    items(messages, key = { it.id }) { msg ->
-                        val isMine = msg.senderId == localPeerId
-                        SquadChromeMessageBubble(
-                            message = msg,
-                            isMine = isMine,
-                            currentHandle = shinobiHandle,
-                            showReactionPicker = reactionTargetMessageId == msg.id,
-                            onToggleReactionPicker = {
-                                reactionTargetMessageId = if (reactionTargetMessageId == msg.id) null else msg.id
-                            },
-                            onSelectReaction = { reaction ->
-                                triggerHapticPulse(context, 10L)
-                                onToggleReaction(msg.id, reaction)
-                                reactionTargetMessageId = null
-                            },
-                            onSaveSharedPin = { pin ->
-                                triggerHapticPulse(context, 18L)
-                                onSaveSharedPin(pin)
-                            },
-                            onOpenYouTubePin = { ytUrl ->
-                                onOpenSharedYouTube(ytUrl)
-                            }
-                        )
-                    }
                 }
 
-                // Bottom Frosted Glass Chrome Composer
-                Surface(
-                    color = Color(0xFF10141D).copy(alpha = 0.94f),
-                    border = BorderStroke(1.dp, ChromeSpecularBorder),
-                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                // Bottom Frosted Glass Chrome Composer (Room Chat only)
+                if (activeSection == SquadDialogSection.ROOM_CHAT) {
+                    Surface(
+                        color = Color(0xFF10141D).copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, ChromeSpecularBorder),
+                        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Surface(
-                            onClick = {
-                                triggerHapticPulse(context, 12L)
-                                showPinPicker = true
-                            },
-                            shape = CircleShape,
-                            color = Color(0xFF1D2330),
-                            border = BorderStroke(1.dp, ChromeSpecularBorder),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
-                                .size(48.dp)
-                                .testTag("squad_drop_pin_btn")
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = "Drop Memory Pin",
-                                    tint = IchigoCyan,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
-
-                        OutlinedTextField(
-                            value = messageInput,
-                            onValueChange = { messageInput = it },
-                            placeholder = { Text("Message @$roomCode...", color = ObsidianMutedText) },
-                            maxLines = 3,
-                            shape = RoundedCornerShape(22.dp),
-                            colors = squadInputColors(),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("squad_message_input")
-                        )
-
-                        Surface(
-                            onClick = {
-                                val text = messageInput.trim()
-                                if (text.isNotBlank()) {
+                            Surface(
+                                onClick = {
                                     triggerHapticPulse(context, 12L)
-                                    onSendText(text)
-                                    messageInput = ""
+                                    showPinPicker = true
+                                },
+                                shape = CircleShape,
+                                color = Color(0xFF1D2330),
+                                border = BorderStroke(1.dp, ChromeSpecularBorder),
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("squad_drop_pin_btn")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = "Drop Memory Pin",
+                                        tint = IchigoCyan,
+                                        modifier = Modifier.size(24.dp)
+                                    )
                                 }
-                            },
-                            shape = CircleShape,
-                            color = if (messageInput.isNotBlank()) IchigoCyan else Color(0xFF1F2532),
-                            border = BorderStroke(1.dp, ChromeSpecularBorder),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("squad_send_btn")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = "Send message",
-                                    tint = if (messageInput.isNotBlank()) Color.Black else ObsidianMutedText,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                            }
+
+                            OutlinedTextField(
+                                value = messageInput,
+                                onValueChange = { messageInput = it },
+                                placeholder = { Text("Message @$roomCode...", color = ObsidianMutedText) },
+                                maxLines = 3,
+                                shape = RoundedCornerShape(22.dp),
+                                colors = squadInputColors(),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("squad_message_input")
+                            )
+
+                            Surface(
+                                onClick = {
+                                    val text = messageInput.trim()
+                                    if (text.isNotBlank()) {
+                                        triggerHapticPulse(context, 12L)
+                                        onSendText(text)
+                                        messageInput = ""
+                                    }
+                                },
+                                shape = CircleShape,
+                                color = if (messageInput.isNotBlank()) IchigoCyan else Color(0xFF1F2532),
+                                border = BorderStroke(1.dp, ChromeSpecularBorder),
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("squad_send_btn")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                                        contentDescription = "Send message",
+                                        tint = if (messageInput.isNotBlank()) Color.Black else ObsidianMutedText,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -607,6 +788,152 @@ fun SquadCommsDialog(
                     },
                     onDismiss = { showPinPicker = false }
                 )
+            }
+
+            PspChromeToastOverlay(
+                message = localToast,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 24.dp, vertical = 84.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActiveHumanChromeCard(
+    human: OnlineHuman,
+    onStartChat: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Color(0xFF131825),
+        border = BorderStroke(1.dp, ChromeSpecularBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("active_human_card_${human.userId}")
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp)
+        ) {
+            Box(contentAlignment = Alignment.BottomEnd) {
+                ProfileAvatar(
+                    avatarUri = human.avatarUrl,
+                    displayName = human.handle,
+                    size = 48.dp,
+                    borderWidth = 1.5.dp,
+                    borderColor = YtEmerald.copy(alpha = 0.75f),
+                    contentDescription = human.handle
+                )
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .background(YtEmerald)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "@${human.handle}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = ObsidianPrimaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${human.activity} • ${TimeUtils.formatRelative(human.lastSeenTs)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ObsidianMutedText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Button(
+                onClick = onStartChat,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = IchigoCyan,
+                    contentColor = Color.Black
+                ),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("start_chat_${human.userId}")
+            ) {
+                Text("Start Chat", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActiveHumansEmptyCard(
+    connectionStatus: SquadConnectionStatus,
+    roomCode: String,
+    onReconnect: () -> Unit,
+    onOpenRoomChat: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, ChromeSpecularBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .background(IncomingGlassBrush)
+                .padding(22.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Group,
+                contentDescription = null,
+                tint = IchigoCyan,
+                modifier = Modifier.size(34.dp)
+            )
+            Text(
+                text = "Zero Fake Users — Waiting for Real Humans",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = ObsidianPrimaryText
+            )
+            Text(
+                text = "Only live devices connected to Absolution appear here. Open Absolution on a second phone or share room $roomCode to chat in real time.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ObsidianMutedText
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (connectionStatus == SquadConnectionStatus.OFFLINE) {
+                    OutlinedButton(
+                        onClick = onReconnect,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                    ) {
+                        Text("Reconnect", color = ObsidianPrimaryText)
+                    }
+                }
+                Button(
+                    onClick = onOpenRoomChat,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = IchigoCyan, contentColor = Color.Black),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Text("Open Room Chat", fontWeight = FontWeight.ExtraBold)
+                }
             }
         }
     }
@@ -771,12 +1098,28 @@ private fun SquadChromeMessageBubble(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "@${message.senderHandle}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isMine) IchigoCyan else Color(0xFFE2E8F0)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (!message.senderAvatar.isNullOrBlank()) {
+                            ProfileAvatar(
+                                avatarUri = message.senderAvatar,
+                                displayName = message.senderHandle,
+                                size = 22.dp,
+                                borderWidth = 1.dp,
+                                borderColor = IchigoCyan,
+                                borderBrush = if (isMine) null else ChromeSpecularBorder,
+                                contentDescription = message.senderHandle
+                            )
+                        }
+                        Text(
+                            text = "@${message.senderHandle}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isMine) IchigoCyan else Color(0xFFE2E8F0)
+                        )
+                    }
                     Spacer(Modifier.width(12.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
