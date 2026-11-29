@@ -20,6 +20,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Immutable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -72,6 +73,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Immutable
@@ -277,9 +279,23 @@ fun AppContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settingsRepo = remember(context) { SettingsRepository(context.applicationContext) }
-    val appSettings by settingsRepo.settingsFlow.collectAsStateWithLifecycle(
-        initialValue = AppSettings()
-    )
+    // Startup-glitch fix: previously the first frames were composed with *default* AppSettings while
+    // DataStore was still loading. Guests saw the sign-in screen flash, the theme jumped, and the
+    // welcome overlay appeared/disappeared (and the ViewModel was rebuilt) once the real values landed.
+    // Now we hold a plain splash-coloured frame (same colour as the window background, so it is
+    // invisible) for the few milliseconds it takes to read the persisted settings.
+    val loadedSettings by remember(settingsRepo) {
+        settingsRepo.settingsFlow.map<AppSettings, AppSettings?> { it }
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val appSettings = loadedSettings ?: AppSettings()
+    if (loadedSettings == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(androidx.compose.ui.graphics.Color(0xFF090510))
+        )
+        return
+    }
 
     val isSystemDark = isSystemInDarkTheme()
     val isDarkTheme = when (appSettings.themeMode) {

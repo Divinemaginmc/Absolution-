@@ -267,16 +267,19 @@ fun MiniMusicStudioEqualizerCard(
     onOpenStudio: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val eqTransition = rememberInfiniteTransition(label = "mini_music_eq")
-    val phase by eqTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 6.283f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "eq_phase"
-    )
+    // Only animate while music is playing (idle EQ bars are static), and read the phase in the draw
+    // phase so the card never recomposes per frame.
+    val phaseState = if (isPlaying) {
+        rememberInfiniteTransition(label = "mini_music_eq").animateFloat(
+            initialValue = 0f,
+            targetValue = 6.283f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "eq_phase"
+        )
+    } else null
 
     val displayTrack = activeTrack.takeIf { it != MusicTrack.OFF } ?: MusicTrack.NEON_RAIN_LOFI
 
@@ -305,6 +308,7 @@ fun MiniMusicStudioEqualizerCard(
                     .clickable(onClick = onOpenStudio)
             ) {
                 Canvas(modifier = Modifier.size(28.dp)) {
+                    val phase = phaseState?.value ?: 0f
                     val barCount = 5
                     val gap = 3.dp.toPx()
                     val barWidth = (size.width - gap * (barCount - 1)) / barCount

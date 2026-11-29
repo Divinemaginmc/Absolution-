@@ -661,14 +661,23 @@ fun RecallHomeScreen(
                                 }
                             )
                         } else {
-                            val springBezier = remember { CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f) }
+                            // Smooth Material "fade-through": the old screen fades out quickly while the
+                            // new one fades in with a slight delay and a gentle decelerating zoom. The
+                            // previous spec used an overshooting (bouncy) curve on alpha *and* scale, which
+                            // made tab switches look stiff and jumpy; SizeTransform(clip=false) also stops
+                            // AnimatedContent from animating/clipping the container size every frame.
+                            val emphasizedDecelerate = remember { CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f) }
+                            val emphasizedAccelerate = remember { CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f) }
                             AnimatedContent(
                                 targetState = currentTab,
                                 transitionSpec = {
-                                    (fadeIn(tween(260, easing = springBezier)) +
-                                        scaleIn(initialScale = 0.95f, animationSpec = tween(280, easing = springBezier))) togetherWith
-                                        (fadeOut(tween(160)) +
-                                            scaleOut(targetScale = 0.97f, animationSpec = tween(160)))
+                                    (fadeIn(tween(durationMillis = 240, delayMillis = 70, easing = emphasizedDecelerate)) +
+                                        scaleIn(
+                                            initialScale = 0.985f,
+                                            animationSpec = tween(durationMillis = 320, delayMillis = 70, easing = emphasizedDecelerate)
+                                        )) togetherWith
+                                        fadeOut(tween(durationMillis = 90, easing = emphasizedAccelerate)) using
+                                        androidx.compose.animation.SizeTransform(clip = false)
                                 },
                                 label = "tab_switch"
                             ) { tab ->
@@ -762,9 +771,16 @@ fun RecallHomeScreen(
                     // Transparent Bottom Bar — ACTIVE ON PLUS TAB ONLY WHEN NOT WRITING (6.5s auto-fade or pinned)
                     androidx.compose.animation.AnimatedVisibility(
                         visible = currentTab == RecallTab.ADD && showFloatingBars && !useRail && !isWritingInComposer,
-                        enter = androidx.compose.animation.fadeIn(tween(200)) +
-                            androidx.compose.animation.slideInVertically(tween(260, easing = CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f))) { it / 2 },
-                        exit = androidx.compose.animation.fadeOut(tween(280)),
+                        enter = androidx.compose.animation.fadeIn(tween(220)) +
+                            androidx.compose.animation.slideInVertically(
+                                androidx.compose.animation.core.spring(
+                                    dampingRatio = 0.82f,
+                                    stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
+                                    visibilityThreshold = androidx.compose.ui.unit.IntOffset(1, 1)
+                                )
+                            ) { it / 2 },
+                        exit = androidx.compose.animation.fadeOut(tween(200)) +
+                            androidx.compose.animation.slideOutVertically(tween(220, easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f))) { it / 3 },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 26.dp)

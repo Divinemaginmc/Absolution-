@@ -71,20 +71,6 @@ fun DraggableCornerButton(
     var offsetX by remember(initialOffsetX) { mutableFloatStateOf(initialOffsetX) }
     var offsetY by remember(initialOffsetY) { mutableFloatStateOf(initialOffsetY) }
 
-    val glowTransition = rememberInfiniteTransition(label = "dock_toggle_glow")
-    val glowScale by glowTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.28f,
-        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
-        label = "dock_glow_scale"
-    )
-    val glowAlpha by glowTransition.animateFloat(
-        initialValue = 0.95f,
-        targetValue = 0.25f,
-        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
-        label = "dock_glow_alpha"
-    )
-
     Box(
         modifier = modifier
             .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
@@ -120,16 +106,9 @@ fun DraggableCornerButton(
                     )
             ) {
                 if (currentTab == RecallTab.ADD && showDockGlowPulse) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .graphicsLayer {
-                                scaleX = glowScale
-                                scaleY = glowScale
-                                alpha = glowAlpha
-                            }
-                            .border(2.5.dp, IchigoCyan, CircleShape)
-                    )
+                    // The pulse animation only runs while the ring is shown (it used to tick every
+                    // frame for the whole session, keeping the UI thread busy).
+                    DockGlowRing()
                 }
 
                 Surface(
@@ -195,4 +174,31 @@ fun DraggableCornerButton(
             }
         }
     }
+}
+
+@Composable
+private fun DockGlowRing() {
+    val glowTransition = rememberInfiniteTransition(label = "dock_toggle_glow")
+    val glowScale by glowTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.28f,
+        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
+        label = "dock_glow_scale"
+    )
+    val glowAlpha by glowTransition.animateFloat(
+        initialValue = 0.95f,
+        targetValue = 0.25f,
+        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
+        label = "dock_glow_alpha"
+    )
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .graphicsLayer {
+                scaleX = glowScale
+                scaleY = glowScale
+                alpha = glowAlpha
+            }
+            .border(2.5.dp, IchigoCyan, CircleShape)
+    )
 }

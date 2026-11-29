@@ -25,8 +25,8 @@ fun configureAppCheck(context: Context, intent: Intent?) {
         }
 
         val harnessPrefs = context.getSharedPreferences(HARNESS_PREFS_NAME, Context.MODE_PRIVATE)
-        val debugToken = if (BuildConfig.DEBUG) intent?.getStringExtra(DEBUG_TOKEN_EXTRA) else null
-        val hasHarnessDebugToken = if (BuildConfig.DEBUG) {
+        val debugToken = if (BuildConfig.APPCHECK_DEBUG_FALLBACK) intent?.getStringExtra(DEBUG_TOKEN_EXTRA) else null
+        val hasHarnessDebugToken = if (BuildConfig.APPCHECK_DEBUG_FALLBACK) {
             if (!debugToken.isNullOrEmpty()) {
                 val persistenceKey = FirebaseApp.getInstance().persistenceKey
                 val prefs = context.getSharedPreferences(
@@ -66,7 +66,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                 )
                 Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
-            } else if (BuildConfig.DEBUG) {
+            } else if (BuildConfig.APPCHECK_DEBUG_FALLBACK) {
                 Log.w(TAG, "No debug token or recaptcha_site_key found; falling back to DebugAppCheckProviderFactory.")
                 FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                     DebugAppCheckProviderFactory.getInstance()

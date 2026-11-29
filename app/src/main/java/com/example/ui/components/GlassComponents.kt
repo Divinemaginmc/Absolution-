@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -144,19 +145,26 @@ fun AtmosphericBackdrop(
                 }
 
                 BackdropMode.ICHIGO_ARTWORK -> {
-                    val blurModifier = if (settings.backdropBlurDp > 0.5f) {
-                        Modifier.blur(settings.backdropBlurDp.dp)
-                    } else {
-                        Modifier
-                    }
-                    Image(
-                        painter = painterResource(id = R.drawable.bg_neon_anime),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(blurModifier)
+                    val wallpaper = rememberPreparedWallpaper(
+                        resId = R.drawable.bg_neon_anime,
+                        blurDp = settings.backdropBlurDp
                     )
+                    val wallpaperAlpha by animateFloatAsState(
+                        targetValue = if (wallpaper != null) 1f else 0f,
+                        animationSpec = androidx.compose.animation.core.tween(280),
+                        label = "wallpaper_fade_in"
+                    )
+                    if (wallpaper != null) {
+                        Image(
+                            bitmap = wallpaper,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = wallpaperAlpha }
+                        )
+                    }
                     if (isLight) {
                         val dimAlpha = (settings.backdropDimAlpha + 0.35f).coerceIn(0.35f, 0.90f)
                         Box(
@@ -741,6 +749,122 @@ fun MemorySkeletonList(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Smooth-scrolling fix: the full-resolution 1080x2340 wallpaper used to be decoded on the main thread
+ * during the first frame (startup hitch) and blurred with a full-screen RenderEffect.
+ * Now it is decoded once on a background thread, downsampled, and pre-blurred on the CPU at a tiny
+ * size. It is drawn with bilinear upscaling, so the backdrop costs one cheap bitmap draw per frame and
+ * survives tab switches and rotation through the cache.
+ */
+private object WallpaperCache {
+    private val cache = HashMap<String, android.graphics.Bitmap>()
+
+    @Synchronized
+    fun get(key: String): android.graphics.Bitmap? = cache[key]
+
+    @Synchronized
+    fun put(key: String, bitmap: android.graphics.Bitmap) {
+        if (cache.size > 3) cache.clear()
+        cache[key] = bitmap
+    }
+}
+
+@Composable
+private fun rememberPreparedWallpaper(resId: Int, blurDp: Float): androidx.compose.ui.graphics.ImageBitmap? {
+    val context = LocalContext.current
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    val screenWidthPx = context.resources.displayMetrics.widthPixels
+    // Bucket the blur so dragging the slider doesn't re-decode on every tiny change.
+    val blurBucket = (blurDp * 2f).toInt().coerceAtLeast(0)
+    val key = "$resId:$blurBucket:$screenWidthPx"
+    val state = androidx.compose.runtime.produceState(
+        initialValue = WallpaperCache.get(key)?.asImageBitmap(),
+        key1 = key
+    ) {
+        if (value != null) return@produceState
+        val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching { prepareWallpaper(context, resId, blurBucket / 2f * density, screenWidthPx) }.getOrNull()
+        }
+        if (bmp != null) {
+            WallpaperCache.put(key, bmp)
+            value = bmp.asImageBitmap()
+        }
+    }
+    return state.value
+}
+
+private fun prepareWallpaper(
+    context: android.content.Context,
+    resId: Int,
+    blurRadiusPx: Float,
+    screenWidthPx: Int
+): android.graphics.Bitmap? {
+    val res = context.resources
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeResource(res, resId, bounds)
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= (screenWidthPx * 0.66f)) sample *= 2
+    val opts = android.graphics.BitmapFactory.Options().apply {
+        inSampleSize = sample
+        inScaled = false
+        inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+    }
+    val decoded = android.graphics.BitmapFactory.decodeResource(res, resId, opts) ?: return null
+    if (blurRadiusPx < 1f) return decoded
+
+    // Scale the blur radius into decoded-image pixels, shrink so that ~3px of box blur at the small
+    // size matches the requested radius, then upscale back with bilinear filtering when drawing.
+    val radiusInImage = blurRadiusPx * decoded.width / screenWidthPx.coerceAtLeast(1)
+    val factor = (radiusInImage / 3f).coerceIn(1f, 24f)
+    val smallW = (decoded.width / factor).toInt().coerceAtLeast(8)
+    val smallH = (decoded.height / factor).toInt().coerceAtLeast(8)
+    val small = android.graphics.Bitmap.createScaledBitmap(decoded, smallW, smallH, true)
+    if (small !== decoded) decoded.recycle()
+    return boxBlur(small, radius = 2, passes = 3)
+}
+
+private fun boxBlur(src: android.graphics.Bitmap, radius: Int, passes: Int): android.graphics.Bitmap {
+    val w = src.width
+    val h = src.height
+    val a = IntArray(w * h)
+    src.getPixels(a, 0, w, 0, 0, w, h)
+    val b = IntArray(w * h)
+    repeat(passes) {
+        blurLine(a, b, w, h, radius, horizontal = true)
+        blurLine(b, a, w, h, radius, horizontal = false)
+    }
+    val out = src.copy(android.graphics.Bitmap.Config.ARGB_8888, true) ?: return src
+    out.setPixels(a, 0, w, 0, 0, w, h)
+    if (out !== src) src.recycle()
+    return out
+}
+
+private fun blurLine(input: IntArray, output: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+    val lines = if (horizontal) h else w
+    val len = if (horizontal) w else h
+    val div = (2 * r + 1)
+    for (line in 0 until lines) {
+        var sa = 0; var sr = 0; var sg = 0; var sb = 0
+        fun idx(i: Int): Int {
+            val c = i.coerceIn(0, len - 1)
+            return if (horizontal) line * w + c else c * w + line
+        }
+        for (i in -r..r) {
+            val p = input[idx(i)]
+            sa += p ushr 24; sr += (p shr 16) and 0xFF; sg += (p shr 8) and 0xFF; sb += p and 0xFF
+        }
+        for (i in 0 until len) {
+            output[idx(i)] = ((sa / div) shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
+            val pOut = input[idx(i - r)]
+            val pIn = input[idx(i + r + 1)]
+            sa += (pIn ushr 24) - (pOut ushr 24)
+            sr += ((pIn shr 16) and 0xFF) - ((pOut shr 16) and 0xFF)
+            sg += ((pIn shr 8) and 0xFF) - ((pOut shr 8) and 0xFF)
+            sb += (pIn and 0xFF) - (pOut and 0xFF)
         }
     }
 }

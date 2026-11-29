@@ -50,6 +50,7 @@ import com.example.ui.components.DailyTaskStats
 import com.example.ui.components.computeDailyTaskStats
 import com.example.util.AlarmSoundPlayer
 import com.example.util.BitmapStudioUtils
+import com.example.util.MediaPersistence
 import com.example.util.MaginMusicEngine
 import com.example.util.NotificationHelper
 import com.example.util.ProceduralAmbientMixer
@@ -316,10 +317,14 @@ class RecallViewModel(
     val activeAiModelLabel: StateFlow<String> = aiService.activeModelLabel
 
     val memoriesState: StateFlow<UiState<List<MemoryItem>>> = (if (isGuestMode || repository == null) {
-        localVault.memoriesFlow.map<List<MemoryItem>, UiState<List<MemoryItem>>> { UiState.Success(it) }
+        localVault.memoriesFlow.map<List<MemoryItem>, UiState<List<MemoryItem>>> { list ->
+            UiState.Success(list.map { MediaPersistence.repair(it, appContext?.packageName) })
+        }
     } else {
         repository.observeMemories(currentUserId)
-            .map<List<MemoryItem>, UiState<List<MemoryItem>>> { UiState.Success(it) }
+            .map<List<MemoryItem>, UiState<List<MemoryItem>>> { list ->
+                UiState.Success(list.map { MediaPersistence.repair(it, appContext?.packageName) })
+            }
             .catch { error ->
                 val firestoreError = generateSequence(error) { it.cause }
                     .filterIsInstance<FirebaseFirestoreException>()
@@ -570,7 +575,7 @@ class RecallViewModel(
             sharedListId = null,
             sharedListName = "Personal",
             reminderAtMillis = null,
-            photoUri = "android.resource://com.example/drawable/bg_ichigo_neon",
+            photoUri = "android.resource://${appContext?.packageName ?: "com.example"}/drawable/bg_ichigo_neon",
             videoUri = null,
             youtubeUrl = null,
             aiOrganized = true,
@@ -588,7 +593,7 @@ class RecallViewModel(
             sharedListId = null,
             sharedListName = "Personal",
             reminderAtMillis = null,
-            photoUri = "android.resource://com.example/drawable/img_calm_hero",
+            photoUri = "android.resource://${appContext?.packageName ?: "com.example"}/drawable/img_calm_hero",
             videoUri = null,
             youtubeUrl = null,
             aiOrganized = true,
@@ -624,7 +629,7 @@ class RecallViewModel(
             sharedListId = null,
             sharedListName = "Personal",
             reminderAtMillis = upcomingMillis,
-            photoUri = "android.resource://com.example/drawable/img_splash_logo",
+            photoUri = "android.resource://${appContext?.packageName ?: "com.example"}/drawable/img_splash_logo",
             videoUri = null,
             youtubeUrl = null,
             aiOrganized = true,
@@ -1051,7 +1056,9 @@ class RecallViewModel(
         val ctx = appContext
         if (ctx != null && uri.startsWith("content://", ignoreCase = true)) {
             viewModelScope.launch {
-                val compressed = BitmapStudioUtils.compressImageToVaultWebP(ctx, uri) ?: uri
+                // If compression fails, still copy/persist the picker URI so the preview survives restarts.
+                val compressed = BitmapStudioUtils.compressImageToVaultWebP(ctx, uri)
+                    ?: MediaPersistence.persist(ctx, uri, isVideo = false)
                 _pendingPhotoUri.value = compressed
                 enqueueToast("Image compressed & attached to Plus Studio")
             }
@@ -1065,6 +1072,17 @@ class RecallViewModel(
         _pendingVideoUri.value = uri
         if (!uri.isNullOrBlank()) {
             enqueueToast("Video attached to Plus Studio")
+            val ctx = appContext
+            if (ctx != null && uri.startsWith("content://", ignoreCase = true)) {
+                // Picker URIs expire when the app restarts; copy the clip into the private vault so the
+                // video preview keeps working after edits, moves and restarts.
+                viewModelScope.launch {
+                    val persisted = MediaPersistence.persist(ctx, uri, isVideo = true)
+                    if (_pendingVideoUri.value == uri) {
+                        _pendingVideoUri.value = persisted
+                    }
+                }
+            }
         }
     }
 

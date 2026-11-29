@@ -178,7 +178,7 @@ jobs:
         env:
           VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: "1.0.${{ github.run_number }}"
-        run: gradle :app:testDebugUnitTest :app:assembleDebug
+        run: gradle :app:testDebugUnitTest :app:assembleOptimized
 
       - name: Align (16KB) and sign APK (v2 + v3)
         env:
@@ -191,9 +191,9 @@ jobs:
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
           AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
 
-          RAW_APK="app/build/outputs/apk/debug/app-debug.apk"
-          UNSIGNED_APK="app/build/outputs/apk/debug/app-debug-unsigned.apk"
-          ALIGNED_APK="app/build/outputs/apk/debug/app-debug-aligned.apk"
+          RAW_APK="app/build/outputs/apk/optimized/app-optimized.apk"
+          UNSIGNED_APK="app/build/outputs/apk/optimized/app-optimized-unsigned.apk"
+          ALIGNED_APK="app/build/outputs/apk/optimized/app-optimized-aligned.apk"
           SIGNED_APK="Absolution-build-${{ github.run_number }}.apk"
 
           python3 - "$RAW_APK" "$UNSIGNED_APK" <<'PY'

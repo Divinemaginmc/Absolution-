@@ -38,6 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -91,30 +93,40 @@ fun NeonInkWelcomeOverlay(
 
     var displayedCharCount by remember { mutableIntStateOf(0) }
     var isAccelerated by remember { mutableStateOf(false) }
-    var isHolding by remember { mutableStateOf(false) }
+    var dismissRequested by remember { mutableStateOf(false) }
+    var completed by remember { mutableStateOf(false) }
     val alphaAnim = remember { Animatable(1f) }
+    val currentOnComplete by rememberUpdatedState(onComplete)
 
     val typingDone = displayedCharCount >= adviceText.length
 
-    // Ink typing loop
-    LaunchedEffect(adviceText, isAccelerated) {
-        if (!typingDone && !isHolding) {
-            val charDelay = if (isAccelerated) 6L else 28L
-            while (displayedCharCount < adviceText.length) {
-                delay(charDelay)
-                displayedCharCount++
-            }
-            isHolding = true
-            delay(1000L) // Hold 1 second after finishing typing
-            alphaAnim.animateTo(0f, animationSpec = tween(durationMillis = 420))
-            onComplete()
+    // Ink typing loop. Startup-glitch fix: this used to be keyed on `isAccelerated`, so a tap restarted
+    // the effect — and a tap during the post-typing hold cancelled the fade without restarting it,
+    // leaving the overlay frozen on screen (or popping off abruptly). Now one effect drives the whole
+    // sequence and reads the speed flag live.
+    LaunchedEffect(adviceText) {
+        while (displayedCharCount < adviceText.length && !dismissRequested) {
+            delay(if (isAccelerated) 6L else 28L)
+            displayedCharCount++
+        }
+        displayedCharCount = adviceText.length
+        // Hold 1 second after finishing typing (skipped when the user taps to dismiss)
+        var held = 0L
+        while (held < 1000L && !dismissRequested) {
+            delay(50L)
+            held += 50L
+        }
+        alphaAnim.animateTo(0f, animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing))
+        if (!completed) {
+            completed = true
+            currentOnComplete()
         }
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .alpha(alphaAnim.value)
+            .graphicsLayer { alpha = alphaAnim.value }
             .background(Color(0xFF090510))
             .clickable(
                 indication = null,
@@ -123,7 +135,8 @@ fun NeonInkWelcomeOverlay(
                 if (!typingDone) {
                     isAccelerated = true
                 } else {
-                    onComplete()
+                    // Fade out smoothly instead of popping away.
+                    dismissRequested = true
                 }
             }
             .testTag("neon_ink_welcome_overlay"),

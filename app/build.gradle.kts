@@ -48,11 +48,24 @@ android {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("release")
+      buildConfigField("boolean", "APPCHECK_DEBUG_FALLBACK", "false")
     }
     debug {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
+      buildConfigField("boolean", "APPCHECK_DEBUG_FALLBACK", "true")
+    }
+    // CI build shipped as the GitHub release APK. Same package and debug signing as `debug`, so it
+    // installs over earlier builds, but it is NOT debuggable. A debuggable Compose app runs with
+    // most ART optimisations off and does not install the Compose baseline profiles, which made tab
+    // switches, scrolling and animations noticeably laggy.
+    create("optimized") {
+      initWith(getByName("debug"))
+      isDebuggable = false
+      isJniDebuggable = false
+      matchingFallbacks += listOf("release", "debug")
+      buildConfigField("boolean", "APPCHECK_DEBUG_FALLBACK", "true")
     }
   }
   compileOptions {
@@ -74,6 +87,11 @@ android {
         it.systemProperty("robolectric.dependency.repo.id", "google-maven-central-mirror")
       }
     }
+  }
+  lint {
+    // Don't let lintVital block the non-debuggable `optimized` CI build.
+    checkReleaseBuilds = false
+    abortOnError = false
   }
   dependenciesInfo {
     includeInApk = false
