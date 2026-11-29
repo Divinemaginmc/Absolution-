@@ -228,8 +228,6 @@ fun YouTubeScreen(
         onFullscreenChange(customFullscreenView != null)
     }
 
-    // YouTube's fullscreen button: rotate to landscape like the YouTube app.
-    com.example.util.LockLandscapeWhileVisible(landscape = customFullscreenView != null)
 
     LaunchedEffect(showSavedLibrary, webViewUnavailable, webErrorMessage) {
         if (showSavedLibrary || webViewUnavailable || webErrorMessage != null) {
@@ -641,70 +639,29 @@ fun YouTubeScreen(
 
         val fsView = customFullscreenView
         if (fsView != null) {
-            Dialog(
-                onDismissRequest = { exitWebFullscreen() },
-                properties = DialogProperties(
-                    usePlatformDefaultWidth = false,
-                    decorFitsSystemWindows = false
-                )
+            // Edge-to-edge fullscreen window that follows rotation; locked to landscape, ✕ closes.
+            com.example.ui.components.FullscreenVideoDialog(
+                landscape = true,
+                videoAspectRatio = 16f / 9f,
+                onClose = { exitWebFullscreen() },
+                testTag = "youtube_fullscreen_dialog"
             ) {
-                ImmersiveDialogSystemBarsEffect()
-                BackHandler { exitWebFullscreen() }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black)
-                        .testTag("youtube_fullscreen_dialog")
-                ) {
-                    AndroidView(
-                        factory = { ctx ->
-                            FrameLayout(ctx).apply {
-                                (fsView.parent as? ViewGroup)?.removeView(fsView)
-                                addView(
-                                    fsView,
-                                    FrameLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT
-                                    )
+                AndroidView(
+                    factory = { ctx ->
+                        FrameLayout(ctx).apply {
+                            (fsView.parent as? ViewGroup)?.removeView(fsView)
+                            addView(
+                                fsView,
+                                FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
                                 )
-                            }
-                        },
-                        update = { container ->
-                            if (fsView.parent !== container) {
-                                (fsView.parent as? ViewGroup)?.removeView(fsView)
-                                container.removeAllViews()
-                                container.addView(
-                                    fsView,
-                                    FrameLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT
-                                    )
-                                )
-                            }
-                        },
-                        onRelease = { container ->
-                            container.removeAllViews()
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    IconButton(
-                        onClick = { exitWebFullscreen() },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .statusBarsPadding()
-                            .padding(16.dp)
-                            .size(48.dp)
-                            .background(Color.Black.copy(alpha = 0.68f), CircleShape)
-                            .testTag("youtube_exit_fullscreen_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Exit Fullscreen",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
+                            )
+                        }
+                    },
+                    onRelease = { container -> container.removeAllViews() },
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
 

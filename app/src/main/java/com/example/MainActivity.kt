@@ -86,7 +86,7 @@ data class IncomingSharePayload(
 
 class MainActivity : ComponentActivity() {
     private val incomingShareFlow = MutableStateFlow<IncomingSharePayload?>(null)
-    private val incomingCommsRoomFlow = MutableStateFlow<String?>(null)
+    private val incomingChatPeerFlow = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -108,12 +108,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val pendingShare by incomingShareFlow.collectAsStateWithLifecycle()
-            val pendingCommsRoom by incomingCommsRoomFlow.collectAsStateWithLifecycle()
+            val pendingChatPeer by incomingChatPeerFlow.collectAsStateWithLifecycle()
             AppContent(
                 incomingShare = pendingShare,
                 onShareConsumed = { incomingShareFlow.value = null },
-                incomingCommsRoomCode = pendingCommsRoom,
-                onCommsRoomConsumed = { incomingCommsRoomFlow.value = null }
+                incomingChatPeer = pendingChatPeer,
+                onChatPeerConsumed = { incomingChatPeerFlow.value = null }
             )
         }
     }
@@ -235,10 +235,11 @@ class MainActivity : ComponentActivity() {
                             imageUri = null
                         )
                     }
-                } else if (data.scheme == "absolution" && data.host == "comms") {
-                    val room = data.getQueryParameter("room")?.trim()?.uppercase()
-                    if (!room.isNullOrBlank()) {
-                        incomingCommsRoomFlow.value = room
+                } else if (data.scheme == "absolution" && data.host == "chat") {
+                    // absolution://chat?user=<chat id> opens a direct chat with that user.
+                    val peer = data.getQueryParameter("user")?.trim()
+                    if (!peer.isNullOrBlank()) {
+                        incomingChatPeerFlow.value = peer
                     }
                 }
             }
@@ -273,8 +274,8 @@ class MainActivity : ComponentActivity() {
 fun AppContent(
     incomingShare: IncomingSharePayload? = null,
     onShareConsumed: () -> Unit = {},
-    incomingCommsRoomCode: String? = null,
-    onCommsRoomConsumed: () -> Unit = {}
+    incomingChatPeer: String? = null,
+    onChatPeerConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -488,8 +489,8 @@ fun AppContent(
                     },
                     incomingShare = incomingShare,
                     onShareConsumed = onShareConsumed,
-                    incomingCommsRoomCode = incomingCommsRoomCode,
-                    onCommsRoomConsumed = onCommsRoomConsumed,
+                    incomingChatPeer = incomingChatPeer,
+                    onChatPeerConsumed = onChatPeerConsumed,
                     isLaunchWelcomeVisible = showLaunchWelcome && appSettings.showWelcomeOnLaunch
                 )
 

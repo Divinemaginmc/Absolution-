@@ -75,7 +75,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.example.model.SquadConnectionStatus
 import com.example.ui.theme.IchigoCyan
 import com.example.ui.theme.ObsidianCanvas
 import com.example.ui.theme.ObsidianMemoryAmber
@@ -99,15 +98,13 @@ fun ProfileIdentitySheet(
     absUid: String,
     shinobiHandle: String,
     avatarUri: String?,
-    roomCode: String,
-    mqttStatus: SquadConnectionStatus,
-    onlineHumansCount: Int,
+    chatId: String,
+    conversationCount: Int,
     totalSavedPins: Int,
     totalBoards: Int,
     onUpdateShinobiHandle: (String) -> Unit,
     onUpdateAvatarUri: (String) -> Unit,
-    onReconnectMqtt: () -> Unit,
-    onOpenSquadLobby: () -> Unit,
+    onOpenMessages: () -> Unit,
     onShowToast: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -136,23 +133,8 @@ fun ProfileIdentitySheet(
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             onUpdateAvatarUri(uri.toString())
-            emitToast("Synced profile avatar across vault & MQTT")
+            emitToast("Profile avatar updated")
         }
-    }
-
-    val pulseTransition = rememberInfiniteTransition(label = "profile_mqtt_pulse")
-    val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
-        label = "profile_mqtt_alpha"
-    )
-
-    val statusColor = when (mqttStatus) {
-        SquadConnectionStatus.CONNECTED_EMQX,
-        SquadConnectionStatus.CONNECTED_HIVEMQ -> YtEmerald
-        SquadConnectionStatus.CONNECTING -> ObsidianMemoryAmber
-        SquadConnectionStatus.OFFLINE -> YtRed
     }
 
     Dialog(
@@ -210,7 +192,7 @@ fun ProfileIdentitySheet(
                                 color = ObsidianPrimaryText
                             )
                             Text(
-                                text = "Unified Avatar & Live MQTT Presence",
+                                text = "Your profile & chat identity",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = IchigoCyan
                             )
@@ -289,40 +271,33 @@ fun ProfileIdentitySheet(
                                 color = ObsidianMutedText
                             )
 
-                            // Live MQTT Connection Status Pill
+                            // Chat ID pill (tap to copy) — this is the ID friends use to message you.
                             Surface(
                                 onClick = {
-                                    if (mqttStatus == SquadConnectionStatus.OFFLINE) {
-                                        onReconnectMqtt()
-                                    }
+                                    clipboard.setText(AnnotatedString(chatId))
+                                    emitToast("Copied chat ID @$chatId")
                                 },
                                 shape = RoundedCornerShape(50),
-                                color = statusColor.copy(alpha = 0.14f),
-                                border = BorderStroke(1.dp, statusColor.copy(alpha = 0.55f)),
-                                modifier = Modifier.testTag("profile_mqtt_status_pill")
+                                color = YtEmerald.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, YtEmerald.copy(alpha = 0.55f)),
+                                modifier = Modifier.testTag("profile_chat_id_pill")
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(9.dp)
-                                            .alpha(pulseAlpha)
-                                            .clip(CircleShape)
-                                            .background(statusColor)
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentCopy,
+                                        contentDescription = null,
+                                        tint = YtEmerald,
+                                        modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = when (mqttStatus) {
-                                            SquadConnectionStatus.CONNECTED_EMQX -> "LIVE // Connected to EMQX ($roomCode)"
-                                            SquadConnectionStatus.CONNECTED_HIVEMQ -> "LIVE // Connected to HiveMQ ($roomCode)"
-                                            SquadConnectionStatus.CONNECTING -> "Connecting to WSS Relay..."
-                                            SquadConnectionStatus.OFFLINE -> "Offline — Tap to Reconnect"
-                                        },
+                                        text = "Chat ID: @$chatId",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = statusColor,
+                                        color = YtEmerald,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -350,8 +325,8 @@ fun ProfileIdentitySheet(
                                 )
                                 ProfileStatBox(
                                     icon = Icons.Rounded.Group,
-                                    label = "Humans",
-                                    value = "$onlineHumansCount",
+                                    label = "Chats",
+                                    value = "$conversationCount",
                                     accent = YtEmerald,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -419,9 +394,9 @@ fun ProfileIdentitySheet(
                     Button(
                         onClick = {
                             triggerHapticPulse(context, 14L)
-                            val directInvite = "absolution://comms?room=$roomCode&uid=$absUid&handle=$shinobiHandle"
+                            val directInvite = "absolution://chat?user=$chatId"
                             clipboard.setText(AnnotatedString(directInvite))
-                            emitToast("Copied direct invite link!")
+                            emitToast("Copied chat invite link!")
                         },
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -435,25 +410,25 @@ fun ProfileIdentitySheet(
                     ) {
                         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Copy My Direct Invite Link", fontWeight = FontWeight.ExtraBold)
+                        Text("Copy My Chat Invite Link", fontWeight = FontWeight.ExtraBold)
                     }
 
                     OutlinedButton(
                         onClick = {
                             triggerHapticPulse(context, 12L)
                             onDismiss()
-                            onOpenSquadLobby()
+                            onOpenMessages()
                         },
                         shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, ProfileChromeBorder),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
-                            .testTag("profile_open_humans_btn")
+                            .testTag("profile_open_messages_btn")
                     ) {
                         Icon(Icons.Rounded.Group, contentDescription = null, tint = YtEmerald, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Open Active Humans ($onlineHumansCount online)", color = ObsidianPrimaryText, fontWeight = FontWeight.Bold)
+                        Text("Open Messages", color = ObsidianPrimaryText, fontWeight = FontWeight.Bold)
                     }
                 }
             }

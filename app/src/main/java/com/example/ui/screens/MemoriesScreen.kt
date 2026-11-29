@@ -69,7 +69,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
@@ -87,6 +87,8 @@ import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -187,7 +189,7 @@ fun MemoriesScreen(
     onStartTimer: (MemoryItem) -> Unit,
     onGoToAddTab: () -> Unit,
     onOpenYouTube: ((String) -> Unit)? = null,
-    onOpenPeople: () -> Unit = {},
+    onOpenMessages: () -> Unit = {},
     onOpenMusicStudio: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     lastPoppedMemoryId: String? = null,
@@ -219,7 +221,7 @@ fun MemoriesScreen(
     onBatchSetElement: (Set<String>, ElementMood?) -> Unit = { _, _ -> },
     onBatchDelete: (Set<String>) -> Unit = {},
     avatarUri: String? = null,
-    onlineHumansCount: Int = 0,
+    unreadChatsCount: Int = 0,
     onOpenProfileSheet: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -390,70 +392,30 @@ fun MemoriesScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
-                            if (onlineHumansCount > 0) {
-                                Surface(
-                                    onClick = {
-                                        triggerHapticPulse(context, 12L)
-                                        onOpenPeople()
-                                    },
-                                    shape = RoundedCornerShape(50),
-                                    color = Color(0xFF0D2B22),
-                                    border = BorderStroke(1.dp, Color(0xFF22C55E).copy(alpha = 0.72f)),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .padding(vertical = 6.dp)
-                                        .testTag("memories_open_squad_comms_btn")
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xFF22C55E))
-                                        )
-                                        Icon(
-                                            imageVector = Icons.Rounded.Group,
-                                            contentDescription = "Active Humans Lobby",
-                                            tint = Color(0xFF67E8F9),
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text(
-                                            text = "$onlineHumansCount",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = Color(0xFF22C55E)
-                                        )
+                            IconButton(
+                                onClick = {
+                                    triggerHapticPulse(context, 12L)
+                                    onOpenMessages()
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("memories_open_messages_btn")
+                            ) {
+                                BadgedBox(
+                                    badge = {
+                                        if (unreadChatsCount > 0) {
+                                            Badge(containerColor = Color(0xFF00E5FF), contentColor = Color(0xFF002026)) {
+                                                Text(if (unreadChatsCount > 99) "99+" else "$unreadChatsCount", fontSize = 9.sp)
+                                            }
+                                        }
                                     }
-                                }
-                            } else {
-                                IconButton(
-                                    onClick = {
-                                        triggerHapticPulse(context, 12L)
-                                        onOpenPeople()
-                                    },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("memories_open_squad_comms_btn")
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Group,
-                                            contentDescription = "Open Active Humans & Squad Comms",
-                                            tint = MaterialTheme.colorScheme.onBackground,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .size(8.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xFF22C55E))
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.Forum,
+                                        contentDescription = "Open Messages",
+                                        tint = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.size(22.dp)
+                                    )
                                 }
                             }
                             IconButton(

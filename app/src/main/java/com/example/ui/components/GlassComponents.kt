@@ -562,7 +562,7 @@ fun <T> FloatingGlassNavBar(
                 )
             ),
             shadowElevation = 14.dp,
-            modifier = Modifier.widthIn(max = 316.dp)
+            modifier = Modifier.widthIn(max = 372.dp)
         ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),

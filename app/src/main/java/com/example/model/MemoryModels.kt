@@ -371,7 +371,6 @@ data class AppSettings(
     val miniPlayerOffsetX: Float = 0f,
     val miniPlayerOffsetY: Float = 0f,
     val shinobiHandle: String = "Shadow_01",
-    val squadRoomCode: String = "KAGE-904",
     val absUid: String = ""
 ) {
     fun hasSeenManifestoFor(uid: String): Boolean {
@@ -692,65 +691,3 @@ object YouTubeUtils {
         }
     }
 }
-
-enum class SquadReactionType(val key: String, val label: String) {
-    FIRE("fire", "Fire"),
-    BOLT("bolt", "Spark"),
-    EYES("eyes", "Watch"),
-    HEART("heart", "Love");
-
-    companion object {
-        fun fromKey(raw: String?): SquadReactionType? {
-            return entries.firstOrNull { it.key.equals(raw?.trim(), ignoreCase = true) }
-        }
-    }
-}
-
-enum class SquadConnectionStatus(val label: String) {
-    OFFLINE("Offline / Reconnecting..."),
-    CONNECTING("Connecting to WSS Relay..."),
-    CONNECTED_EMQX("LIVE // Connected to EMQX"),
-    CONNECTED_HIVEMQ("LIVE // Connected to HiveMQ")
-}
-
-@Immutable
-data class OnlineHuman(
-    val userId: String,
-    val handle: String,
-    val avatarUrl: String? = null,
-    val activity: String = "In Absolution",
-    val lastSeenTs: Long = System.currentTimeMillis()
-)
-
-@Immutable
-data class SquadInvite(
-    val roomCode: String,
-    val senderId: String,
-    val senderHandle: String,
-    val senderAvatar: String? = null,
-    val ts: Long = System.currentTimeMillis()
-)
-
-@Immutable
-data class SquadPinPayload(
-    val title: String,
-    val content: String = "",
-    val category: String = MemoryCategory.YOUTUBE.name,
-    val youtubeUrl: String? = null,
-    val photoUri: String? = null,
-    val elementMood: String? = null
-)
-
-@Immutable
-data class SquadMessage(
-    val id: String,
-    val roomCode: String,
-    val senderHandle: String,
-    val senderId: String,
-    val senderAvatar: String? = null,
-    val text: String = "",
-    val timestampMillis: Long = System.currentTimeMillis(),
-    val sharedPin: SquadPinPayload? = null,
-    val reactions: Map<String, List<String>> = emptyMap(),
-    val delivered: Boolean = true
-)

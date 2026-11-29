@@ -152,7 +152,6 @@ class ExampleRobolectricTest {
     assertTrue(defaults.showWelcomeOnLaunch)
     assertTrue(defaults.showWelcomeBanner)
     assertEquals("Shadow_01", defaults.shinobiHandle)
-    assertEquals("KAGE-904", defaults.squadRoomCode)
   }
 
   @Test
@@ -384,36 +383,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `squad json codec round trips pin messages and reactions cleanly`() {
-    val msg = com.example.model.SquadMessage(
-      id = "pin_test_1",
-      roomCode = "KAGE-904",
-      senderHandle = "Shadow_01",
-      senderId = "peer_abc",
-      text = "Check this sakuga breakdown",
-      timestampMillis = 1_760_000_000_000L,
-      sharedPin = com.example.model.SquadPinPayload(
-        title = "Dynamic Sakuga Motion Clip",
-        content = "Impact frame study",
-        category = MemoryCategory.YOUTUBE.name,
-        youtubeUrl = "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
-        elementMood = "LIGHTNING"
-      ),
-      reactions = mapOf("fire" to listOf("Shadow_01", "Kage_02"))
-    )
-
-    val json = com.example.util.SquadJsonCodec.messageToJson(msg).toString()
-    val decoded = com.example.util.SquadJsonCodec.messageFromJson(json)
-    assertNotNull(decoded)
-    assertEquals(msg.id, decoded!!.id)
-    assertEquals("KAGE-904", decoded.roomCode)
-    assertEquals("Dynamic Sakuga Motion Clip", decoded.sharedPin?.title)
-    assertEquals("https://www.youtube.com/watch?v=aqz-KE-bpKQ", decoded.sharedPin?.youtubeUrl)
-    assertEquals(listOf("Shadow_01", "Kage_02"), decoded.reactions["fire"])
-  }
-
-  @Test
-  fun `vault backup capsule v2 round trips identity, boards, memories, and chat history`() {
+  fun `vault backup capsule v2 round trips identity, boards and memories`() {
     val boards = listOf(
       SharedList(id = "b1", ownerId = "local_guest", name = "Anime Sakuga", description = "Frames", accentKey = SpaceAccent.FOREST.name)
     )
@@ -433,29 +403,13 @@ class ExampleRobolectricTest {
       absUid = "abs_test_uid_12",
       shinobiHandle = "Kage_Hokage",
       displayName = "Hokage",
-      avatarUri = "https://example.com/avatar.png",
-      squadRoomCode = "DM-AAA-BBB"
+      avatarUri = "https://example.com/avatar.png"
     )
-    val chatHistory = mapOf(
-      "DM-AAA-BBB" to listOf(
-        com.example.model.SquadMessage(
-          id = "chat_1",
-          roomCode = "DM-AAA-BBB",
-          senderHandle = "Kage_Hokage",
-          senderId = "abs_test_uid_12",
-          senderAvatar = "https://example.com/avatar.png",
-          text = "Yo! Check this arcade game",
-          timestampMillis = 1_760_000_060_000L
-        )
-      )
-    )
-
     val exported = com.example.util.VaultBackupCodec.exportVaultJson(
       memories = memories,
       spaces = boards,
       savedVideos = listOf("https://www.youtube.com/watch?v=aqz-KE-bpKQ"),
-      identity = identity,
-      squadChatHistory = chatHistory
+      identity = identity
     )
 
     val imported = com.example.util.VaultBackupCodec.importVaultJson(exported, "local_guest").getOrThrow()
@@ -466,19 +420,10 @@ class ExampleRobolectricTest {
     assertEquals(1, imported.memories.size)
     assertEquals("Itachi Crow Study", imported.memories.first().title)
     assertEquals(1, imported.savedVideos.size)
-    assertEquals("Yo! Check this arcade game", imported.squadChatHistory["DM-AAA-BBB"]?.firstOrNull()?.text)
   }
 
   @Test
-  fun `direct room code is symmetric regardless of user id order`() {
-    val roomAB = com.example.util.generateDirectRoomCode("abs_9f12a", "abs_1b22c")
-    val roomBA = com.example.util.generateDirectRoomCode("abs_1b22c", "abs_9f12a")
-    assertEquals(roomAB, roomBA)
-    assertTrue(roomAB.startsWith("DM-"))
-  }
-
-  @Test
-  fun `compact avatar data uri round trips local image file and mqtt json codec`() {
+  fun `compact avatar data uri round trips local image file`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val tempFile = java.io.File(context.cacheDir, "test_avatar.png")
     val bmp = android.graphics.Bitmap.createBitmap(120, 120, android.graphics.Bitmap.Config.ARGB_8888)
@@ -500,17 +445,6 @@ class ExampleRobolectricTest {
     assertTrue(decoded!!.width <= 72 && decoded.height <= 72)
     decoded.recycle()
 
-    val msg = com.example.model.SquadMessage(
-      id = "msg_avatar_1",
-      roomCode = "KAGE-904",
-      senderHandle = "Hokage",
-      senderId = "abs_uid_99",
-      senderAvatar = dataUri,
-      text = "Avatar synced!"
-    )
-    val encodedMsg = com.example.util.SquadJsonCodec.messageToJson(msg).toString()
-    val decodedMsg = com.example.util.SquadJsonCodec.messageFromJson(encodedMsg)
-    assertEquals(dataUri, decodedMsg?.senderAvatar)
     tempFile.delete()
   }
 

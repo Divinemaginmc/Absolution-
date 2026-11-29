@@ -1575,169 +1575,90 @@ fun PinterestPinDetailDialog(
         )
     }
 
-    // Native HTML5 Fullscreen Dialog for WebChromeClient.onShowCustomView
+    // Fullscreen players (YouTube native fullscreen, YouTube player, local video). They use a real
+    // edge-to-edge window that follows rotation; wide videos lock to landscape and only ✕ closes.
     val fsView = customWebFullscreenView
     if (fsView != null) {
-        Dialog(
-            onDismissRequest = { exitWebFullscreen() },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
+        val lockLandscape = remember { effectiveYtRatio > 1.05f }
+        FullscreenVideoDialog(
+            landscape = lockLandscape,
+            videoAspectRatio = effectiveYtRatio,
+            onClose = { exitWebFullscreen() },
+            testTag = "pinterest_yt_native_fullscreen_dialog"
         ) {
-            ImmersiveDialogSystemBarsEffect()
-            com.example.util.LockLandscapeWhileVisible(
-                landscape = if (!item.videoUri.isNullOrBlank()) effectiveLocalRatio > 1.05f else effectiveYtRatio > 1.05f
-            )
-            BackHandler { exitWebFullscreen() }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-                    .testTag("pinterest_yt_native_fullscreen_dialog")
-            ) {
-                AndroidView(
-                    factory = { ctx ->
-                        FrameLayout(ctx).apply {
-                            (fsView.parent as? ViewGroup)?.removeView(fsView)
-                            addView(
-                                fsView,
-                                FrameLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                            )
-                        }
-                    },
-                    onRelease = { container -> container.removeAllViews() },
-                    modifier = Modifier.fillMaxSize()
-                )
-                IconButton(
-                    onClick = { exitWebFullscreen() },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(16.dp)
-                        .size(48.dp)
-                        .background(Color.Black.copy(alpha = 0.68f), CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Exit Fullscreen",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-        }
-    }
-
-    // Dedicated Compose Fullscreen Player Dialog for YouTube inside Memory tab
-    if (isYouTubeInlineFullscreen && ytVideoId != null) {
-        val fsWatchUrl = remember(ytVideoId) { YouTubeUtils.buildMobileWatchUrl(ytVideoId) }
-        Dialog(
-            onDismissRequest = { isYouTubeInlineFullscreen = false },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
-        ) {
-            ImmersiveDialogSystemBarsEffect()
-            // Wide (16:9) videos rotate to landscape in fullscreen, like the YouTube app.
-            com.example.util.LockLandscapeWhileVisible(landscape = effectiveYtRatio > 1.05f)
-            BackHandler { isYouTubeInlineFullscreen = false }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-                    .testTag("pinterest_yt_compose_fullscreen_dialog")
-            ) {
-                SafeYouTubeWatchWebView(
-                    videoId = ytVideoId,
-                    watchUrl = fsWatchUrl,
-                    isMuted = false,
-                    seekSeconds = ytStartSeconds,
-                    seekNonce = ytSeekNonce,
-                    onShowCustomView = { _, callback -> callback?.onCustomViewHidden() },
-                    onHideCustomView = {},
-                    modifier = Modifier.fillMaxSize()
-                )
-                IconButton(
-                    onClick = { isYouTubeInlineFullscreen = false },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(16.dp)
-                        .size(48.dp)
-                        .background(Color.Black.copy(alpha = 0.68f), CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Exit Fullscreen",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-        }
-    }
-
-    // Dedicated Compose Fullscreen Player Dialog for local VideoView inside Memory tab
-    if (isLocalVideoFullscreen && !item.videoUri.isNullOrBlank()) {
-        Dialog(
-            onDismissRequest = { isLocalVideoFullscreen = false },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
-        ) {
-            ImmersiveDialogSystemBarsEffect()
-            com.example.util.LockLandscapeWhileVisible(landscape = effectiveLocalRatio > 1.05f)
-            BackHandler { isLocalVideoFullscreen = false }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-                    .testTag("pinterest_local_video_fullscreen_dialog")
-            ) {
-                AndroidView(
-                    factory = { ctx ->
-                        VideoView(ctx).apply {
-                            layoutParams = ViewGroup.LayoutParams(
+            AndroidView(
+                factory = { ctx ->
+                    FrameLayout(ctx).apply {
+                        (fsView.parent as? ViewGroup)?.removeView(fsView)
+                        addView(
+                            fsView,
+                            FrameLayout.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT
                             )
-                            val controller = MediaController(ctx)
-                            controller.setAnchorView(this)
-                            setMediaController(controller)
-                            setOnPreparedListener { mp ->
-                                mp.isLooping = true
-                                start()
-                            }
-                            setVideoURI(Uri.parse(item.videoUri))
+                        )
+                    }
+                },
+                onRelease = { container -> container.removeAllViews() },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+
+    if (isYouTubeInlineFullscreen && ytVideoId != null) {
+        val fsWatchUrl = remember(ytVideoId) { YouTubeUtils.buildMobileWatchUrl(ytVideoId) }
+        val lockLandscape = remember { effectiveYtRatio > 1.05f }
+        FullscreenVideoDialog(
+            landscape = lockLandscape,
+            videoAspectRatio = effectiveYtRatio,
+            onClose = { isYouTubeInlineFullscreen = false },
+            testTag = "pinterest_yt_compose_fullscreen_dialog"
+        ) {
+            SafeYouTubeWatchWebView(
+                videoId = ytVideoId,
+                watchUrl = fsWatchUrl,
+                isMuted = false,
+                seekSeconds = ytStartSeconds,
+                seekNonce = ytSeekNonce,
+                playbackSpeed = ytSpeed,
+                onShowCustomView = { _, callback -> callback?.onCustomViewHidden() },
+                onHideCustomView = {},
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+
+    if (isLocalVideoFullscreen && !item.videoUri.isNullOrBlank()) {
+        val lockLandscape = effectiveLocalRatio > 1.05f
+        FullscreenVideoDialog(
+            landscape = lockLandscape,
+            videoAspectRatio = effectiveLocalRatio,
+            onClose = { isLocalVideoFullscreen = false },
+            testTag = "pinterest_local_video_fullscreen_dialog"
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    VideoView(ctx).apply {
+                        layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.Gravity.CENTER
+                        )
+                        val controller = MediaController(ctx)
+                        controller.setAnchorView(this)
+                        setMediaController(controller)
+                        setOnPreparedListener { mp ->
+                            mp.isLooping = true
+                            start()
                         }
-                    },
-                    onRelease = { vv -> runCatching { vv.stopPlayback() } },
-                    modifier = Modifier.fillMaxSize()
-                )
-                IconButton(
-                    onClick = { isLocalVideoFullscreen = false },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(16.dp)
-                        .size(48.dp)
-                        .background(Color.Black.copy(alpha = 0.68f), CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Exit Fullscreen",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
+                        setVideoURI(Uri.parse(item.videoUri))
+                    }
+                },
+                onRelease = { vv -> runCatching { vv.stopPlayback() } },
+                // No fill modifier: VideoView then sizes itself to the clip's aspect ratio inside the
+                // screen and the surface centres it (fillMaxSize pinned it to the top-left corner).
+                modifier = Modifier
+            )
         }
     }
 }
