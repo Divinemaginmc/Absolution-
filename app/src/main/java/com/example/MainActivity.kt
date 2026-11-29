@@ -219,28 +219,11 @@ class MainActivity : ComponentActivity() {
                 val file = if (romUriOrPath.startsWith("/")) File(romUriOrPath) else null
                 if (file != null && !file.exists()) return false
 
-                val uri: Uri = try {
-                    if (file != null) {
-                        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                    } else {
-                        val parsed = Uri.parse(romUriOrPath)
-                        if (parsed.scheme == "file") {
-                            val path = parsed.path
-                            if (path != null && !File(path).exists()) return false
-                        }
-                        parsed
-                    }
-                } catch (_: Exception) {
-                    if (file != null) Uri.fromFile(file) else Uri.parse(romUriOrPath)
-                }
-
+                val filePath = if (file != null) file.absolutePath else romUriOrPath
                 val pspIntent = Intent(context, activityClass).apply {
                     action = Intent.ACTION_VIEW
-                    setDataAndType(uri, "*/*")
-                    putExtra(PPSSPP_SHORTCUT_EXTRA, true)
-                    putExtra("org.ppsspp.ppsspp.Shortcuts", true)
-                    putExtra("rom", romUriOrPath)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    putExtra(PPSSPP_SHORTCUT_EXTRA, filePath)
+                    putExtra("rom", filePath)
                     // NO FLAG_ACTIVITY_NEW_TASK so PPSSPP runs directly inside Absolution's window & back stack
                     if (context !is Activity) {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
