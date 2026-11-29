@@ -1,16 +1,41 @@
 # Absolution
 
-A native YouTube-inspired dark memory vault built with Jetpack Compose, Material 3, Firebase Firestore, Google Sign-In, and Firebase AI Logic, plus an online HTML5 Arcade powered by the [GamePix](https://www.gamepix.com/) JSON feed.
+A native YouTube-inspired dark memory vault built with Jetpack Compose, Material 3, Firebase Firestore, Google Sign-In, and Firebase AI Logic, plus an Arcade of curated, WebView-compatible HTML5 games.
 
 ## Arcade
 
-The Arcade (`ui/components/ArcadeDialog.kt`) loads games from the GamePix v2 feed
-(`https://feeds.gamepix.com/v2/json?order=quality&page=1&pagination=96&sid=1`, see `data/GamePixFeed.kt`):
+The Arcade (`ui/components/ArcadeDialog.kt`, data in `data/ArcadeCatalog.kt`) shows curated HTML5 games
+(Famobi + open-source classics). The list is loaded from the Supabase **`games`** table, so you can add
+games without rebuilding the APK. The last synced list and a built-in list of 10 games are used
+instantly when offline.
 
-- Games are read from `data.items` (`id`, `title`, `description`, `category`, `banner_image`, `image`, `url`).
-- Cards use `banner_image` as the thumbnail and fall back to `image`.
-- **Load More Games** follows `data.next_url` page by page through the full catalogue.
-- Tapping a card opens the game's `url` in a fullscreen iframe player with a top-left **Exit Game** button.
+### Add a game (no rebuild needed)
+
+Supabase dashboard → **Table Editor → `games`** → **Insert row**:
+
+| column | example | notes |
+| --- | --- | --- |
+| `title` | `Om Nom Run` | required |
+| `category` | `Action` | shown as a filter chip |
+| `url` | `https://play.famobi.com/om-nom-run` | required, https |
+| `thumbnail_url` | `https://…/teaser.jpg` | or `bundled:thumb_astray` / `bundled:thumb_tower_stack` |
+| `description` | short blurb | optional |
+| `embed_mode` | `auto` | `auto` (default), `iframe`, or `direct` |
+| `sort_order` | `110` | lower numbers appear first |
+| `is_active` | `true` | untick to hide a game |
+
+Then tap the refresh button in the Arcade header (or reopen the Arcade).
+
+### Player
+
+Games open in a full-screen player: an `<iframe>` with **no `sandbox` attribute**, sized to the whole screen
+(`w-screen h-screen` container, `w-full h-full border-0` iframe). With `embed_mode = auto` the app checks the
+site's `X-Frame-Options` / CSP `frame-ancestors` headers and switches to loading the page directly if it
+refuses to be framed, so you don't get a black screen. The top-left buttons are **Exit Game** and
+**Play Fullscreen in New Tab** (opens the game in the phone's browser).
+
+The Supabase URL and publishable key live in `.env.example` (`SUPABASE_URL`, `SUPABASE_ANON_KEY`).
+The table is read-only for the app via Row Level Security; never put the service_role/secret key in the app.
 
 ## Building an Installable APK on GitHub
 

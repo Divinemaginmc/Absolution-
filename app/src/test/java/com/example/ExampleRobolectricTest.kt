@@ -515,46 +515,51 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `gamepix feed parser maps data items and next url`() {
-    val raw = """
-      {
-        "data": {
-          "next_url": "https://feeds.gamepix.com/v2/json?order=quality&page=2&pagination=96&sid=1",
-          "items": [
-            {
-              "id": "abc123",
-              "title": "Neon Racer",
-              "description": "Drift through the city",
-              "category": "racing",
-              "banner_image": "https://img.gamepix.com/games/neon-racer/banner.png",
-              "image": "https://img.gamepix.com/games/neon-racer/icon.png",
-              "url": "https://play.gamepix.com/neon-racer/embed?sid=1"
-            },
-            { "id": "broken", "title": "No Url" }
-          ]
-        }
-      }
+  fun `arcade catalog ships curated games and parses supabase rows`() {
+    val builtIn = com.example.data.ArcadeCatalog.builtInGames
+    assertEquals(10, builtIn.size)
+    assertTrue(builtIn.all { it.url.startsWith("https://") && it.title.isNotBlank() && it.category.isNotBlank() })
+    assertEquals(builtIn.size, builtIn.map { it.id }.toSet().size)
+    assertEquals("thumb_astray", builtIn.first { it.id == "astray" }.bundledThumbnailName)
+
+    val rows = """
+      [
+        {"id":"b","title":"Hextris","category":"Puzzle","description":"Hex","thumbnail_url":"https://hextris.io/images/facebook-opengraph.png","url":"https://hextris.io/","embed_mode":"auto","sort_order":60},
+        {"id":"a","title":"Om Nom Run","category":"Action","description":null,"thumbnail_url":"bundled:thumb_astray","url":"http://play.famobi.com/om-nom-run","embed_mode":"IFRAME","sort_order":10},
+        {"id":"c","title":"Broken","url":null},
+        {"id":"d","title":"Weird mode","url":"https://example.com/game","embed_mode":"popup"}
+      ]
     """.trimIndent()
+    val parsed = com.example.data.ArcadeCatalog.parseSupabaseRows(rows)
+    assertEquals(listOf("a", "b", "d"), parsed.map { it.id })
+    assertEquals("https://play.famobi.com/om-nom-run", parsed[0].url)
+    assertEquals(com.example.data.ArcadeEmbedMode.IFRAME, parsed[0].embedMode)
+    assertEquals("", parsed[0].description)
+    assertEquals("thumb_astray", parsed[0].bundledThumbnailName)
+    assertEquals(com.example.data.ArcadeEmbedMode.AUTO, parsed[2].embedMode)
+    assertEquals("Arcade", parsed[2].category)
 
-    val page = com.example.data.GamePixFeed.parse(raw)
-    assertEquals(1, page.games.size)
-    val game = page.games.first()
-    assertEquals("abc123", game.id)
-    assertEquals("Neon Racer", game.title)
-    assertEquals("racing", game.category)
-    assertEquals("https://img.gamepix.com/games/neon-racer/banner.png", game.thumbnailUrl)
-    assertEquals("https://play.gamepix.com/neon-racer/embed?sid=1", game.url)
-    assertEquals(
-      "https://feeds.gamepix.com/v2/json?order=quality&page=2&pagination=96&sid=1",
-      page.nextUrl
-    )
+    assertTrue(com.example.data.ArcadeCatalog.isUsableConfig("https://abc.supabase.co", "sb_publishable_x"))
+    assertFalse(com.example.data.ArcadeCatalog.isUsableConfig("https://abc.supabase.co", "SUPABASE_ANON_KEY_DEFAULT_VALUE"))
+    assertFalse(com.example.data.ArcadeCatalog.isUsableConfig("", "key"))
+  }
 
-    // Root-level items (no "data" wrapper) and a missing banner fall back to `image`.
-    val flat = com.example.data.GamePixFeed.parse(
-      """{"items":[{"id":"x","title":"X","image":"https://i/x.png","url":"https://play/x"}],"next_url":null}"""
-    )
-    assertEquals("https://i/x.png", flat.games.first().thumbnailUrl)
-    assertNull(flat.nextUrl)
+  @Test
+  fun `arcade framing detection and iframe shell have no sandbox`() {
+    val c = com.example.data.ArcadeCatalog
+    assertTrue(c.headersBlockFraming("DENY", null))
+    assertTrue(c.headersBlockFraming("sameorigin", null))
+    assertTrue(c.headersBlockFraming(null, "default-src 'self'; frame-ancestors 'self' https://example.com"))
+    assertFalse(c.headersBlockFraming(null, "default-src 'self'; frame-ancestors *"))
+    assertFalse(c.headersBlockFraming(null, "default-src 'self'"))
+    assertFalse(c.headersBlockFraming(null, null))
+
+    val html = com.example.ui.components.buildGameIframeHtml(c.builtInGames.first())
+    assertFalse(html.contains("sandbox"))
+    assertTrue(html.contains("class=\"w-full h-full border-0\""))
+    assertTrue(html.contains("class=\"w-screen h-screen\""))
+    assertTrue(html.contains("allow=\"autoplay; fullscreen; gamepad; accelerometer; gyroscope; payment; clipboard-write\""))
+    assertTrue(html.contains("src=\"https://play.famobi.com/om-nom-run\""))
     assertEquals("Absolution", ApplicationProvider.getApplicationContext<Context>().getString(R.string.app_name))
   }
 }
