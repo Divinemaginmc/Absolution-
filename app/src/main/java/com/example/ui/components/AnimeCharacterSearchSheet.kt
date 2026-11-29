@@ -41,6 +41,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
@@ -548,22 +549,36 @@ private fun AnimeArtworkTile(
             .clickable(onClick = onTapSave)
             .testTag("anime_art_tile_$index")
     ) {
+        var imgFailed by remember(item.imageUrl) { mutableStateOf(false) }
         Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspectRatio)
+                .background(Color(0xFF16161A))
         ) {
-            AsyncImage(
-                model = remember(item.imageUrl, context) {
-                    ImageRequest.Builder(context)
-                        .data(item.imageUrl)
-                        .crossfade(true)
-                        .build()
-                },
-                contentDescription = item.label,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+            if (!imgFailed) {
+                AsyncImage(
+                    model = remember(item.imageUrl, context) {
+                        ImageRequest.Builder(context)
+                            .data(item.imageUrl)
+                            .crossfade(false)
+                            .build()
+                    },
+                    contentDescription = item.label,
+                    contentScale = ContentScale.Crop,
+                    onError = { imgFailed = true },
+                    onSuccess = { imgFailed = false },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.BrokenImage,
+                    contentDescription = "Unavailable artwork",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier.size(28.dp)
+                )
+            }
 
             Box(
                 modifier = Modifier

@@ -810,6 +810,17 @@ private fun buildSquadMqttHtml(): String {
   };
   document.head.appendChild(script);
 
+  function cleanupMqttEngine() {
+    stopTimers();
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    if (client) {
+      try { client.end(true); } catch (e) {}
+      client = null;
+    }
+  }
+  window.addEventListener('pagehide', cleanupMqttEngine);
+  window.addEventListener('beforeunload', cleanupMqttEngine);
+
   try {
     if (window.AbsolutionSquad) {
       window.AbsolutionSquad.onEngineReady();

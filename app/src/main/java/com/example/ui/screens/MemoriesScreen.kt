@@ -58,6 +58,7 @@ import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -1462,20 +1463,34 @@ private fun PinterestMasonryTile(
             Box(modifier = Modifier.fillMaxWidth()) {
                 when {
                     !mediaUrl.isNullOrBlank() -> {
+                        var imgFailed by remember(mediaUrl) { mutableStateOf(false) }
                         val req = remember(mediaUrl, context) {
                             ImageRequest.Builder(context).data(mediaUrl).crossfade(false).build()
                         }
                         Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(masonryRatio)
+                                .background(Color(0xFF16161A))
                         ) {
-                        AsyncImage(
-                            model = req,
-                            contentDescription = item.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        if (!imgFailed) {
+                            AsyncImage(
+                                model = req,
+                                contentDescription = item.title,
+                                contentScale = ContentScale.Crop,
+                                onError = { imgFailed = true },
+                                onSuccess = { imgFailed = false },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.BrokenImage,
+                                contentDescription = "Offline or unavailable image",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
                         if (isYtVideo || hasVideo) {
                             Box(
                                 modifier = Modifier

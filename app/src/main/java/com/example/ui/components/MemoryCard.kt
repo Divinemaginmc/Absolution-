@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
@@ -41,8 +42,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -141,6 +145,7 @@ fun MemoryCard(
         Column(modifier = Modifier.fillMaxWidth()) {
             // Hero Media: User Photo, YouTube Thumbnail, OR YouTube Channel Card
             if (!item.photoUri.isNullOrBlank()) {
+                var photoFailed by remember(item.photoUri) { mutableStateOf(false) }
                 val imageRequest = remember(item.photoUri, context) {
                     ImageRequest.Builder(context)
                         .data(item.photoUri)
@@ -148,19 +153,32 @@ fun MemoryCard(
                         .build()
                 }
                 Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(16f / 10f)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    AsyncImage(
-                        model = imageRequest,
-                        contentDescription = item.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    if (!photoFailed) {
+                        AsyncImage(
+                            model = imageRequest,
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Crop,
+                            onError = { photoFailed = true },
+                            onSuccess = { photoFailed = false },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.BrokenImage,
+                            contentDescription = "Offline or unavailable image",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
                 }
             } else if (!ytThumb.isNullOrBlank()) {
+                var thumbFailed by remember(ytThumb) { mutableStateOf(false) }
                 val thumbRequest = remember(ytThumb, context) {
                     ImageRequest.Builder(context)
                         .data(ytThumb)
@@ -182,12 +200,30 @@ fun MemoryCard(
                             }
                         }
                 ) {
-                    AsyncImage(
-                        model = thumbRequest,
-                        contentDescription = "YouTube thumbnail",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    if (!thumbFailed) {
+                        AsyncImage(
+                            model = thumbRequest,
+                            contentDescription = "YouTube thumbnail",
+                            contentScale = ContentScale.Crop,
+                            onError = { thumbFailed = true },
+                            onSuccess = { thumbFailed = false },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color(0xFF16161A))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.BrokenImage,
+                                contentDescription = "YouTube thumbnail unavailable offline",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()

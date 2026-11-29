@@ -1,15 +1,20 @@
 package com.example
 
+import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.compose.runtime.Immutable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -180,6 +185,70 @@ class MainActivity : ComponentActivity() {
             controller.show(WindowInsetsCompat.Type.systemBars())
         } else {
             controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    class AndroidBridge(private val context: Context) {
+        @JavascriptInterface
+        fun launchEmbeddedPsp(romFilePath: String): Boolean {
+            return MainActivity.launchEmbeddedPsp(context, romFilePath)
+        }
+    }
+
+    companion object {
+        private const val PPSSPP_ACTIVITY_CLASS = "org.ppsspp.ppsspp.PpssppActivity"
+        private const val PPSSPP_SHORTCUT_EXTRA = "org.ppsspp.ppsspp.Shortcuts"
+
+        fun isEmbeddedPspAvailable(context: Context? = null): Boolean {
+            val hasActivity = runCatching {
+                Class.forName(PPSSPP_ACTIVITY_CLASS)
+                true
+            }.getOrDefault(false)
+            if (!hasActivity) return false
+            if (context == null) return true
+            val nativeDir = context.applicationInfo?.nativeLibraryDir
+            if (nativeDir.isNullOrBlank()) return false
+            return File(nativeDir, "libppsspp_jni.so").exists()
+        }
+
+        fun launchEmbeddedPsp(context: Context, romUriOrPath: String): Boolean {
+            val activityClass = runCatching { Class.forName(PPSSPP_ACTIVITY_CLASS) }.getOrNull()
+                ?: return false
+            return runCatching {
+                runCatching { System.loadLibrary("ppsspp_jni") }
+                val file = if (romUriOrPath.startsWith("/")) File(romUriOrPath) else null
+                if (file != null && !file.exists()) return false
+
+                val uri: Uri = try {
+                    if (file != null) {
+                        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    } else {
+                        val parsed = Uri.parse(romUriOrPath)
+                        if (parsed.scheme == "file") {
+                            val path = parsed.path
+                            if (path != null && !File(path).exists()) return false
+                        }
+                        parsed
+                    }
+                } catch (_: Exception) {
+                    if (file != null) Uri.fromFile(file) else Uri.parse(romUriOrPath)
+                }
+
+                val pspIntent = Intent(context, activityClass).apply {
+                    action = Intent.ACTION_VIEW
+                    setDataAndType(uri, "*/*")
+                    putExtra(PPSSPP_SHORTCUT_EXTRA, true)
+                    putExtra("org.ppsspp.ppsspp.Shortcuts", true)
+                    putExtra("rom", romUriOrPath)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    // NO FLAG_ACTIVITY_NEW_TASK so PPSSPP runs directly inside Absolution's window & back stack
+                    if (context !is Activity) {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                }
+                context.startActivity(pspIntent)
+                true
+            }.getOrDefault(false)
         }
     }
 }

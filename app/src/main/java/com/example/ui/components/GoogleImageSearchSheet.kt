@@ -121,7 +121,7 @@ private const val IMAGE_CLICK_INJECT_JS = """
 (function() {
   if (window.__maginImgHooked) return;
   window.__maginImgHooked = true;
-  document.addEventListener('click', function(e) {
+  window.__maginImgClickHandler = function(e) {
     try {
       var target = e.target;
       var img = (target && target.tagName === 'IMG') ? target : (target && target.closest ? target.closest('img') : null);
@@ -145,7 +145,16 @@ private const val IMAGE_CLICK_INJECT_JS = """
         }
       }
     } catch (_) {}
-  }, true);
+  };
+  document.addEventListener('click', window.__maginImgClickHandler, true);
+  window.addEventListener('pagehide', function cleanupImgHook() {
+    if (window.__maginImgClickHandler) {
+      document.removeEventListener('click', window.__maginImgClickHandler, true);
+      window.__maginImgClickHandler = null;
+    }
+    window.__maginImgHooked = false;
+    window.removeEventListener('pagehide', cleanupImgHook);
+  });
 })();
 """
 

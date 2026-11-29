@@ -12,10 +12,12 @@
 #   public *;
 #}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep PPSSPP Java-to-C++ JNI glue classes and callbacks intact
+-keep class org.ppsspp.ppsspp.** { *; }
+-dontwarn org.ppsspp.ppsspp.**
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep WebView @JavascriptInterface bridges intact
+-keepattributes *Annotation*,Signature
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

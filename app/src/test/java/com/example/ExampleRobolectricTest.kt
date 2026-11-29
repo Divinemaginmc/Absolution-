@@ -529,4 +529,13 @@ class ExampleRobolectricTest {
     assertEquals(dataUri, decodedMsg?.senderAvatar)
     tempFile.delete()
   }
+
+  @Test
+  fun `embedded ppsspp helper handles missing glue gracefully and keeps merged resources`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    assertFalse(MainActivity.isEmbeddedPspAvailable())
+    assertFalse(MainActivity.launchEmbeddedPsp(context, "/sdcard/PSP/GAME/test.iso"))
+    assertEquals("PPSSPP shortcut", context.getString(R.string.shortcut_name))
+    assertEquals("Absolution", context.getString(R.string.app_name))
+  }
 }

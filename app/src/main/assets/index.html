@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Absolution // PSP Arcade & UMD Vault</title>
+  <style>
+    :root {
+      --bg: #0B0B0D;
+      --card-bg: #16161A;
+      --card-border: #26262C;
+      --cyan: #00E5FF;
+      --amber: #F59E0B;
+      --red: #EF4444;
+      --text: #F4F4F5;
+      --muted: #9CA3AF;
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      background: radial-gradient(circle at top, #151b2a, var(--bg) 65%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+    header {
+      padding: 16px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--card-border);
+      background: rgba(22, 22, 26, 0.85);
+      backdrop-filter: blur(12px);
+      position: sticky;
+      top: 0;
+      z-index: 50;
+    }
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .logo-badge {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--cyan), #0284C7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #000;
+      font-weight: 900;
+      font-size: 15px;
+      box-shadow: 0 0 16px rgba(0, 229, 255, 0.35);
+    }
+    .logo-title {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.8px;
+    }
+    .status-pill {
+      font-size: 11px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(0, 229, 255, 0.12);
+      border: 1px solid rgba(0, 229, 255, 0.45);
+      color: var(--cyan);
+      font-weight: 700;
+    }
+    main {
+      flex: 1;
+      padding: 20px 16px;
+      max-width: 720px;
+      margin: 0 auto;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .hero-guide {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .hero-title {
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      color: var(--amber);
+      text-transform: uppercase;
+    }
+    .guide-steps {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .guide-step {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .step-num {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: rgba(245, 158, 11, 0.2);
+      color: var(--amber);
+      font-weight: 800;
+      font-size: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+    .umd-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .umd-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .umd-card:active {
+      transform: scale(0.99);
+      border-color: var(--cyan);
+    }
+    .umd-thumb {
+      width: 100%;
+      height: 140px;
+      background: #000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      background-size: cover;
+      background-position: center;
+    }
+    .umd-badge {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(0, 0, 0, 0.75);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: var(--text);
+      font-size: 10px;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 6px;
+      backdrop-filter: blur(8px);
+    }
+    .fps-badge {
+      position: absolute;
+      bottom: 10px;
+      right: 10px;
+      background: rgba(0, 229, 255, 0.2);
+      border: 1px solid var(--cyan);
+      color: var(--cyan);
+      font-size: 10px;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 6px;
+    }
+    .umd-body {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .umd-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--text);
+    }
+    .umd-meta {
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .umd-actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    .btn {
+      flex: 1;
+      height: 44px;
+      border-radius: 12px;
+      border: none;
+      font-weight: 800;
+      font-size: 12px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: opacity 0.15s ease, transform 0.15s ease;
+    }
+    .btn:active {
+      transform: scale(0.97);
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--cyan), #0284C7);
+      color: #001824;
+      box-shadow: 0 0 16px rgba(0, 229, 255, 0.25);
+    }
+    .btn-sec {
+      background: #1F2432;
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+    #playerModal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: #000;
+      z-index: 100;
+      flex-direction: column;
+    }
+    #playerHeader {
+      height: 48px;
+      background: rgba(22, 22, 26, 0.95);
+      border-bottom: 1px solid var(--card-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+    }
+    #playerContainer {
+      flex: 1;
+      position: relative;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="logo">
+      <div class="logo-badge">PSP</div>
+      <div class="logo-title">ABSOLUTION // UMD VAULT</div>
+    </div>
+    <div class="status-pill" id="bridgeStatus">Checking Core...</div>
+  </header>
+
+  <main>
+    <div class="hero-guide">
+      <div class="hero-title">Quick-Start PSP Integration</div>
+      <div class="guide-steps">
+        <div class="guide-step">
+          <div class="step-num">1</div>
+          <div>Place your <b>.iso</b>, <b>.cso</b>, or <b>.pbp</b> game files in your phone's <code>/PSP/GAME</code> or <code>Downloads</code> folder.</div>
+        </div>
+        <div class="guide-step">
+          <div class="step-num">2</div>
+          <div>Tap <b>"▶ PLAY IN-APP"</b> on any UMD card to launch directly inside the Absolution native window.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="umd-grid" id="umdGrid">
+      <!-- UMD Game Card 1 -->
+      <div class="umd-card" data-file="/sdcard/PSP/GAME/Bleach_HeatTheSoul7.iso">
+        <div class="umd-thumb" style="background: linear-gradient(135deg, #182236, #0A0D15);">
+          <div class="umd-badge">UMD DISC 01</div>
+          <div class="fps-badge">60 FPS • JRPG</div>
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="rgba(0,229,255,0.4)" stroke-width="1.5">
+            <circle cx="12" cy="12" r="10" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </div>
+        <div class="umd-body">
+          <div class="umd-title">Bleach: Heat the Soul 7</div>
+          <div class="umd-meta">File: <code>Bleach_HeatTheSoul7.iso</code> • Vulkan Optimized</div>
+          <div class="umd-actions">
+            <button class="btn btn-primary" onclick="launchGame('/sdcard/PSP/GAME/Bleach_HeatTheSoul7.iso')">
+              ▶ PLAY IN-APP
+            </button>
+            <button class="btn btn-sec" onclick="launchWasmFallback()">
+              Play Wasm
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- UMD Game Card 2 -->
+      <div class="umd-card" data-file="/sdcard/PSP/GAME/Naruto_NinjaImpact.cso">
+        <div class="umd-thumb" style="background: linear-gradient(135deg, #2A1A1A, #0A0D15);">
+          <div class="umd-badge">UMD DISC 02</div>
+          <div class="fps-badge">60 FPS • Action</div>
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="rgba(245,158,11,0.4)" stroke-width="1.5">
+            <circle cx="12" cy="12" r="10" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </div>
+        <div class="umd-body">
+          <div class="umd-title">Naruto Shippuden: Ultimate Ninja Impact</div>
+          <div class="umd-meta">File: <code>Naruto_NinjaImpact.cso</code> • Dual Audio</div>
+          <div class="umd-actions">
+            <button class="btn btn-primary" onclick="launchGame('/sdcard/PSP/GAME/Naruto_NinjaImpact.cso')">
+              ▶ PLAY IN-APP
+            </button>
+            <button class="btn btn-sec" onclick="launchWasmFallback()">
+              Play Wasm
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Hidden ROM file picker for offline WebAssembly canvas fallback -->
+    <input type="file" id="romPicker" accept=".iso,.cso,.pbp" style="display: none;" onchange="bootWasmRom(event)" />
+  </main>
+
+  <div id="playerModal">
+    <div id="playerHeader">
+      <span id="playerTitle" style="font-size:12px; font-weight:800; color:var(--cyan);">In-App Wasm Player</span>
+      <button onclick="closePlayer()" style="background:transparent; border:none; color:#fff; font-weight:800; cursor:pointer;">✕ CLOSE</button>
+    </div>
+    <div id="playerContainer"></div>
+  </div>
+
+  <script>
+    function updateBridgeStatus() {
+      var statusEl = document.getElementById('bridgeStatus');
+      if (window.AndroidBridge && window.AndroidBridge.launchEmbeddedPsp) {
+        statusEl.textContent = 'Native PPSSPP Core: ACTIVE';
+        statusEl.style.borderColor = 'var(--cyan)';
+        statusEl.style.color = 'var(--cyan)';
+      } else {
+        statusEl.textContent = 'Wasm Deck Fallback Ready';
+        statusEl.style.borderColor = 'var(--amber)';
+        statusEl.style.color = 'var(--amber)';
+      }
+    }
+
+    function launchGame(filePath) {
+      if (window.AndroidBridge && typeof window.AndroidBridge.launchEmbeddedPsp === 'function') {
+        var success = window.AndroidBridge.launchEmbeddedPsp(filePath);
+        if (success) {
+          return;
+        }
+      }
+      // Fallback to offline WebAssembly canvas player if AndroidBridge is undefined or file isn't found
+      launchWasmFallback();
+    }
+
+    function launchWasmFallback() {
+      document.getElementById('romPicker').click();
+    }
+
+    function bootWasmRom(event) {
+      var file = event.target && event.target.files && event.target.files[0];
+      if (!file) return;
+      var modal = document.getElementById('playerModal');
+      var container = document.getElementById('playerContainer');
+      var title = document.getElementById('playerTitle');
+      title.textContent = 'Wasm PSP: ' + file.name;
+      modal.style.display = 'flex';
+      container.innerHTML = '<div id="game" style="width:100%;height:100%;"></div>';
+      var blobUrl = URL.createObjectURL(file);
+      window.EJS_player = '#game';
+      window.EJS_core = 'psp';
+      window.EJS_gameUrl = blobUrl;
+      window.EJS_pathtodata = 'https://cdn.emulatorjs.org/stable/data/';
+      var script = document.createElement('script');
+      script.src = 'https://cdn.emulatorjs.org/stable/data/loader.js';
+      container.appendChild(script);
+    }
+
+    function closePlayer() {
+      var modal = document.getElementById('playerModal');
+      var container = document.getElementById('playerContainer');
+      container.innerHTML = '';
+      modal.style.display = 'none';
+    }
+
+    document.addEventListener('DOMContentLoaded', updateBridgeStatus);
+    window.addEventListener('load', updateBridgeStatus);
+  </script>
+</body>
+</html>

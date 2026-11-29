@@ -3,6 +3,7 @@ package com.example.ui.components
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import com.example.MainActivity
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -773,6 +774,7 @@ fun PspInAppWebPlayerModal(
                             WebView(ctx).apply {
                                 WebViewSafety.configureLayerAndRenderer(this, WebViewSafety.defaultUseSoftwareLayer())
                                 WebViewSafety.applyStandardSettings(this, enableCookies = true)
+                                addJavascriptInterface(MainActivity.AndroidBridge(ctx), "AndroidBridge")
                                 webChromeClient = object : WebChromeClient() {
                                     override fun onShowFileChooser(
                                         webView: WebView?,
@@ -830,7 +832,7 @@ fun PspInAppWebPlayerModal(
                             }
                         },
                         update = {},
-                        onRelease = { WebViewSafety.destroyWebViewSafely(it) },
+                        onRelease = { WebViewSafety.destroyWebViewSafely(it, "AndroidBridge") },
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -851,6 +853,7 @@ fun PspInAppWebPlayerModal(
 private fun buildPspWebDeckHtml(game: PspGameEntry): String {
     val safeTitle = game.title.replace("<", "&lt;").replace(">", "&gt;")
     val safeFile = game.fileName.replace("<", "&lt;").replace(">", "&gt;")
+    val safePath = game.uriOrPath.replace("'", "\\'").replace("<", "&lt;").replace(">", "&gt;")
     return """
 <!DOCTYPE html>
 <html>
@@ -870,13 +873,13 @@ private fun buildPspWebDeckHtml(game: PspGameEntry): String {
   .btn.sec { background:#182133; color:var(--txt); border:1px solid rgba(255,255,255,0.22); }
   .deck { padding:10px 14px 16px; display:flex; justify-content:space-between; align-items:center; gap:10px; background:rgba(13,18,30,0.92); border-top:1px solid rgba(255,255,255,0.14); }
   .shoulders { display:flex; justify-content:space-between; padding:0 14px 8px; }
-  .shoulder { min-width:86px; height:34px; border-radius:10px; background:#192234; border:1px solid rgba(0,229,255,0.35); color:var(--txt); font-weight:800; font-size:12px; }
+  .shoulder { min-width:86px; height:34px; border-radius:10px; background:#192234; border:1px solid rgba(0,229,255,0.35); color:var(--txt); font-weight:800; font-size:12px; will-change:transform,opacity; }
   .pad { display:grid; grid-template-columns:repeat(3,42px); grid-template-rows:repeat(3,42px); gap:4px; }
-  .k { background:#182030; border:1px solid rgba(255,255,255,0.2); border-radius:10px; color:var(--txt); font-weight:800; font-size:14px; display:flex; align-items:center; justify-content:center; }
+  .k { background:#182030; border:1px solid rgba(255,255,255,0.2); border-radius:10px; color:var(--txt); font-weight:800; font-size:14px; display:flex; align-items:center; justify-content:center; will-change:transform,opacity; }
   .k:active,.shoulder:active { background:var(--cyan); color:#000; transform:scale(0.95); }
   .mid { display:flex; flex-direction:column; gap:8px; align-items:center; }
   .pill { padding:6px 12px; border-radius:999px; background:#182030; border:1px solid rgba(255,255,255,0.18); color:var(--muted); font-size:10px; font-weight:800; }
-  .status { font-size:11px; color:var(--amber); margin-top:8px; min-height:16px; }
+  .status { font-size:11px; color:var(--amber); margin-top:8px; min-height:16px; will-change:transform,opacity; }
   #game { width:100%; height:100%; display:none; }
 </style>
 </head>
@@ -886,9 +889,10 @@ private fun buildPspWebDeckHtml(game: PspGameEntry): String {
     <div id="hud">
       <div class="badge">UMD WEB SHELL // ${game.fpsPreset.shortBadge}</div>
       <h2>$safeTitle</h2>
-      <p>File: <b>$safeFile</b><br/>Select the local ROM in WebAssembly mode to stream directly in browser memory, or tap <b>Native PPSSPP</b> above for full hardware Vulkan speed.</p>
+      <p>File: <b>$safeFile</b><br/>Tap <b>PLAY IN-APP</b> to launch directly inside Absolution, or stream via offline WebAssembly player.</p>
       <div class="actions">
-        <label class="btn">
+        <button class="btn" onclick="playInApp()" style="box-shadow:0 0 14px rgba(0,229,255,0.35);">▶ PLAY IN-APP</button>
+        <label class="btn sec">
           Load ROM in Wasm
           <input id="romInput" type="file" accept=".iso,.cso,.pbp" style="display:none" />
         </label>
@@ -920,40 +924,76 @@ private fun buildPspWebDeckHtml(game: PspGameEntry): String {
   </div>
 <script>
   var st = document.getElementById('statusTxt');
+  var romEl = document.getElementById('romInput');
+  var activeRomUrl = null;
+  var loaderScriptEl = null;
+  var romPath = '$safePath';
+  var stateKey = 'abs_psp_state_${game.id}';
+  var legacyStateKey = 'psp_state_${game.id}';
   function pulse(btn) {
     st.textContent = 'Input: ' + btn + ' • Ready';
   }
+  function playInApp() {
+    if (window.AndroidBridge && typeof window.AndroidBridge.launchEmbeddedPsp === 'function') {
+      var ok = window.AndroidBridge.launchEmbeddedPsp(romPath);
+      if (ok) {
+        st.textContent = 'Launching native in-app PPSSPP core...';
+        return;
+      }
+    }
+    st.textContent = 'Launching offline WebAssembly canvas player...';
+    if (romEl) romEl.click();
+  }
   function saveState() {
     try {
-      localStorage.setItem('psp_state_${game.id}', String(Date.now()));
+      localStorage.setItem(stateKey, String(Date.now()));
       st.textContent = 'Quick State Saved in Local Storage';
     } catch(e) { st.textContent = 'State saved in session'; }
   }
   function loadState() {
     try {
-      var ts = localStorage.getItem('psp_state_${game.id}');
+      var ts = localStorage.getItem(stateKey) || localStorage.getItem(legacyStateKey);
       st.textContent = ts ? 'Restored Quick State (' + new Date(Number(ts)).toLocaleTimeString() + ')' : 'No saved state yet';
     } catch(e) {}
   }
-  document.getElementById('romInput').addEventListener('change', function(ev) {
+  function onRomSelected(ev) {
     var f = ev.target && ev.target.files && ev.target.files[0];
     if (!f) return;
     st.textContent = 'Booting EmulatorJS PSP Core for ' + f.name + '...';
-    var url = URL.createObjectURL(f);
+    if (activeRomUrl) {
+      try { URL.revokeObjectURL(activeRomUrl); } catch(e) {}
+    }
+    activeRomUrl = URL.createObjectURL(f);
     window.EJS_player = '#game';
     window.EJS_core = 'psp';
-    window.EJS_gameUrl = url;
+    window.EJS_gameUrl = activeRomUrl;
     window.EJS_pathtodata = 'https://cdn.emulatorjs.org/stable/data/';
     document.getElementById('hud').style.display = 'none';
     document.getElementById('game').style.display = 'block';
-    var s = document.createElement('script');
-    s.src = 'https://cdn.emulatorjs.org/stable/data/loader.js';
-    s.onerror = function() {
+    if (loaderScriptEl && loaderScriptEl.parentNode) {
+      loaderScriptEl.parentNode.removeChild(loaderScriptEl);
+    }
+    loaderScriptEl = document.createElement('script');
+    loaderScriptEl.src = 'https://cdn.emulatorjs.org/stable/data/loader.js';
+    loaderScriptEl.onerror = function() {
       document.getElementById('hud').style.display = 'block';
       document.getElementById('game').style.display = 'none';
       st.textContent = 'Offline — Tap Native PPSSPP above to boot locally!';
     };
-    document.body.appendChild(s);
+    document.body.appendChild(loaderScriptEl);
+  }
+  if (romEl) romEl.addEventListener('change', onRomSelected);
+  window.addEventListener('pagehide', function cleanupPspDeck() {
+    if (romEl) romEl.removeEventListener('change', onRomSelected);
+    if (activeRomUrl) {
+      try { URL.revokeObjectURL(activeRomUrl); } catch(e) {}
+      activeRomUrl = null;
+    }
+    if (loaderScriptEl && loaderScriptEl.parentNode) {
+      loaderScriptEl.parentNode.removeChild(loaderScriptEl);
+      loaderScriptEl = null;
+    }
+    window.removeEventListener('pagehide', cleanupPspDeck);
   });
 </script>
 </body>

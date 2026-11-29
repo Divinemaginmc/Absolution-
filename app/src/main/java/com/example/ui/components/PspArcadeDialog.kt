@@ -85,6 +85,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.MainActivity
 import com.example.data.PspFpsPreset
 import com.example.data.PspGameEntry
 import com.example.data.PspStorageMode
@@ -129,6 +130,9 @@ private fun launchGameInNativePpsspp(
     context: Context,
     game: PspGameEntry
 ): Boolean {
+    if (MainActivity.launchEmbeddedPsp(context, game.uriOrPath)) {
+        return true
+    }
     val targetPackage = findInstalledPpssppPackage(context) ?: return false
     return runCatching {
         val uri: Uri = if (game.storageMode == PspStorageMode.COPY || game.uriOrPath.startsWith("/")) {
@@ -364,7 +368,8 @@ fun PspArcadeDialog(
                             }
                         }
 
-                        val isReady = installedPackage != null
+                        val embeddedReady = remember(context) { MainActivity.isEmbeddedPspAvailable(context) }
+                        val isReady = embeddedReady || installedPackage != null
                         Surface(
                             onClick = {
                                 triggerHapticPulse(context, 12L)
@@ -395,11 +400,13 @@ fun PspArcadeDialog(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = if (isReady) {
-                                        val flavor = if (installedPackage?.contains("gold") == true) "Gold" else "Native"
-                                        "PPSSPP $flavor Engine: READY • Tap for FPS Presets"
-                                    } else {
-                                        "PPSSPP Not Installed — Tap for APK Links & Config"
+                                    text = when {
+                                        embeddedReady -> "Embedded PPSSPP Core: READY • Tap for FPS Presets"
+                                        installedPackage != null -> {
+                                            val flavor = if (installedPackage?.contains("gold") == true) "Gold" else "Native"
+                                            "PPSSPP $flavor Engine: READY • Tap for FPS Presets"
+                                        }
+                                        else -> "PPSSPP Not Installed — Tap for APK Links & Config"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
@@ -834,7 +841,7 @@ private fun PspUmdGameCard(
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("Boot in PPSSPP", fontWeight = FontWeight.ExtraBold, maxLines = 1, fontSize = 12.sp)
+                    Text("▶ PLAY IN-APP", fontWeight = FontWeight.ExtraBold, maxLines = 1, fontSize = 12.sp)
                 }
 
                 OutlinedButton(
