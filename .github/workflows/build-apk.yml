@@ -32,6 +32,24 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
+          
+                - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Auto-Download & Extract PPSSPP Core + Assets
+        run: |
+          mkdir -p ppsspp_tmp app/src/main/jniLibs/arm64-v8a app/src/main/assets
+          curl -fL "https://ppsspp.org" -o ppsspp_tmp/ppsspp.apk || curl -fL "https://f-droid.org" -o ppsspp_tmp/ppsspp.apk
+          unzip -q ppsspp_tmp/ppsspp.apk "assets/*" -d ppsspp_tmp/
+          unzip -q ppsspp_tmp/ppsspp.apk "lib/arm64-v8a/*" -d ppsspp_tmp/
+          cp -rn ppsspp_tmp/assets/* app/src/main/assets/
+          cp -f ppsspp_tmp/lib/arm64-v8a/*.so app/src/main/jniLibs/arm64-v8a/
+          rm -rf ppsspp_tmp
+
+      - name: Prepare debug keystore for APK
+
 
       - name: Prepare debug keystore for APK signing
         env:
