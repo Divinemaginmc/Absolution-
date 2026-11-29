@@ -15,9 +15,10 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * How the player loads a game:
- * - [IFRAME]: inside a full-screen `<iframe>` (no `sandbox`) hosted by a tiny local HTML shell.
- * - [DIRECT]: the game URL is loaded straight into the WebView (for sites that refuse framing).
- * - [AUTO]: start in the iframe and switch to direct if the site's headers forbid framing.
+ * - [AUTO] (default) and [DIRECT]: the game URL is loaded straight into the WebView, exactly like
+ *   Chrome opens it — the fastest and most compatible option.
+ * - [IFRAME]: inside a full-screen `<iframe>` (no `sandbox`) hosted by a tiny local HTML shell;
+ *   switches to direct loading automatically if the site forbids framing.
  */
 enum class ArcadeEmbedMode {
     AUTO, IFRAME, DIRECT;
@@ -70,31 +71,31 @@ object ArcadeCatalog {
             id = "om-nom-run", title = "Om Nom Run", category = "Action",
             description = "Run, jump and dash through the city with Om Nom.",
             thumbnail = "$FAMOBI_IMG/OmNomRunTeaser.jpg",
-            url = "https://play.famobi.com/om-nom-run", embedMode = ArcadeEmbedMode.IFRAME, sortOrder = 10
+            url = "https://play.famobi.com/om-nom-run", embedMode = ArcadeEmbedMode.AUTO, sortOrder = 10
         ),
         ArcadeGame(
             id = "moto-x3m-pool-party", title = "Moto X3M Pool Party", category = "Racing",
             description = "Stunt-filled bike racing across summer water parks.",
             thumbnail = "$FAMOBI_IMG/MotoX3mPoolPartyTeaser.jpg",
-            url = "https://play.famobi.com/moto-x3m-pool-party", embedMode = ArcadeEmbedMode.IFRAME, sortOrder = 20
+            url = "https://play.famobi.com/moto-x3m-pool-party", embedMode = ArcadeEmbedMode.AUTO, sortOrder = 20
         ),
         ArcadeGame(
             id = "table-tennis-world-tour", title = "Table Tennis World Tour", category = "Sports",
             description = "Swipe to smash your way through a ping-pong world tour.",
             thumbnail = "$FAMOBI_IMG/TableTennis_WorldTour_Teaser.jpg",
-            url = "https://play.famobi.com/table-tennis-world-tour", embedMode = ArcadeEmbedMode.IFRAME, sortOrder = 30
+            url = "https://play.famobi.com/table-tennis-world-tour", embedMode = ArcadeEmbedMode.AUTO, sortOrder = 30
         ),
         ArcadeGame(
             id = "tower-crash-3d", title = "Tower Crash 3D", category = "Arcade",
             description = "Smash through spinning towers without hitting the black blocks.",
             thumbnail = "$FAMOBI_IMG/TowerCrash3dTeaser.jpg",
-            url = "https://play.famobi.com/tower-crash-3d", embedMode = ArcadeEmbedMode.IFRAME, sortOrder = 40
+            url = "https://play.famobi.com/tower-crash-3d", embedMode = ArcadeEmbedMode.AUTO, sortOrder = 40
         ),
         ArcadeGame(
             id = "archery-world-tour", title = "Archery World Tour", category = "Sports",
             description = "Aim, account for the wind and hit the bullseye.",
             thumbnail = "$FAMOBI_IMG/ArcheryWorldTourTeaser.jpg",
-            url = "https://play.famobi.com/archery-world-tour", embedMode = ArcadeEmbedMode.IFRAME, sortOrder = 50
+            url = "https://play.famobi.com/archery-world-tour", embedMode = ArcadeEmbedMode.AUTO, sortOrder = 50
         ),
         ArcadeGame(
             id = "hextris", title = "Hextris", category = "Puzzle",
@@ -106,13 +107,13 @@ object ArcadeCatalog {
             id = "astray", title = "Astray 3D Maze", category = "Adventure",
             description = "Roll a ball through a dark WebGL labyrinth to find the exit.",
             thumbnail = "${ArcadeGame.BUNDLED_PREFIX}thumb_astray",
-            url = "https://wwwtyro.github.io/Astray/", embedMode = ArcadeEmbedMode.IFRAME, sortOrder = 70
+            url = "https://wwwtyro.github.io/Astray/", embedMode = ArcadeEmbedMode.AUTO, sortOrder = 70
         ),
         ArcadeGame(
             id = "tower-stack", title = "Tower Stack", category = "Arcade",
             description = "Drop swinging floors to build the tallest tower you can.",
             thumbnail = "${ArcadeGame.BUNDLED_PREFIX}thumb_tower_stack",
-            url = "https://iamkun.github.io/tower_game/", embedMode = ArcadeEmbedMode.IFRAME, sortOrder = 80
+            url = "https://iamkun.github.io/tower_game/", embedMode = ArcadeEmbedMode.AUTO, sortOrder = 80
         ),
         ArcadeGame(
             id = "radius-raid", title = "Radius Raid", category = "Action",
@@ -235,6 +236,23 @@ object ArcadeCatalog {
 
     private fun JSONObject.clean(key: String): String =
         if (!has(key) || isNull(key)) "" else optString(key, "").trim()
+
+    // ------------------------------------------------------------ User agent
+
+    /**
+     * Turns the WebView's default UA into the equivalent Chrome UA by removing the WebView-only
+     * markers ("; wv", "Build/…", "Version/4.0"). Keeps the real Chrome version, so games see the
+     * same browser they get in Chrome instead of an outdated hard-coded one.
+     */
+    fun chromeLikeUserAgent(defaultUserAgent: String): String {
+        if (!defaultUserAgent.contains("Chrome/")) return defaultUserAgent
+        return defaultUserAgent
+            .replace("; wv)", ")")
+            .replace(Regex(" Build/[^;)]+"), "")
+            .replace(Regex("\\s*Version/\\d+(\\.\\d+)*"), "")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+    }
 
     // ------------------------------------------------------- Framing detection
 
