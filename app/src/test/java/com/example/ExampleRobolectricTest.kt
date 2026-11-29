@@ -515,59 +515,73 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `arcade catalog ships curated games and parses supabase rows`() {
-    val builtIn = com.example.data.ArcadeCatalog.builtInGames
-    assertEquals(10, builtIn.size)
-    assertTrue(builtIn.all { it.url.startsWith("https://") && it.title.isNotBlank() && it.category.isNotBlank() })
-    assertEquals(builtIn.size, builtIn.map { it.id }.toSet().size)
-    assertEquals("thumb_astray", builtIn.first { it.id == "astray" }.bundledThumbnailName)
-
-    val rows = """
-      [
-        {"id":"b","title":"Hextris","category":"Puzzle","description":"Hex","thumbnail_url":"https://hextris.io/images/facebook-opengraph.png","url":"https://hextris.io/","embed_mode":"auto","sort_order":60},
-        {"id":"a","title":"Om Nom Run","category":"Action","description":null,"thumbnail_url":"bundled:thumb_astray","url":"http://play.famobi.com/om-nom-run","embed_mode":"IFRAME","sort_order":10},
-        {"id":"c","title":"Broken","url":null},
-        {"id":"d","title":"Weird mode","url":"https://example.com/game","embed_mode":"popup"}
-      ]
+  fun `gamepix feed parses items next url and pages`() {
+    val f = com.example.data.GamePixFeed
+    // Current v2 JSON Feed shape: items / next_url at the top level.
+    val topLevel = """
+      {"version":"https://jsonfeed.org/version/1.1","title":"My GamePix Games",
+       "feed_url":"https://feeds.gamepix.com/v2/json/?order=quality&page=1&pagination=96&sid=1",
+       "next_url":"https://feeds.gamepix.com/v2/json/?order=quality&page=2&pagination=96&sid=1",
+       "last_page_url":"https://feeds.gamepix.com/v2/json/?order=quality&page=177&pagination=96&sid=1",
+       "items":[
+         {"id":"401685","title":"Drop Planets","namespace":"drop-planets","category":"puzzle","orientation":"portrait",
+          "banner_image":"https://img.gamepix.com/games/drop-planets/cover/drop-planets.png?w=320",
+          "image":"https://img.gamepix.com/games/drop-planets/icon/drop-planets.png?w=105",
+          "url":"https://play.gamepix.com/drop-planets/embed?sid=1"},
+         {"id":"737HCH","title":"Prism Match 3D","namespace":"prism-match-3d","description":"Rotate cubes.","category":"match-3",
+          "orientation":"all","image":"https://img.gamepix.com/games/prism-match-3d/icon/prism-match-3d.png?w=105",
+          "url":"https://play.gamepix.com/prism-match-3d/embed?sid=1"},
+         {"id":"401685","title":"Duplicate","url":"https://play.gamepix.com/dup/embed?sid=1"},
+         {"id":"nourl","title":"Broken"}
+       ]}
     """.trimIndent()
-    val parsed = com.example.data.ArcadeCatalog.parseSupabaseRows(rows)
-    assertEquals(listOf("a", "b", "d"), parsed.map { it.id })
-    assertEquals("https://play.famobi.com/om-nom-run", parsed[0].url)
-    assertEquals(com.example.data.ArcadeEmbedMode.IFRAME, parsed[0].embedMode)
-    assertEquals("", parsed[0].description)
-    assertEquals("thumb_astray", parsed[0].bundledThumbnailName)
-    assertEquals(com.example.data.ArcadeEmbedMode.AUTO, parsed[2].embedMode)
-    assertEquals("Arcade", parsed[2].category)
+    val page = f.parseFeed(topLevel)
+    assertEquals(listOf("401685", "737HCH"), page.games.map { it.id })
+    assertEquals("https://feeds.gamepix.com/v2/json/?order=quality&page=2&pagination=96&sid=1", page.nextUrl)
+    assertEquals(1, page.page)
+    assertEquals(177, page.lastPage)
+    val drop = page.games[0]
+    assertEquals("https://img.gamepix.com/games/drop-planets/cover/drop-planets.png?w=320", drop.thumbnail)
+    assertEquals("https://play.gamepix.com/drop-planets/embed?sid=1", drop.url)
+    assertEquals("portrait", drop.orientation)
+    assertEquals("Puzzle", drop.categoryLabel)
+    assertEquals("", drop.description)
+    // No banner_image: falls back to the icon.
+    assertEquals("https://img.gamepix.com/games/prism-match-3d/icon/prism-match-3d.png?w=105", page.games[1].thumbnail)
+    assertEquals("Match 3", page.games[1].categoryLabel)
 
-    assertTrue(com.example.data.ArcadeCatalog.isUsableConfig("https://abc.supabase.co", "sb_publishable_x"))
-    assertFalse(com.example.data.ArcadeCatalog.isUsableConfig("https://abc.supabase.co", "SUPABASE_ANON_KEY_DEFAULT_VALUE"))
-    assertFalse(com.example.data.ArcadeCatalog.isUsableConfig("", "key"))
+    // data.items / data.next_url shape is supported too.
+    val wrapped = """{"data":{"next_url":"https://feeds.gamepix.com/v2/json?order=quality&amp;page=3&amp;pagination=96&amp;sid=1",
+      "items":[{"id":"x","title":"X","category":"hyper-casual","url":"https://play.gamepix.com/x/embed?sid=1"}]}}"""
+    val wrappedPage = f.parseFeed(wrapped)
+    assertEquals(listOf("x"), wrappedPage.games.map { it.id })
+    assertEquals("https://feeds.gamepix.com/v2/json?order=quality&page=3&pagination=96&sid=1", wrappedPage.nextUrl)
+    assertEquals(3, f.pageNumber(wrappedPage.nextUrl))
+    assertEquals("Hyper Casual", wrappedPage.games[0].categoryLabel)
+
+    // Last page: no next_url.
+    val last = f.parseFeed("""{"feed_url":"https://feeds.gamepix.com/v2/json/?page=177","last_page_url":"https://feeds.gamepix.com/v2/json/?page=177","items":[]}""")
+    assertEquals(null, last.nextUrl)
+
+    // Only GamePix feed URLs are ever followed.
+    assertTrue(f.isAllowedFeedUrl(f.FIRST_PAGE_URL))
+    assertFalse(f.isAllowedFeedUrl("https://evil.example.com/v2/json?page=2"))
+    assertFalse(f.isAllowedFeedUrl("http://feeds.gamepix.com/v2/json?page=2"))
+    assertEquals(null, f.parseFeed("""{"next_url":"https://evil.example.com/x","items":[]}""").nextUrl)
+    assertEquals("IO", f.prettyCategory("io"))
+    assertEquals("Arcade", f.prettyCategory(""))
   }
 
   @Test
-  fun `arcade framing detection and iframe shell have no sandbox`() {
-    val c = com.example.data.ArcadeCatalog
-    assertTrue(c.headersBlockFraming("DENY", null))
-    assertTrue(c.headersBlockFraming("sameorigin", null))
-    assertTrue(c.headersBlockFraming(null, "default-src 'self'; frame-ancestors 'self' https://example.com"))
-    assertFalse(c.headersBlockFraming(null, "default-src 'self'; frame-ancestors *"))
-    assertFalse(c.headersBlockFraming(null, "default-src 'self'"))
-    assertFalse(c.headersBlockFraming(null, null))
-
+  fun `arcade player uses the real chrome user agent`() {
+    val f = com.example.data.GamePixFeed
     assertEquals(
       "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.7204.63 Mobile Safari/537.36",
-      c.chromeLikeUserAgent(
+      f.chromeLikeUserAgent(
         "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A.240905.003; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/138.0.7204.63 Mobile Safari/537.36"
       )
     )
-    assertEquals("Custom", c.chromeLikeUserAgent("Custom"))
-
-    val html = com.example.ui.components.buildGameIframeHtml(c.builtInGames.first())
-    assertFalse(html.contains("sandbox"))
-    assertTrue(html.contains("class=\"w-full h-full border-0\""))
-    assertTrue(html.contains("class=\"w-screen h-screen\""))
-    assertTrue(html.contains("allow=\"autoplay; fullscreen; gamepad; accelerometer; gyroscope; payment; clipboard-write\""))
-    assertTrue(html.contains("src=\"https://play.famobi.com/om-nom-run\""))
+    assertEquals("Custom", f.chromeLikeUserAgent("Custom"))
     assertEquals("Absolution", ApplicationProvider.getApplicationContext<Context>().getString(R.string.app_name))
   }
 }

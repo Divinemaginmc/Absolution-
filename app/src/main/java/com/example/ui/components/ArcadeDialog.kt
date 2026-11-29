@@ -3,13 +3,14 @@ package com.example.ui.components
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -18,9 +19,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,10 +37,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -56,6 +57,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -75,12 +77,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -92,12 +96,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
-import com.example.R
-import com.example.data.ArcadeCatalog
-import com.example.data.ArcadeCatalogSnapshot
-import com.example.data.ArcadeCatalogSource
-import com.example.data.ArcadeEmbedMode
 import com.example.data.ArcadeGame
+import com.example.data.GamePixFeed
 import com.example.ui.theme.IchigoCyan
 import com.example.ui.theme.ObsidianCanvas
 import com.example.ui.theme.ObsidianMemoryAmber
@@ -109,19 +109,14 @@ import com.example.util.triggerHapticPulse
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val ALL_CATEGORIES = "__all__"
 
-/** Thumbnails shipped inside the APK, referenced from Supabase as `bundled:<name>`. */
-private val BundledThumbnails: Map<String, Int> = mapOf(
-    "thumb_astray" to R.drawable.thumb_astray,
-    "thumb_tower_stack" to R.drawable.thumb_tower_stack
-)
-
 /**
- * Arcade of curated, WebView-compatible HTML5 games. The list comes from the Supabase `games`
- * table (so new games can be added without rebuilding the APK), with the last synced list and a
- * built-in curated list as instant offline fallbacks.
+ * Arcade backed by the GamePix JSON feed (16,000+ HTML5 games, 96 per page, ordered by quality).
+ * The first page is cached so the Arcade opens instantly; "Load More Games" follows `next_url`
+ * through every page of the feed. Tapping a card opens the game's embed `url` full screen.
  */
 @Composable
 fun ArcadeDialog(
@@ -130,12 +125,22 @@ fun ArcadeDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val gridState = rememberLazyGridState()
 
-    var snapshot by remember { mutableStateOf(ArcadeCatalog.initialSnapshot(context)) }
+    val cached = remember { GamePixFeed.cachedFirstPage(context) }
+    var games by remember { mutableStateOf(cached?.games.orEmpty()) }
+    var nextUrl by remember { mutableStateOf(cached?.nextUrl) }
+    var lastPage by remember { mutableStateOf(cached?.lastPage) }
+    var loadedPage by remember { mutableStateOf(if (cached != null) cached.page ?: 1 else 0) }
+    var showingSavedList by remember { mutableStateOf(cached != null) }
     var isRefreshing by remember { mutableStateOf(false) }
+    var isLoadingMore by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
     var selectedCategory by remember { mutableStateOf(ALL_CATEGORIES) }
     var activeGame by remember { mutableStateOf<ArcadeGame?>(null) }
     var localToast by remember { mutableStateOf<String?>(null) }
+    // Bumped on every refresh so a slow "load more" from an older list is ignored.
+    val generation = remember { AtomicInteger(0) }
 
     LaunchedEffect(localToast) {
         if (!localToast.isNullOrBlank()) {
@@ -144,27 +149,58 @@ fun ArcadeDialog(
         }
     }
 
-    fun refresh(userInitiated: Boolean) {
+    fun refreshFirstPage(userInitiated: Boolean) {
         if (isRefreshing) return
-        if (!ArcadeCatalog.isSupabaseConfigured) {
-            if (userInitiated) localToast = "Supabase isn't configured — showing built-in games"
-            return
-        }
         isRefreshing = true
+        loadError = null
+        val gen = generation.incrementAndGet()
         scope.launch {
-            ArcadeCatalog.refreshFromSupabase(context)
-                .onSuccess { fresh: ArcadeCatalogSnapshot ->
-                    snapshot = fresh
-                    if (userInitiated) localToast = "Synced ${fresh.games.size} games"
+            GamePixFeed.fetchPage(context, GamePixFeed.FIRST_PAGE_URL, WebViewSafety.CHROME_MOBILE_USER_AGENT)
+                .onSuccess { page ->
+                    if (gen == generation.get()) {
+                        games = page.games
+                        nextUrl = page.nextUrl
+                        lastPage = page.lastPage
+                        loadedPage = page.page ?: 1
+                        showingSavedList = false
+                        if (userInitiated) localToast = "Loaded ${page.games.size} top games"
+                    }
                 }
                 .onFailure {
-                    if (userInitiated) localToast = "Offline — showing saved games"
+                    if (gen == generation.get()) {
+                        loadError = "Couldn't reach GamePix. Check your connection."
+                        if (userInitiated) localToast = "Couldn't reach GamePix"
+                    }
                 }
             isRefreshing = false
         }
     }
 
-    LaunchedEffect(Unit) { refresh(userInitiated = false) }
+    fun loadMore() {
+        val url = nextUrl ?: return
+        if (isLoadingMore || isRefreshing) return
+        isLoadingMore = true
+        loadError = null
+        val gen = generation.get()
+        scope.launch {
+            GamePixFeed.fetchPage(context, url, WebViewSafety.CHROME_MOBILE_USER_AGENT)
+                .onSuccess { page ->
+                    if (gen == generation.get()) {
+                        val known = games.mapTo(HashSet()) { it.id }
+                        games = games + page.games.filter { known.add(it.id) }
+                        nextUrl = page.nextUrl
+                        lastPage = page.lastPage ?: lastPage
+                        loadedPage = page.page ?: (loadedPage + 1)
+                    }
+                }
+                .onFailure {
+                    if (gen == generation.get()) loadError = "Couldn't load more games. Tap to retry."
+                }
+            isLoadingMore = false
+        }
+    }
+
+    LaunchedEffect(Unit) { refreshFirstPage(userInitiated = false) }
 
     // Warm up the Chromium engine while the user browses, so the first game opens faster.
     LaunchedEffect(Unit) {
@@ -172,8 +208,16 @@ fun ArcadeDialog(
         runCatching { android.webkit.WebSettings.getDefaultUserAgent(context) }
     }
 
-    val games = snapshot.games
-    val categories = remember(games) { games.map { it.category }.filter { it.isNotBlank() }.distinct() }
+    // Categories present in the loaded pages, most common first.
+    val categories = remember(games) {
+        games.map { it.category }
+            .filter { it.isNotBlank() }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .map { it.key }
+    }
     // If a refresh removes the selected category, fall back to "All" without writing state here.
     val activeCategory = if (selectedCategory in categories) selectedCategory else ALL_CATEGORIES
     val visibleGames = remember(games, activeCategory) {
@@ -205,13 +249,23 @@ fun ArcadeDialog(
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 ArcadeHeader(
-                    gameCount = games.size,
-                    source = snapshot.source,
+                    subtitle = when {
+                        games.isEmpty() && isRefreshing -> "Loading GamePix games…"
+                        games.isEmpty() -> "GamePix"
+                        else -> buildString {
+                            append("${games.size} games")
+                            if (loadedPage > 0) {
+                                append(" • page $loadedPage")
+                                lastPage?.let { append(" of $it") }
+                            }
+                            if (showingSavedList) append(" • saved")
+                        }
+                    },
                     isRefreshing = isRefreshing,
                     onBack = onDismiss,
                     onRefresh = {
                         triggerHapticPulse(context, 12L)
-                        refresh(userInitiated = true)
+                        refreshFirstPage(userInitiated = true)
                     }
                 )
 
@@ -230,7 +284,7 @@ fun ArcadeDialog(
                         }
                         items(categories, key = { "cat_$it" }) { category ->
                             ArcadeCategoryChip(
-                                label = category,
+                                label = GamePixFeed.prettyCategory(category),
                                 selected = activeCategory == category,
                                 onClick = {
                                     triggerHapticPulse(context, 10L)
@@ -241,24 +295,62 @@ fun ArcadeDialog(
                     }
                 }
 
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 160.dp),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .testTag("arcade_game_grid")
-                ) {
-                    items(visibleGames, key = { it.id }) { game ->
-                        ArcadeGameCard(
-                            game = game,
-                            onClick = {
-                                triggerHapticPulse(context, 14L)
-                                activeGame = game
+                if (games.isEmpty()) {
+                    ArcadeEmptyState(
+                        isLoading = isRefreshing,
+                        error = loadError,
+                        onRetry = { refreshFirstPage(userInitiated = true) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                } else {
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Adaptive(minSize = 160.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .testTag("arcade_game_grid")
+                    ) {
+                        items(visibleGames, key = { it.id }) { game ->
+                            ArcadeGameCard(
+                                game = game,
+                                onClick = {
+                                    triggerHapticPulse(context, 14L)
+                                    activeGame = game
+                                }
+                            )
+                        }
+                        if (visibleGames.isEmpty()) {
+                            item(key = "empty_category", span = { GridItemSpan(maxLineSpan) }) {
+                                Text(
+                                    text = "No ${GamePixFeed.prettyCategory(activeCategory)} games on the loaded pages yet.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ObsidianMutedText,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 24.dp)
+                                )
                             }
-                        )
+                        }
+                        item(key = "load_more_footer", span = { GridItemSpan(maxLineSpan) }) {
+                            LoadMoreFooter(
+                                hasMore = nextUrl != null,
+                                isLoading = isLoadingMore,
+                                error = loadError,
+                                loadedPage = loadedPage,
+                                lastPage = lastPage,
+                                onLoadMore = {
+                                    triggerHapticPulse(context, 12L)
+                                    loadMore()
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -283,8 +375,7 @@ fun ArcadeDialog(
 
 @Composable
 private fun ArcadeHeader(
-    gameCount: Int,
-    source: ArcadeCatalogSource,
+    subtitle: String,
     isRefreshing: Boolean,
     onBack: () -> Unit,
     onRefresh: () -> Unit
@@ -318,13 +409,11 @@ private fun ArcadeHeader(
                     color = ObsidianPrimaryText
                 )
                 Text(
-                    text = "$gameCount games • " + when (source) {
-                        ArcadeCatalogSource.SUPABASE -> "Synced from Supabase"
-                        ArcadeCatalogSource.CACHED -> "Saved list"
-                        ArcadeCatalogSource.BUILT_IN -> "Built-in list"
-                    },
+                    text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = ObsidianMutedText
+                    color = ObsidianMutedText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             IconButton(
@@ -366,10 +455,105 @@ private fun ArcadeCategoryChip(label: String, selected: Boolean, onClick: () -> 
 }
 
 @Composable
+private fun ArcadeEmptyState(
+    isLoading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(contentAlignment = Alignment.Center, modifier = modifier.padding(24.dp)) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (isLoading || error == null) {
+                CircularProgressIndicator(color = IchigoCyan, strokeWidth = 3.dp, modifier = Modifier.size(36.dp))
+                Text("Loading games from GamePix…", color = ObsidianMutedText, style = MaterialTheme.typography.bodyMedium)
+            } else {
+                Icon(Icons.Rounded.SportsEsports, contentDescription = null, tint = ObsidianMutedText, modifier = Modifier.size(40.dp))
+                Text(error, color = ObsidianMutedText, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                Surface(
+                    onClick = onRetry,
+                    shape = RoundedCornerShape(50),
+                    color = IchigoCyan.copy(alpha = 0.18f),
+                    border = BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.6f)),
+                    modifier = Modifier.testTag("arcade_retry_btn")
+                ) {
+                    Text(
+                        text = "Try again",
+                        color = IchigoCyan,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoadMoreFooter(
+    hasMore: Boolean,
+    isLoading: Boolean,
+    error: String?,
+    loadedPage: Int,
+    lastPage: Int?,
+    onLoadMore: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 8.dp)
+    ) {
+        if (!hasMore) {
+            if (loadedPage > 0) {
+                Text("You've reached the end of the GamePix catalog", color = ObsidianMutedText, style = MaterialTheme.typography.labelMedium)
+            }
+            return@Column
+        }
+        Surface(
+            onClick = onLoadMore,
+            enabled = !isLoading,
+            shape = RoundedCornerShape(50),
+            color = IchigoCyan.copy(alpha = 0.16f),
+            border = BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.55f)),
+            modifier = Modifier
+                .widthIn(min = 220.dp)
+                .heightIn(min = 48.dp)
+                .testTag("arcade_load_more_btn")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 13.dp)
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(color = IchigoCyan, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                    Text("Loading games…", color = IchigoCyan, fontWeight = FontWeight.Bold)
+                } else {
+                    Text(if (error != null) "Retry Loading Games" else "Load More Games", color = IchigoCyan, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        val pageInfo = if (lastPage != null) "Page $loadedPage of $lastPage" else "Page $loadedPage"
+        Text(
+            text = error ?: pageInfo,
+            color = if (error != null) ObsidianMemoryAmber else ObsidianMutedText,
+            style = MaterialTheme.typography.labelSmall,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
 private fun ArcadeGameCard(game: ArcadeGame, onClick: () -> Unit) {
-    val imageModel: Any? = remember(game.thumbnail) { thumbnailModel(game) }
-    var imageFailed by remember(game.thumbnail) { mutableStateOf(false) }
-    var imageLoading by remember(game.thumbnail) { mutableStateOf(imageModel != null) }
+    // banner_image first, then the square `image` icon if the banner is missing or fails.
+    var imageUrl by remember(game.id) { mutableStateOf(game.thumbnail.ifBlank { null }) }
+    var imageFailed by remember(game.id) { mutableStateOf(false) }
+    var imageLoading by remember(game.id) { mutableStateOf(imageUrl != null) }
+    val showingIcon = imageUrl != null && imageUrl == game.image && imageUrl != game.bannerImage
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -388,7 +572,8 @@ private fun ArcadeGameCard(game: ArcadeGame, onClick: () -> Unit) {
                     .aspectRatio(16f / 10f)
                     .background(placeholderBrush(game.title))
             ) {
-                if (imageModel == null || imageFailed) {
+                val model = imageUrl
+                if (model == null || imageFailed) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.align(Alignment.Center)
@@ -411,16 +596,28 @@ private fun ArcadeGameCard(game: ArcadeGame, onClick: () -> Unit) {
                     }
                 } else {
                     AsyncImage(
-                        model = imageModel,
+                        model = model,
                         contentDescription = game.title,
-                        contentScale = ContentScale.Crop,
+                        contentScale = if (showingIcon) ContentScale.Fit else ContentScale.Crop,
                         onLoading = { imageLoading = true },
                         onSuccess = { imageLoading = false },
                         onError = {
-                            imageLoading = false
-                            imageFailed = true
+                            if (model == game.bannerImage && game.image.isNotBlank() && game.image != game.bannerImage) {
+                                imageUrl = game.image
+                            } else {
+                                imageLoading = false
+                                imageFailed = true
+                            }
                         },
-                        modifier = Modifier.fillMaxSize()
+                        modifier = if (showingIcon) {
+                            Modifier
+                                .align(Alignment.Center)
+                                .fillMaxSize()
+                                .padding(14.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                        } else {
+                            Modifier.fillMaxSize()
+                        }
                     )
                     if (imageLoading) {
                         CircularProgressIndicator(
@@ -432,21 +629,20 @@ private fun ArcadeGameCard(game: ArcadeGame, onClick: () -> Unit) {
                         )
                     }
                 }
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = Color.Black.copy(alpha = 0.62f),
-                    border = BorderStroke(1.dp, ObsidianMemoryAmber.copy(alpha = 0.5f)),
+                CardBadge(
+                    text = game.categoryLabel,
+                    color = ObsidianMemoryAmber,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp)
-                ) {
-                    Text(
-                        text = game.category,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = ObsidianMemoryAmber,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+                orientationLabel(game.orientation)?.let { label ->
+                    CardBadge(
+                        text = label,
+                        color = IchigoCyan,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
                     )
                 }
             }
@@ -476,6 +672,34 @@ private fun ArcadeGameCard(game: ArcadeGame, onClick: () -> Unit) {
     }
 }
 
+@Composable
+private fun CardBadge(text: String, color: Color, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = Color.Black.copy(alpha = 0.62f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.5f)),
+        modifier = modifier
+    ) {
+        Text(
+            text = text,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .widthIn(max = 110.dp)
+                .padding(horizontal = 7.dp, vertical = 2.dp)
+        )
+    }
+}
+
+private fun orientationLabel(orientation: String): String? = when (orientation.lowercase(Locale.US)) {
+    "portrait" -> "Portrait"
+    "landscape" -> "Landscape"
+    else -> null
+}
+
 private fun placeholderBrush(seed: String): Brush {
     val palettes = listOf(
         Color(0xFF0EA5E9) to Color(0xFF6366F1),
@@ -489,8 +713,6 @@ private fun placeholderBrush(seed: String): Brush {
 }
 
 // ------------------------------------------------------------------------------ Game player
-
-private enum class PlayMode { IFRAME, DIRECT }
 
 /** Show the "still loading?" hint after this long without the game appearing. */
 private const val SLOW_LOAD_HINT_MS = 8_000L
@@ -511,15 +733,13 @@ private const val ORIENTATION_EVENT_JS =
     "try{window.dispatchEvent(new Event('orientationchange'));window.dispatchEvent(new Event('resize'));}catch(e){}"
 
 /**
- * Full-screen game player.
+ * Full-screen, responsive game player.
  *
- * DIRECT (default, `embed_mode = auto`): the game URL is loaded straight into the WebView exactly
- * like Chrome does, so it starts just as fast. IFRAME (`embed_mode = iframe`): a local shell hosts a
- * single edge-to-edge `<iframe>` with NO `sandbox` attribute; if the site refuses framing the player
- * switches to DIRECT automatically.
- *
- * A thin progress bar plus a cover card with the game's thumbnail and a percentage show while the
- * page loads; the cover disappears as soon as the game paints its first frame.
+ * The GamePix embed `url` is itself the embeddable game frame, so it is loaded as the WebView's
+ * page and fills 100% of the screen (exactly what Chrome does in a new tab). Nesting it inside a
+ * second, locally generated iframe is what made games load forever before, so that is avoided.
+ * The page is only loaded once the WebView has its final full-screen size, so games never lay
+ * themselves out for a tiny viewport.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -530,37 +750,23 @@ private fun GamePlayerModal(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var webView by remember { mutableStateOf<WebView?>(null) }
-    var crashNonce by remember(game.id) { mutableStateOf(0) }
-    var playMode by remember(game.id) {
-        mutableStateOf(
-            when (game.embedMode) {
-                ArcadeEmbedMode.IFRAME ->
-                    if (ArcadeCatalog.cachedFramingBlocked(game.url) == true) PlayMode.DIRECT else PlayMode.IFRAME
-                ArcadeEmbedMode.AUTO, ArcadeEmbedMode.DIRECT -> PlayMode.DIRECT
-            }
-        )
-    }
+    var reloadNonce by remember(game.id) { mutableStateOf(0) }
     val gameBaseDomain = remember(game.url) { baseDomain(game.host) }
-    val gameUserAgent = remember(context) { ArcadeCatalog.chromeLikeUserAgent(defaultWebViewUserAgent(context)) }
+    val gameUserAgent = remember(context) { GamePixFeed.chromeLikeUserAgent(defaultWebViewUserAgent(context)) }
 
     // Loading state, reset whenever the WebView is (re)created.
-    var progress by remember(game.id, crashNonce, playMode) { mutableStateOf(0) }
-    var gameVisible by remember(game.id, crashNonce, playMode) { mutableStateOf(false) }
-    var showSlowHint by remember(game.id, crashNonce, playMode) { mutableStateOf(false) }
+    var progress by remember(game.id, reloadNonce) { mutableStateOf(0) }
+    var gameVisible by remember(game.id, reloadNonce) { mutableStateOf(false) }
+    var showSlowHint by remember(game.id, reloadNonce) { mutableStateOf(false) }
+    var loadFailed by remember(game.id, reloadNonce) { mutableStateOf(false) }
 
-    LaunchedEffect(game.id, crashNonce, playMode) {
+    LaunchedEffect(game.id, reloadNonce) {
         delay(SLOW_LOAD_HINT_MS)
         if (!gameVisible) showSlowHint = true
         delay(MAX_OVERLAY_MS - SLOW_LOAD_HINT_MS)
-        gameVisible = true
-    }
-
-    // IFRAME mode only: check the site's framing headers in parallel with the load (no added delay).
-    LaunchedEffect(game.id) {
-        if (playMode == PlayMode.IFRAME && ArcadeCatalog.isFramingBlocked(game.url)) {
-            playMode = PlayMode.DIRECT
-        }
+        if (!loadFailed) gameVisible = true
     }
 
     DisposableEffect(lifecycleOwner, webView) {
@@ -587,14 +793,13 @@ private fun GamePlayerModal(
         GameWindowEdgeToEdgeEffect()
         BackHandler(onBack = onExit)
 
-        // w-screen h-screen container: the WebView fills 100% of the screen.
+        // w-screen h-screen container: the game fills 100% of the screen.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
         ) {
-            key(crashNonce, playMode) {
-                val mode = playMode
+            key(reloadNonce) {
                 AndroidView(
                     factory = { ctx ->
                         WebView(ctx).apply {
@@ -620,36 +825,36 @@ private fun GamePlayerModal(
                             webChromeClient = object : WebChromeClient() {
                                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                     progress = newProgress
-                                    if (newProgress >= 100) gameVisible = true
-                                }
-
-                                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
-                                    val msg = consoleMessage?.message().orEmpty()
-                                    if (mode == PlayMode.IFRAME &&
-                                        (msg.contains("Refused to display", ignoreCase = true) ||
-                                            msg.contains("Refused to frame", ignoreCase = true))
-                                    ) {
-                                        playMode = PlayMode.DIRECT
-                                    }
-                                    return super.onConsoleMessage(consoleMessage)
+                                    if (newProgress >= 100 && !loadFailed) gameVisible = true
                                 }
                             }
 
                             webViewClient = object : WebViewClient() {
                                 override fun onPageCommitVisible(view: WebView?, url: String?) {
                                     // The game's own first frame (e.g. its splash/preloader) is on screen.
-                                    if (mode == PlayMode.DIRECT) gameVisible = true
+                                    if (!loadFailed) gameVisible = true
                                 }
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
-                                    gameVisible = true
+                                    if (!loadFailed) gameVisible = true
+                                }
+
+                                override fun onReceivedError(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                    error: WebResourceError?
+                                ) {
+                                    if (request?.isForMainFrame == true) {
+                                        loadFailed = true
+                                        gameVisible = false
+                                    }
                                 }
 
                                 override fun shouldOverrideUrlLoading(
                                     view: WebView?,
                                     request: WebResourceRequest?
                                 ): Boolean {
-                                    // Anything inside a game iframe stays inside it.
+                                    // The game's own frames always stay inside the player.
                                     if (request?.isForMainFrame == false) return false
                                     val target = request?.url?.toString().orEmpty()
                                     when (val decision = WebViewSafety.resolveNavigationUrl(target)) {
@@ -662,20 +867,13 @@ private fun GamePlayerModal(
                                     }
                                     if (target.startsWith("about:")) return false
                                     val targetHost = request?.url?.host?.lowercase(Locale.US).orEmpty()
-                                    val sameGame = gameBaseDomain.isNotEmpty() && baseDomain(targetHost) == gameBaseDomain
-                                    return when {
-                                        // Frame-busting game (top.location = itself): play it directly instead.
-                                        mode == PlayMode.IFRAME && sameGame -> {
-                                            playMode = PlayMode.DIRECT
-                                            true
-                                        }
-                                        // Direct mode: let the game redirect / navigate within its own site.
-                                        mode == PlayMode.DIRECT && (sameGame || request?.isRedirect == true) -> false
+                                    val sameSite = gameBaseDomain.isNotEmpty() && baseDomain(targetHost) == gameBaseDomain
+                                    return if (sameSite || request?.isRedirect == true) {
+                                        false
+                                    } else {
                                         // Ads and external links open in the browser instead of replacing the game.
-                                        else -> {
-                                            openInBrowser(ctx, target)
-                                            true
-                                        }
+                                        openInBrowser(ctx, target)
+                                        true
                                     }
                                 }
 
@@ -685,25 +883,20 @@ private fun GamePlayerModal(
                                 ): Boolean {
                                     WebViewSafety.destroyWebViewSafely(view)
                                     if (webView === view) webView = null
-                                    crashNonce++
+                                    reloadNonce++
                                     return true
                                 }
                             }
 
                             // Many games read window.innerWidth/innerHeight exactly once at startup. If the URL
-                            // is loaded before the WebView has its final full-screen size (the dialog window is
-                            // still growing / hiding the system bars), they lay out for a ~0px tall viewport and
-                            // render squashed at the top, or think a portrait phone is in landscape. So wait until
-                            // the size has settled, then load.
+                            // is loaded before the WebView has its final full-screen size, they lay out for a
+                            // tiny viewport (squashed at the top) or think a portrait phone is in landscape.
+                            // So wait until the size has settled, then load.
                             var started = false
                             val startLoad = Runnable {
                                 if (started || !isAttachedToWindow) return@Runnable
                                 started = true
-                                if (mode == PlayMode.DIRECT) {
-                                    loadUrl(game.url)
-                                } else {
-                                    loadDataWithBaseURL(GAME_SHELL_BASE_URL, buildGameIframeHtml(game), "text/html", "UTF-8", null)
-                                }
+                                loadUrl(game.url)
                             }
                             addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
                                 val w = right - left
@@ -742,11 +935,25 @@ private fun GamePlayerModal(
                 exit = fadeOut(tween(260)),
                 modifier = Modifier.fillMaxSize()
             ) {
-                GameLoadingCover(game = game, progress = progress, showSlowHint = showSlowHint)
+                GameLoadingCover(
+                    game = game,
+                    progress = progress,
+                    showSlowHint = showSlowHint,
+                    loadFailed = loadFailed,
+                    orientationHint = when {
+                        game.orientation == "portrait" && isLandscape -> "Best played in portrait — rotate your phone"
+                        game.orientation == "landscape" && !isLandscape -> "Best played in landscape — rotate your phone"
+                        else -> null
+                    },
+                    onRetry = {
+                        triggerHapticPulse(context, 12L)
+                        reloadNonce++
+                    }
+                )
             }
 
             // Thin top progress bar while the page is still loading (stays after the cover hides).
-            if (progress in 1..99) {
+            if (progress in 1..99 && !loadFailed) {
                 LinearProgressIndicator(
                     progress = { progress / 100f },
                     color = IchigoCyan,
@@ -793,8 +1000,15 @@ private fun GamePlayerModal(
 }
 
 @Composable
-private fun GameLoadingCover(game: ArcadeGame, progress: Int, showSlowHint: Boolean) {
-    val imageModel: Any? = remember(game.thumbnail) { thumbnailModel(game) }
+private fun GameLoadingCover(
+    game: ArcadeGame,
+    progress: Int,
+    showSlowHint: Boolean,
+    loadFailed: Boolean,
+    orientationHint: String?,
+    onRetry: () -> Unit
+) {
+    val imageModel: String? = remember(game.id) { game.thumbnail.ifBlank { null } }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -835,6 +1049,29 @@ private fun GameLoadingCover(game: ArcadeGame, progress: Int, showSlowHint: Bool
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (loadFailed) {
+                Text(
+                    text = "Couldn't load this game. Check your connection.",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ObsidianMemoryAmber,
+                    textAlign = TextAlign.Center
+                )
+                Surface(
+                    onClick = onRetry,
+                    shape = RoundedCornerShape(50),
+                    color = IchigoCyan.copy(alpha = 0.18f),
+                    border = BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.6f)),
+                    modifier = Modifier.testTag("arcade_game_retry_btn")
+                ) {
+                    Text(
+                        text = "Try again",
+                        color = IchigoCyan,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 10.dp)
+                    )
+                }
+                return@Column
+            }
             if (progress in 1..99) {
                 LinearProgressIndicator(
                     progress = { progress / 100f },
@@ -860,6 +1097,14 @@ private fun GameLoadingCover(game: ArcadeGame, progress: Int, showSlowHint: Bool
                 style = MaterialTheme.typography.labelLarge,
                 color = ObsidianMutedText
             )
+            if (orientationHint != null) {
+                Text(
+                    text = orientationHint,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = IchigoCyan,
+                    textAlign = TextAlign.Center
+                )
+            }
             if (showSlowHint) {
                 Text(
                     text = "Taking a while? Check your connection, or tap \"Play Fullscreen in New Tab\".",
@@ -876,15 +1121,6 @@ private fun GameLoadingCover(game: ArcadeGame, progress: Int, showSlowHint: Bool
 private fun defaultWebViewUserAgent(context: Context): String =
     runCatching { android.webkit.WebSettings.getDefaultUserAgent(context) }.getOrNull()
         ?: WebViewSafety.CHROME_MOBILE_USER_AGENT
-
-private fun thumbnailModel(game: ArcadeGame): Any? {
-    val bundled = game.bundledThumbnailName
-    return when {
-        bundled != null -> BundledThumbnails[bundled]
-        game.thumbnail.isNotBlank() -> game.thumbnail
-        else -> null
-    }
-}
 
 @Composable
 private fun PlayerPillButton(
@@ -959,10 +1195,7 @@ private fun GameWindowEdgeToEdgeEffect() {
     }
 }
 
-/** Origin reported to embedded games by the local player shell. */
-private const val GAME_SHELL_BASE_URL = "https://appassets.androidplatform.net/arcade/"
-
-/** "games.cdn.famobi.com" -> "famobi.com" (good enough to keep a game's own redirects in-app). */
+/** "play.gamepix.com" -> "gamepix.com" (keeps a game's own redirects inside the player). */
 private fun baseDomain(host: String): String {
     val parts = host.lowercase(Locale.US).split('.').filter { it.isNotBlank() }
     return if (parts.size <= 2) parts.joinToString(".") else parts.takeLast(2).joinToString(".")
@@ -974,42 +1207,3 @@ private fun openInBrowser(context: Context, url: String): Boolean = runCatching 
     )
     true
 }.getOrDefault(false)
-
-private fun escapeHtmlAttribute(value: String): String = value
-    .replace("&", "&amp;")
-    .replace("\"", "&quot;")
-    .replace("<", "&lt;")
-    .replace(">", "&gt;")
-
-/** Full-screen iframe shell. Deliberately has NO `sandbox` attribute. */
-internal fun buildGameIframeHtml(game: ArcadeGame): String {
-    val src = escapeHtmlAttribute(game.url)
-    val title = escapeHtmlAttribute(game.title)
-    return """
-<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<title>$title</title>
-<style>
-  html, body { margin: 0; padding: 0; width: 100vw; height: 100vh; height: 100dvh; overflow: hidden; background: #000; }
-  .w-screen { width: 100vw; }
-  .h-screen { height: 100vh; height: 100dvh; }
-  .w-full { width: 100%; }
-  .h-full { height: 100%; }
-  .border-0 { border: 0; }
-  #player { position: fixed; inset: 0; }
-  iframe { display: block; background: #000; }
-</style>
-</head>
-<body>
-<div id="player" class="w-screen h-screen">
-  <iframe class="w-full h-full border-0" src="$src" title="$title"
-    allow="autoplay; fullscreen; gamepad; accelerometer; gyroscope; payment; clipboard-write"
-    allowfullscreen></iframe>
-</div>
-</body>
-</html>
-""".trimIndent()
-}
