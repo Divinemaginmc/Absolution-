@@ -172,13 +172,7 @@ jobs:
             app/src/main/java/com/example/ui/screens/RemindersTimelineScreen.kt \
             app/src/main/java/com/example/ui/screens/SearchScreen.kt \
             app/src/main/java/com/example/ui/screens/SettingsScreen.kt \
-            app/src/main/java/com/example/ui/screens/SpacesScreen.kt \
-            app/src/main/java/com/example/data/PspVaultStore.kt \
-            app/src/main/java/com/example/ui/components/PspArcadeDialog.kt \
-            app/src/main/java/com/example/ui/components/PspSetupAndPlayerModals.kt \
-            app/src/main/res/values/ppsspp_strings.xml \
-            gradle/patch_ppsspp.py
-          rm -rf app/src/main/java/org/ppsspp app/src/main/jniLibs
+            app/src/main/java/com/example/ui/screens/SpacesScreen.kt
 
       - name: Run unit tests and build APK
         env:
