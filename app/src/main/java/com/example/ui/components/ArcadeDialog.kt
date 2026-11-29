@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -59,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -72,7 +76,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -490,6 +498,18 @@ private const val SLOW_LOAD_HINT_MS = 8_000L
 /** Never cover the game for longer than this, even if the page never reports completion. */
 private const val MAX_OVERLAY_MS = 20_000L
 
+/** The game URL is only loaded once the WebView's size has stopped changing for this long. */
+private const val LAYOUT_SETTLE_MS = 120L
+
+/** Safety net: load anyway if the WebView never reports a usable size. */
+private const val MAX_LAYOUT_WAIT_MS = 1_500L
+
+/** Re-announce a new viewport to games that only measure on resize / orientationchange events. */
+private const val RESIZE_EVENT_JS =
+    "try{window.dispatchEvent(new Event('resize'));}catch(e){}"
+private const val ORIENTATION_EVENT_JS =
+    "try{window.dispatchEvent(new Event('orientationchange'));window.dispatchEvent(new Event('resize'));}catch(e){}"
+
 /**
  * Full-screen game player.
  *
@@ -564,6 +584,7 @@ private fun GamePlayerModal(
         )
     ) {
         ImmersiveDialogSystemBarsEffect()
+        GameWindowEdgeToEdgeEffect()
         BackHandler(onBack = onExit)
 
         // w-screen h-screen container: the WebView fills 100% of the screen.
@@ -669,11 +690,38 @@ private fun GamePlayerModal(
                                 }
                             }
 
-                            if (mode == PlayMode.DIRECT) {
-                                loadUrl(game.url)
-                            } else {
-                                loadDataWithBaseURL(GAME_SHELL_BASE_URL, buildGameIframeHtml(game), "text/html", "UTF-8", null)
+                            // Many games read window.innerWidth/innerHeight exactly once at startup. If the URL
+                            // is loaded before the WebView has its final full-screen size (the dialog window is
+                            // still growing / hiding the system bars), they lay out for a ~0px tall viewport and
+                            // render squashed at the top, or think a portrait phone is in landscape. So wait until
+                            // the size has settled, then load.
+                            var started = false
+                            val startLoad = Runnable {
+                                if (started || !isAttachedToWindow) return@Runnable
+                                started = true
+                                if (mode == PlayMode.DIRECT) {
+                                    loadUrl(game.url)
+                                } else {
+                                    loadDataWithBaseURL(GAME_SHELL_BASE_URL, buildGameIframeHtml(game), "text/html", "UTF-8", null)
+                                }
                             }
+                            addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                                val w = right - left
+                                val h = bottom - top
+                                if (w <= 0 || h <= 0) return@addOnLayoutChangeListener
+                                if (!started) {
+                                    v.removeCallbacks(startLoad)
+                                    v.postDelayed(startLoad, LAYOUT_SETTLE_MS)
+                                    return@addOnLayoutChangeListener
+                                }
+                                val oldW = oldRight - oldLeft
+                                val oldH = oldBottom - oldTop
+                                if (w == oldW && h == oldH) return@addOnLayoutChangeListener
+                                val rotated = oldW > 0 && oldH > 0 && (w > h) != (oldW > oldH)
+                                val js = if (rotated) ORIENTATION_EVENT_JS else RESIZE_EVENT_JS
+                                v.postDelayed({ (v as? WebView)?.takeIf { it.isAttachedToWindow }?.evaluateJavascript(js, null) }, 150L)
+                            }
+                            postDelayed(startLoad, MAX_LAYOUT_WAIT_MS)
                             webView = this
                         }
                     },
@@ -721,6 +769,7 @@ private fun GamePlayerModal(
             ) {
                 PlayerPillButton(
                     text = "Exit Game",
+                    compact = gameVisible,
                     icon = { Icon(Icons.Rounded.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp)) },
                     testTag = "arcade_exit_game_btn",
                     onClick = {
@@ -730,6 +779,7 @@ private fun GamePlayerModal(
                 )
                 PlayerPillButton(
                     text = "Play Fullscreen in New Tab",
+                    compact = gameVisible,
                     icon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp)) },
                     testTag = "arcade_open_new_tab_btn",
                     onClick = {
@@ -841,31 +891,71 @@ private fun PlayerPillButton(
     text: String,
     icon: @Composable () -> Unit,
     testTag: String,
+    compact: Boolean = false,
     onClick: () -> Unit
 ) {
+    // While loading the full label is shown; once the game is on screen the button shrinks to a small,
+    // translucent icon so it doesn't cover the game's own buttons.
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(50),
-        color = Color.Black.copy(alpha = 0.62f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+        color = Color.Black.copy(alpha = if (compact) 0.38f else 0.62f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = if (compact) 0.22f else 0.35f)),
         modifier = Modifier
-            .heightIn(min = 40.dp)
+            .heightIn(min = if (compact) 34.dp else 40.dp)
+            .semantics { contentDescription = text }
             .testTag(testTag)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            modifier = Modifier.padding(
+                horizontal = if (compact) 9.dp else 12.dp,
+                vertical = if (compact) 9.dp else 8.dp
+            )
         ) {
             icon()
-            Text(
-                text = text,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1
-            )
+            if (!compact) {
+                Text(
+                    text = text,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1
+                )
+            }
         }
+    }
+}
+
+/**
+ * Makes the game dialog window truly full screen: MATCH_PARENT in both directions and drawn under the
+ * camera cutout / hidden status bar, so no strip of the app shows through at the top or side.
+ */
+@Composable
+private fun GameWindowEdgeToEdgeEffect() {
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        val attrs = window.attributes
+        var changed = false
+        if (attrs.width != ViewGroup.LayoutParams.MATCH_PARENT || attrs.height != ViewGroup.LayoutParams.MATCH_PARENT) {
+            attrs.width = ViewGroup.LayoutParams.MATCH_PARENT
+            attrs.height = ViewGroup.LayoutParams.MATCH_PARENT
+            changed = true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val cutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            if (attrs.layoutInDisplayCutoutMode != cutoutMode) {
+                attrs.layoutInDisplayCutoutMode = cutoutMode
+                changed = true
+            }
+        }
+        if (changed) window.attributes = attrs
     }
 }
 
