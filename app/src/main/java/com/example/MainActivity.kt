@@ -206,16 +206,17 @@ class MainActivity : ComponentActivity() {
             }.getOrDefault(false)
             if (!hasActivity) return false
             if (context == null) return true
-            val nativeDir = context.applicationInfo?.nativeLibraryDir
-            if (nativeDir.isNullOrBlank()) return false
-            return File(nativeDir, "libppsspp_jni.so").exists()
+            return runCatching {
+                System.loadLibrary("ppsspp_jni")
+                true
+            }.getOrDefault(false)
         }
 
         fun launchEmbeddedPsp(context: Context, romUriOrPath: String): Boolean {
+            if (!isEmbeddedPspAvailable(context)) return false
             val activityClass = runCatching { Class.forName(PPSSPP_ACTIVITY_CLASS) }.getOrNull()
                 ?: return false
             return runCatching {
-                runCatching { System.loadLibrary("ppsspp_jni") }
                 val file = if (romUriOrPath.startsWith("/")) File(romUriOrPath) else null
                 if (file != null && !file.exists()) return false
 
