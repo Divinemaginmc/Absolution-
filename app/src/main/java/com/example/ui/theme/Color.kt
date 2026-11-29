@@ -18,18 +18,28 @@ val CapCutMutedInk = Color(0xFF64748B)
 val CapCutOutline = Color(0xFFCBD5E1)
 val CapCutOutlineVariant = Color(0xFFE2E8F0)
 
-// Ichigo Neon / Cyber Anime HUD Obsidian Dark Palette
-val ObsidianCanvas = Color(0xFF0B0B0D)
-val ObsidianCardSurface = Color(0xFF16161A)
-val ObsidianHairlineBorder = Color(0xFF26262C)
-val ObsidianPrimaryText = Color(0xFFF4F4F5)
-val ObsidianMutedText = Color(0xFF9CA3AF)
+// Neon Anime (formerly "Ichigo Neon") — deep indigo night with cyan / magenta / violet glow
+val NeonMagenta = Color(0xFFFF3DCB)
+val NeonMagentaContainer = Color(0xFF3B0C34)
+val NeonViolet = Color(0xFF9D5CFF)
+val NeonVioletContainer = Color(0xFF261449)
+val NeonIndigoCanvas = Color(0xFF0A0717)
+val NeonGlassSurface = Color(0xFF151029)
+val NeonGlassElevated = Color(0xFF1C1536)
+val NeonOutline = Color(0xFF3B2C6B)
+val NeonOutlineSoft = Color(0xFF2A2150)
+
+val ObsidianCanvas = NeonIndigoCanvas
+val ObsidianCardSurface = NeonGlassSurface
+val ObsidianHairlineBorder = Color(0xFF33285A)
+val ObsidianPrimaryText = Color(0xFFF5F3FF)
+val ObsidianMutedText = Color(0xFFA7A1C8)
 val ObsidianYouTubeRed = Color(0xFFEF4444)
 val ObsidianMemoryAmber = Color(0xFFF59E0B)
 
-val IchigoObsidian = Color(0xFF07090E)
-val IchigoSurface = Color(0xFF16161A)
-val IchigoSurfaceElevated = Color(0xFF1D1E24)
+val IchigoObsidian = Color(0xFF070512)
+val IchigoSurface = NeonGlassSurface
+val IchigoSurfaceElevated = NeonGlassElevated
 val IchigoCyan = Color(0xFF00E5FF)
 val IchigoCyanContainer = Color(0xFF062C38)
 val IchigoCrimson = Color(0xFFEF4444)

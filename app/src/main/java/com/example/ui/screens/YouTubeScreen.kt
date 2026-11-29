@@ -605,7 +605,7 @@ fun YouTubeScreen(
                     Surface(
                         onClick = { handleStarAction() },
                         shape = RoundedCornerShape(22.dp),
-                        color = Color(0xCC11141B),
+                        color = Color(0xCC140D23),
                         border = BorderStroke(1.2.dp, Color(0xFF22D3EE).copy(alpha = 0.65f)),
                         shadowElevation = 8.dp,
                         modifier = Modifier

@@ -2001,14 +2001,17 @@ private fun buildCleanYouTubeEmbedHtml(
             overflow: hidden;
             background: #000;
         }
+        /* Fill the player box exactly so the video keeps its true proportions
+           (the old 135% crop zoomed the picture and cut off the edges). */
         #ytplayer {
             position: absolute;
-            width: 135%;
-            height: 135%;
-            left: -17.5%;
-            top: -17.5%;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
             border: 0;
             pointer-events: none;
+            background: #000;
         }
         </style>
         </head>

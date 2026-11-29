@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebSettings
@@ -10,6 +11,8 @@ import android.widget.FrameLayout
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +40,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,8 +50,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,12 +66,27 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.example.model.MemoryItem
 import com.example.model.YouTubeUtils
 import com.example.ui.theme.IchigoCyan
+import com.example.ui.theme.NeonMagenta
+import com.example.ui.theme.NeonViolet
+import com.example.util.PipController
 import com.example.util.WebViewSafety
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
+private const val MINI_PREFS = "floating_mini_player"
+private const val KEY_WIDTH_DP = "width_dp"
+private const val MIN_WIDTH_DP = 168f
+private const val DEFAULT_WIDTH_DP = 236f
+
 /**
- * Floating draggable corner YouTube mini-player that stays active across the feed
- * while keeping chrome cropped out via 135% youtube-nocookie iframe scaling.
+ * Floating, draggable and resizable YouTube mini player.
+ *
+ * - Drag anywhere to move it; pinch, or drag the corner grip, to resize; double-tap the video to
+ *   switch between small and large.
+ * - The video always keeps its real proportions (16:9 box, YouTube letterboxes other ratios).
+ * - The PiP button (or simply leaving the app) opens Android's resizable system Picture-in-Picture
+ *   window, so the video keeps playing outside the app. While in PiP ([pipMode]) only the video is
+ *   drawn, filling the PiP window.
  */
 @Composable
 fun FloatingMiniPlayer(
@@ -70,42 +96,82 @@ fun FloatingMiniPlayer(
     onOffsetSaved: (Float, Float) -> Unit,
     onExpand: (MemoryItem) -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pipMode: Boolean = false
 ) {
     val videoId = remember(memory.youtubeUrl) { YouTubeUtils.extractVideoId(memory.youtubeUrl) } ?: return
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
+    val maxWidthDp = (screenWidthDp - 16f).coerceAtLeast(MIN_WIDTH_DP + 1f)
+
+    val prefs = remember(context) { context.applicationContext.getSharedPreferences(MINI_PREFS, Context.MODE_PRIVATE) }
     var offsetX by remember { mutableFloatStateOf(initialOffsetX) }
     var offsetY by remember { mutableFloatStateOf(initialOffsetY) }
+    var widthDp by remember { mutableFloatStateOf(prefs.getFloat(KEY_WIDTH_DP, DEFAULT_WIDTH_DP)) }
+    val shownWidthDp = widthDp.coerceIn(MIN_WIDTH_DP, maxWidthDp)
     var isMuted by remember(memory.id) { mutableStateOf(false) }
     var isPaused by remember(memory.id) { mutableStateOf(false) }
     var webRef by remember { mutableStateOf<WebView?>(null) }
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF0D1017),
-        border = BorderStroke(1.5.dp, IchigoCyan.copy(alpha = 0.7f)),
-        shadowElevation = 10.dp,
-        modifier = modifier
+    // Tell the activity a video is active, so leaving the app opens the system PiP window.
+    DisposableEffect(memory.id) {
+        PipController.hasActiveVideo = true
+        onDispose { PipController.hasActiveVideo = false }
+    }
+
+    // App backgrounded without PiP, or the PiP window was closed: pause.
+    val pauseSignal = PipController.pauseSignal
+    LaunchedEffect(pauseSignal) {
+        if (pauseSignal > 0) {
+            isPaused = true
+            webRef?.evaluateJavascript("window.postMiniYt && window.postMiniYt('pauseVideo', []);", null)
+        }
+    }
+
+    // Persist position / size shortly after the user stops moving or resizing.
+    LaunchedEffect(offsetX, offsetY, widthDp) {
+        delay(450)
+        onOffsetSaved(offsetX, offsetY)
+        prefs.edit().putFloat(KEY_WIDTH_DP, widthDp.coerceIn(MIN_WIDTH_DP, maxWidthDp)).apply()
+    }
+
+    fun clampOffsets() {
+        val widthPx = with(density) { shownWidthDp.dp.toPx() }
+        val screenPx = with(density) { screenWidthDp.dp.toPx() }
+        // Anchored bottom-end: x can move left until the player's left edge reaches the screen edge.
+        offsetX = offsetX.coerceIn(-(screenPx - widthPx - 8f).coerceAtLeast(0f), 40f)
+        offsetY = offsetY.coerceIn(-2200f, 400f)
+    }
+
+    val frameModifier = if (pipMode) {
+        modifier
+    } else {
+        modifier
             .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
-            .width(196.dp)
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        offsetX = (offsetX + dragAmount.x).coerceIn(-450f, 450f)
-                        offsetY = (offsetY + dragAmount.y).coerceIn(-850f, 350f)
-                    },
-                    onDragEnd = { onOffsetSaved(offsetX, offsetY) },
-                    onDragCancel = { onOffsetSaved(offsetX, offsetY) }
-                )
+            .width(shownWidthDp.dp)
+            .pointerInput(maxWidthDp) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    if (zoom != 1f) widthDp = (widthDp.coerceIn(MIN_WIDTH_DP, maxWidthDp) * zoom).coerceIn(MIN_WIDTH_DP, maxWidthDp)
+                    offsetX += pan.x
+                    offsetY += pan.y
+                    clampOffsets()
+                }
             }
             .testTag("floating_mini_player")
+    }
+
+    Surface(
+        shape = if (pipMode) RectangleShape else RoundedCornerShape(16.dp),
+        color = if (pipMode) Color.Black else Color(0xF2100A1D),
+        border = if (pipMode) null else BorderStroke(1.5.dp, Brush.linearGradient(listOf(IchigoCyan, NeonViolet, NeonMagenta))),
+        shadowElevation = if (pipMode) 0.dp else 12.dp,
+        modifier = frameModifier
     ) {
         Column {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                modifier = (if (pipMode) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                    .clip(if (pipMode) RectangleShape else RoundedCornerShape(topStart = 15.dp, topEnd = 15.dp))
                     .background(Color.Black)
             ) {
                 CroppedYouTubeMiniWebView(
@@ -114,81 +180,159 @@ fun FloatingMiniPlayer(
                     onWebViewReady = { webRef = it },
                     modifier = Modifier.fillMaxSize()
                 )
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(2.dp)
-                        .size(36.dp)
-                        .background(Color.Black.copy(alpha = 0.65f), CircleShape)
-                        .testTag("mini_player_close_btn")
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close mini player", tint = Color.White, modifier = Modifier.size(16.dp))
+                if (!pipMode) {
+                    // Transparent gesture layer above the video: double-tap toggles small / large.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(maxWidthDp) {
+                                detectTapGestures(
+                                    onDoubleTap = {
+                                        val large = maxWidthDp
+                                        widthDp = if (shownWidthDp < (MIN_WIDTH_DP + large) / 2f) large else DEFAULT_WIDTH_DP
+                                        clampOffsets()
+                                    }
+                                )
+                            }
+                    )
+                    // Resize grip (top-left, since the player is anchored to the bottom-right).
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(4.dp)
+                            .size(30.dp)
+                            .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                            .pointerInput(maxWidthDp) {
+                                detectDragGestures { change, drag ->
+                                    change.consume()
+                                    val deltaDp = with(density) { (-drag.x).toDp().value }
+                                    widthDp = (widthDp.coerceIn(MIN_WIDTH_DP, maxWidthDp) + deltaDp).coerceIn(MIN_WIDTH_DP, maxWidthDp)
+                                    clampOffsets()
+                                }
+                            }
+                            .testTag("mini_player_resize_handle")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInFull,
+                            contentDescription = "Resize mini player",
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(2.dp)
+                            .size(34.dp)
+                            .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+                            .testTag("mini_player_close_btn")
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close mini player", tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = memory.title.ifBlank { "Playing Clip" },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(
-                    onClick = {
-                        isMuted = !isMuted
-                        val cmd = if (isMuted) "mute" else "unMute"
-                        webRef?.evaluateJavascript("window.postMiniYt && window.postMiniYt('$cmd', []);", null)
-                    },
-                    modifier = Modifier.size(36.dp)
+            if (!pipMode) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
-                    Icon(
-                        imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = "Mute toggle",
-                        tint = IchigoCyan,
-                        modifier = Modifier.size(16.dp)
+                    Text(
+                        text = memory.title.ifBlank { "Playing Clip" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                }
-                IconButton(
-                    onClick = {
-                        isPaused = !isPaused
-                        val cmd = if (isPaused) "pauseVideo" else "playVideo"
-                        webRef?.evaluateJavascript("window.postMiniYt && window.postMiniYt('$cmd', []);", null)
-                    },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                        contentDescription = "Play pause",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                IconButton(
-                    onClick = { onExpand(memory) },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.OpenInFull,
-                        contentDescription = "Expand player",
-                        tint = IchigoCyan,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    MiniControl(
+                        onClick = {
+                            isMuted = !isMuted
+                            val cmd = if (isMuted) "mute" else "unMute"
+                            webRef?.evaluateJavascript("window.postMiniYt && window.postMiniYt('$cmd', []);", null)
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = "Mute toggle",
+                            tint = IchigoCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    MiniControl(
+                        onClick = {
+                            isPaused = !isPaused
+                            val cmd = if (isPaused) "pauseVideo" else "playVideo"
+                            webRef?.evaluateJavascript("window.postMiniYt && window.postMiniYt('$cmd', []);", null)
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                            contentDescription = "Play pause",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    if (PipController.isSupported) {
+                        MiniControl(
+                            onClick = {
+                                if (isPaused) {
+                                    isPaused = false
+                                    webRef?.evaluateJavascript("window.postMiniYt && window.postMiniYt('playVideo', []);", null)
+                                }
+                                PipController.requestEnter()
+                            },
+                            testTag = "mini_player_system_pip_btn"
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PictureInPictureAlt,
+                                contentDescription = "Play outside the app (picture-in-picture)",
+                                tint = NeonMagenta,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    MiniControl(onClick = { onExpand(memory) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInFull,
+                            contentDescription = "Expand player",
+                            tint = IchigoCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+@Composable
+private fun MiniControl(
+    onClick: () -> Unit,
+    testTag: String? = null,
+    icon: @Composable () -> Unit
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(36.dp)
+            .let { if (testTag != null) it.testTag(testTag) else it }
+    ) {
+        icon()
+    }
+}
+
+/**
+ * Minimal YouTube player WebView (no YouTube chrome, controlled from the app via postMessage).
+ * The iframe fills its box exactly (100% × 100%), so the video keeps its true proportions — the old
+ * 135% "crop" zoomed the picture and cut off the edges.
+ */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun CroppedYouTubeMiniWebView(
@@ -207,11 +351,10 @@ fun CroppedYouTubeMiniWebView(
             <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
             <style>
             html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}
-            .wrap{position:relative;width:100%;height:100%;overflow:hidden;background:#000}
-            #ytmini{position:absolute;width:135%;height:135%;left:-17.5%;top:-17.5%;border:0;pointer-events:none}
-            </style></head><body><div class="wrap">
+            #ytmini{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;background:#000}
+            </style></head><body>
             <iframe id="ytmini" src="$embed" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
-            </div><script>
+            <script>
             window.postMiniYt = function(f, a){
               var el = document.getElementById('ytmini');
               if(el && el.contentWindow){
@@ -235,6 +378,11 @@ fun CroppedYouTubeMiniWebView(
                     settings.domStorageEnabled = true
                     settings.mediaPlaybackRequiresUserGesture = false
                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    // Lay the page out at the WebView's real size (no zoomed-out "overview" page).
+                    settings.useWideViewPort = false
+                    settings.loadWithOverviewMode = false
+                    isVerticalScrollBarEnabled = false
+                    isHorizontalScrollBarEnabled = false
                     runCatching { CookieManager.getInstance().setAcceptCookie(true) }
                     webViewClient = WebViewClient()
                     loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "UTF-8", null)

@@ -1,11 +1,19 @@
 package com.example
 
 import android.content.Context
+import android.app.PictureInPictureParams
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Rational
+import androidx.annotation.RequiresApi
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.lifecycleScope
+import com.example.util.PipController
 import android.webkit.CookieManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -88,6 +96,7 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {
         }
         parseIncomingShareIntent(intent)
+        setupPictureInPicture()
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
@@ -105,6 +114,79 @@ class MainActivity : ComponentActivity() {
                 onCommsRoomConsumed = { incomingCommsRoomFlow.value = null }
             )
         }
+    }
+
+    // ---------------------------------------------------------------- Picture-in-Picture
+
+    private val pipEnterRequest: () -> Boolean = { enterVideoPictureInPicture() }
+
+    private fun isPipSupported(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    private fun setupPictureInPicture() {
+        PipController.isSupported = isPipSupported()
+        PipController.enterRequest = pipEnterRequest
+        if (!isPipSupported()) return
+        // Android 12+: let the system animate straight into PiP when the user leaves the app while a
+        // video is playing (and turn that off again when no video is active).
+        lifecycleScope.launch {
+            snapshotFlow { PipController.hasActiveVideo }.collect {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    runCatching { setPictureInPictureParams(buildPipParams()) }
+                }
+            }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun buildPipParams(): PictureInPictureParams {
+        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(PipController.hasActiveVideo)
+            builder.setSeamlessResizeEnabled(true)
+        }
+        return builder.build()
+    }
+
+    /** Opens the resizable system PiP window with the active video. */
+    private fun enterVideoPictureInPicture(): Boolean {
+        if (!isPipSupported() || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        return runCatching { enterPictureInPictureMode(buildPipParams()) }.getOrDefault(false)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Android 8–11 have no auto-enter, so enter PiP manually when the user presses Home.
+        if (PipController.hasActiveVideo && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            enterVideoPictureInPicture()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        PipController.isInPipMode = isInPictureInPictureMode
+        if (isInPictureInPictureMode) {
+            setSystemBarsVisible(false)
+        } else if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            // The PiP window was swiped away / closed: stop the video instead of playing invisibly.
+            PipController.requestPause()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        if (!inPip) {
+            if (PipController.isInPipMode) PipController.isInPipMode = false
+            // App went to the background without a PiP window: pause the mini player.
+            if (PipController.hasActiveVideo) PipController.requestPause()
+        }
+    }
+
+    override fun onDestroy() {
+        if (PipController.enterRequest === pipEnterRequest) PipController.enterRequest = null
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

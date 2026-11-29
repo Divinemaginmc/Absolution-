@@ -214,7 +214,7 @@ fun MemoryCard(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color(0xFF16161A))
+                                .background(Color(0xFF160E26))
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.BrokenImage,

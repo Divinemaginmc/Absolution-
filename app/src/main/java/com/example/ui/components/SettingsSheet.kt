@@ -592,7 +592,7 @@ fun SettingsSheet(
                                         id = "visual_theme",
                                         title = "Visual Theme",
                                         summary = settings.themeMode.displayName,
-                                        description = "Shift the canvas from airy Clean Light to radiant Ichigo Neon, deep YouTube Dark, or pure AMOLED Black.",
+                                        description = "Shift the canvas from airy Clean Light to radiant Neon Anime, deep YouTube Dark, or pure AMOLED Black.",
                                         isExpanded = expandedItemId == "visual_theme",
                                         onToggleExpand = {
                                             expandedItemId = if (expandedItemId == "visual_theme") null else "visual_theme"
@@ -805,7 +805,7 @@ fun SettingsSheet(
                                         id = "backdrop_mode",
                                         title = "Canvas Backdrop",
                                         summary = settings.backdropMode.displayName,
-                                        description = "Choose between a clean gradient surface, bundled Ichigo Neon artwork, or a custom gallery image.",
+                                        description = "Choose between a clean gradient surface, the bundled neon anime wallpaper, or a custom gallery image.",
                                         isExpanded = expandedItemId == "backdrop_mode",
                                         onToggleExpand = {
                                             expandedItemId = if (expandedItemId == "backdrop_mode") null else "backdrop_mode"

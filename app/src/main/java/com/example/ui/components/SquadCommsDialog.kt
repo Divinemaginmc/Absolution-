@@ -135,7 +135,7 @@ private val OutgoingChromeBrush = Brush.verticalGradient(
     listOf(
         Color(0xFF14384A),
         Color(0xFF0A1926),
-        Color(0xFF07111A)
+        Color(0xFF100A1C)
     )
 )
 
@@ -143,7 +143,7 @@ private val IncomingGlassBrush = Brush.verticalGradient(
     listOf(
         Color(0xFF282D38),
         Color(0xFF1A1E26),
-        Color(0xFF13161D)
+        Color(0xFF160E26)
     )
 )
 
@@ -242,9 +242,9 @@ fun SquadCommsDialog(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color(0xFF0A0D14),
+                            Color(0xFF0E0919),
                             ObsidianCanvas,
-                            Color(0xFF06080D)
+                            Color(0xFF0A0511)
                         )
                     )
                 )
@@ -255,7 +255,7 @@ fun SquadCommsDialog(
             Column(modifier = Modifier.fillMaxSize()) {
                 // 3D Liquid Chrome Glass Header
                 Surface(
-                    color = Color(0xFF11151F).copy(alpha = 0.92f),
+                    color = Color(0xFF160E25).copy(alpha = 0.92f),
                     border = BorderStroke(1.dp, ChromeSpecularBorder),
                     shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -484,7 +484,7 @@ fun SquadCommsDialog(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = Color(0xFF0C1018),
+                                color = Color(0xFF110A1D),
                                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -701,7 +701,7 @@ fun SquadCommsDialog(
                 // Bottom Frosted Glass Chrome Composer (Room Chat only)
                 if (activeSection == SquadDialogSection.ROOM_CHAT) {
                     Surface(
-                        color = Color(0xFF10141D).copy(alpha = 0.94f),
+                        color = Color(0xFF140D23).copy(alpha = 0.94f),
                         border = BorderStroke(1.dp, ChromeSpecularBorder),
                         shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -1155,7 +1155,7 @@ private fun SquadChromeMessageBubble(
                     }
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = Color(0xFF0A0D14).copy(alpha = 0.85f),
+                        color = Color(0xFF0E0919).copy(alpha = 0.85f),
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -1343,7 +1343,7 @@ private fun SquadPinPickerOverlay(
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = Color(0xFF10141E),
+            color = Color(0xFF150D24),
             border = BorderStroke(1.dp, ChromeSpecularBorder),
             modifier = Modifier
                 .fillMaxWidth()
@@ -1423,7 +1423,7 @@ private fun SquadPinPickerOverlay(
                                         modifier = Modifier
                                             .size(64.dp, 46.dp)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(Color(0xFF0B0E14))
+                                            .background(Color(0xFF0F091A))
                                     ) {
                                         if (!thumb.isNullOrBlank()) {
                                             AsyncImage(

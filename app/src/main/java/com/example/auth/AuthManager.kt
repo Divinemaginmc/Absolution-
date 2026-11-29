@@ -548,12 +548,12 @@ fun NeonManifestoScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF06080E))
+            .background(Color(0xFF0A0612))
             .testTag("neon_manifesto_screen")
     ) {
         // Ichigo Artwork Background + Neon Scrim
         Image(
-            painter = painterResource(id = R.drawable.bg_ichigo_neon),
+            painter = painterResource(id = R.drawable.bg_neon_anime),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
@@ -565,8 +565,8 @@ fun NeonManifestoScreen(
                     Brush.verticalGradient(
                         colors = listOf(
                             Color(0xB806080E),
-                            Color(0xD9070B14),
-                            Color(0xEE05070C)
+                            Color(0xD90D0816),
+                            Color(0xEE090510)
                         )
                     )
                 )
@@ -652,7 +652,7 @@ fun NeonManifestoScreen(
 
                 // Neon Framed Manifesto Card
                 Surface(
-                    color = Color(0xCC0D121E),
+                    color = Color(0xCC130C21),
                     shape = RoundedCornerShape(22.dp),
                     border = BorderStroke(
                         width = 1.5.dp,
@@ -698,7 +698,7 @@ fun NeonManifestoScreen(
                     onClick = onContinue,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = IchigoCyan,
-                        contentColor = Color(0xFF041418)
+                        contentColor = Color(0xFF100A1B)
                     ),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier

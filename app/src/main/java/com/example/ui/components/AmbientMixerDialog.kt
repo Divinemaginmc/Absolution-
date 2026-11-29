@@ -60,7 +60,7 @@ fun AmbientMixerDialog(
         CyberHudFrameCard(
             cutCorner = 16.dp,
             accentColor = IchigoCyan,
-            backgroundColor = Color(0xFF0E121B),
+            backgroundColor = Color(0xFF130C21),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("ambient_mixer_dialog")

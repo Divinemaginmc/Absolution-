@@ -2531,7 +2531,7 @@ class RecallViewModel(
             }
             q.contains("ichigo") || q.contains("neon dark") -> {
                 settingsRepository.setThemeMode(AppThemeMode.ICHIGO_NEON)
-                changes += "Theme set to Ichigo Neon"
+                changes += "Theme set to Neon Anime"
             }
             q.contains("youtube dark") -> {
                 settingsRepository.setThemeMode(AppThemeMode.YOUTUBE_DARK)
@@ -2539,7 +2539,7 @@ class RecallViewModel(
             }
             q.contains("dark mode") || q.contains("dark theme") || q.contains("switch to dark") || q.contains("enable dark") -> {
                 settingsRepository.setThemeMode(AppThemeMode.ICHIGO_NEON)
-                changes += "Dark mode enabled (Ichigo Neon)"
+                changes += "Dark mode enabled (Neon Anime)"
             }
             q.contains("light mode") || q.contains("light theme") || q.contains("clean light") || q.contains("switch to light") -> {
                 settingsRepository.setThemeMode(AppThemeMode.CLEAN_LIGHT)

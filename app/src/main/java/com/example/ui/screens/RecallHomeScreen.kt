@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -836,8 +837,18 @@ fun RecallHomeScreen(
 
             // Floating Draggable Corner Mini-Player (stays active across tabs when minimized)
             val activeMiniPlayer = miniPlayerMemory
+            val inSystemPip = com.example.util.PipController.isInPipMode
             if (activeMiniPlayer != null && previewMemoryId == null && !isYouTubeFullscreen) {
+                if (inSystemPip) {
+                    // System PiP window: hide the app UI behind the video.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black)
+                    )
+                }
                 FloatingMiniPlayer(
+                    pipMode = inSystemPip,
                     memory = activeMiniPlayer,
                     initialOffsetX = settings.miniPlayerOffsetX,
                     initialOffsetY = settings.miniPlayerOffsetY,
@@ -847,10 +858,14 @@ fun RecallHomeScreen(
                         previewMemoryId = m.id
                     },
                     onClose = viewModel::closeMiniPlayer,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .navigationBarsPadding()
-                        .padding(end = 14.dp, bottom = 92.dp)
+                    modifier = if (inSystemPip) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
+                            .padding(end = 14.dp, bottom = 92.dp)
+                    }
                 )
             }
 
@@ -920,7 +935,7 @@ fun RecallHomeScreen(
                 incomingInvite?.let { invite ->
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFF10131C).copy(alpha = 0.96f),
+                        color = Color(0xFF140D22).copy(alpha = 0.96f),
                         border = BorderStroke(1.2.dp, IchigoCyan.copy(alpha = 0.8f)),
                         tonalElevation = 8.dp,
                         modifier = Modifier

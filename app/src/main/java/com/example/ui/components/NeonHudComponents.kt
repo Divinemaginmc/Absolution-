@@ -173,11 +173,11 @@ private fun paletteForTone(tone: HudTone): HudVisualPalette = when (tone) {
         secondaryAccent = Color(0xFF0891B2),
         slashColor = Color(0xFFEC4899),
         cardBg = Color(0xFFF3F6FC),
-        titleColor = Color(0xFF0A0D12),
+        titleColor = Color(0xFF0E0818),
         subtitleColor = Color(0xFF475569)
     )
     HudTone.DEFAULT -> HudVisualPalette(
-        backdrop = Color(0xFF06080E),
+        backdrop = Color(0xFF0A0612),
         primaryAccent = IchigoCyan,
         secondaryAccent = IchigoViolet,
         slashColor = IchigoCrimson,

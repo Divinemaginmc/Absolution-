@@ -408,7 +408,7 @@ fun FirstLaunchGuideOverlay(
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         ) {
             // Obsidian dark scrim
-            drawRect(color = Color(0xFF050811).copy(alpha = 0.80f))
+            drawRect(color = Color(0xFF0A0612).copy(alpha = 0.80f))
 
             val holeWidth = (animSpotRect.width).coerceAtLeast(16f)
             val holeHeight = (animSpotRect.height).coerceAtLeast(16f)
@@ -626,7 +626,7 @@ fun FirstLaunchGuideOverlay(
             ) { step ->
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = Color(0xFF0B101C).copy(alpha = 0.96f),
+                    color = Color(0xFF120B1F).copy(alpha = 0.96f),
                     border = BorderStroke(
                         1.5.dp,
                         Brush.linearGradient(
@@ -806,7 +806,7 @@ fun FirstLaunchGuideOverlay(
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = step.accentColor,
                                     contentColor = if (step.accentColor == IchigoGold || step.accentColor == IchigoCyan) {
-                                        Color(0xFF060911)
+                                        Color(0xFF0B0613)
                                     } else {
                                         Color.White
                                     }

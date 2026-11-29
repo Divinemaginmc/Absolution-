@@ -139,7 +139,7 @@ enum class AppStartJingle(val displayName: String, val description: String) {
 
 enum class AppThemeMode(val displayName: String) {
     CLEAN_LIGHT("Clean Light"),
-    ICHIGO_NEON("Ichigo Neon"),
+    ICHIGO_NEON("Neon Anime"),
     YOUTUBE_DARK("YouTube Dark"),
     AMOLED_BLACK("AMOLED Black"),
     SYSTEM("Follow System");
@@ -153,7 +153,7 @@ enum class AppThemeMode(val displayName: String) {
 
 enum class BackdropMode(val displayName: String) {
     CLEAN_SURFACE("Clean Studio"),
-    ICHIGO_ARTWORK("Ichigo Artwork"),
+    ICHIGO_ARTWORK("Neon Anime Wallpaper"),
     CUSTOM_PHOTO("Custom Photo");
 
     companion object {
