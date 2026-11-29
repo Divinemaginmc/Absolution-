@@ -175,7 +175,7 @@ fun VaultStoryViewerDialog(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color(0xFF0B1120), Color(0xFF07090E))
+                                listOf(Color(0xFF0B1120), Color(0xFF0A0612))
                             )
                         )
                         .padding(32.dp)
@@ -462,7 +462,7 @@ fun ArtistReferenceLightboxDialog(
             // Bottom Reference Toolbar
             Surface(
                 shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                color = Color(0xD90E1118),
+                color = Color(0xD9120B1F),
                 border = BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.35f)),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -553,7 +553,7 @@ fun SplitCompareDialog(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF07090E))
+                .background(Color(0xFF0A0612))
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .testTag("split_compare_dialog")
@@ -598,7 +598,7 @@ fun SplitCompareDialog(
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF14161D))
+                        .background(Color(0xFF160E26))
                 ) {
                     if (!url.isNullOrBlank()) {
                         AsyncImage(

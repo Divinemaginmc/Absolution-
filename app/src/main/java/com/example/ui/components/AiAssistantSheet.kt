@@ -110,7 +110,7 @@ fun AiAssistantSheet(
     BackHandler(onBack = onDismiss)
 
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val solidBg = if (isDark) Color(0xFF0A0D12) else Color(0xFFF8FAFC)
+    val solidBg = if (isDark) Color(0xFF0E0818) else Color(0xFFF8FAFC)
 
     Surface(
         color = solidBg,
@@ -197,7 +197,7 @@ fun AiAssistantContent(
     }
 
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val solidBg = if (isDark) Color(0xFF0A0D12) else Color(0xFFF8FAFC)
+    val solidBg = if (isDark) Color(0xFF0E0818) else Color(0xFFF8FAFC)
 
     Scaffold(
         containerColor = solidBg,

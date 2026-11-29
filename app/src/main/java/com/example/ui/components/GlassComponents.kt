@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -84,6 +85,9 @@ import com.example.ui.theme.IchigoCrimson
 import com.example.ui.theme.IchigoCyan
 import com.example.ui.theme.IchigoGold
 import com.example.ui.theme.IchigoViolet
+import com.example.ui.theme.NeonIndigoCanvas
+import com.example.ui.theme.NeonMagenta
+import com.example.ui.theme.NeonViolet
 
 val LocalCardOpacity = compositionLocalOf { 0.96f }
 val LocalHasBackdropMedia = compositionLocalOf { false }
@@ -91,7 +95,7 @@ val LocalHasBackdropMedia = compositionLocalOf { false }
 /**
  * Transformative atmospheric backdrop supporting:
  * - Clean Studio (CapCut airy sky-blue top wash in Light, clean dark surface in Dark)
- * - Bundled Ichigo Neon artwork
+ * - Bundled neon anime wallpaper
  * - Custom Gallery photo via Photo Picker
  * Plus user-controlled Blur, Dim scrim, Card Opacity, and the faint "ABSOLUTION" watermark.
  */
@@ -146,24 +150,54 @@ fun AtmosphericBackdrop(
                         Modifier
                     }
                     Image(
-                        painter = painterResource(id = R.drawable.bg_ichigo_neon),
+                        painter = painterResource(id = R.drawable.bg_neon_anime),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
                             .then(blurModifier)
                     )
-                    val scrimColor = if (isLight) Color.White else Color(0xFF06080E)
-                    val dimAlpha = if (isLight) {
-                        (settings.backdropDimAlpha + 0.35f).coerceIn(0.35f, 0.90f)
+                    if (isLight) {
+                        val dimAlpha = (settings.backdropDimAlpha + 0.35f).coerceIn(0.35f, 0.90f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.White.copy(alpha = dimAlpha))
+                        )
                     } else {
-                        settings.backdropDimAlpha.coerceIn(0.10f, 0.85f)
+                        // Indigo night scrim: lighter at the top so the artwork shows, deeper toward the
+                        // bottom where cards and the nav bar sit, plus soft cyan / magenta neon glows.
+                        val dimAlpha = settings.backdropDimAlpha.coerceIn(0.10f, 0.85f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            NeonIndigoCanvas.copy(alpha = (dimAlpha * 0.65f).coerceIn(0.05f, 0.8f)),
+                                            NeonIndigoCanvas.copy(alpha = dimAlpha),
+                                            NeonIndigoCanvas.copy(alpha = (dimAlpha + 0.18f).coerceIn(0.2f, 0.92f))
+                                        )
+                                    )
+                                )
+                                .drawBehind {
+                                    drawRect(
+                                        Brush.radialGradient(
+                                            colors = listOf(IchigoCyan.copy(alpha = 0.16f), Color.Transparent),
+                                            center = Offset(0f, size.height * 0.08f),
+                                            radius = size.maxDimension * 0.55f
+                                        )
+                                    )
+                                    drawRect(
+                                        Brush.radialGradient(
+                                            colors = listOf(NeonMagenta.copy(alpha = 0.16f), Color.Transparent),
+                                            center = Offset(size.width, size.height * 0.92f),
+                                            radius = size.maxDimension * 0.55f
+                                        )
+                                    )
+                                }
+                        )
                     }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(scrimColor.copy(alpha = dimAlpha))
-                    )
                 }
 
                 BackdropMode.CUSTOM_PHOTO -> {
@@ -512,8 +546,13 @@ fun <T> FloatingGlassNavBar(
     ) {
         Surface(
             shape = RoundedCornerShape(50),
-            color = Color(0xD90E1118),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+            color = Color(0xE0120C26),
+            border = BorderStroke(
+                1.dp,
+                Brush.horizontalGradient(
+                    listOf(IchigoCyan.copy(alpha = 0.55f), NeonViolet.copy(alpha = 0.3f), NeonMagenta.copy(alpha = 0.55f))
+                )
+            ),
             shadowElevation = 14.dp,
             modifier = Modifier.widthIn(max = 316.dp)
         ) {
@@ -528,7 +567,7 @@ fun <T> FloatingGlassNavBar(
                     val selected = dest.route == currentRoute
                     val isShurikenAdd = dest.testTag == "nav_tab_add"
                     val pillColor = if (selected) {
-                        Color.White.copy(alpha = 0.13f)
+                        NeonMagenta.copy(alpha = 0.14f)
                     } else {
                         Color.Transparent
                     }
@@ -538,7 +577,7 @@ fun <T> FloatingGlassNavBar(
                         shape = RoundedCornerShape(50),
                         color = pillColor,
                         border = if (selected) {
-                            BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.55f))
+                            BorderStroke(1.dp, Brush.linearGradient(listOf(IchigoCyan.copy(alpha = 0.8f), NeonMagenta.copy(alpha = 0.8f))))
                         } else null,
                         modifier = Modifier
                             .weight(1f)

@@ -34,6 +34,22 @@ It also:
   "best played in portrait/landscape" hint) and a retry screen if the game can't load;
 - keeps the game running when the phone is rotated (`MainActivity` handles orientation changes).
 
+## Video mini player & Picture-in-Picture
+
+- YouTube players (detail view and floating mini player) render the video at its true proportions
+  (the old 135% zoom-crop is gone).
+- The floating mini player can be dragged, resized (pinch, the corner grip, or double-tap to toggle
+  small/large) and remembers its size.
+- Leaving the app while the mini player is active (Home / recents), or tapping its PiP button, opens
+  Android's system **Picture-in-Picture** window (resizable, plays outside the app). Closing the PiP
+  window or backgrounding the app without PiP pauses the video.
+
+## Theme
+
+The dark "Neon Anime" theme (enum `ICHIGO_NEON`) uses an indigo night palette with cyan, magenta
+and violet neon accents and the bundled `drawable-nodpi/bg_neon_anime.jpg` wallpaper
+(Settings → Canvas Backdrop → Neon Anime Wallpaper).
+
 ## Building an Installable APK on GitHub
 
 This repository includes `.github/workflows/build-apk.yml`, which automatically runs on every push to `main` (or via **Actions -> Build & Release Absolute Magin APK -> Run workflow**):

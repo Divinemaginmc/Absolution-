@@ -102,7 +102,7 @@ fun NarutoShurikenIcon(
                 drawPath(
                     path = bladePath,
                     brush = Brush.linearGradient(
-                        colors = listOf(tint, tint.copy(alpha = 0.72f), Color(0xFF18181B)),
+                        colors = listOf(tint, tint.copy(alpha = 0.72f), Color(0xFF170F28)),
                         start = Offset(centerX, centerY - radius),
                         end = Offset(centerX + coreRadius, centerY)
                     )
@@ -218,7 +218,7 @@ fun NarutoCinematicSaveOverlay(
                 Brush.radialGradient(
                     colors = listOf(
                         Color(0x99180C26),
-                        Color(0xF007080E)
+                        Color(0xF00A0612)
                     )
                 ).let { Color.Black.copy(alpha = scrimAlpha.value) }
             )
@@ -289,7 +289,7 @@ fun NarutoCinematicSaveOverlay(
         ) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = Color(0xCC0E1017),
+                color = Color(0xCC110B1E),
                 border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF22D3EE).copy(alpha = 0.85f)),
                 shadowElevation = 12.dp
             ) {

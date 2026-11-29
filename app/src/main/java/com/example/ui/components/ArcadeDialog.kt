@@ -241,7 +241,7 @@ fun ArcadeDialog(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xFF070B14), ObsidianCanvas, Color(0xFF04060A))
+                        listOf(Color(0xFF0D0816), ObsidianCanvas, Color(0xFF08040E))
                     )
                 )
                 .statusBarsPadding()
@@ -1014,7 +1014,7 @@ private fun GameLoadingCover(
         modifier = Modifier
             .fillMaxSize()
             .background(
-                Brush.verticalGradient(listOf(Color(0xFF070B14), Color(0xFF0B1220), Color.Black))
+                Brush.verticalGradient(listOf(Color(0xFF0D0816), Color(0xFF0B1220), Color.Black))
             )
             .testTag("arcade_game_loading_cover")
     ) {

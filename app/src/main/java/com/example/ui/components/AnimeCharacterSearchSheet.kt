@@ -555,7 +555,7 @@ private fun AnimeArtworkTile(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspectRatio)
-                .background(Color(0xFF16161A))
+                .background(Color(0xFF160E26))
         ) {
             if (!imgFailed) {
                 AsyncImage(
@@ -619,7 +619,7 @@ private fun AnimeArtworkTile(
                         Icon(
                             imageVector = if (isSaved) Icons.Rounded.CheckCircle else Icons.Rounded.BookmarkAdd,
                             contentDescription = if (isSaved) "Saved to Memory" else "Save artwork",
-                            tint = if (isSaved) Color(0xFF06131D) else Color.White,
+                            tint = if (isSaved) Color(0xFF110B1E) else Color.White,
                             modifier = Modifier.size(17.dp)
                         )
                     }
@@ -642,7 +642,7 @@ private fun AnimeArtworkTile(
                         text = "Saved",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFF06131D),
+                        color = Color(0xFF110B1E),
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                     )
                 }

@@ -37,9 +37,9 @@ import com.example.ui.theme.ObsidianPrimaryText
 
 internal val ChromeBorderBrush = Brush.linearGradient(
     listOf(
-        Color.White.copy(alpha = 0.56f),
-        Color(0xFF64748B).copy(alpha = 0.28f),
-        IchigoCyan.copy(alpha = 0.5f)
+        IchigoCyan.copy(alpha = 0.62f),
+        com.example.ui.theme.NeonViolet.copy(alpha = 0.34f),
+        com.example.ui.theme.NeonMagenta.copy(alpha = 0.58f)
     )
 )
 

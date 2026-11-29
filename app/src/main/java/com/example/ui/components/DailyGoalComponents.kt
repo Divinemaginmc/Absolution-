@@ -590,7 +590,7 @@ fun DailyGoalAchievedModal(
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = IchigoCyan,
-                            contentColor = Color(0xFF06131D)
+                            contentColor = Color(0xFF110B1E)
                         ),
                         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
                         modifier = Modifier

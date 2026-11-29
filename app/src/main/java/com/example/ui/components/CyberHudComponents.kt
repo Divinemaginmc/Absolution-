@@ -116,6 +116,7 @@ fun CyberHudFrameCard(
     modifier: Modifier = Modifier,
     cutCorner: Dp = 14.dp,
     accentColor: Color = IchigoCyan,
+    secondaryAccent: Color = com.example.ui.theme.NeonMagenta,
     backgroundColor: Color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -123,7 +124,10 @@ fun CyberHudFrameCard(
     Surface(
         shape = shape,
         color = backgroundColor,
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.48f)),
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(listOf(accentColor.copy(alpha = 0.6f), secondaryAccent.copy(alpha = 0.45f)))
+        ),
         modifier = modifier.drawWithContent {
             drawContent()
             val cutPx = cutCorner.toPx()
@@ -135,9 +139,9 @@ fun CyberHudFrameCard(
                 end = Offset(cutPx + tick, 1f),
                 strokeWidth = 2.4f
             )
-            // Bottom-right cyan HUD bracket
+            // Bottom-right magenta HUD bracket
             drawLine(
-                color = accentColor,
+                color = secondaryAccent,
                 start = Offset(size.width - cutPx - tick, size.height - 1f),
                 end = Offset(size.width - cutPx, size.height - 1f),
                 strokeWidth = 2.4f
@@ -451,7 +455,7 @@ fun GachaRecallModal(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xE605070B))
+                .background(Color(0xE609050F))
                 .clickable(onClick = onDismiss)
                 .padding(24.dp)
                 .testTag("gacha_recall_modal")
@@ -459,7 +463,7 @@ fun GachaRecallModal(
             CyberHudFrameCard(
                 cutCorner = 18.dp,
                 accentColor = IchigoCyan,
-                backgroundColor = Color(0xFF10131C),
+                backgroundColor = Color(0xFF140D22),
                 modifier = Modifier
                     .widthIn(max = 380.dp)
                     .fillMaxWidth()
@@ -610,7 +614,7 @@ fun ShadowVaultPinDialog(
         CyberHudFrameCard(
             cutCorner = 16.dp,
             accentColor = Color(0xFFA855F7),
-            backgroundColor = Color(0xFF101118),
+            backgroundColor = Color(0xFF120B20),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("shadow_vault_pin_dialog")

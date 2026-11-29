@@ -170,7 +170,7 @@ fun ProfileIdentitySheet(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xFF070B14), ObsidianCanvas, Color(0xFF04060A))
+                        listOf(Color(0xFF0D0816), ObsidianCanvas, Color(0xFF08040E))
                     )
                 )
                 .statusBarsPadding()
@@ -478,7 +478,7 @@ private fun ProfileStatBox(
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF0C101A),
+        color = Color(0xFF110B1E),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
         modifier = modifier
     ) {

@@ -1117,7 +1117,7 @@ fun MemoriesScreen(
             CyberHudFrameCard(
                 cutCorner = 14.dp,
                 accentColor = IchigoCyan,
-                backgroundColor = Color(0xF010131C),
+                backgroundColor = Color(0xF0140D22),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("batch_multiselect_bar")
@@ -1472,7 +1472,7 @@ private fun PinterestMasonryTile(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(masonryRatio)
-                                .background(Color(0xFF16161A))
+                                .background(Color(0xFF160E26))
                         ) {
                         if (!imgFailed) {
                             AsyncImage(
