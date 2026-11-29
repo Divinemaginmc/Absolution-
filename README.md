@@ -20,7 +20,7 @@ Supabase dashboard → **Table Editor → `games`** → **Insert row**:
 | `url` | `https://play.famobi.com/om-nom-run` | required, https |
 | `thumbnail_url` | `https://…/teaser.jpg` | or `bundled:thumb_astray` / `bundled:thumb_tower_stack` |
 | `description` | short blurb | optional |
-| `embed_mode` | `auto` | `auto` (default), `iframe`, or `direct` |
+| `embed_mode` | `auto` | `auto`/`direct` = load like Chrome (fastest, default), `iframe` = full-screen iframe |
 | `sort_order` | `110` | lower numbers appear first |
 | `is_active` | `true` | untick to hide a game |
 
@@ -28,11 +28,15 @@ Then tap the refresh button in the Arcade header (or reopen the Arcade).
 
 ### Player
 
-Games open in a full-screen player: an `<iframe>` with **no `sandbox` attribute**, sized to the whole screen
-(`w-screen h-screen` container, `w-full h-full border-0` iframe). With `embed_mode = auto` the app checks the
-site's `X-Frame-Options` / CSP `frame-ancestors` headers and switches to loading the page directly if it
-refuses to be framed, so you don't get a black screen. The top-left buttons are **Exit Game** and
-**Play Fullscreen in New Tab** (opens the game in the phone's browser).
+By default (`embed_mode = auto`) a game's URL is loaded straight into the WebView, the same way Chrome
+opens it, using the WebView's real Chrome version as the user agent, so games start as fast as in Chrome.
+Set `embed_mode = iframe` to host a game inside a full-screen `<iframe>` with **no `sandbox` attribute**
+(`w-screen h-screen` container, `w-full h-full border-0` iframe); if the site refuses to be framed the player
+switches to direct loading automatically.
+
+While a game loads you see a cover card with its thumbnail, a progress bar and percentage, plus a thin
+progress bar along the top. The cover disappears as soon as the game draws its first frame. The top-left
+buttons are **Exit Game** and **Play Fullscreen in New Tab** (opens the game in the phone's browser).
 
 The Supabase URL and publishable key live in `.env.example` (`SUPABASE_URL`, `SUPABASE_ANON_KEY`).
 The table is read-only for the app via Row Level Security; never put the service_role/secret key in the app.

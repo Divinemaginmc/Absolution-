@@ -554,6 +554,14 @@ class ExampleRobolectricTest {
     assertFalse(c.headersBlockFraming(null, "default-src 'self'"))
     assertFalse(c.headersBlockFraming(null, null))
 
+    assertEquals(
+      "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.7204.63 Mobile Safari/537.36",
+      c.chromeLikeUserAgent(
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A.240905.003; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/138.0.7204.63 Mobile Safari/537.36"
+      )
+    )
+    assertEquals("Custom", c.chromeLikeUserAgent("Custom"))
+
     val html = com.example.ui.components.buildGameIframeHtml(c.builtInGames.first())
     assertFalse(html.contains("sandbox"))
     assertTrue(html.contains("class=\"w-full h-full border-0\""))

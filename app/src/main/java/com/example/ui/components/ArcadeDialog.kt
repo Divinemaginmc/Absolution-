@@ -11,6 +11,13 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -149,6 +156,12 @@ fun ArcadeDialog(
     }
 
     LaunchedEffect(Unit) { refresh(userInitiated = false) }
+
+    // Warm up the Chromium engine while the user browses, so the first game opens faster.
+    LaunchedEffect(Unit) {
+        delay(350)
+        runCatching { android.webkit.WebSettings.getDefaultUserAgent(context) }
+    }
 
     val games = snapshot.games
     val categories = remember(games) { games.map { it.category }.filter { it.isNotBlank() }.distinct() }
@@ -345,15 +358,9 @@ private fun ArcadeCategoryChip(label: String, selected: Boolean, onClick: () -> 
 
 @Composable
 private fun ArcadeGameCard(game: ArcadeGame, onClick: () -> Unit) {
-    val imageModel: Any? = remember(game.thumbnail) {
-        val bundled = game.bundledThumbnailName
-        when {
-            bundled != null -> BundledThumbnails[bundled]
-            game.thumbnail.isNotBlank() -> game.thumbnail
-            else -> null
-        }
-    }
+    val imageModel: Any? = remember(game.thumbnail) { thumbnailModel(game) }
     var imageFailed by remember(game.thumbnail) { mutableStateOf(false) }
+    var imageLoading by remember(game.thumbnail) { mutableStateOf(imageModel != null) }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -398,9 +405,23 @@ private fun ArcadeGameCard(game: ArcadeGame, onClick: () -> Unit) {
                         model = imageModel,
                         contentDescription = game.title,
                         contentScale = ContentScale.Crop,
-                        onError = { imageFailed = true },
+                        onLoading = { imageLoading = true },
+                        onSuccess = { imageLoading = false },
+                        onError = {
+                            imageLoading = false
+                            imageFailed = true
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
+                    if (imageLoading) {
+                        CircularProgressIndicator(
+                            color = Color.White.copy(alpha = 0.85f),
+                            strokeWidth = 2.dp,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(22.dp)
+                        )
+                    }
                 }
                 Surface(
                     shape = RoundedCornerShape(8.dp),
@@ -462,12 +483,22 @@ private fun placeholderBrush(seed: String): Brush {
 
 private enum class PlayMode { IFRAME, DIRECT }
 
+/** Show the "still loading?" hint after this long without the game appearing. */
+private const val SLOW_LOAD_HINT_MS = 8_000L
+
+/** Never cover the game for longer than this, even if the page never reports completion. */
+private const val MAX_OVERLAY_MS = 20_000L
+
 /**
- * Full-screen game player. In IFRAME mode a local HTML shell hosts a single edge-to-edge
- * `<iframe>` with NO `sandbox` attribute (100vw × 100vh). If the site forbids being framed
- * (detected from its response headers, a "Refused to display … in a frame" console error, or a
- * frame-busting redirect) the player switches to DIRECT mode and loads the URL straight into the
- * WebView, so the game never sits on a black screen. There is no loading overlay.
+ * Full-screen game player.
+ *
+ * DIRECT (default, `embed_mode = auto`): the game URL is loaded straight into the WebView exactly
+ * like Chrome does, so it starts just as fast. IFRAME (`embed_mode = iframe`): a local shell hosts a
+ * single edge-to-edge `<iframe>` with NO `sandbox` attribute; if the site refuses framing the player
+ * switches to DIRECT automatically.
+ *
+ * A thin progress bar plus a cover card with the game's thumbnail and a percentage show while the
+ * page loads; the cover disappears as soon as the game paints its first frame.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -483,19 +514,31 @@ private fun GamePlayerModal(
     var playMode by remember(game.id) {
         mutableStateOf(
             when (game.embedMode) {
-                ArcadeEmbedMode.DIRECT -> PlayMode.DIRECT
-                ArcadeEmbedMode.IFRAME -> PlayMode.IFRAME
-                ArcadeEmbedMode.AUTO ->
+                ArcadeEmbedMode.IFRAME ->
                     if (ArcadeCatalog.cachedFramingBlocked(game.url) == true) PlayMode.DIRECT else PlayMode.IFRAME
+                ArcadeEmbedMode.AUTO, ArcadeEmbedMode.DIRECT -> PlayMode.DIRECT
             }
         )
     }
     val gameBaseDomain = remember(game.url) { baseDomain(game.host) }
+    val gameUserAgent = remember(context) { ArcadeCatalog.chromeLikeUserAgent(defaultWebViewUserAgent(context)) }
 
-    // AUTO: check the site's framing headers in parallel with the iframe load (no added delay).
+    // Loading state, reset whenever the WebView is (re)created.
+    var progress by remember(game.id, crashNonce, playMode) { mutableStateOf(0) }
+    var gameVisible by remember(game.id, crashNonce, playMode) { mutableStateOf(false) }
+    var showSlowHint by remember(game.id, crashNonce, playMode) { mutableStateOf(false) }
+
+    LaunchedEffect(game.id, crashNonce, playMode) {
+        delay(SLOW_LOAD_HINT_MS)
+        if (!gameVisible) showSlowHint = true
+        delay(MAX_OVERLAY_MS - SLOW_LOAD_HINT_MS)
+        gameVisible = true
+    }
+
+    // IFRAME mode only: check the site's framing headers in parallel with the load (no added delay).
     LaunchedEffect(game.id) {
-        if (game.embedMode == ArcadeEmbedMode.AUTO && playMode == PlayMode.IFRAME) {
-            if (ArcadeCatalog.isFramingBlocked(game.url)) playMode = PlayMode.DIRECT
+        if (playMode == PlayMode.IFRAME && ArcadeCatalog.isFramingBlocked(game.url)) {
+            playMode = PlayMode.DIRECT
         }
     }
 
@@ -522,7 +565,7 @@ private fun GamePlayerModal(
         ImmersiveDialogSystemBarsEffect()
         BackHandler(onBack = onExit)
 
-        // w-screen h-screen container: the WebView (and the iframe inside it) fill 100% of the screen.
+        // w-screen h-screen container: the WebView fills 100% of the screen.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -538,17 +581,26 @@ private fun GamePlayerModal(
                             WebViewSafety.configureLayerAndRenderer(this, useSoftwareLayer = false)
                             WebViewSafety.applyStandardSettings(this, enableCookies = true)
                             settings.apply {
+                                // Identify as the real, up-to-date Chrome build behind this WebView.
+                                userAgentString = gameUserAgent
                                 setSupportZoom(false)
                                 builtInZoomControls = false
                                 displayZoomControls = false
                                 javaScriptCanOpenWindowsAutomatically = false
                                 setSupportMultipleWindows(false)
                                 loadsImagesAutomatically = true
+                                offscreenPreRaster = true
+                                cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
                             }
                             isVerticalScrollBarEnabled = false
                             isHorizontalScrollBarEnabled = false
 
                             webChromeClient = object : WebChromeClient() {
+                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                    progress = newProgress
+                                    if (newProgress >= 100) gameVisible = true
+                                }
+
                                 override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
                                     val msg = consoleMessage?.message().orEmpty()
                                     if (mode == PlayMode.IFRAME &&
@@ -562,11 +614,20 @@ private fun GamePlayerModal(
                             }
 
                             webViewClient = object : WebViewClient() {
+                                override fun onPageCommitVisible(view: WebView?, url: String?) {
+                                    // The game's own first frame (e.g. its splash/preloader) is on screen.
+                                    if (mode == PlayMode.DIRECT) gameVisible = true
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    gameVisible = true
+                                }
+
                                 override fun shouldOverrideUrlLoading(
                                     view: WebView?,
                                     request: WebResourceRequest?
                                 ): Boolean {
-                                    // Anything inside the game iframe stays inside it.
+                                    // Anything inside a game iframe stays inside it.
                                     if (request?.isForMainFrame == false) return false
                                     val target = request?.url?.toString().orEmpty()
                                     when (val decision = WebViewSafety.resolveNavigationUrl(target)) {
@@ -625,6 +686,30 @@ private fun GamePlayerModal(
                 )
             }
 
+            // Cover card with thumbnail + percentage until the game paints its first frame.
+            AnimatedVisibility(
+                visible = !gameVisible,
+                enter = fadeIn(tween(120)),
+                exit = fadeOut(tween(260)),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                GameLoadingCover(game = game, progress = progress, showSlowHint = showSlowHint)
+            }
+
+            // Thin top progress bar while the page is still loading (stays after the cover hides).
+            if (progress in 1..99) {
+                LinearProgressIndicator(
+                    progress = { progress / 100f },
+                    color = IchigoCyan,
+                    trackColor = Color.Transparent,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .testTag("arcade_game_progress_bar")
+                )
+            }
+
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -653,6 +738,100 @@ private fun GamePlayerModal(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun GameLoadingCover(game: ArcadeGame, progress: Int, showSlowHint: Boolean) {
+    val imageModel: Any? = remember(game.thumbnail) { thumbnailModel(game) }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(listOf(Color(0xFF070B14), Color(0xFF0B1220), Color.Black))
+            )
+            .testTag("arcade_game_loading_cover")
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier
+                .widthIn(max = 360.dp)
+                .padding(horizontal = 32.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 10f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(placeholderBrush(game.title))
+            ) {
+                if (imageModel != null) {
+                    AsyncImage(
+                        model = imageModel,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+            Text(
+                text = game.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = ObsidianPrimaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (progress in 1..99) {
+                LinearProgressIndicator(
+                    progress = { progress / 100f },
+                    color = IchigoCyan,
+                    trackColor = Color.White.copy(alpha = 0.12f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                )
+            } else {
+                LinearProgressIndicator(
+                    color = IchigoCyan,
+                    trackColor = Color.White.copy(alpha = 0.12f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                )
+            }
+            Text(
+                text = if (progress in 1..99) "Loading game… $progress%" else "Starting game…",
+                style = MaterialTheme.typography.labelLarge,
+                color = ObsidianMutedText
+            )
+            if (showSlowHint) {
+                Text(
+                    text = "Taking a while? Check your connection, or tap \"Play Fullscreen in New Tab\".",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ObsidianMemoryAmber,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+/** The WebView's real default UA (e.g. "...; wv) ... Version/4.0 Chrome/138.0.x Mobile Safari/537.36"). */
+private fun defaultWebViewUserAgent(context: Context): String =
+    runCatching { android.webkit.WebSettings.getDefaultUserAgent(context) }.getOrNull()
+        ?: WebViewSafety.CHROME_MOBILE_USER_AGENT
+
+private fun thumbnailModel(game: ArcadeGame): Any? {
+    val bundled = game.bundledThumbnailName
+    return when {
+        bundled != null -> BundledThumbnails[bundled]
+        game.thumbnail.isNotBlank() -> game.thumbnail
+        else -> null
     }
 }
 
