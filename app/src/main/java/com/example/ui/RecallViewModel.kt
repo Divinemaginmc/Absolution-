@@ -58,7 +58,6 @@ import com.example.util.ReminderPreset
 import com.example.util.TimeUtils
 import com.example.util.VaultBackupCodec
 import com.example.util.VaultIdentityBackup
-import com.example.util.generateDirectRoomCode
 import com.example.util.triggerHapticPulse
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
