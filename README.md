@@ -4,42 +4,35 @@ A native YouTube-inspired dark memory vault built with Jetpack Compose, Material
 
 ## Arcade
 
-The Arcade (`ui/components/ArcadeDialog.kt`, data in `data/ArcadeCatalog.kt`) shows curated HTML5 games
-(Famobi + open-source classics). The list is loaded from the Supabase **`games`** table, so you can add
-games without rebuilding the APK. The last synced list and a built-in list of 10 games are used
-instantly when offline.
+The Arcade (`ui/components/ArcadeDialog.kt`, data in `data/GamePixFeed.kt`) streams the **GamePix**
+catalog (16,000+ HTML5 games) straight from the public JSON feed:
 
-### Add a game (no rebuild needed)
+```
+https://feeds.gamepix.com/v2/json?order=quality&page=1&pagination=96&sid=1
+```
 
-Supabase dashboard → **Table Editor → `games`** → **Insert row**:
-
-| column | example | notes |
-| --- | --- | --- |
-| `title` | `Om Nom Run` | required |
-| `category` | `Action` | shown as a filter chip |
-| `url` | `https://play.famobi.com/om-nom-run` | required, https |
-| `thumbnail_url` | `https://…/teaser.jpg` | or `bundled:thumb_astray` / `bundled:thumb_tower_stack` |
-| `description` | short blurb | optional |
-| `embed_mode` | `auto` | `auto`/`direct` = load like Chrome (fastest, default), `iframe` = full-screen iframe |
-| `sort_order` | `110` | lower numbers appear first |
-| `is_active` | `true` | untick to hide a game |
-
-Then tap the refresh button in the Arcade header (or reopen the Arcade).
+- Games are read from `data.items` (or the top-level `items` the v2 JSON Feed currently returns).
+  Fields used: `id`, `title`, `description`, `category`, `banner_image` (card thumbnail),
+  `image` (fallback icon), `url` (embed URL) and `orientation`.
+- **Load More Games** at the bottom of the grid follows `next_url`, so every page (1 → 177) can be
+  browsed. Only `https://feeds.gamepix.com/...` URLs are ever requested.
+- Category chips are built from the loaded games. The first page is cached, so the Arcade opens
+  instantly (and offline) next time; the refresh button reloads page 1.
 
 ### Player
 
-By default (`embed_mode = auto`) a game's URL is loaded straight into the WebView, the same way Chrome
-opens it, using the WebView's real Chrome version as the user agent, so games start as fast as in Chrome.
-Set `embed_mode = iframe` to host a game inside a full-screen `<iframe>` with **no `sandbox` attribute**
-(`w-screen h-screen` container, `w-full h-full border-0` iframe); if the site refuses to be framed the player
-switches to direct loading automatically.
+Tapping a card opens the game's embed `url` in a full-screen, responsive player with **Exit Game**
+in the top-left (next to a compact **Play Fullscreen in New Tab** button). The embed URL is GamePix's
+own iframe page, so it is loaded as the player's page and fills 100% of the screen — exactly what
+Chrome does — rather than nested inside a second iframe, which is what made games load forever.
+It also:
 
-While a game loads you see a cover card with its thumbnail, a progress bar and percentage, plus a thin
-progress bar along the top. The cover disappears as soon as the game draws its first frame. The top-left
-buttons are **Exit Game** and **Play Fullscreen in New Tab** (opens the game in the phone's browser).
-
-The Supabase URL and publishable key live in `.env.example` (`SUPABASE_URL`, `SUPABASE_ANON_KEY`).
-The table is read-only for the app via Row Level Security; never put the service_role/secret key in the app.
+- waits until the player has its final full-screen size before loading (no squashed / clipped games
+  or wrong "rotate your device" screens), and re-sends `resize` / `orientationchange` on rotation;
+- uses the WebView's real Chrome version as the user agent;
+- draws under the camera cutout, shows a loading cover (thumbnail, progress %, slow-load hint,
+  "best played in portrait/landscape" hint) and a retry screen if the game can't load;
+- keeps the game running when the phone is rotated (`MainActivity` handles orientation changes).
 
 ## Building an Installable APK on GitHub
 
