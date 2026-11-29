@@ -115,11 +115,6 @@ jobs:
                     sed -i "s|^package org.ppsspp.ppsspp;|package org.ppsspp.ppsspp;\nimport ${APP_PKG}.R;\nimport ${APP_PKG}.BuildConfig;|g" "$TARGET_J"
                   fi
                 done
-                if [ -f ppsspp_tmp/src/android/res/values/strings.xml ]; then
-                  mkdir -p app/src/main/res/values
-                  sed '/<string name="app_name">/d' ppsspp_tmp/src/android/res/values/strings.xml > app/src/main/res/values/ppsspp_strings.xml
-                  echo "Generated app/src/main/res/values/ppsspp_strings.xml without duplicate app_name"
-                fi
                 python3 gradle/patch_ppsspp.py
               fi
             fi
