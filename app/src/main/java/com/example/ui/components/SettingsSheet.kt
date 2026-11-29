@@ -1439,7 +1439,7 @@ fun SettingsSheet(
                                                 color = IchigoCyan
                                             )
                                             Text(
-                                                text = "Export everything — Pinterest pins, YouTube timestamps, Boards, custom avatar, Squad chat history, and PSP ROM library — into Absolution-Vault-Backup.json, or restore in 1 tap after updating the APK.",
+                                                text = "Export everything — Pinterest pins, YouTube timestamps, Boards, custom avatar, and Squad chat history — into Absolution-Vault-Backup.json, or restore in 1 tap after updating the APK.",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )

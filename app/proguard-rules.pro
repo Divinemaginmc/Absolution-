@@ -12,10 +12,6 @@
 #   public *;
 #}
 
-# Keep PPSSPP Java-to-C++ JNI glue classes and callbacks intact
--keep class org.ppsspp.ppsspp.** { *; }
--dontwarn org.ppsspp.ppsspp.**
-
 # Keep WebView @JavascriptInterface bridges intact
 -keepattributes *Annotation*,Signature
 -keepclassmembers class * {

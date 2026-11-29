@@ -4,9 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
-import com.example.data.PspGameEntry
-import com.example.data.PspStorageMode
-import com.example.data.PspVaultStore
 import com.example.model.MemoryCategory
 import com.example.model.MemoryItem
 import com.example.model.MemoryStatus
@@ -38,9 +35,7 @@ data class VaultImportBundle(
     val spaces: List<SharedList>,
     val savedVideos: List<String> = emptyList(),
     val identity: VaultIdentityBackup? = null,
-    val squadChatHistory: Map<String, List<SquadMessage>> = emptyMap(),
-    val pspStorageMode: PspStorageMode? = null,
-    val pspGames: List<PspGameEntry> = emptyList()
+    val squadChatHistory: Map<String, List<SquadMessage>> = emptyMap()
 )
 
 object VaultBackupCodec {
@@ -50,9 +45,7 @@ object VaultBackupCodec {
         spaces: List<SharedList>,
         savedVideos: List<String> = emptyList(),
         identity: VaultIdentityBackup? = null,
-        squadChatHistory: Map<String, List<SquadMessage>> = emptyMap(),
-        pspStorageMode: PspStorageMode = PspStorageMode.LINK,
-        pspGames: List<PspGameEntry> = emptyList()
+        squadChatHistory: Map<String, List<SquadMessage>> = emptyMap()
     ): String {
         val root = JSONObject()
         root.put("schema", "absolution_capsule_v2")
@@ -114,14 +107,6 @@ object VaultBackupCodec {
 
         root.put("savedVideos", JSONArray(savedVideos.distinct()))
         root.put("squadChatHistory", SquadJsonCodec.chatHistoryMapToJson(squadChatHistory))
-        root.put(
-            "pspLibrary",
-            JSONObject().apply {
-                put("storageMode", pspStorageMode.name)
-                put("games", PspVaultStore.encodeGamesToJsonArray(pspGames))
-            }
-        )
-
         return root.toString(2)
     }
 
@@ -211,22 +196,12 @@ object VaultBackupCodec {
             SquadJsonCodec.chatHistoryMapFromJson(it.toString())
         }.orEmpty()
 
-        val pspObj = root.optJSONObject("pspLibrary")
-        val pspMode = pspObj?.optString("storageMode")?.takeIf { it.isNotBlank() }?.let {
-            PspStorageMode.fromRaw(it)
-        }
-        val pspGames = pspObj?.optJSONArray("games")?.let {
-            PspVaultStore.parseGamesFromJsonArray(it)
-        }.orEmpty()
-
         VaultImportBundle(
             memories = memOut,
             spaces = boardsOut,
             savedVideos = savedVideosOut,
             identity = identity,
-            squadChatHistory = chatHistory,
-            pspStorageMode = pspMode,
-            pspGames = pspGames
+            squadChatHistory = chatHistory
         )
     }
 

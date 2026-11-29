@@ -214,7 +214,7 @@ fun MemoriesScreen(
     onOpenStoryGroup: (title: String, items: List<MemoryItem>) -> Unit = { _, _ -> },
     onStartBoardPlayAll: (boardName: String) -> Unit = {},
     onCompareTwoPins: (MemoryItem, MemoryItem) -> Unit = { _, _ -> },
-    onOpenPspArcade: () -> Unit = {},
+    onOpenArcade: () -> Unit = {},
     onBatchMoveToBoard: (Set<String>, SharedList) -> Unit = { _, _ -> },
     onBatchSetElement: (Set<String>, ElementMood?) -> Unit = { _, _ -> },
     onBatchDelete: (Set<String>) -> Unit = {},
@@ -550,22 +550,22 @@ fun MemoriesScreen(
                         Surface(
                             onClick = {
                                 triggerHapticPulse(context, 16L)
-                                onOpenPspArcade()
+                                onOpenArcade()
                             },
                             shape = CircleShape,
                             color = Color(0xFFEF4444).copy(alpha = 0.16f),
                             border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f)),
                             modifier = Modifier
                                 .height(42.dp)
-                                .testTag("memories_psp_arcade_btn")
+                                .testTag("memories_arcade_btn")
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.padding(horizontal = 12.dp)
                             ) {
-                                Icon(Icons.Rounded.SportsEsports, contentDescription = "PSP Arcade", tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
-                                Text("PSP Arcade", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color(0xFFEF4444))
+                                Icon(Icons.Rounded.SportsEsports, contentDescription = "Arcade", tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                                Text("Arcade", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color(0xFFEF4444))
                             }
                         }
 
