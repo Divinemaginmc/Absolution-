@@ -413,7 +413,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `vault backup capsule v2 round trips identity, boards, memories, chat history, and psp roms`() {
+  fun `vault backup capsule v2 round trips identity, boards, memories, and chat history`() {
     val boards = listOf(
       SharedList(id = "b1", ownerId = "local_guest", name = "Anime Sakuga", description = "Frames", accentKey = SpaceAccent.FOREST.name)
     )
@@ -427,17 +427,6 @@ class ExampleRobolectricTest {
         sharedListId = "b1",
         sharedListName = "Anime Sakuga",
         photoUri = "https://example.com/itachi.jpg"
-      )
-    )
-    val pspGames = listOf(
-      com.example.data.PspGameEntry(
-        id = "umd_1",
-        title = "Naruto Shippuden Ultimate Ninja Impact",
-        fileName = "NarutoImpact.cso",
-        uriOrPath = "content://com.android.externalstorage.documents/document/NarutoImpact.cso",
-        storageMode = com.example.data.PspStorageMode.LINK,
-        fpsPreset = com.example.data.PspFpsPreset.ANIME_JRPG_HD,
-        lastPlayedAtMillis = 1_760_000_050_000L
       )
     )
     val identity = com.example.util.VaultIdentityBackup(
@@ -455,7 +444,7 @@ class ExampleRobolectricTest {
           senderHandle = "Kage_Hokage",
           senderId = "abs_test_uid_12",
           senderAvatar = "https://example.com/avatar.png",
-          text = "Yo! Check this UMD ROM",
+          text = "Yo! Check this arcade game",
           timestampMillis = 1_760_000_060_000L
         )
       )
@@ -466,9 +455,7 @@ class ExampleRobolectricTest {
       spaces = boards,
       savedVideos = listOf("https://www.youtube.com/watch?v=aqz-KE-bpKQ"),
       identity = identity,
-      squadChatHistory = chatHistory,
-      pspStorageMode = com.example.data.PspStorageMode.COPY,
-      pspGames = pspGames
+      squadChatHistory = chatHistory
     )
 
     val imported = com.example.util.VaultBackupCodec.importVaultJson(exported, "local_guest").getOrThrow()
@@ -479,10 +466,7 @@ class ExampleRobolectricTest {
     assertEquals(1, imported.memories.size)
     assertEquals("Itachi Crow Study", imported.memories.first().title)
     assertEquals(1, imported.savedVideos.size)
-    assertEquals(com.example.data.PspStorageMode.COPY, imported.pspStorageMode)
-    assertEquals(1, imported.pspGames.size)
-    assertEquals("Naruto Shippuden Ultimate Ninja Impact", imported.pspGames.first().title)
-    assertEquals("Yo! Check this UMD ROM", imported.squadChatHistory["DM-AAA-BBB"]?.firstOrNull()?.text)
+    assertEquals("Yo! Check this arcade game", imported.squadChatHistory["DM-AAA-BBB"]?.firstOrNull()?.text)
   }
 
   @Test
@@ -531,11 +515,46 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `embedded ppsspp helper handles missing glue gracefully and keeps merged resources`() {
-    val context = ApplicationProvider.getApplicationContext<Context>()
-    assertFalse(MainActivity.isEmbeddedPspAvailable(context))
-    assertFalse(MainActivity.launchEmbeddedPsp(context, "/sdcard/PSP/GAME/test.iso"))
-    assertEquals("PPSSPP shortcut", context.getString(R.string.shortcut_name))
-    assertEquals("Absolution", context.getString(R.string.app_name))
+  fun `gamepix feed parser maps data items and next url`() {
+    val raw = """
+      {
+        "data": {
+          "next_url": "https://feeds.gamepix.com/v2/json?order=quality&page=2&pagination=96&sid=1",
+          "items": [
+            {
+              "id": "abc123",
+              "title": "Neon Racer",
+              "description": "Drift through the city",
+              "category": "racing",
+              "banner_image": "https://img.gamepix.com/games/neon-racer/banner.png",
+              "image": "https://img.gamepix.com/games/neon-racer/icon.png",
+              "url": "https://play.gamepix.com/neon-racer/embed?sid=1"
+            },
+            { "id": "broken", "title": "No Url" }
+          ]
+        }
+      }
+    """.trimIndent()
+
+    val page = com.example.data.GamePixFeed.parse(raw)
+    assertEquals(1, page.games.size)
+    val game = page.games.first()
+    assertEquals("abc123", game.id)
+    assertEquals("Neon Racer", game.title)
+    assertEquals("racing", game.category)
+    assertEquals("https://img.gamepix.com/games/neon-racer/banner.png", game.thumbnailUrl)
+    assertEquals("https://play.gamepix.com/neon-racer/embed?sid=1", game.url)
+    assertEquals(
+      "https://feeds.gamepix.com/v2/json?order=quality&page=2&pagination=96&sid=1",
+      page.nextUrl
+    )
+
+    // Root-level items (no "data" wrapper) and a missing banner fall back to `image`.
+    val flat = com.example.data.GamePixFeed.parse(
+      """{"items":[{"id":"x","title":"X","image":"https://i/x.png","url":"https://play/x"}],"next_url":null}"""
+    )
+    assertEquals("https://i/x.png", flat.games.first().thumbnailUrl)
+    assertNull(flat.nextUrl)
+    assertEquals("Absolution", ApplicationProvider.getApplicationContext<Context>().getString(R.string.app_name))
   }
 }

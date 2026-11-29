@@ -132,7 +132,7 @@ import com.example.ui.components.ShadowVaultPinDialog
 import com.example.ui.components.SplitCompareDialog
 import com.example.ui.components.SquadCommsDialog
 import com.example.ui.components.SquadDialogSection
-import com.example.ui.components.PspArcadeDialog
+import com.example.ui.components.ArcadeDialog
 import com.example.ui.components.TaskTimerSheet
 import com.example.ui.components.VaultStoryViewerDialog
 import com.example.ui.components.registerGuideTarget
@@ -206,7 +206,6 @@ fun RecallHomeScreen(
     val squadConnectionStatus by viewModel.squadConnectionStatus.collectAsStateWithLifecycle()
     val squadPeerCount by viewModel.squadPeerCount.collectAsStateWithLifecycle()
     val absUid by viewModel.absUid.collectAsStateWithLifecycle()
-    val pspGames by viewModel.pspGames.collectAsStateWithLifecycle()
     val onlineHumans by viewModel.onlineHumans.collectAsStateWithLifecycle()
     val incomingInvite by viewModel.incomingInvite.collectAsStateWithLifecycle()
     val mqttAvatarPayload by viewModel.mqttAvatarPayload.collectAsStateWithLifecycle()
@@ -275,7 +274,7 @@ fun RecallHomeScreen(
     var squadInitialSection by remember { mutableStateOf(SquadDialogSection.ACTIVE_HUMANS) }
     var showProfileSheet by remember { mutableStateOf(false) }
     var showCloudFriendsDialog by remember { mutableStateOf(false) }
-    var showPspArcadeDialog by remember { mutableStateOf(false) }
+    var showArcadeDialog by remember { mutableStateOf(false) }
     var showTimerSheet by remember { mutableStateOf(false) }
     var showAmbientMixerDialog by remember { mutableStateOf(false) }
     var showShadowPinDialog by remember { mutableStateOf(false) }
@@ -475,7 +474,7 @@ fun RecallHomeScreen(
     }
 
     val currentActivityLabel = when {
-        showPspArcadeDialog -> "In PSP Vault"
+        showArcadeDialog -> "Playing Arcade"
         showCommunityDialog -> "In Squad Comms"
         showProfileSheet -> "Viewing Profile"
         showSettingsSheet -> "Customizing Settings"
@@ -655,7 +654,7 @@ fun RecallHomeScreen(
                                     }
                                 },
                                 onCompareTwoPins = { first, second -> comparePair = first to second },
-                                onOpenPspArcade = { showPspArcadeDialog = true },
+                                onOpenArcade = { showArcadeDialog = true },
                                 onWritingStateChange = { writing ->
                                     isWritingInComposer = writing
                                 }
@@ -750,7 +749,7 @@ fun RecallHomeScreen(
                                         }
                                     },
                                     onCompareTwoPins = { first, second -> comparePair = first to second },
-                                    onOpenPspArcade = { showPspArcadeDialog = true },
+                                    onOpenArcade = { showArcadeDialog = true },
                                     onWritingStateChange = { writing ->
                                         isWritingInComposer = writing
                                     }
@@ -1183,7 +1182,7 @@ fun RecallHomeScreen(
             mqttStatus = squadConnectionStatus,
             onlineHumansCount = onlineHumans.size,
             totalSavedPins = allMemories.size,
-            totalPspRoms = pspGames.size,
+            totalBoards = spaces.size,
             onUpdateShinobiHandle = viewModel::updateShinobiHandle,
             onUpdateAvatarUri = viewModel::updateProfileAvatar,
             onReconnectMqtt = viewModel::reconnectMqtt,
@@ -1259,10 +1258,10 @@ fun RecallHomeScreen(
         }
     }
 
-    if (showPspArcadeDialog) {
-        PspArcadeDialog(
+    if (showArcadeDialog) {
+        ArcadeDialog(
             onShowToast = viewModel::showMessage,
-            onDismiss = { showPspArcadeDialog = false }
+            onDismiss = { showArcadeDialog = false }
         )
     }
 
@@ -1406,7 +1405,7 @@ private fun TabContent(
     onOpenStoryGroup: (String, List<MemoryItem>) -> Unit,
     onStartBoardPlayAll: (String) -> Unit,
     onCompareTwoPins: (MemoryItem, MemoryItem) -> Unit,
-    onOpenPspArcade: () -> Unit,
+    onOpenArcade: () -> Unit,
     onWritingStateChange: (Boolean) -> Unit
 ) {
     when (currentTab) {
@@ -1521,7 +1520,7 @@ private fun TabContent(
             onOpenStoryGroup = onOpenStoryGroup,
             onStartBoardPlayAll = onStartBoardPlayAll,
             onCompareTwoPins = onCompareTwoPins,
-            onOpenPspArcade = onOpenPspArcade,
+            onOpenArcade = onOpenArcade,
             onBatchMoveToBoard = viewModel::batchMoveToBoard,
             onBatchSetElement = viewModel::batchSetElementMood,
             onBatchDelete = viewModel::batchDeleteMemories

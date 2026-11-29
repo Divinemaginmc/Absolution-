@@ -39,7 +39,7 @@ import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Group
-import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -103,7 +103,7 @@ fun ProfileIdentitySheet(
     mqttStatus: SquadConnectionStatus,
     onlineHumansCount: Int,
     totalSavedPins: Int,
-    totalPspRoms: Int,
+    totalBoards: Int,
     onUpdateShinobiHandle: (String) -> Unit,
     onUpdateAvatarUri: (String) -> Unit,
     onReconnectMqtt: () -> Unit,
@@ -329,7 +329,7 @@ fun ProfileIdentitySheet(
                                 }
                             }
 
-                            // Stats Row: Pins & PSP ROMs
+                            // Stats Row: Pins, Boards & Humans
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.fillMaxWidth()
@@ -342,9 +342,9 @@ fun ProfileIdentitySheet(
                                     modifier = Modifier.weight(1f)
                                 )
                                 ProfileStatBox(
-                                    icon = Icons.Rounded.SportsEsports,
-                                    label = "PSP ROMs",
-                                    value = "$totalPspRoms",
+                                    icon = Icons.Rounded.Dashboard,
+                                    label = "Boards",
+                                    value = "$totalBoards",
                                     accent = ObsidianMemoryAmber,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -458,7 +458,7 @@ fun ProfileIdentitySheet(
                 }
             }
 
-            PspChromeToastOverlay(
+            ChromeToastOverlay(
                 message = localToast,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

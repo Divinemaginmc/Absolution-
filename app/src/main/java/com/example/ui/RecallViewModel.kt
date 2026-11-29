@@ -8,9 +8,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.RecallAiService
 import com.example.data.LocalVaultStore
-import com.example.data.PspGameEntry
-import com.example.data.PspStorageMode
-import com.example.data.PspVaultStore
 import com.example.data.RecallRepository
 import com.example.data.SettingsRepository
 import com.example.model.AccentPalette
@@ -79,7 +76,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -205,13 +201,6 @@ class RecallViewModel(
     private var timerJob: Job? = null
     private val notifiedReminderIds = mutableSetOf<String>()
 
-    private val pspVaultStore: PspVaultStore? = appContext?.let { PspVaultStore(it.applicationContext) }
-    val pspGames: StateFlow<List<PspGameEntry>> = (pspVaultStore?.gamesFlow ?: flowOf(emptyList()))
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = emptyList()
-        )
 
     private val _absUid = MutableStateFlow("")
     val absUid: StateFlow<String> = _absUid.asStateFlow()
@@ -1895,10 +1884,7 @@ class RecallViewModel(
         enqueueToast("Offline Mode Active — Local Vault Ready")
     }
 
-    fun buildVaultJsonString(
-        pspStorageMode: PspStorageMode = PspStorageMode.LINK,
-        pspSnapshotGames: List<PspGameEntry> = pspGames.value
-    ): String {
+    fun buildVaultJsonString(): String {
         val mems = (memoriesState.value as? UiState.Success)?.data.orEmpty()
         val boards = (sharedListsState.value as? UiState.Success)?.data.orEmpty()
         val savedVids = userProfile.value?.savedVideos.orEmpty()
@@ -1915,17 +1901,13 @@ class RecallViewModel(
             spaces = boards,
             savedVideos = savedVids,
             identity = identity,
-            squadChatHistory = _squadMessagesByRoom.value,
-            pspStorageMode = pspStorageMode,
-            pspGames = pspSnapshotGames
+            squadChatHistory = _squadMessagesByRoom.value
         )
     }
 
     fun exportVaultJsonAndShare(context: Context) {
         viewModelScope.launch {
-            val (mode, games) = runCatching { pspVaultStore?.snapshotGames() }.getOrNull()
-                ?: (PspStorageMode.LINK to pspGames.value)
-            val json = buildVaultJsonString(mode, games)
+            val json = buildVaultJsonString()
             val file = VaultBackupCodec.writeJsonBackupFile(context, json)
             val ok = VaultBackupCodec.shareFileViaIntent(
                 context = context,
@@ -1939,9 +1921,7 @@ class RecallViewModel(
 
     fun exportVaultBackupToUri(context: Context, uri: Uri) {
         viewModelScope.launch {
-            val (mode, games) = runCatching { pspVaultStore?.snapshotGames() }.getOrNull()
-                ?: (PspStorageMode.LINK to pspGames.value)
-            val json = buildVaultJsonString(mode, games)
+            val json = buildVaultJsonString()
             val ok = VaultBackupCodec.writeJsonToUri(context, uri, json)
             enqueueToast(if (ok) "Saved Absolution-Vault-Backup.json" else "Could not save backup file")
         }
@@ -2064,16 +2044,7 @@ class RecallViewModel(
                     )
                 }
 
-                val pspRestored = if (bundle.pspGames.isNotEmpty() || bundle.pspStorageMode != null) {
-                    pspVaultStore?.mergeImportedGames(bundle.pspStorageMode, bundle.pspGames) ?: 0
-                } else 0
-
-                val summary = if (pspRestored > 0) {
-                    "Restored Capsule: $imported pins & $pspRestored PSP titles"
-                } else {
-                    "Restored Vault Capsule ($imported pins)"
-                }
-                enqueueToast(summary)
+                enqueueToast("Restored Vault Capsule ($imported pins)")
             }
         }
     }

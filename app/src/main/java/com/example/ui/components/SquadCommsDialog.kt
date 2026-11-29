@@ -790,7 +790,7 @@ fun SquadCommsDialog(
                 )
             }
 
-            PspChromeToastOverlay(
+            ChromeToastOverlay(
                 message = localToast,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
