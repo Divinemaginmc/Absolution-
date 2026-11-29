@@ -178,7 +178,34 @@ jobs:
         env:
           VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: "1.0.${{ github.run_number }}"
-        run: gradle :app:testDebugUnitTest :app:assembleOptimized
+        run: |
+          set -o pipefail
+          gradle :app:testDebugUnitTest :app:assembleOptimized 2>&1 | tee gradle-build.log
+
+      - name: Surface build/test errors as annotations
+        if: failure()
+        run: |
+          {
+            grep -E '^e: |error:|What went wrong|FAILED' gradle-build.log | head -n 60 || true
+            for f in app/build/test-results/testDebugUnitTest/*.xml; do
+              [ -f "$f" ] || continue
+              python3 - "$f" <<'PY' || true
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          for case in root.iter('testcase'):
+              for tag in ('failure', 'error'):
+                  for node in case.findall(tag):
+                      msg = (node.get('message') or '')[:300]
+                      trace = (node.text or '').strip().splitlines()[:6]
+                      print(f"TEST {case.get('classname')}.{case.get('name')}: {msg}")
+                      for line in trace:
+                          print("    " + line.strip()[:200])
+          PY
+            done
+          } > failure-summary.txt
+          cat failure-summary.txt
+          body=$(head -c 6000 failure-summary.txt | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
+          echo "::error title=Build failure summary::${body}"
 
       - name: Align (16KB) and sign APK (v2 + v3)
         env:

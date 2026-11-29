@@ -10,7 +10,6 @@ import com.example.model.MemoryStatus
 import com.example.model.SharedList
 import com.example.model.SpaceAccent
 import com.example.model.SpaceCategory
-import com.example.model.SquadMessage
 import com.example.model.YouTubeUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -26,16 +25,14 @@ data class VaultIdentityBackup(
     val absUid: String? = null,
     val shinobiHandle: String? = null,
     val displayName: String? = null,
-    val avatarUri: String? = null,
-    val squadRoomCode: String? = null
+    val avatarUri: String? = null
 )
 
 data class VaultImportBundle(
     val memories: List<MemoryItem>,
     val spaces: List<SharedList>,
     val savedVideos: List<String> = emptyList(),
-    val identity: VaultIdentityBackup? = null,
-    val squadChatHistory: Map<String, List<SquadMessage>> = emptyMap()
+    val identity: VaultIdentityBackup? = null
 )
 
 object VaultBackupCodec {
@@ -44,8 +41,7 @@ object VaultBackupCodec {
         memories: List<MemoryItem>,
         spaces: List<SharedList>,
         savedVideos: List<String> = emptyList(),
-        identity: VaultIdentityBackup? = null,
-        squadChatHistory: Map<String, List<SquadMessage>> = emptyMap()
+        identity: VaultIdentityBackup? = null
     ): String {
         val root = JSONObject()
         root.put("schema", "absolution_capsule_v2")
@@ -59,7 +55,6 @@ object VaultBackupCodec {
                     put("shinobiHandle", identity.shinobiHandle ?: JSONObject.NULL)
                     put("displayName", identity.displayName ?: JSONObject.NULL)
                     put("avatarUri", identity.avatarUri ?: JSONObject.NULL)
-                    put("squadRoomCode", identity.squadRoomCode ?: JSONObject.NULL)
                 }
             )
         }
@@ -106,7 +101,6 @@ object VaultBackupCodec {
         root.put("memories", memArr)
 
         root.put("savedVideos", JSONArray(savedVideos.distinct()))
-        root.put("squadChatHistory", SquadJsonCodec.chatHistoryMapToJson(squadChatHistory))
         return root.toString(2)
     }
 
@@ -187,21 +181,15 @@ object VaultBackupCodec {
                 absUid = identityObj.optString("absUid").takeIf { it.isNotBlank() && it != "null" },
                 shinobiHandle = identityObj.optString("shinobiHandle").takeIf { it.isNotBlank() && it != "null" },
                 displayName = identityObj.optString("displayName").takeIf { it.isNotBlank() && it != "null" },
-                avatarUri = identityObj.optString("avatarUri").takeIf { it.isNotBlank() && it != "null" },
-                squadRoomCode = identityObj.optString("squadRoomCode").takeIf { it.isNotBlank() && it != "null" }
+                avatarUri = identityObj.optString("avatarUri").takeIf { it.isNotBlank() && it != "null" }
             )
         } else null
-
-        val chatHistory = root.optJSONObject("squadChatHistory")?.let {
-            SquadJsonCodec.chatHistoryMapFromJson(it.toString())
-        }.orEmpty()
 
         VaultImportBundle(
             memories = memOut,
             spaces = boardsOut,
             savedVideos = savedVideosOut,
-            identity = identity,
-            squadChatHistory = chatHistory
+            identity = identity
         )
     }
 
