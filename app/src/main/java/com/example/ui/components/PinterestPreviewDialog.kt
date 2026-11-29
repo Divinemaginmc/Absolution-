@@ -137,6 +137,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import androidx.compose.material.icons.rounded.BrokenImage
+import androidx.compose.material3.CircularProgressIndicator
 import coil.request.ImageRequest
 import com.example.model.AppSettings
 import com.example.model.ElementMood
@@ -196,7 +198,7 @@ fun PinterestPinDetailDialog(
     val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val activeFont = remember(settings.fontStylePreset) { fontFamilyForPreset(settings.fontStylePreset) }
-    val scaleAnim = remember(item.id) { Animatable(if (settings.reducedMotion) 1f else 0.94f) }
+    val scaleAnim = remember(item.id) { Animatable(if (settings.reducedMotion) 1f else 0.96f) }
     val alphaAnim = remember(item.id) { Animatable(if (settings.reducedMotion) 1f else 0f) }
 
     val ytVideoId = remember(item.youtubeUrl) { YouTubeUtils.extractVideoId(item.youtubeUrl) }
@@ -217,16 +219,17 @@ fun PinterestPinDetailDialog(
     LaunchedEffect(item.id, settings.reducedMotion) {
         if (!settings.reducedMotion) {
             launch {
+                // Critically-damped spring: settles quickly without the wobble that read as "stiff".
                 scaleAnim.animateTo(
                     targetValue = 1f,
                     animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMediumLow
+                        dampingRatio = 0.92f,
+                        stiffness = 420f
                     )
                 )
             }
             launch {
-                alphaAnim.animateTo(1f, tween(200))
+                alphaAnim.animateTo(1f, tween(durationMillis = 220, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
             }
         }
     }
@@ -282,11 +285,18 @@ fun PinterestPinDetailDialog(
     }
     val effectiveYtRatio = userVideoRatioOverride ?: if (isYouTubeShorts) (9f / 16f) else (16f / 9f)
 
-    val detectedLocalRatio = remember(item.videoUri) {
-        if (!item.videoUri.isNullOrBlank()) {
+    // Read the video's real proportions off the main thread (this used to block the UI thread while
+    // the detail sheet opened) and cache them so re-opening the same clip is instant.
+    val detectedLocalRatio by androidx.compose.runtime.produceState<Float?>(
+        initialValue = item.videoUri?.let { LocalVideoRatioCache.get(it) },
+        key1 = item.videoUri
+    ) {
+        val uriForRatio = item.videoUri
+        if (uriForRatio.isNullOrBlank() || value != null) return@produceState
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val retriever = MediaMetadataRetriever()
-                retriever.setDataSource(context, Uri.parse(item.videoUri))
+                retriever.setDataSource(context, Uri.parse(uriForRatio))
                 val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toFloatOrNull()
                 val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toFloatOrNull()
                 val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
@@ -296,7 +306,7 @@ fun PinterestPinDetailDialog(
                     else (width / height).coerceIn(0.45f, 2.2f)
                 } else null
             } catch (_: Throwable) { null }
-        } else null
+        }?.also { LocalVideoRatioCache.put(uriForRatio, it) }
     }
     val effectiveLocalRatio = userVideoRatioOverride ?: detectedLocalRatio ?: (9f / 16f)
 
@@ -768,21 +778,61 @@ fun PinterestPinDetailDialog(
 
                         !item.photoUri.isNullOrBlank() -> {
                             val req = remember(item.photoUri, context) {
-                                ImageRequest.Builder(context).data(item.photoUri).build()
+                                ImageRequest.Builder(context).data(item.photoUri).crossfade(180).build()
                             }
+                            // Track the load so the hero keeps a stable size while loading (no layout
+                            // jump) and shows a clear placeholder instead of collapsing to nothing
+                            // when the image can't be read.
+                            var photoState by remember(item.photoUri) {
+                                mutableStateOf<coil.compose.AsyncImagePainter.State?>(null)
+                            }
+                            val photoLoaded = photoState is coil.compose.AsyncImagePainter.State.Success
+                            val photoFailed = photoState is coil.compose.AsyncImagePainter.State.Error
                             Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .then(
+                                        if (photoLoaded) Modifier
+                                        else Modifier
+                                            .heightIn(min = 280.dp)
+                                            .background(Color(0xFF160E26))
+                                    )
                                     .clickable { isMediaLightboxOpen = true }
                             ) {
                                 AsyncImage(
                                     model = req,
                                     contentDescription = item.title,
                                     contentScale = ContentScale.FillWidth,
+                                    onState = { photoState = it },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .wrapContentHeight()
                                 )
+                                if (photoFailed) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.BrokenImage,
+                                            contentDescription = null,
+                                            tint = Color.White.copy(alpha = 0.6f),
+                                            modifier = Modifier.size(36.dp)
+                                        )
+                                        Text(
+                                            text = "Image unavailable on this device",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Color.White.copy(alpha = 0.7f)
+                                        )
+                                    }
+                                } else if (!photoLoaded) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        color = Color.White.copy(alpha = 0.7f),
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
                                 Surface(
                                     onClick = { isMediaLightboxOpen = true },
                                     shape = CircleShape,
@@ -1536,6 +1586,9 @@ fun PinterestPinDetailDialog(
             )
         ) {
             ImmersiveDialogSystemBarsEffect()
+            com.example.util.LockLandscapeWhileVisible(
+                landscape = if (!item.videoUri.isNullOrBlank()) effectiveLocalRatio > 1.05f else effectiveYtRatio > 1.05f
+            )
             BackHandler { exitWebFullscreen() }
             Box(
                 modifier = Modifier
@@ -1590,6 +1643,8 @@ fun PinterestPinDetailDialog(
             )
         ) {
             ImmersiveDialogSystemBarsEffect()
+            // Wide (16:9) videos rotate to landscape in fullscreen, like the YouTube app.
+            com.example.util.LockLandscapeWhileVisible(landscape = effectiveYtRatio > 1.05f)
             BackHandler { isYouTubeInlineFullscreen = false }
             Box(
                 modifier = Modifier
@@ -1637,6 +1692,7 @@ fun PinterestPinDetailDialog(
             )
         ) {
             ImmersiveDialogSystemBarsEffect()
+            com.example.util.LockLandscapeWhileVisible(landscape = effectiveLocalRatio > 1.05f)
             BackHandler { isLocalVideoFullscreen = false }
             Box(
                 contentAlignment = Alignment.Center,
@@ -2191,3 +2247,16 @@ private fun RelatedExplorePin(
     }
 }
 
+/** Caches detected local-video aspect ratios by URI (see PinterestPinDetailDialog). */
+private object LocalVideoRatioCache {
+    private val map = HashMap<String, Float>()
+
+    @Synchronized
+    fun get(uri: String): Float? = map[uri]
+
+    @Synchronized
+    fun put(uri: String, ratio: Float) {
+        if (map.size > 64) map.clear()
+        map[uri] = ratio
+    }
+}

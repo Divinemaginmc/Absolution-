@@ -228,6 +228,9 @@ fun YouTubeScreen(
         onFullscreenChange(customFullscreenView != null)
     }
 
+    // YouTube's fullscreen button: rotate to landscape like the YouTube app.
+    com.example.util.LockLandscapeWhileVisible(landscape = customFullscreenView != null)
+
     LaunchedEffect(showSavedLibrary, webViewUnavailable, webErrorMessage) {
         if (showSavedLibrary || webViewUnavailable || webErrorMessage != null) {
             onPageLoadFinished()

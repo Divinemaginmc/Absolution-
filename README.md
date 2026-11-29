@@ -55,7 +55,7 @@ and violet neon accents and the bundled `drawable-nodpi/bg_neon_anime.jpg` wallp
 This repository includes `.github/workflows/build-apk.yml`, which automatically runs on every push to `main` (or via **Actions -> Build & Release Absolute Magin APK -> Run workflow**):
 
 1. Decodes `debug.keystore.base64` (or `DEBUG_KEYSTORE_BASE64` secret) into `debug.keystore` so the APK is signed properly.
-2. Runs `:app:testDebugUnitTest` and `:app:assembleDebug` using Gradle `9.3.1` and JDK `21`.
+2. Runs `:app:testDebugUnitTest` and `:app:assembleOptimized` (a non-debuggable build type with debug signing; much smoother than a debuggable APK) using Gradle `9.3.1` and JDK `21`.
 3. Aligns to 16KB pages and signs with `apksigner` (v1 + v2 + v3).
 4. Publishes the ready-to-install `.apk` directly under **Releases** (avoiding GitHub Actions' `artifact.zip` wrapper).
 

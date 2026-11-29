@@ -481,12 +481,12 @@ class RecallRepository(
                     } else if (memory.snoozedUntilMillis != null) {
                         put("snoozedUntilMillis", FieldValue.delete())
                     }
-                    photoUri?.trim()?.takeIf { it.isNotBlank() }?.let { put("photoUri", it.take(2000)) }
-                        ?: if (memory.photoUri != null) put("photoUri", FieldValue.delete()) else Unit
-                    videoUri?.trim()?.takeIf { it.isNotBlank() }?.let { put("videoUri", it.take(2000)) }
-                        ?: if (memory.videoUri != null) put("videoUri", FieldValue.delete()) else Unit
-                    youtubeUrl?.trim()?.takeIf { it.isNotBlank() }?.let { put("youtubeUrl", it.take(500)) }
-                        ?: if (memory.youtubeUrl != null) put("youtubeUrl", FieldValue.delete()) else Unit
+                    // NOTE: MutableMap.put() returns the *previous* value (null for a new key), so the old
+                    // `put(...) ?: put(FieldValue.delete())` chain always fell through to the delete and wiped
+                    // the photo / video / YouTube link on every edit. Use explicit branches instead.
+                    putMediaField(this, "photoUri", photoUri, memory.photoUri, maxLength = 2000)
+                    putMediaField(this, "videoUri", videoUri, memory.videoUri, maxLength = 2000)
+                    putMediaField(this, "youtubeUrl", youtubeUrl, memory.youtubeUrl, maxLength = 500)
                     val trimmedNote = aiNote?.trim()?.take(400)
                     if (!trimmedNote.isNullOrBlank()) {
                         put("aiNote", trimmedNote)
@@ -524,6 +524,22 @@ class RecallRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
+        }
+    }
+
+    /** Sets [key] to the new value, deletes it only when it was cleared, and leaves it untouched otherwise. */
+    private fun putMediaField(
+        updates: MutableMap<String, Any>,
+        key: String,
+        newValue: String?,
+        oldValue: String?,
+        maxLength: Int
+    ) {
+        val clean = newValue?.trim()?.takeIf { it.isNotBlank() }
+        if (clean != null) {
+            updates[key] = clean.take(maxLength)
+        } else if (!oldValue.isNullOrBlank()) {
+            updates[key] = FieldValue.delete()
         }
     }
 

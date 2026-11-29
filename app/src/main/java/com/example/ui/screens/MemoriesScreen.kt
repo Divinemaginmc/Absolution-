@@ -1344,16 +1344,19 @@ private fun PinterestMasonryTile(
         label = "tile_press_scale"
     )
 
-    val enterAlpha = remember(item.id) { Animatable(if (settings.reducedMotion) 1f else 0f) }
-    val enterOffsetY = remember(item.id) { Animatable(if (settings.reducedMotion) 0f else 28f) }
-    LaunchedEffect(item.id, settings.reducedMotion) {
-        if (!settings.reducedMotion) {
-            kotlinx.coroutines.delay((index.coerceAtMost(8) * 32).toLong())
-            launch { enterAlpha.animateTo(1f, tween(240)) }
+    // Entrance animation plays only the first time a pin appears. It used to replay every time a
+    // tile scrolled back into view (lazy items are recreated), so scrolling looked jittery.
+    val animateEntrance = remember(item.id) { !settings.reducedMotion && AnimatedPinTiles.markFirstSeen(item.id) }
+    val enterAlpha = remember(item.id) { Animatable(if (animateEntrance) 0f else 1f) }
+    val enterOffsetY = remember(item.id) { Animatable(if (animateEntrance) 24f else 0f) }
+    LaunchedEffect(item.id, animateEntrance) {
+        if (animateEntrance) {
+            kotlinx.coroutines.delay((index.coerceAtMost(8) * 28).toLong())
+            launch { enterAlpha.animateTo(1f, tween(260, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) }
             launch {
                 enterOffsetY.animateTo(
                     0f,
-                    spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
+                    spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
                 )
             }
         }
@@ -1994,3 +1997,10 @@ private fun VisualBoardCollageCard(
     }
 }
 
+/** Remembers which pins already played their entrance animation during this app session. */
+private object AnimatedPinTiles {
+    private val seen = HashSet<String>()
+
+    @Synchronized
+    fun markFirstSeen(id: String): Boolean = seen.add(id)
+}
