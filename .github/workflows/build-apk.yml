@@ -135,6 +135,8 @@ jobs:
               text = jf.read_text(encoding="utf-8", errors="ignore")
               text = text.replace("org.ppsspp.ppsspp.R", f"{app_pkg}.R")
               text = text.replace("org.ppsspp.ppsspp.BuildConfig", f"{app_pkg}.BuildConfig")
+              text = re.sub(r'BuildConfig\.FLAVOR\.startsWith\([^)]*\)', 'false', text)
+              text = text.replace('BuildConfig.FLAVOR', '"release"')
               needs_r = bool(re.search(r'(?<![\w.])R\.', text)) and f"import {app_pkg}.R;" not in text
               needs_bc = bool(re.search(r'(?<![\w.])BuildConfig\.', text)) and f"import {app_pkg}.BuildConfig;" not in text
               if needs_r or needs_bc:
@@ -152,6 +154,42 @@ jobs:
               jf.write_text(text, encoding="utf-8")
               used_strings.update(re.findall(r'\bR\.string\.([A-Za-z0-9_]+)', text))
               used_drawables.update(re.findall(r'\bR\.drawable\.([A-Za-z0-9_]+)', text))
+
+          proto_dir = pathlib.Path("app/src/main/java/org/ppsspp/proto")
+          proto_file = proto_dir / "TombstoneProtos.java"
+          if not proto_file.exists():
+              proto_dir.mkdir(parents=True, exist_ok=True)
+              proto_file.write_text('''package org.ppsspp.proto;
+
+import java.io.InputStream;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
+public final class TombstoneProtos {
+    private TombstoneProtos() {}
+    public static final class Tombstone {
+        public static Tombstone parseFrom(InputStream is) { return new Tombstone(); }
+        public String getAbortMessage() { return ""; }
+        public List<Cause> getCausesList() { return Collections.emptyList(); }
+        public int getTid() { return 0; }
+        public Map<Integer, Thread> getThreadsMap() { return Collections.emptyMap(); }
+    }
+    public static final class Cause {
+        public String getHumanReadable() { return ""; }
+    }
+    public static final class Thread {
+        public int getCurrentBacktraceCount() { return 0; }
+        public BacktraceFrame getCurrentBacktrace(int i) { return new BacktraceFrame(); }
+    }
+    public static final class BacktraceFrame {
+        public String getFunctionName() { return null; }
+        public long getRelPc() { return 0L; }
+        public String getFileName() { return ""; }
+        public long getFunctionOffset() { return 0L; }
+    }
+}
+''', encoding="utf-8")
 
           src_res = pathlib.Path("ppsspp_tmp/src/android/res")
           dst_res = pathlib.Path("app/src/main/res")
