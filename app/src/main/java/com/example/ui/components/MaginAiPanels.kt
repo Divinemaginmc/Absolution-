@@ -292,17 +292,28 @@ fun CyberProgressBar(progress: Float, label: String, sub: String?, modifier: Mod
     }
 }
 
-/** Auto-starts the first offline-core download, but only on an unmetered (Wi-Fi) connection. */
+/**
+ * Auto-starts the first offline-core download — only on Wi-Fi, and only once the chat has been
+ * idle for a while, so the 250 MB model never steals bandwidth from a live answer or the memes.
+ */
 @Composable
 fun MaginAutoPreload() {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
+        runCatching { GeminiNanoCore.refreshStatus() }
+        if (TransformersJsCore.isModelCached(context)) return@LaunchedEffect
+        // Wait for ~45 s of AI silence before touching the network.
+        var quietSince = System.currentTimeMillis()
+        while (true) {
+            kotlinx.coroutines.delay(3_000L)
+            if (MaginX.inFlight.value > 0) quietSince = System.currentTimeMillis()
+            if (System.currentTimeMillis() - quietSince >= 45_000L) break
+        }
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         val unmetered = cm?.let { !it.isActiveNetworkMetered } ?: false
         if (unmetered && MaginConnectivity.isOnline && !TransformersJsCore.isModelCached(context)) {
             runCatching { TransformersJsCore.preload(context) }
         }
-        runCatching { GeminiNanoCore.refreshStatus() }
     }
 }
 

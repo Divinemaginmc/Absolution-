@@ -134,6 +134,8 @@ class ChatEngineTest {
         alice.send(aliceConv, "hi bob")
 
         awaitTrue("bob receives message") { bobStore.messages("dm:alice").any { it.text == "hi bob" } }
+        // Unread is bumped right after the insert — wait for it instead of racing it.
+        awaitTrue("bob unread bumped") { bobStore.conversation("dm:alice")?.unread == 1 }
         val bobConv = bobStore.conversation("dm:alice")!!
         assertEquals("Alice", bobConv.title)
         assertEquals(1, bobConv.unread)

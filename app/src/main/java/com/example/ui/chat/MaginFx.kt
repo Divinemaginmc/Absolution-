@@ -250,12 +250,14 @@ fun MaginRefereeOverlay(
     val start = remember { mutableLongStateOf(0L) }
     val verdict = controller.lastFx
     val nonce = controller.fxNonce
+    val dragon = remember { PixelDragonRenderer() }
 
     LaunchedEffect(nonce) {
         val v = verdict ?: return@LaunchedEffect
         if (nonce == 0) return@LaunchedEffect
         start.longValue = System.nanoTime()
         launch { playEventSounds(v.event, sfx) }
+        playEventImpact(v.event)
         val endAt = System.nanoTime() + durationNs(v.event)
         while (System.nanoTime() < endAt) {
             withFrameNanos { frame.longValue = it }
@@ -267,6 +269,9 @@ fun MaginRefereeOverlay(
     // Warden awake (ARGUMENT) keeps animating while awake.
     val awakeUntil = controller.wardenAwakeUntil
     LaunchedEffect(awakeUntil) {
+        if (awakeUntil > System.currentTimeMillis()) {
+            ChatImpact.wardenAwake(beats = ((awakeUntil - System.currentTimeMillis()) / 1_000L).toInt().coerceIn(2, 7))
+        }
         while (System.currentTimeMillis() < awakeUntil) {
             withFrameNanos { frame.longValue = it }
         }
@@ -276,7 +281,7 @@ fun MaginRefereeOverlay(
         frame.longValue
         val now = System.nanoTime()
         if (System.currentTimeMillis() < controller.wardenAwakeUntil) {
-            drawAwakeWarden(now, headerBottomPx, (controller.wardenAwakeUntil - System.currentTimeMillis()) / 7_000f)
+            drawWardenAwakeCinematic(now, headerBottomPx, (controller.wardenAwakeUntil - System.currentTimeMillis()) / 7_000f)
         }
         val s = start.longValue
         val v = verdict ?: return@Canvas
@@ -285,9 +290,9 @@ fun MaginRefereeOverlay(
         val target = bubbleBounds[v.targetMessageId]
         val tCenter = target?.center ?: Offset(size.width * 0.5f, size.height * 0.55f)
         when (v.event) {
-            RefereeEvent.ROAST_WIN -> drawSonicBoom(p, tCenter, target)
-            RefereeEvent.SKELETON_FIX -> drawSkeletonShot(p, target, tCenter)
-            RefereeEvent.TOPIC_SHIFT -> drawDragonBreath(p, now, tCenter)
+            RefereeEvent.ROAST_WIN -> drawWardenSonicBoom(p, now, target, tCenter)
+            RefereeEvent.SKELETON_FIX -> drawSkeletonSnipe(p, now, target, tCenter)
+            RefereeEvent.TOPIC_SHIFT -> drawDragonPass(p, dragon, (now - s) / 1e9f, 4.6.dp.toPx(), yFrac = 0.12f, roarAt = 0.3f, breathTarget = tCenter)
             RefereeEvent.COOL_VIBE -> drawShadesBlob(p)
             RefereeEvent.CAP_DETECTED -> drawVillager(p, now)
             RefereeEvent.HYPE_LAUGH -> drawLaughs(p, tCenter, v.id.hashCode())
@@ -300,9 +305,9 @@ fun MaginRefereeOverlay(
 }
 
 private fun durationNs(e: RefereeEvent): Long = when (e) {
-    RefereeEvent.ROAST_WIN -> 1_500_000_000L
-    RefereeEvent.SKELETON_FIX -> 1_900_000_000L
-    RefereeEvent.TOPIC_SHIFT -> 3_200_000_000L
+    RefereeEvent.ROAST_WIN -> 2_400_000_000L
+    RefereeEvent.SKELETON_FIX -> 2_000_000_000L
+    RefereeEvent.TOPIC_SHIFT -> 3_000_000_000L
     RefereeEvent.COOL_VIBE -> 3_600_000_000L
     RefereeEvent.CAP_DETECTED -> 2_800_000_000L
     RefereeEvent.HYPE_LAUGH -> 2_600_000_000L
@@ -312,9 +317,29 @@ private fun durationNs(e: RefereeEvent): Long = when (e) {
     RefereeEvent.NONE -> 1L
 }
 
+/** Camera shake, darkness, flashes and haptics — timed to land exactly with the visuals + sound. */
+private fun playEventImpact(e: RefereeEvent) {
+    when (e) {
+        RefereeEvent.ROAST_WIN -> ChatImpact.wardenBoom(chargeMs = 840)
+        RefereeEvent.ARGUMENT -> Unit // handled by the awake-warden heartbeat
+        RefereeEvent.SKELETON_FIX -> ChatImpact.skeletonSnipe(releaseMs = 420, hitMs = 1_000)
+        RefereeEvent.TOPIC_SHIFT -> ChatImpact.dragonRoar(3_000)
+        RefereeEvent.COOL_VIBE -> ChatImpact.cool(900)
+        RefereeEvent.CAP_DETECTED -> ChatImpact.capSquint()
+        RefereeEvent.HYPE_LAUGH -> ChatImpact.laugh()
+        RefereeEvent.RESPECT -> ChatImpact.respect()
+        RefereeEvent.EMOTIONAL_SUPPORT -> ChatImpact.support()
+        RefereeEvent.NONE -> Unit
+    }
+}
+
 private suspend fun playEventSounds(e: RefereeEvent, sfx: (Sfx, Float) -> Unit) {
     when (e) {
-        RefereeEvent.ROAST_WIN -> sfx(Sfx.WARDEN_BOOM, 1f)
+        RefereeEvent.ROAST_WIN -> {
+            sfx(Sfx.WARDEN_CREAK, 0.8f)
+            delay(840)
+            sfx(Sfx.WARDEN_BOOM, 1f)
+        }
         RefereeEvent.ARGUMENT -> {
             sfx(Sfx.WARDEN_CREAK, 0.9f)
             delay(450)
@@ -323,12 +348,15 @@ private suspend fun playEventSounds(e: RefereeEvent, sfx: (Sfx, Float) -> Unit) 
             sfx(Sfx.WARDEN_HEARTBEAT, 0.8f)
         }
         RefereeEvent.SKELETON_FIX -> {
-            delay(250)
-            sfx(Sfx.BOW_SHOOT, 0.9f)
-            delay(650)
+            delay(420)
+            sfx(Sfx.BOW_SHOOT, 1f)
+            delay(580)
             sfx(Sfx.ARROW_HIT, 1f)
         }
-        RefereeEvent.TOPIC_SHIFT -> sfx(Sfx.ENDER_DRAGON, 0.85f)
+        RefereeEvent.TOPIC_SHIFT -> {
+            delay(250)
+            sfx(Sfx.ENDER_DRAGON, 1f)
+        }
         RefereeEvent.COOL_VIBE -> {
             delay(900)
             sfx(Sfx.COOL_SHADES, 0.9f)

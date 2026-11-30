@@ -323,26 +323,32 @@ class RecallAiService(
             }
         }
 
-        val attachedBitmap = if (!attachedImageUri.isNullOrBlank() && context != null) {
+        // Eyes: images, GIFs (frame strip) and videos (key frames) all become one JPEG for vision models.
+        val visual = if (!attachedImageUri.isNullOrBlank() && context != null) {
+            com.example.ai.magin.MaginVision.load(context, attachedImageUri)
+        } else null
+        val attachedBitmap = if (visual == null && !attachedImageUri.isNullOrBlank() && context != null) {
             withContext(Dispatchers.IO) { decodeScaledBitmap(context, attachedImageUri) }
         } else {
             null
         }
+        val hasVisual = visual != null || attachedBitmap != null
 
         val userPromptText = buildString {
             appendLine("[Vault Context]")
             appendLine(memoryContext.trim())
             appendLine()
+            visual?.let { appendLine(); appendLine(it.promptHint()) }
             appendLine("[User Question]")
-            append(question.trim())
+            append(question.trim().ifBlank { "What do you think of this?" })
         }
 
         // ── Routing: MAGIN-X picks the brain by connectivity (online chain → offline cores → local) ──
-        val route = AiTaskRouter.classify(question, hasImage = attachedBitmap != null)
+        val route = AiTaskRouter.classify(question, hasImage = hasVisual)
         Log.d(TAG, "MAGIN-X route=${route.complexity} score=${route.score} reasons=${route.reasons}")
         MaginMemoryCore.learnFrom(question)
 
-        if (route.complexity == AiComplexity.SIMPLE && attachedBitmap == null) {
+        if (route.complexity == AiComplexity.SIMPLE && !hasVisual) {
             // Instant, exact on-device answers (time/date, quick maths…) need no model at all.
             val instant = AiTaskRouter.quickLocalAnswer(
                 question = question,
@@ -360,12 +366,17 @@ class RecallAiService(
 
         val history = recentHistory.takeLast(10).filter { it.text.isNotBlank() }.map { it.isUser to it.text }
         val messages = MaginX.buildChat(history, userPromptText)
-        val imageBase64 = attachedBitmap?.let { NvidiaNimClient.encodeBitmapToBase64Jpeg(it) }
+        val imageBase64 = visual?.base64Jpeg ?: attachedBitmap?.let { NvidiaNimClient.encodeBitmapToBase64Jpeg(it) }
         var streamed = false
         val reply = MaginX.askMaginAI(
             messages = messages,
-            temperature = 0.85,
-            maxTokens = if (route.complexity == AiComplexity.SIMPLE) 500 else 1400,
+            temperature = 0.9,
+            maxTokens = null, // tier decides: FAST 450 · DEEP 1600 · VISION 700
+            tier = when {
+                hasVisual -> com.example.ai.magin.MaginTier.VISION
+                route.complexity == AiComplexity.COMPLEX -> com.example.ai.magin.MaginTier.DEEP
+                else -> MaginX.chooseTier(question, hasImage = false)
+            },
             imageBase64Jpeg = imageBase64,
             onPartial = { partial ->
                 if (partial.isNotBlank()) {

@@ -401,6 +401,7 @@ fun AiAssistantContent(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         AsyncImage(
                             model = ImageRequest.Builder(context).data(attachedImageUri).build(),
+                            imageLoader = com.example.ui.chat.ChatImages.loader(context),
                             contentDescription = "Attached image preview",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -408,7 +409,8 @@ fun AiAssistantContent(
                                 .clip(nexusCutShape(7.dp))
                         )
                         Text(
-                            text = "Photo ready for MAGIN-X vision",
+                            text = if (context.contentResolver.getType(android.net.Uri.parse(attachedImageUri.orEmpty()))?.startsWith("video/") == true)
+                                "Video ready — MAGIN-X will watch the key frames" else "Ready for MAGIN-X vision 👁️",
                             color = NeonInk.TextHigh,
                             fontSize = 13.sp,
                             modifier = Modifier.weight(1f)
@@ -439,7 +441,7 @@ fun AiAssistantContent(
             ) {
                 IconButton(
                     onClick = {
-                        imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                     },
                     enabled = !isBusy,
                     modifier = Modifier
