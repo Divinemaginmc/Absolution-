@@ -79,6 +79,8 @@ fun DiscoverUsersScreen(
     onConnectUser: (UserProfile) -> Unit,
     onCopiedMessage: (String) -> Unit,
     onConnectGoogle: (() -> Unit)? = null,
+    chatIdForAccount: (String) -> String? = { null },
+    onMessageUser: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -402,6 +404,41 @@ fun DiscoverUsersScreen(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text("Share", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+
+                            // Reveal ID: the person's abs_… chat id (from their chat card), one-tap copy.
+                            val profileChatId = remember(profile.userId, chatIdForAccount) {
+                                chatIdForAccount(profile.userId.ifBlank { profile.id })
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                com.example.ui.chat.RevealIdRow(
+                                    userId = profileChatId,
+                                    onCopied = onCopiedMessage,
+                                    startRevealed = isSelf,
+                                    testTag = "reveal_id_${profile.userId}",
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (!isSelf && profileChatId != null && onMessageUser != null) {
+                                    Surface(
+                                        onClick = { onMessageUser(profileChatId) },
+                                        shape = RoundedCornerShape(50),
+                                        color = com.example.ui.chat.ChatNeon.Pink.copy(alpha = 0.18f),
+                                        border = BorderStroke(1.dp, com.example.ui.chat.ChatNeon.Pink.copy(alpha = 0.7f)),
+                                        modifier = Modifier.testTag("message_user_${profile.userId}")
+                                    ) {
+                                        Text(
+                                            "Message",
+                                            color = com.example.ui.chat.ChatNeon.PinkSoft,
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
                                     }
                                 }
                             }

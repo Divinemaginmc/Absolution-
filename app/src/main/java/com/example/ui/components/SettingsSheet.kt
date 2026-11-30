@@ -185,6 +185,7 @@ fun SettingsSheet(
     allUsers: List<UserProfile> = emptyList(),
     initialBranchKey: String = "ROOT",
     onShareWithUser: (UserProfile) -> Unit = {},
+    onMessageChatUser: ((String) -> Unit)? = null,
     onOpenCommunity: () -> Unit,
     onConnectGoogle: () -> Unit,
     onSignOut: () -> Unit,
@@ -196,6 +197,8 @@ fun SettingsSheet(
     val actionPulse by viewModel.actionPulse.collectAsStateWithLifecycle()
     val currentMusicTrack by viewModel.currentMusicTrack.collectAsStateWithLifecycle()
     val isMusicPlaying by viewModel.isMusicPlaying.collectAsStateWithLifecycle()
+    val chatDirectory by viewModel.chatDirectory.collectAsStateWithLifecycle()
+    val chatIdLookup: (String) -> String? = remember(chatDirectory) { { uid -> viewModel.chatIdForAccount(uid) } }
 
     var selectedTopTab by rememberSaveable(initialBranchKey) {
         mutableStateOf(
@@ -473,6 +476,8 @@ fun SettingsSheet(
                                 onDismiss()
                                 onConnectGoogle()
                             },
+                            chatIdForAccount = chatIdLookup,
+                            onMessageUser = onMessageChatUser,
                             modifier = Modifier.weight(1f)
                         )
                     } else {
