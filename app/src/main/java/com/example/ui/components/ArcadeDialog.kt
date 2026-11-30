@@ -557,12 +557,12 @@ private fun ArcadeGameCard(game: ArcadeGame, onClick: () -> Unit) {
     val showingIcon = imageUrl != null && imageUrl == game.image && imageUrl != game.bannerImage
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = nexusCutShape(10.dp),
         color = Color(0xFF111622).copy(alpha = 0.96f),
         border = BorderStroke(1.dp, ChromeBorderBrush),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(nexusCutShape(10.dp))
             .clickable(onClick = onClick)
             .testTag("arcade_game_card_${game.id}")
     ) {
@@ -615,7 +615,7 @@ private fun ArcadeGameCard(game: ArcadeGame, onClick: () -> Unit) {
                                 .align(Alignment.Center)
                                 .fillMaxSize()
                                 .padding(14.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(nexusCutShape(8.dp))
                         } else {
                             Modifier.fillMaxSize()
                         }
@@ -676,7 +676,7 @@ private fun ArcadeGameCard(game: ArcadeGame, onClick: () -> Unit) {
 @Composable
 private fun CardBadge(text: String, color: Color, modifier: Modifier = Modifier) {
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = nexusCutShape(5.dp),
         color = Color.Black.copy(alpha = 0.62f),
         border = BorderStroke(1.dp, color.copy(alpha = 0.5f)),
         modifier = modifier
@@ -1048,7 +1048,7 @@ private fun GameLoadingCover(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 10f)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(nexusCutShape(11.dp))
                     .background(placeholderBrush(game.title))
             ) {
                 if (imageModel != null) {

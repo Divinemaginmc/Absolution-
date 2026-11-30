@@ -130,7 +130,7 @@ fun MemoryCard(
     }
 
     GlassSurface(
-        shape = RoundedCornerShape(18.dp),
+        shape = nexusCutShape(11.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         borderColor = borderColor,
         onClick = onCardClick,
@@ -307,7 +307,7 @@ fun MemoryCard(
                     ) {
                         Surface(
                             color = catContainer,
-                            shape = RoundedCornerShape(8.dp)
+                            shape = nexusCutShape(5.dp)
                         ) {
                             Text(
                                 text = item.categoryEnum.displayName,
@@ -321,7 +321,7 @@ fun MemoryCard(
                         if (isArchived) {
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(8.dp)
+                                shape = nexusCutShape(5.dp)
                             ) {
                                 Text(
                                     text = "Archived",
@@ -342,7 +342,7 @@ fun MemoryCard(
                                 } else {
                                     MaterialTheme.colorScheme.surfaceContainerLow
                                 },
-                                shape = RoundedCornerShape(8.dp)
+                                shape = nexusCutShape(5.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -418,7 +418,7 @@ fun MemoryCard(
                 if (!item.aiNote.isNullOrBlank()) {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = nexusCutShape(6.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -522,9 +522,9 @@ private fun MemoryActionChip(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(20.dp),
+        shape = nexusCutShape(12.dp),
         modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
+            .clip(nexusCutShape(12.dp))
             .clickable(onClick = onClick)
     ) {
         Row(

@@ -14,6 +14,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -138,64 +142,59 @@ fun GeminiSparkleBotIcon(
     }
 }
 
+/** Colours for the full-screen tab transition veil. */
 private data class HudVisualPalette(
-    val backdrop: Color,
-    val primaryAccent: Color,
-    val secondaryAccent: Color,
-    val slashColor: Color,
-    val cardBg: Color,
+    /** Gradient stops of the veil, top → bottom. */
+    val veil: List<Color>,
+    /** Peak opacity of the veil (purple ≈ opaque, white is deliberately translucent). */
+    val veilAlpha: Float,
+    val glow: Color,
+    val accent: Color,
     val titleColor: Color,
-    val subtitleColor: Color
+    val subtitleColor: Color,
+    val chevronColor: Color
 )
 
+private val PurpleVeil = HudVisualPalette(
+    veil = listOf(Color(0xFF2B0A4F), Color(0xFF4A0F7E), Color(0xFF6E1A8F), Color(0xFF3A0B55)),
+    veilAlpha = 0.97f,
+    glow = Color(0xFFFF2E9A),
+    accent = Color(0xFFFF4FB0),
+    titleColor = Color.White,
+    subtitleColor = Color(0xFFE9D3FF),
+    chevronColor = Color.White
+)
+
+private val WhiteVeil = HudVisualPalette(
+    veil = listOf(Color(0xFFFFFFFF), Color(0xFFFFF5FA), Color(0xFFFDEBF5), Color(0xFFFFFFFF)),
+    veilAlpha = 0.80f,
+    glow = Color(0xFFFF8AC8),
+    accent = Color(0xFFE0207F),
+    titleColor = Color(0xFF1A0611),
+    subtitleColor = Color(0xFF5A2A45),
+    chevronColor = Color(0xFFE0207F)
+)
+
+/** Plus ("place") opens with the white translucent veil; every other tab/screen gets the purple one. */
 private fun paletteForTone(tone: HudTone): HudVisualPalette = when (tone) {
-    HudTone.YOUTUBE_RED -> HudVisualPalette(
-        backdrop = Color(0xFF180409),
-        primaryAccent = Color(0xFFFF2E55),
-        secondaryAccent = Color(0xFFFFB703),
-        slashColor = Color(0xFFFF4D6D),
-        cardBg = Color(0xFF230810),
-        titleColor = Color.White,
-        subtitleColor = Color(0xFFFCA5A5)
-    )
-    HudTone.MEMORIES_PURPLE -> HudVisualPalette(
-        backdrop = Color(0xFF140726),
-        primaryAccent = Color(0xFFB366FF),
-        secondaryAccent = IchigoCyan,
-        slashColor = Color(0xFFD946EF),
-        cardBg = Color(0xFF1E0C38),
-        titleColor = Color.White,
-        subtitleColor = Color(0xFFD8B4FE)
-    )
-    HudTone.PLUS_WHITE -> HudVisualPalette(
-        backdrop = Color(0xFFFFFFFF),
-        primaryAccent = Color(0xFF6D28D9),
-        secondaryAccent = Color(0xFF0891B2),
-        slashColor = Color(0xFFEC4899),
-        cardBg = Color(0xFFF3F6FC),
-        titleColor = Color(0xFF0E0818),
-        subtitleColor = Color(0xFF475569)
-    )
-    HudTone.DEFAULT -> HudVisualPalette(
-        backdrop = Color(0xFF0A0612),
-        primaryAccent = IchigoCyan,
-        secondaryAccent = IchigoViolet,
-        slashColor = IchigoCrimson,
-        cardBg = Color(0xFF0E1320),
-        titleColor = Color.White,
-        subtitleColor = Color(0xFF94A3B8)
-    )
+    HudTone.PLUS_WHITE -> WhiteVeil
+    HudTone.YOUTUBE_RED,
+    HudTone.MEMORIES_PURPLE,
+    HudTone.DEFAULT -> PurpleVeil
 }
 
 /**
- * Ink-splash action HUD shown when a major screen opens (Settings, Magin AI, YouTube, ...).
+ * Full-screen Nexus transition shown when a tab or major screen opens (Plus, Memory, Watch,
+ * Messages, Settings, Magin AI).
  *
- * Replaces the old 2-second opaque "energy ring" overlay that spun, bounced and blocked the screen.
- * It's now a short (~1.3s), translucent, non-blocking ink moment:
- *  1. A drop of neon ink blooms from the centre with a wet, wobbling edge and flicks droplets.
- *  2. A tapered brush stroke paints itself under the title while the title is "inked" in.
- *  3. Everything dissolves with an ease-in fade.
- * If [isHoldingUntilReady] (YouTube still loading) the ink gently breathes until ready (max 12s).
+ * Replaces the small circular ink-splash HUD. The whole screen is covered:
+ *  1. A colour wash rises from the bottom with a soft, wavy ink edge and fills the screen
+ *     (purple, or white + translucent for Plus).
+ *  2. A Nexus-style title ("OPENING" kicker, huge bold-italic name, chevrons, subtitle and a thin
+ *     loading bar) lifts in.
+ *  3. The veil fades away to reveal the new screen.
+ * If [isHoldingUntilReady] (YouTube still loading) the veil stays and the bar sweeps until ready
+ * (max 12s). Tapping the veil skips it.
  */
 @Composable
 fun NeonIchigoActionHud(
@@ -212,210 +211,198 @@ fun NeonIchigoActionHud(
 
     val holdReadyState by rememberUpdatedState(isHoldingUntilReady)
     val palette = remember(event.tone) { paletteForTone(event.tone) }
-    val bloom = remember(event.id) { Animatable(0f) }
-    val brush = remember(event.id) { Animatable(0f) }
-    val ink = remember(event.id) { Animatable(0f) }
-    val breathe = remember(event.id) { Animatable(0f) }
+    val wash = remember(event.id) { Animatable(0f) }
+    val title = remember(event.id) { Animatable(0f) }
+    val bar = remember(event.id) { Animatable(0f) }
     val master = remember(event.id) { Animatable(1f) }
     val seed = remember(event.id) { ((event.id % 1000L).toFloat() / 1000f) * 6.28f }
+    var skipRequested by remember(event.id) { androidx.compose.runtime.mutableStateOf(false) }
 
     LaunchedEffect(event.id, reducedMotion) {
         if (reducedMotion) {
-            bloom.snapTo(1f); brush.snapTo(1f); ink.snapTo(1f)
-            delay(700L)
+            wash.snapTo(1f); title.snapTo(1f); bar.snapTo(1f)
+            delay(520L)
         } else {
-            launch { bloom.animateTo(1f, tween(620, easing = InkMotion.EaseOut)) }
-            launch { delay(140L); brush.animateTo(1f, tween(560, easing = InkMotion.EaseOut)) }
-            launch { delay(200L); ink.animateTo(1f, tween(520, easing = InkMotion.EaseOut)) }
-            delay(950L)
+            launch { wash.animateTo(1f, tween(420, easing = InkMotion.EaseOut)) }
+            launch { delay(150L); title.animateTo(1f, tween(460, easing = InkMotion.EaseOut)) }
+            launch { delay(180L); bar.animateTo(1f, tween(620, easing = InkMotion.EaseInOut)) }
+            var waitedIntro = 0L
+            while (waitedIntro < 820L && !skipRequested) { delay(20L); waitedIntro += 20L }
         }
         var waited = 0L
-        if (holdReadyState) {
-            val breatheJob = launch {
+        if (holdReadyState && !skipRequested) {
+            val sweep = launch {
                 while (true) {
-                    breathe.animateTo(1f, tween(900, easing = InkMotion.EaseInOut))
-                    breathe.animateTo(0f, tween(900, easing = InkMotion.EaseInOut))
+                    bar.snapTo(0f)
+                    bar.animateTo(1f, tween(900, easing = InkMotion.EaseInOut))
                 }
             }
-            while (holdReadyState && waited < 12_000L) {
+            while (holdReadyState && !skipRequested && waited < 12_000L) {
                 delay(100L)
                 waited += 100L
             }
-            breatheJob.cancel()
+            sweep.cancel()
         }
-        master.animateTo(0f, tween(if (reducedMotion) 220 else 420, easing = InkMotion.EaseIn))
+        master.animateTo(0f, tween(if (reducedMotion) 200 else 380, easing = InkMotion.EaseIn))
         onFinished(event.id)
     }
 
-    val alpha = master.value.coerceIn(0f, 1f)
-    val b = bloom.value
-    val br = brush.value
-    val inkP = ink.value
-    val breath = breathe.value
+    val fade = master.value.coerceIn(0f, 1f)
+    val w = wash.value
+    val tp = title.value
+    val (kicker, headline) = remember(event.titleAbove) { splitHudTitle(event.titleAbove) }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer { this.alpha = alpha }
+            .graphicsLayer { this.alpha = fade }
+            // The veil covers the whole screen, so it owns touches while visible; a tap skips it.
+            .pointerInput(event.id) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        if (e.changes.any { it.pressed }) skipRequested = true
+                        e.changes.forEach { it.consume() }
+                    }
+                }
+            }
             .testTag("neon_ichigo_action_hud")
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val cx = w * 0.5f
-            val cy = h * 0.5f
-            val minDim = size.minDimension
-
-            // Soft translucent veil so the ink reads on any screen (never fully opaque).
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(palette.backdrop.copy(alpha = 0.62f * b), palette.backdrop.copy(alpha = 0.18f * b)),
-                    center = Offset(cx, cy),
-                    radius = maxOf(w, h) * 0.75f
-                )
-            )
-
-            // Outer neon glow behind the drop.
-            val glowR = minDim * (0.42f + 0.04f * breath) * b
-            if (glowR > 1f) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(palette.primaryAccent.copy(alpha = 0.30f), palette.secondaryAccent.copy(alpha = 0.10f), Color.Transparent),
-                        center = Offset(cx, cy),
-                        radius = glowR
-                    ),
-                    radius = glowR,
-                    center = Offset(cx, cy)
-                )
-            }
-
-            // The ink drop: organic wobbling edge that calms as it settles.
-            val r = minDim * (0.27f + 0.012f * breath) * b
-            if (r > 1f) {
-                val wobble = r * (0.10f * (1f - b) + 0.025f + 0.01f * breath)
-                val blob = Path()
-                val steps = 90
+            val width = size.width
+            val height = size.height
+            // Rising ink edge: wavy while moving, flat (and off-screen) once the screen is covered.
+            val amp = 26.dp.toPx() * (1f - w).coerceIn(0f, 1f) + 2.dp.toPx()
+            val edgeY = height * (1f - w) - amp * 1.2f * w
+            val veilPath = Path().apply {
+                moveTo(0f, height)
+                lineTo(0f, edgeY)
+                val steps = 36
                 for (k in 0..steps) {
-                    val a = (k.toFloat() / steps) * 2f * PI.toFloat()
-                    val n = sin(a * 3f + seed) * 0.55f + sin(a * 5f + seed * 1.9f) * 0.30f + sin(a * 9f + seed * 0.7f) * 0.15f
-                    val rr = r + wobble * n
-                    val x = cx + rr * cos(a)
-                    val y = cy + rr * sin(a)
-                    if (k == 0) blob.moveTo(x, y) else blob.lineTo(x, y)
+                    val x = width * k / steps
+                    val u = k.toFloat() / steps * 2f * PI.toFloat()
+                    val y = edgeY + amp * (sin(u * 1.5f + seed) * 0.65f + sin(u * 3.2f + seed * 1.7f) * 0.35f)
+                    lineTo(x, y)
                 }
-                blob.close()
-                drawPath(
-                    path = blob,
+                lineTo(width, height)
+                close()
+            }
+            drawPath(
+                path = veilPath,
+                brush = Brush.verticalGradient(palette.veil),
+                alpha = palette.veilAlpha
+            )
+            // Soft pink bloom behind the title + a low glow, like the Nexus poster lighting.
+            if (w > 0.05f) {
+                drawRect(
                     brush = Brush.radialGradient(
-                        listOf(palette.cardBg.copy(alpha = 0.96f), palette.backdrop.copy(alpha = 0.92f)),
-                        center = Offset(cx, cy - r * 0.2f),
-                        radius = r * 1.2f
+                        listOf(palette.glow.copy(alpha = 0.34f * w), Color.Transparent),
+                        center = Offset(width * 0.5f, height * 0.46f),
+                        radius = width * 0.95f
                     )
                 )
-                drawPath(
-                    path = blob,
-                    brush = Brush.sweepGradient(
-                        listOf(palette.primaryAccent, palette.slashColor, palette.secondaryAccent, palette.primaryAccent),
-                        center = Offset(cx, cy)
-                    ),
-                    style = Stroke(width = 1.6.dp.toPx())
-                )
-
-                // Flicked droplets that fly out and shrink as the drop lands.
-                for (k in 0 until 11) {
-                    val a = seed + k * 2.39996f // golden angle spread
-                    val dist = r * (1.12f + 0.55f * ((k * 37 % 11) / 11f)) * (0.6f + 0.4f * b)
-                    val dr = (2.2f + (k % 3) * 1.4f).dp.toPx() * (1.15f - 0.55f * b)
-                    val dc = if (k % 2 == 0) palette.primaryAccent else palette.slashColor
-                    drawCircle(
-                        color = dc.copy(alpha = 0.85f * (1f - 0.35f * b)),
-                        radius = dr,
-                        center = Offset(cx + dist * cos(a), cy + dist * sin(a))
-                    )
+                // Diagonal speed lines.
+                val step = 38.dp.toPx()
+                var x = -height
+                val lineColor = palette.titleColor.copy(alpha = 0.05f * w)
+                while (x < width) {
+                    drawLine(lineColor, Offset(x, height), Offset(x + height * 0.55f, 0f), strokeWidth = 1.2f)
+                    x += step
                 }
             }
-
-            // Tapered calligraphy brush stroke under the title.
-            if (br > 0.01f) {
-                val sx = cx - minDim * 0.24f
-                val len = minDim * 0.48f * br
-                val sy = cy + 23.dp.toPx()
-                val maxW = 5.5.dp.toPx()
-                val top = Path()
-                val segs = 40
-                for (k in 0..segs) {
-                    val u = k.toFloat() / segs
-                    val x = sx + len * u
-                    val y = sy - sin(u * PI.toFloat()) * 4.dp.toPx() - maxW * sin(u * PI.toFloat()) * (0.4f + 0.6f * (1f - u))
-                    if (k == 0) top.moveTo(x, y) else top.lineTo(x, y)
-                }
-                for (k in segs downTo 0) {
-                    val u = k.toFloat() / segs
-                    val x = sx + len * u
-                    val y = sy - sin(u * PI.toFloat()) * 4.dp.toPx() + maxW * 0.35f * sin(u * PI.toFloat())
-                    top.lineTo(x, y)
-                }
-                top.close()
-                drawPath(
-                    path = top,
-                    brush = Brush.horizontalGradient(
-                        listOf(palette.primaryAccent, palette.slashColor, palette.secondaryAccent),
-                        startX = sx,
-                        endX = sx + minDim * 0.48f
-                    )
+            // Bright leading edge of the wash while it rises.
+            if (w in 0.02f..0.98f) {
+                drawLine(
+                    color = palette.glow.copy(alpha = 0.85f * (1f - w)),
+                    start = Offset(0f, edgeY),
+                    end = Offset(width, edgeY),
+                    strokeWidth = 2.dp.toPx()
                 )
             }
         }
 
-        // Title "inked" in left-to-right with a soft lift; subtitle follows.
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .padding(horizontal = 32.dp)
-                .padding(bottom = 18.dp)
-                .graphicsLayer { translationY = (1f - inkP) * 10.dp.toPx() }
+                .padding(horizontal = 28.dp)
+                .graphicsLayer {
+                    alpha = tp
+                    translationY = (1f - tp) * 22.dp.toPx() - (1f - fade) * 18.dp.toPx()
+                }
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.ic_absolute_magin_icon),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(46.dp)
-                    .graphicsLayer {
-                        val s = 0.85f + 0.15f * b
-                        scaleX = s
-                        scaleY = s
-                        this.alpha = b
-                    }
-                    .clip(CircleShape)
-            )
-            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                NexusChevrons(count = 3, color = palette.chevronColor, pointRight = false)
+                Spacer(Modifier.size(10.dp))
+                Text(
+                    text = kicker,
+                    color = palette.accent,
+                    fontFamily = com.example.ui.theme.ChakraPetchFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    letterSpacing = 3.sp
+                )
+                Spacer(Modifier.size(10.dp))
+                NexusChevrons(count = 3, color = palette.chevronColor)
+            }
+            Spacer(Modifier.height(6.dp))
             Text(
-                text = event.titleAbove,
-                fontFamily = PlayfairDisplayFontFamily,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.6.sp,
+                text = headline,
                 color = palette.titleColor,
+                fontFamily = com.example.ui.theme.ChakraPetchFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                fontSize = 46.sp,
+                lineHeight = 48.sp,
+                letterSpacing = (-0.5).sp,
                 textAlign = TextAlign.Center,
+                maxLines = 2,
                 modifier = Modifier.drawWithContent {
-                    clipRect(right = size.width * inkP) { this@drawWithContent.drawContent() }
+                    clipRect(right = size.width * (0.15f + 0.85f * tp)) { this@drawWithContent.drawContent() }
                 }
             )
             if (event.messageBelow.isNotBlank()) {
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(
                     text = event.messageBelow,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.labelLarge,
                     color = palette.subtitleColor,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .widthIn(max = 280.dp)
-                        .graphicsLayer { this.alpha = ((inkP - 0.35f) / 0.65f).coerceIn(0f, 1f) }
+                    modifier = Modifier.widthIn(max = 300.dp)
                 )
             }
+            Spacer(Modifier.height(18.dp))
+            // Thin Nexus loading bar with a bright sweeping head.
+            Box(
+                modifier = Modifier
+                    .width(180.dp)
+                    .height(3.dp)
+                    .background(palette.titleColor.copy(alpha = 0.16f))
+                    .drawWithContent {
+                        val p = bar.value
+                        drawRect(
+                            brush = Brush.horizontalGradient(listOf(palette.accent.copy(alpha = 0.2f), palette.accent)),
+                            size = androidx.compose.ui.geometry.Size(size.width * p, size.height)
+                        )
+                        drawRect(
+                            color = palette.titleColor,
+                            topLeft = Offset((size.width * p - 10.dp.toPx()).coerceAtLeast(0f), 0f),
+                            size = androidx.compose.ui.geometry.Size(10.dp.toPx(), size.height)
+                        )
+                    }
+            )
         }
+    }
+}
+
+/** "Opening Memory" → ("OPENING", "MEMORY"); anything else → ("NOW LOADING", TITLE). */
+private fun splitHudTitle(raw: String): Pair<String, String> {
+    val t = raw.trim()
+    val idx = t.indexOf(' ')
+    val first = if (idx > 0) t.substring(0, idx) else ""
+    return if (first.equals("Opening", ignoreCase = true) || first.equals("Loading", ignoreCase = true)) {
+        first.uppercase() to t.substring(idx + 1).trim().uppercase()
+    } else {
+        "NOW LOADING" to t.uppercase()
     }
 }

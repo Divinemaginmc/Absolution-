@@ -138,7 +138,7 @@ class ExampleRobolectricTest {
   fun `default app settings match ichigo neon cyber hud, photo grid, watermark, and local ai defaults`() {
     val defaults = AppSettings()
     assertEquals(AppThemeMode.ICHIGO_NEON, defaults.themeMode)
-    assertEquals(AccentPalette.NEON_CYAN, defaults.accentPalette)
+    assertEquals(AccentPalette.NEXUS_PINK, defaults.accentPalette)
     assertEquals(BackdropMode.ICHIGO_ARTWORK, defaults.backdropMode)
     assertEquals(MemoriesLayoutMode.GRID, defaults.memoriesLayout)
     assertTrue(defaults.watermarkEnabled)

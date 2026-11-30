@@ -359,7 +359,7 @@ fun AiAssistantContent(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(nexusCutShape(7.dp))
                         )
                         Text(
                             text = "Photo ready for Gemini Vision",
@@ -374,7 +374,7 @@ fun AiAssistantContent(
                 }
             }
 
-            val capsule = RoundedCornerShape(30.dp)
+            val capsule = nexusCutShape(16.dp)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -491,15 +491,15 @@ private fun AssistantHero(onAsk: (String) -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(210.dp)
-                    .clip(RoundedCornerShape(28.dp))
+                    .clip(nexusCutShape(16.dp))
                     .border(
                         1.dp,
                         Brush.linearGradient(listOf(NeonInk.Magenta.copy(alpha = 0.6f), Color.Transparent, NeonInk.Cyan.copy(alpha = 0.6f))),
-                        RoundedCornerShape(28.dp)
+                        nexusCutShape(16.dp)
                     )
             ) {
                 Image(
-                    painter = painterResource(R.drawable.bg_neon_anime),
+                    painter = painterResource(R.drawable.bg_nexus_pink),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -521,10 +521,14 @@ private fun AssistantHero(onAsk: (String) -> Unit) {
                         .align(Alignment.BottomStart)
                         .padding(18.dp)
                 ) {
-                    NeonChip(text = "Gemini Vision • Vault recall", color = NeonInk.Cyan)
-                    NeonAccentTitle(lead = "Your vault, ", accent = "awakened.", fontSize = 26.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        NexusDangerTag(text = "Smart routing")
+                        NexusChevrons(count = 4)
+                    }
+                    NexusKicker("Lvl up your vault")
+                    NeonAccentTitle(lead = "Your vault, ", accent = "awakened.", fontSize = 30.sp)
                     Text(
-                        text = "Ask about your saved photos & notes, brainstorm, or attach a photo to analyze.",
+                        text = "Quick questions get instant answers; code, analysis, planning, writing and photos go to the Pro AI automatically.",
                         color = NeonInk.TextHigh.copy(alpha = 0.78f),
                         fontSize = 13.sp,
                         lineHeight = 18.sp
@@ -748,8 +752,8 @@ private fun AssistantBubble(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(width = 140.dp, height = 100.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .border(1.dp, NeonInk.Hairline, RoundedCornerShape(16.dp))
+                                    .clip(nexusCutShape(10.dp))
+                                    .border(1.dp, NeonInk.Hairline, nexusCutShape(10.dp))
                                     .clickable { onSaveImage(imageUrl) }
                             )
                         }

@@ -591,7 +591,7 @@ fun SplitCompareDialog(
                         .weight(1f)
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 6.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(nexusCutShape(10.dp))
                         .background(Color(0xFF160E26))
                 ) {
                     if (!url.isNullOrBlank()) {

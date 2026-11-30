@@ -157,6 +157,26 @@ jobs:
           PY
           fi
 
+      - name: Prepare AI keys (.env)
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          # The secrets-gradle-plugin reads .env (falls back to .env.example). Only the presence of the
+          # key is reported, never its value.
+          cp .env.example .env
+          if [ -n "$NVIDIA_API_KEY" ]; then
+            python3 - <<'PY'
+          import os, pathlib
+          p = pathlib.Path(".env")
+          lines = [l for l in p.read_text().splitlines() if not l.startswith("NVIDIA_API_KEY=")]
+          lines.append("NVIDIA_API_KEY=" + os.environ["NVIDIA_API_KEY"].strip())
+          p.write_text("\n".join(lines) + "\n")
+          PY
+            echo "::notice::Pro AI (NVIDIA_API_KEY) secret found - complex questions will use NVIDIA NIM."
+          else
+            echo "::notice::No NVIDIA_API_KEY secret - the APK uses the normal AI only (users can paste a key in Settings > AI)."
+          fi
+
       - name: Clean obsolete legacy files (if synced over an older branch)
         run: |
           rm -f \

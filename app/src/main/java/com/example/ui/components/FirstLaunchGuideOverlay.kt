@@ -536,7 +536,7 @@ fun FirstLaunchGuideOverlay(
                     width = with(density) { animSpotRect.width.coerceAtLeast(48f).toDp() },
                     height = with(density) { animSpotRect.height.coerceAtLeast(48f).toDp() }
                 )
-                .clip(RoundedCornerShape(20.dp))
+                .clip(nexusCutShape(12.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -625,7 +625,7 @@ fun FirstLaunchGuideOverlay(
                     .fillMaxWidth()
             ) { step ->
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = nexusCutShape(14.dp),
                     color = Color(0xFF120B1F).copy(alpha = 0.96f),
                     border = BorderStroke(
                         1.5.dp,
@@ -691,7 +691,7 @@ fun FirstLaunchGuideOverlay(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = nexusCutShape(8.dp),
                                 color = step.accentColor.copy(alpha = 0.18f),
                                 border = BorderStroke(1.dp, step.accentColor.copy(alpha = 0.55f)),
                                 modifier = Modifier.size(44.dp)
@@ -726,7 +726,7 @@ fun FirstLaunchGuideOverlay(
 
                         // Gesture Cue Pill
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = nexusCutShape(7.dp),
                             color = Color(0xFF141B2D),
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
                         ) {
@@ -784,7 +784,7 @@ fun FirstLaunchGuideOverlay(
                             if (clampedIndex > 0) {
                                 OutlinedButton(
                                     onClick = { currentStepIndex = clampedIndex - 1 },
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = nexusCutShape(8.dp),
                                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
                                     modifier = Modifier
                                         .height(48.dp)
@@ -811,7 +811,7 @@ fun FirstLaunchGuideOverlay(
                                         Color.White
                                     }
                                 ),
-                                shape = RoundedCornerShape(14.dp),
+                                shape = nexusCutShape(8.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)

@@ -43,6 +43,16 @@ private const val TAG = "RecallAiService"
 private const val GEMINI_MODEL = "gemini-3.8-flash"
 private const val AI_TIMEOUT_MS = 60_000L
 
+/** Shared persona for both engines. */
+private val MAGIN_SYSTEM_PROMPT = """
+    You are Magin AI, a sharp, friendly, genuinely helpful assistant inside the Absolution memory-vault app.
+    - Answer the user's actual question directly and correctly first; be concise for simple questions and thorough for complex ones.
+    - Use relevant saved memories and reminders from [Vault Context] when they help; never invent saved memories.
+    - For open-ended asks (meal ideas, plans, outfits, gifts, workouts, brainstorming) give specific, practical suggestions; if a time would help, end with: "May I know at what time so I can remember it for you?"
+    - For code, show working code in fenced blocks and explain briefly.
+    - When an image is attached, analyse its visual details accurately.
+""".trimIndent()
+
 /**
  * AI Engine for Absolute Magin powered by NVIDIA NIM (`https://integrate.api.nvidia.com/v1`)
  * with automatic available-model switching, Firebase AI Logic fallback, and instant
@@ -53,24 +63,14 @@ class RecallAiService(
     private val nvidiaClient: NvidiaNimClient = NvidiaNimClient()
 ) {
     private val _activeModelLabel = MutableStateFlow(
-        if (nvidiaClient.hasConfiguredKey()) "NVIDIA NIM • Auto Model"
-        else "Gemini 3.8 Flash • Vault recall"
+        if (nvidiaClient.hasConfiguredKey()) "Smart routing • Normal AI + Pro AI"
+        else "Normal AI • Gemini 3.8 Flash"
     )
     val activeModelLabel: StateFlow<String> = _activeModelLabel.asStateFlow()
     private val chatModel by lazy {
         Firebase.ai.generativeModel(
             modelName = GEMINI_MODEL,
-            systemInstruction = content {
-                text(
-                    """
-                    You are Magin AI, a fast, thoughtful, creative assistant built inside the Absolute Magin memory vault app.
-                    - ALWAYS check and prioritize relevant saved memories and reminders from [Vault Context] first.
-                    - When no saved memories match an open-ended question (like what to eat today, meal ideas, plans, outfits, gifts, entertainment, or brainstorming), NEVER reply "not in your memory" or "0 reminders". Instead, give vibrant, creative, practical suggestions, and end naturally with: "May I know at what time so I can remember it for you?"
-                    - When an image is attached, analyze its visual details directly and accurately.
-                    - Never invent fake saved memories when none match.
-                    """.trimIndent()
-                )
-            }
+            systemInstruction = content { text(MAGIN_SYSTEM_PROMPT) }
         )
     }
 
@@ -346,123 +346,41 @@ class RecallAiService(
             append(question.trim())
         }
 
-        // 1. Primary Cloud Engine: NVIDIA NIM (https://integrate.api.nvidia.com/v1) with automatic model switching
-        if (nvidiaClient.hasConfiguredKey()) {
-            val imageBase64 = attachedBitmap?.let { NvidiaNimClient.encodeBitmapToBase64Jpeg(it) }
-            val nvidiaMessages = buildList {
-                add(
-                    NvidiaChatMessage(
-                        role = "system",
-                        text = """
-                            You are Magin AI, a fast, thoughtful, creative assistant built inside the Absolute Magin memory vault app.
-                            - ALWAYS prioritize relevant saved memories and reminders from [Vault Context] first.
-                            - If no saved memories match an open-ended question (such as what to eat today, meal ideas, plans, outfits, gifts, workouts, or creative prompts), NEVER reply "not in memory" or "0 reminders". Instead, give vibrant, specific, practical suggestions, and end naturally with: "May I know at what time so I can remember it for you?"
-                            - Never invent fake saved memories when none match.
-                        """.trimIndent()
-                    )
-                )
-                recentHistory.takeLast(8).filter { it.text.isNotBlank() }.forEach { msg ->
-                    add(
-                        NvidiaChatMessage(
-                            role = if (msg.isUser) "user" else "assistant",
-                            text = msg.text
-                        )
-                    )
-                }
-                add(
-                    NvidiaChatMessage(
-                        role = "user",
-                        text = userPromptText,
-                        imageBase64Jpeg = imageBase64
-                    )
-                )
-            }
+        // ── Routing: the API-keyed model is reserved for complicated work ──
+        val route = AiTaskRouter.classify(question, hasImage = attachedBitmap != null)
+        Log.d(TAG, "Magin AI route=${route.complexity} score=${route.score} reasons=${route.reasons}")
 
-            val nvidiaResult = nvidiaClient.streamChatCompletion(
-                messages = nvidiaMessages,
-                requiresVision = imageBase64 != null,
-                onPartialText = { partial ->
-                    emit(
-                        AssistantStreamChunk(
-                            partialText = partial,
-                            isFinal = false,
-                            imageThumbnails = emptyList()
-                        )
-                    )
-                }
+        if (route.complexity == AiComplexity.SIMPLE) {
+            // Instant, exact on-device answers (greetings, time/date, quick maths…) need no model at all.
+            val instant = AiTaskRouter.quickLocalAnswer(
+                question = question,
+                nowMillis = nowMillis,
+                memoryCount = memories.size,
+                reminderCount = overdue.size + upcoming.size
             )
-            if (nvidiaResult != null) {
-                _activeModelLabel.value = "NVIDIA • ${NvidiaNimClient.formatModelLabel(nvidiaResult.modelId)}"
-                val images = collectRelevantImages(question, memories)
-                emit(
-                    AssistantStreamChunk(
-                        partialText = nvidiaResult.content,
-                        isFinal = true,
-                        imageThumbnails = images
-                    )
-                )
+            if (instant != null && memoryMatches.isEmpty()) {
+                _activeModelLabel.value = "Magin Local • instant"
+                emit(AssistantStreamChunk(partialText = instant, isFinal = true, imageThumbnails = emptyList()))
                 return@flow
             }
+            // Normal AI first.
+            if (streamWithGemini(question, memories, recentHistory, userPromptText, attachedBitmap, simple = true)) return@flow
+            // Normal AI unavailable: use the local engine when it actually has something useful…
+            val local = buildLocalAssistantResponse(question, memories, nowMillis, recentHistory)
+            if (!AiTaskRouter.isGenericLocalAnswer(local)) {
+                _activeModelLabel.value = "Local Recall AI"
+                emit(AssistantStreamChunk(partialText = local, isFinal = true, imageThumbnails = collectRelevantImages(question, memories)))
+                return@flow
+            }
+            // …and only as a last resort spend one short, cheap call on the keyed model.
+            if (streamWithNvidia(question, memories, recentHistory, userPromptText, attachedBitmap, maxTokens = 350, reason = "fallback")) return@flow
+        } else {
+            // Complicated task: keyed model first, normal AI as backup.
+            if (streamWithNvidia(question, memories, recentHistory, userPromptText, attachedBitmap, maxTokens = 1400, reason = "complex task")) return@flow
+            if (streamWithGemini(question, memories, recentHistory, userPromptText, attachedBitmap, simple = false)) return@flow
         }
 
-        // 2. Secondary Cloud Engine: Firebase AI Logic (if initialized)
-        if (isFirebaseReady()) {
-            val chatHistory = recentHistory
-                .takeLast(8)
-                .filter { it.text.isNotBlank() }
-                .map { msg ->
-                    content(if (msg.isUser) "user" else "model") {
-                        text(msg.text)
-                    }
-                }
-
-            val promptContent = content("user") {
-                if (attachedBitmap != null) {
-                    image(attachedBitmap)
-                }
-                text(userPromptText)
-            }
-
-            val accumulated = StringBuilder()
-            try {
-                withTimeout(AI_TIMEOUT_MS) {
-                    val chat = chatModel.startChat(history = chatHistory)
-                    chat.sendMessageStream(promptContent).collect { chunk ->
-                        val piece = chunk.text.orEmpty()
-                        if (piece.isNotEmpty()) {
-                            accumulated.append(piece)
-                            emit(
-                                AssistantStreamChunk(
-                                    partialText = accumulated.toString(),
-                                    isFinal = false,
-                                    imageThumbnails = emptyList()
-                                )
-                            )
-                        }
-                    }
-                }
-
-                val finalAnswer = accumulated.toString().trim()
-                if (finalAnswer.isNotBlank()) {
-                    _activeModelLabel.value = "Gemini 3.8 Flash • Vault recall"
-                    val images = collectRelevantImages(question, memories)
-                    emit(
-                        AssistantStreamChunk(
-                            partialText = finalAnswer,
-                            isFinal = true,
-                            imageThumbnails = images
-                        )
-                    )
-                    return@flow
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "Secondary cloud AI failed, falling back to local assistant cleanly", e)
-            }
-        }
-
-        // 3. Silent Local Recall Fallback (never throws an error banner at the user)
+        // Silent Local Recall Fallback (never throws an error banner at the user)
         _activeModelLabel.value = "Local Recall AI"
         val localFallback = buildLocalAssistantResponse(
             question = question,
@@ -478,6 +396,93 @@ class RecallAiService(
             )
         )
     }.flowOn(Dispatchers.IO)
+
+    /** Keyed engine (NVIDIA NIM). Returns true when it produced the final answer. */
+    private suspend fun kotlinx.coroutines.flow.FlowCollector<AssistantStreamChunk>.streamWithNvidia(
+        question: String,
+        memories: List<MemoryItem>,
+        recentHistory: List<AssistantMessage>,
+        userPromptText: String,
+        attachedBitmap: android.graphics.Bitmap?,
+        maxTokens: Int,
+        reason: String
+    ): Boolean {
+        if (!nvidiaClient.hasConfiguredKey()) return false
+        val imageBase64 = attachedBitmap?.let { NvidiaNimClient.encodeBitmapToBase64Jpeg(it) }
+        val nvidiaMessages = buildList {
+            add(NvidiaChatMessage(role = "system", text = MAGIN_SYSTEM_PROMPT))
+            recentHistory.takeLast(8).filter { it.text.isNotBlank() }.forEach { msg ->
+                add(NvidiaChatMessage(role = if (msg.isUser) "user" else "assistant", text = msg.text))
+            }
+            add(NvidiaChatMessage(role = "user", text = userPromptText, imageBase64Jpeg = imageBase64))
+        }
+        val result = nvidiaClient.streamChatCompletion(
+            messages = nvidiaMessages,
+            requiresVision = imageBase64 != null,
+            maxTokens = maxTokens,
+            onPartialText = { partial ->
+                emit(AssistantStreamChunk(partialText = partial, isFinal = false, imageThumbnails = emptyList()))
+            }
+        ) ?: return false
+        _activeModelLabel.value = "Pro AI • ${NvidiaNimClient.formatModelLabel(result.modelId)} ($reason)"
+        emit(
+            AssistantStreamChunk(
+                partialText = result.content,
+                isFinal = true,
+                imageThumbnails = collectRelevantImages(question, memories)
+            )
+        )
+        return true
+    }
+
+    /** Normal (free) engine: Firebase AI Logic Gemini. Returns true when it produced the final answer. */
+    private suspend fun kotlinx.coroutines.flow.FlowCollector<AssistantStreamChunk>.streamWithGemini(
+        question: String,
+        memories: List<MemoryItem>,
+        recentHistory: List<AssistantMessage>,
+        userPromptText: String,
+        attachedBitmap: android.graphics.Bitmap?,
+        simple: Boolean
+    ): Boolean {
+        if (!isFirebaseReady()) return false
+        val chatHistory = recentHistory
+            .takeLast(8)
+            .filter { it.text.isNotBlank() }
+            .map { msg -> content(if (msg.isUser) "user" else "model") { text(msg.text) } }
+        val promptContent = content("user") {
+            if (attachedBitmap != null) image(attachedBitmap)
+            text(userPromptText)
+        }
+        val accumulated = StringBuilder()
+        try {
+            withTimeout(if (simple) 30_000L else AI_TIMEOUT_MS) {
+                val chat = chatModel.startChat(history = chatHistory)
+                chat.sendMessageStream(promptContent).collect { chunk ->
+                    val piece = chunk.text.orEmpty()
+                    if (piece.isNotEmpty()) {
+                        accumulated.append(piece)
+                        emit(AssistantStreamChunk(partialText = accumulated.toString(), isFinal = false, imageThumbnails = emptyList()))
+                    }
+                }
+            }
+            val finalAnswer = accumulated.toString().trim()
+            if (finalAnswer.isBlank()) return false
+            _activeModelLabel.value = "Normal AI • Gemini 3.8 Flash"
+            emit(
+                AssistantStreamChunk(
+                    partialText = finalAnswer,
+                    isFinal = true,
+                    imageThumbnails = collectRelevantImages(question, memories)
+                )
+            )
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Normal AI (Gemini) failed; trying the next engine", e)
+            return false
+        }
+    }
 
     fun askAssistantStream(
         question: String,

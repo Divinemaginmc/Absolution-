@@ -37,6 +37,8 @@ class SettingsRepository(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val ACCENT_PALETTE = stringPreferencesKey("accent_palette")
         val BACKDROP_MODE = stringPreferencesKey("backdrop_mode")
+        /** One-time switch of existing installs to the Nexus pink look (theme + accent + wallpaper). */
+        val NEXUS_STYLE_V1 = booleanPreferencesKey("nexus_style_v1")
         val CUSTOM_BACKDROP_URI = stringPreferencesKey("custom_backdrop_uri")
         val BACKDROP_BLUR_DP = floatPreferencesKey("backdrop_blur_dp")
         val BACKDROP_DIM_ALPHA = floatPreferencesKey("backdrop_dim_alpha")
@@ -90,9 +92,9 @@ class SettingsRepository(private val context: Context) {
         }
         .map { prefs ->
             AppSettings(
-                themeMode = AppThemeMode.fromRaw(prefs[Keys.THEME_MODE]),
-                accentPalette = AccentPalette.fromRaw(prefs[Keys.ACCENT_PALETTE]),
-                backdropMode = BackdropMode.fromRaw(prefs[Keys.BACKDROP_MODE]),
+                themeMode = effectiveThemeMode(prefs),
+                accentPalette = effectiveAccent(prefs),
+                backdropMode = effectiveBackdrop(prefs),
                 customBackdropUri = prefs[Keys.CUSTOM_BACKDROP_URI]?.takeIf { it.isNotBlank() },
                 backdropBlurDp = (prefs[Keys.BACKDROP_BLUR_DP] ?: 0f).coerceIn(0f, 24f),
                 backdropDimAlpha = (prefs[Keys.BACKDROP_DIM_ALPHA] ?: 0.28f).coerceIn(0f, 0.85f),
@@ -141,8 +143,32 @@ class SettingsRepository(private val context: Context) {
             )
         }
 
+    // Until the user touches any look setting after the Nexus update, the Nexus defaults win over
+    // whatever was stored before (the old cyan/indigo look). The first edit persists them.
+    private fun nexusApplied(prefs: Preferences) = prefs[Keys.NEXUS_STYLE_V1] == true
+
+    private fun effectiveThemeMode(prefs: Preferences): AppThemeMode =
+        if (nexusApplied(prefs)) AppThemeMode.fromRaw(prefs[Keys.THEME_MODE]) else AppThemeMode.ICHIGO_NEON
+
+    private fun effectiveAccent(prefs: Preferences): AccentPalette =
+        if (nexusApplied(prefs)) AccentPalette.fromRaw(prefs[Keys.ACCENT_PALETTE]) else AccentPalette.NEXUS_PINK
+
+    private fun effectiveBackdrop(prefs: Preferences): BackdropMode {
+        val stored = BackdropMode.fromRaw(prefs[Keys.BACKDROP_MODE])
+        return if (nexusApplied(prefs) || stored == BackdropMode.CUSTOM_PHOTO) stored else BackdropMode.ICHIGO_ARTWORK
+    }
+
+    private fun persistNexusDefaults(prefs: androidx.datastore.preferences.core.MutablePreferences) {
+        if (nexusApplied(prefs)) return
+        prefs[Keys.THEME_MODE] = effectiveThemeMode(prefs).name
+        prefs[Keys.ACCENT_PALETTE] = effectiveAccent(prefs).name
+        prefs[Keys.BACKDROP_MODE] = effectiveBackdrop(prefs).name
+        prefs[Keys.NEXUS_STYLE_V1] = true
+    }
+
     suspend fun setThemeMode(mode: AppThemeMode) {
         context.maginSettingsDataStore.edit { prefs ->
+            persistNexusDefaults(prefs)
             prefs[Keys.THEME_MODE] = mode.name
             if (mode == AppThemeMode.ICHIGO_NEON && prefs[Keys.BACKDROP_MODE] != BackdropMode.CUSTOM_PHOTO.name) {
                 prefs[Keys.BACKDROP_MODE] = BackdropMode.ICHIGO_ARTWORK.name
@@ -151,15 +177,16 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setAccentPalette(palette: AccentPalette) {
-        context.maginSettingsDataStore.edit { it[Keys.ACCENT_PALETTE] = palette.name }
+        context.maginSettingsDataStore.edit { persistNexusDefaults(it); it[Keys.ACCENT_PALETTE] = palette.name }
     }
 
     suspend fun setBackdropMode(mode: BackdropMode) {
-        context.maginSettingsDataStore.edit { it[Keys.BACKDROP_MODE] = mode.name }
+        context.maginSettingsDataStore.edit { persistNexusDefaults(it); it[Keys.BACKDROP_MODE] = mode.name }
     }
 
     suspend fun setCustomBackdropUri(uri: String?) {
         context.maginSettingsDataStore.edit { prefs ->
+            persistNexusDefaults(prefs)
             if (uri.isNullOrBlank()) {
                 prefs.remove(Keys.CUSTOM_BACKDROP_URI)
             } else {

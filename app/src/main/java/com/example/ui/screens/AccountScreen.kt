@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.components.nexusCutShape
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -155,10 +156,10 @@ fun AccountScreen(
                     } else {
                         YtEmerald.copy(alpha = 0.14f)
                     },
-                    shape = RoundedCornerShape(18.dp),
+                    shape = nexusCutShape(11.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(nexusCutShape(11.dp))
                         .clickable {
                             if (isGuestMode) onConnectGoogle() else onOpenSettings()
                         }
@@ -257,7 +258,7 @@ fun AccountScreen(
 
             // Sky-Blue Studio Summary Hero Card (matching CapCut Me reference)
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = nexusCutShape(12.dp),
                 color = Color.Transparent,
                 border = BorderStroke(
                     width = 1.dp,
@@ -312,7 +313,7 @@ fun AccountScreen(
                                     containerColor = if (isLight) Color(0xFF0F172A) else MaterialTheme.colorScheme.primary,
                                     contentColor = Color.White
                                 ),
-                                shape = RoundedCornerShape(14.dp)
+                                shape = nexusCutShape(8.dp)
                             ) {
                                 Text(
                                     text = if (isGuestMode) "Sync" else "Customize",
@@ -357,7 +358,7 @@ fun AccountScreen(
 
             // Grouped Chevron Navigation Rows
             GlassSurface(
-                shape = RoundedCornerShape(18.dp),
+                shape = nexusCutShape(11.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -438,7 +439,7 @@ private fun StudioQuickAction(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(nexusCutShape(7.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
@@ -498,7 +499,7 @@ private fun AccountMenuRow(
             if (!badgeText.isNullOrBlank()) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(10.dp)
+                    shape = nexusCutShape(6.dp)
                 ) {
                     Text(
                         text = badgeText,

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.components.nexusCutShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -168,7 +169,7 @@ fun RemindersTimelineScreen(
             if (overdue.isEmpty() && upcoming.isEmpty() && snoozed.isEmpty() && unscheduledActive.isEmpty()) {
                 item {
                     com.example.ui.components.GlassSurface(
-                        shape = RoundedCornerShape(24.dp),
+                        shape = nexusCutShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 12.dp)
@@ -218,7 +219,7 @@ private fun SectionHeader(
     ) {
         Surface(
             color = container,
-            shape = RoundedCornerShape(8.dp)
+            shape = nexusCutShape(5.dp)
         ) {
             Icon(
                 imageVector = icon,

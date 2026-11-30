@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.components.nexusCutShape
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -617,7 +618,7 @@ fun AddMemoryScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(nexusCutShape(10.dp))
                             .clickable {
                                 onApplyTrendingSuggestion(currentSuggestion)
                                 isComposerExpanded = true
@@ -906,7 +907,7 @@ fun AddMemoryScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(22.dp))
+                                .clip(nexusCutShape(13.dp))
                                 .clickable {
                                     showLeftMediaMenu = false
                                     isComposerExpanded = true
@@ -962,7 +963,7 @@ fun AddMemoryScreen(
                 // Live listening / voice feedback indicator
                 AnimatedVisibility(visible = isListening || speechHint != null) {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = nexusCutShape(8.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -1009,7 +1010,7 @@ fun AddMemoryScreen(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             },
-                            shape = RoundedCornerShape(16.dp),
+                            shape = nexusCutShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                             modifier = Modifier
                                 .weight(1f)
@@ -1031,7 +1032,7 @@ fun AddMemoryScreen(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
                                 )
                             },
-                            shape = RoundedCornerShape(16.dp),
+                            shape = nexusCutShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                             modifier = Modifier
                                 .weight(1f)
@@ -1187,7 +1188,7 @@ fun AddMemoryScreen(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .clip(nexusCutShape(10.dp))
                             )
                             IconButton(
                                 onClick = { onPhotoPicked(null) },
@@ -1210,7 +1211,7 @@ fun AddMemoryScreen(
 
                     if (!pendingVideoUri.isNullOrBlank()) {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = nexusCutShape(10.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -1271,7 +1272,7 @@ fun AddMemoryScreen(
                             cursorColor = IchigoCyan
                         ),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                        shape = RoundedCornerShape(20.dp),
+                        shape = nexusCutShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
@@ -1297,7 +1298,7 @@ fun AddMemoryScreen(
                                     Icon(Icons.Rounded.Close, contentDescription = "Remove link")
                                 }
                             },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = nexusCutShape(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -1405,7 +1406,7 @@ fun AddMemoryScreen(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = Color.White
                             ),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = nexusCutShape(10.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(52.dp)
@@ -1431,7 +1432,7 @@ fun AddMemoryScreen(
 
                         Surface(
                             onClick = { showGoogleSearchChoice = true },
-                            shape = RoundedCornerShape(16.dp),
+                            shape = nexusCutShape(10.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
@@ -1475,7 +1476,7 @@ fun AddMemoryScreen(
                             showGoogleSearchChoice = false
                             activeGoogleLaunch = searchSeed to GoogleSearchMode.IMAGE_SEARCH
                         },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = nexusCutShape(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -1494,7 +1495,7 @@ fun AddMemoryScreen(
                             showGoogleSearchChoice = false
                             activeGoogleLaunch = searchSeed to GoogleSearchMode.WEB_SEARCH
                         },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = nexusCutShape(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)

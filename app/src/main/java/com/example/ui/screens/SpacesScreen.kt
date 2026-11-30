@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.components.nexusCutShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -127,7 +128,7 @@ fun SpacesScreen(
                     }
                     Button(
                         onClick = { showCreateDialog = true },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = nexusCutShape(7.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = CyanGlowPrimary,
                             contentColor = Color.White
@@ -149,7 +150,7 @@ fun SpacesScreen(
             item {
                 Surface(
                     color = ObsidianSurface,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = nexusCutShape(10.dp),
                     border = BorderStroke(1.dp, Color(0xFF3F4147)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -177,7 +178,7 @@ fun SpacesScreen(
                             }
                             OutlinedButton(
                                 onClick = onSignOut,
-                                shape = RoundedCornerShape(10.dp),
+                                shape = nexusCutShape(6.dp),
                                 border = BorderStroke(1.dp, Color(0xFF3F4147)),
                                 modifier = Modifier.testTag("sign_out_button")
                             ) {
@@ -193,7 +194,7 @@ fun SpacesScreen(
 
                         Surface(
                             color = ObsidianGlassElevated,
-                            shape = RoundedCornerShape(10.dp),
+                            shape = nexusCutShape(6.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -289,7 +290,7 @@ fun SpacesScreen(
                             val count = memories.count { it.sharedListId == space.id || it.sharedListName == space.name }
                             Surface(
                                 onClick = { onOpenSpaceInWorkspace(space.name) },
-                                shape = RoundedCornerShape(14.dp),
+                                shape = nexusCutShape(8.dp),
                                 color = ObsidianSurface,
                                 border = BorderStroke(1.dp, Color(0xFF3F4147)),
                                 modifier = Modifier
@@ -313,7 +314,7 @@ fun SpacesScreen(
                                             Box(
                                                 modifier = Modifier
                                                     .size(34.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clip(nexusCutShape(5.dp))
                                                     .background(
                                                         when (space.accentEnum) {
                                                             SpaceAccent.FOREST -> IndigoAiTertiary.copy(alpha = 0.2f)

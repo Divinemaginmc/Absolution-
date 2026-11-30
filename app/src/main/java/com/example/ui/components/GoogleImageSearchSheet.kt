@@ -277,7 +277,7 @@ fun GoogleImageSearchSheet(
                             .padding(24.dp)
                     ) {
                         GlassSurface(
-                            shape = RoundedCornerShape(22.dp),
+                            shape = nexusCutShape(13.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -524,7 +524,7 @@ fun GoogleImageSearchSheet(
                         ImageRequest.Builder(context).data(pickedUrl).build()
                     }
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = nexusCutShape(10.dp),
                         color = MaterialTheme.colorScheme.surface,
                         shadowElevation = 10.dp,
                         border = BorderStroke(
@@ -538,7 +538,7 @@ fun GoogleImageSearchSheet(
                                 scaleX = thumbScale.value
                                 scaleY = thumbScale.value
                             }
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(nexusCutShape(10.dp))
                             .clickable { triggerFloatingThumbnailSave(pickedUrl) }
                             .testTag("floating_shrunken_image_save_btn")
                     ) {

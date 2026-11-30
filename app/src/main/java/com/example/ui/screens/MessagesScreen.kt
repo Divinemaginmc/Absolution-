@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.components.nexusCutShape
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
@@ -286,7 +287,7 @@ private fun ChatInbox(
                             typingName = typing[conversation.id],
                             modifier = Modifier
                                 .animateItem()
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(nexusCutShape(11.dp))
                                 .combinedClickable(
                                     onClick = { onOpen(conversation.id) },
                                     onLongClick = { pendingDelete = conversation }
@@ -368,7 +369,7 @@ private fun ConversationRow(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
-        shape = RoundedCornerShape(18.dp),
+        shape = nexusCutShape(11.dp),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
@@ -601,7 +602,7 @@ private fun ChatThread(
                     placeholder = { Text(if (myChatId.isBlank()) "Setting up your chat ID…" else "Message") },
                     minLines = 1,
                     maxLines = 6,
-                    shape = RoundedCornerShape(24.dp),
+                    shape = nexusCutShape(14.dp),
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Sentences,
                         imeAction = ImeAction.Default
@@ -784,7 +785,7 @@ private fun TypingBubble(name: String) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .padding(top = 6.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(nexusCutShape(11.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f))
             .padding(horizontal = 12.dp, vertical = 9.dp)
             .testTag("chat_typing_indicator")

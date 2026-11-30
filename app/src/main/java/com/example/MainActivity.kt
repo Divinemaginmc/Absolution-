@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         configureAppCheck(this, intent)
+        com.example.ai.AiKeyStore.init(this)
         com.example.util.NotificationHelper.createNotificationChannels(this)
         try {
             CookieManager.getInstance().setAcceptCookie(true)
@@ -293,7 +294,7 @@ fun AppContent(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(androidx.compose.ui.graphics.Color(0xFF090510))
+                .background(androidx.compose.ui.graphics.Color(0xFF14040D))
         )
         return
     }

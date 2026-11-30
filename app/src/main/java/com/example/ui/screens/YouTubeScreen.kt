@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.components.nexusCutShape
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.http.SslError
@@ -341,7 +342,7 @@ fun YouTubeScreen(
                             .padding(24.dp)
                     ) {
                         GlassSurface(
-                            shape = RoundedCornerShape(22.dp),
+                            shape = nexusCutShape(13.dp),
                             modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth()
                         ) {
                             Column(
@@ -605,7 +606,7 @@ fun YouTubeScreen(
 
                     Surface(
                         onClick = { handleStarAction() },
-                        shape = RoundedCornerShape(22.dp),
+                        shape = nexusCutShape(13.dp),
                         color = Color(0xCC140D23),
                         border = BorderStroke(1.2.dp, Color(0xFF22D3EE).copy(alpha = 0.65f)),
                         shadowElevation = 8.dp,
@@ -791,7 +792,7 @@ private fun SavedYouTubeLibrary(
         if (savedItems.isEmpty()) {
             item {
                 GlassSurface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = nexusCutShape(11.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -827,7 +828,7 @@ private fun SavedYouTubeLibrary(
                 val thumbUrl = remember(targetUrl) { YouTubeUtils.getThumbnailUrl(targetUrl) }
 
                 GlassSurface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = nexusCutShape(10.dp),
                     onClick = { onOpenInBrowser(targetUrl) },
                     modifier = Modifier.fillMaxWidth()
                 ) {

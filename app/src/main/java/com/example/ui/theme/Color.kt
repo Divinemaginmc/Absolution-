@@ -18,36 +18,47 @@ val CapCutMutedInk = Color(0xFF64748B)
 val CapCutOutline = Color(0xFFCBD5E1)
 val CapCutOutlineVariant = Color(0xFFE2E8F0)
 
-// Neon Anime (formerly "Ichigo Neon") — deep indigo night with cyan / magenta / violet glow
-val NeonMagenta = Color(0xFFFF3DCB)
-val NeonMagentaContainer = Color(0xFF3B0C34)
-val NeonViolet = Color(0xFF9D5CFF)
-val NeonVioletContainer = Color(0xFF261449)
-val NeonIndigoCanvas = Color(0xFF0A0717)
-val NeonGlassSurface = Color(0xFF151029)
-val NeonGlassElevated = Color(0xFF1C1536)
-val NeonOutline = Color(0xFF3B2C6B)
-val NeonOutlineSoft = Color(0xFF2A2150)
+// NEXUS (Dezmo-style pink cyber-anime) — hot magenta + white on deep wine.
+// The legacy "Neon"/"Obsidian"/"Ichigo" names are kept so every screen picks up the Nexus look.
+val NexusHotPink = Color(0xFFFF2E9A)
+val NexusPinkSoft = Color(0xFFFF7AC1)
+val NexusRose = Color(0xFFFFC4E3)
+val NexusPlum = Color(0xFFB026FF)
+val NexusWine = Color(0xFF5A0F33)
+val NexusDeep = Color(0xFF14040D)
+val NexusPanel = Color(0xFF24081A)
+val NexusPanelHigh = Color(0xFF330C25)
+
+val NeonMagenta = NexusHotPink
+val NeonMagentaContainer = Color(0xFF4A0D2E)
+val NeonViolet = Color(0xFFC04BFF)
+val NeonVioletContainer = Color(0xFF2F0B3D)
+val NeonIndigoCanvas = NexusDeep
+val NeonGlassSurface = NexusPanel
+val NeonGlassElevated = Color(0xFF2C0A20)
+val NeonOutline = Color(0xFF7A2556)
+val NeonOutlineSoft = Color(0xFF4A1434)
 
 val ObsidianCanvas = NeonIndigoCanvas
 val ObsidianCardSurface = NeonGlassSurface
-val ObsidianHairlineBorder = Color(0xFF33285A)
-val ObsidianPrimaryText = Color(0xFFF5F3FF)
-val ObsidianMutedText = Color(0xFFA7A1C8)
-val ObsidianYouTubeRed = Color(0xFFEF4444)
-val ObsidianMemoryAmber = Color(0xFFF59E0B)
+val ObsidianHairlineBorder = Color(0xFF5E1C43)
+val ObsidianPrimaryText = Color(0xFFFFF2F8)
+val ObsidianMutedText = Color(0xFFE6B3CF)
+val ObsidianYouTubeRed = Color(0xFFFF3B5C)
+val ObsidianMemoryAmber = Color(0xFFFFB347)
 
-val IchigoObsidian = Color(0xFF070512)
+val IchigoObsidian = Color(0xFF0F030A)
 val IchigoSurface = NeonGlassSurface
 val IchigoSurfaceElevated = NeonGlassElevated
-val IchigoCyan = Color(0xFF00E5FF)
-val IchigoCyanContainer = Color(0xFF062C38)
-val IchigoCrimson = Color(0xFFEF4444)
-val IchigoCrimsonContainer = Color(0xFF3E0B15)
-val IchigoGold = Color(0xFFF59E0B)
-val IchigoGoldContainer = Color(0xFF382707)
-val IchigoViolet = Color(0xFFA855F7)
-val IchigoVioletContainer = Color(0xFF2B1347)
+/** Former cyan accent — now the bright Nexus pink so every highlight matches the reference. */
+val IchigoCyan = Color(0xFFFF4FB0)
+val IchigoCyanContainer = Color(0xFF3F0A28)
+val IchigoCrimson = Color(0xFFFF3B5C)
+val IchigoCrimsonContainer = Color(0xFF42091A)
+val IchigoGold = Color(0xFFFFB347)
+val IchigoGoldContainer = Color(0xFF3A2208)
+val IchigoViolet = Color(0xFFC04BFF)
+val IchigoVioletContainer = Color(0xFF2F0B3D)
 
 // Google 4-color brand tones for the small "G" Search emblem
 val GoogleBlue = Color(0xFF4285F4)

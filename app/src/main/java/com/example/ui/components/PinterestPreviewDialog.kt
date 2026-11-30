@@ -352,7 +352,7 @@ fun PinterestPinDetailDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 10.dp)
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(nexusCutShape(12.dp))
                 ) {
                     when {
                         !item.videoUri.isNullOrBlank() -> {
@@ -906,7 +906,7 @@ fun PinterestPinDetailDialog(
 
                         else -> {
                             Surface(
-                                shape = RoundedCornerShape(20.dp),
+                                shape = nexusCutShape(12.dp),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -1055,7 +1055,7 @@ fun PinterestPinDetailDialog(
                 // Active Board Queue Bar (when Play All is active)
                 if (boardQueue.size > 1) {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = nexusCutShape(8.dp),
                         color = IchigoCyan.copy(alpha = 0.12f),
                         border = BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.45f)),
                         modifier = Modifier
@@ -1214,7 +1214,7 @@ fun PinterestPinDetailDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(nexusCutShape(6.dp))
                             .clickable { expandNotes = !expandNotes }
                             .padding(vertical = 2.dp)
                     ) {
@@ -1412,7 +1412,7 @@ fun PinterestPinDetailDialog(
                     if (ytVideoId != null || !item.videoUri.isNullOrBlank()) {
                         Spacer(Modifier.height(6.dp))
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = nexusCutShape(10.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
@@ -1482,7 +1482,7 @@ fun PinterestPinDetailDialog(
                                             placeholder = { Text("04:12") },
                                             singleLine = true,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            shape = RoundedCornerShape(12.dp),
+                                            shape = nexusCutShape(7.dp),
                                             modifier = Modifier.width(86.dp)
                                         )
                                         OutlinedTextField(
@@ -1490,7 +1490,7 @@ fun PinterestPinDetailDialog(
                                             onValueChange = { kunaiNoteInput = it },
                                             placeholder = { Text("Moment note...") },
                                             singleLine = true,
-                                            shape = RoundedCornerShape(12.dp),
+                                            shape = nexusCutShape(7.dp),
                                             modifier = Modifier.weight(1f)
                                         )
                                         FilledTonalButton(
@@ -1501,7 +1501,7 @@ fun PinterestPinDetailDialog(
                                                 onAddTimestampPin(item, formatted)
                                                 kunaiNoteInput = ""
                                             },
-                                            shape = RoundedCornerShape(12.dp),
+                                            shape = nexusCutShape(7.dp),
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                                         ) {
                                             Icon(Icons.Rounded.Add, contentDescription = "Pin timestamp", modifier = Modifier.size(16.dp))
@@ -2116,7 +2116,7 @@ private fun RelatedExplorePin(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(nexusCutShape(10.dp))
             .clickable(onClick = onClick)
     ) {
         if (!mediaUrl.isNullOrBlank()) {
@@ -2127,7 +2127,7 @@ private fun RelatedExplorePin(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(if (item.id.hashCode() % 2 == 0) 0.78f else 0.96f)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(nexusCutShape(10.dp))
             ) {
                 AsyncImage(
                     model = req,
@@ -2149,7 +2149,7 @@ private fun RelatedExplorePin(
         } else {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(16.dp),
+                shape = nexusCutShape(10.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {

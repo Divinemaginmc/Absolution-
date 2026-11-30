@@ -139,7 +139,7 @@ enum class AppStartJingle(val displayName: String, val description: String) {
 
 enum class AppThemeMode(val displayName: String) {
     CLEAN_LIGHT("Clean Light"),
-    ICHIGO_NEON("Neon Anime"),
+    ICHIGO_NEON("Nexus Pink"),
     YOUTUBE_DARK("YouTube Dark"),
     AMOLED_BLACK("AMOLED Black"),
     SYSTEM("Follow System");
@@ -153,7 +153,7 @@ enum class AppThemeMode(val displayName: String) {
 
 enum class BackdropMode(val displayName: String) {
     CLEAN_SURFACE("Clean Studio"),
-    ICHIGO_ARTWORK("Neon Anime Wallpaper"),
+    ICHIGO_ARTWORK("Nexus Wallpaper"),
     CUSTOM_PHOTO("Custom Photo");
 
     companion object {
@@ -164,6 +164,7 @@ enum class BackdropMode(val displayName: String) {
 }
 
 enum class AccentPalette(val displayName: String) {
+    NEXUS_PINK("Nexus Pink"),
     SKY_BLUE("CapCut Sky"),
     NEON_CYAN("Neon Cyan"),
     YOUTUBE_RED("YouTube Red"),
@@ -172,7 +173,7 @@ enum class AccentPalette(val displayName: String) {
 
     companion object {
         fun fromRaw(raw: String?): AccentPalette {
-            return entries.firstOrNull { it.name == raw } ?: NEON_CYAN
+            return entries.firstOrNull { it.name == raw } ?: NEXUS_PINK
         }
     }
 }
@@ -325,7 +326,7 @@ data class TrendingSuggestion(
 @Immutable
 data class AppSettings(
     val themeMode: AppThemeMode = AppThemeMode.ICHIGO_NEON,
-    val accentPalette: AccentPalette = AccentPalette.NEON_CYAN,
+    val accentPalette: AccentPalette = AccentPalette.NEXUS_PINK,
     val backdropMode: BackdropMode = BackdropMode.ICHIGO_ARTWORK,
     val customBackdropUri: String? = null,
     val backdropBlurDp: Float = 0f,
