@@ -130,6 +130,8 @@ fun AtmosphericBackdrop(
     }
     val tone = remember(settings.backdropMode, artLuminance, photoLuminance, isLight, userDim, bgColor) {
         when {
+            // Bright airy sky: dark text straight on it, no scrim needed (the dark Nexus cards stand out).
+            settings.backdropMode == BackdropMode.CAPCUT_SKY -> WallpaperContrast.resolve(WallpaperContrast.CAPCUT_SKY_LUMINANCE, !isLight, 0f)
             settings.backdropMode == BackdropMode.ICHIGO_ARTWORK -> WallpaperContrast.resolve(artLuminance, !isLight, userDim)
             settings.backdropMode == BackdropMode.CUSTOM_PHOTO && photoUri != null -> WallpaperContrast.resolve(photoLuminance, !isLight, userDim)
             else -> WallpaperContrast.resolve(bgColor.luminance(), !isLight, 0f)
@@ -146,9 +148,12 @@ fun AtmosphericBackdrop(
         label = "wallpaper_text"
     )
     val baseScheme = MaterialTheme.colorScheme
-    val toneScheme = remember(baseScheme, wallpaperText, tone.textMuted, hasMediaBackdrop) {
-        if (hasMediaBackdrop) baseScheme.copy(onBackground = wallpaperText) else baseScheme
+    val applyTone = hasMediaBackdrop || settings.backdropMode == BackdropMode.CAPCUT_SKY
+    val toneScheme = remember(baseScheme, wallpaperText, tone.textMuted, applyTone) {
+        if (applyTone) baseScheme.copy(onBackground = wallpaperText) else baseScheme
     }
+    // Status/navigation bar icons follow the wallpaper too (dark icons on the bright sky).
+    SystemBarIconsEffect(darkIcons = !tone.lightText)
 
     CompositionLocalProvider(
         LocalCardOpacity provides effectiveCardOpacity,
@@ -161,6 +166,10 @@ fun AtmosphericBackdrop(
                 .background(bgColor)
         ) {
             when (settings.backdropMode) {
+                BackdropMode.CAPCUT_SKY -> {
+                    CapCutSkyWallpaper(modifier = Modifier.fillMaxSize())
+                }
+
                 BackdropMode.CLEAN_SURFACE -> {
                     if (isLight) {
                         Box(
@@ -283,7 +292,7 @@ fun AtmosphericBackdrop(
 
             MaterialTheme(colorScheme = toneScheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
                 CompositionLocalProvider(
-                    androidx.compose.material3.LocalContentColor provides if (hasMediaBackdrop) wallpaperText else MaterialTheme.colorScheme.onBackground
+                    androidx.compose.material3.LocalContentColor provides if (applyTone) wallpaperText else MaterialTheme.colorScheme.onBackground
                 ) {
                     content()
                 }
@@ -866,4 +875,43 @@ private fun blurLine(input: IntArray, output: IntArray, w: Int, h: Int, r: Int, 
             sb += (pIn and 0xFF) - (pOut and 0xFF)
         }
     }
+}
+
+
+/**
+ * CapCut-style airy sky wallpaper: soft blue gradient from the top fading to near-white, with
+ * gentle white cloud glows. Default wallpaper of the app.
+ */
+@Composable
+fun CapCutSkyWallpaper(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .background(
+                Brush.verticalGradient(
+                    0f to Color(0xFFB9DCFF),
+                    0.30f to CapCutSkyWashTop,
+                    0.62f to CapCutSkyWashMid,
+                    1f to Color(0xFFF7FAFF)
+                )
+            )
+            .drawBehind {
+                fun cloud(cx: Float, cy: Float, r: Float, a: Float) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            listOf(Color.White.copy(alpha = a), Color.White.copy(alpha = 0f)),
+                            center = Offset(cx, cy),
+                            radius = r
+                        ),
+                        radius = r,
+                        center = Offset(cx, cy)
+                    )
+                }
+                val w = size.width
+                val h = size.height
+                cloud(w * 0.18f, h * 0.10f, w * 0.55f, 0.55f)
+                cloud(w * 0.86f, h * 0.20f, w * 0.48f, 0.45f)
+                cloud(w * 0.50f, h * 0.46f, w * 0.70f, 0.35f)
+                cloud(w * 0.10f, h * 0.78f, w * 0.60f, 0.40f)
+            }
+    )
 }

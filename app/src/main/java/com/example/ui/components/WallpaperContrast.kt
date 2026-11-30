@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import com.example.util.findActivity
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -66,6 +68,9 @@ object WallpaperContrast {
     private const val MIN_LUM_FOR_DARK_TEXT = 0.45f
 
     private val cache = ConcurrentHashMap<String, Float>()
+
+    /** Measured relative luminance of the CapCut Sky gradient where text sits. */
+    const val CAPCUT_SKY_LUMINANCE = 0.74f
 
     fun cached(key: String): Float? = cache[key]
 
@@ -189,3 +194,29 @@ fun rememberBitmapLuminance(key: String, bitmap: androidx.compose.ui.graphics.Im
 }
 
 private fun androidx.compose.ui.graphics.ImageBitmap.asAndroidBitmapCompat(): Bitmap = asAndroidBitmap()
+
+
+/**
+ * Sets the status/navigation bar icon colour for the main window (dark icons on bright wallpapers)
+ * and restores the previous appearance when it leaves composition.
+ */
+@Composable
+fun SystemBarIconsEffect(darkIcons: Boolean) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (view.isInEditMode) return
+    val activity = remember(view) { view.context.findActivity() }
+    androidx.compose.runtime.DisposableEffect(activity, darkIcons) {
+        val window = activity?.window
+        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        val prevStatus = controller?.isAppearanceLightStatusBars
+        val prevNav = controller?.isAppearanceLightNavigationBars
+        controller?.isAppearanceLightStatusBars = darkIcons
+        controller?.isAppearanceLightNavigationBars = darkIcons
+        onDispose {
+            if (controller != null && prevStatus != null && prevNav != null) {
+                controller.isAppearanceLightStatusBars = prevStatus
+                controller.isAppearanceLightNavigationBars = prevNav
+            }
+        }
+    }
+}

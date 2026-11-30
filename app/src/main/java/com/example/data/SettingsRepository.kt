@@ -39,6 +39,8 @@ class SettingsRepository(private val context: Context) {
         val BACKDROP_MODE = stringPreferencesKey("backdrop_mode")
         /** One-time switch of existing installs to the Nexus pink look (theme + accent + wallpaper). */
         val NEXUS_STYLE_V1 = booleanPreferencesKey("nexus_style_v1")
+        /** One-time switch of existing installs to the CapCut Sky default wallpaper. */
+        val CAPCUT_SKY_DEFAULT_V1 = booleanPreferencesKey("capcut_sky_default_v1")
         val CUSTOM_BACKDROP_URI = stringPreferencesKey("custom_backdrop_uri")
         val BACKDROP_BLUR_DP = floatPreferencesKey("backdrop_blur_dp")
         val BACKDROP_DIM_ALPHA = floatPreferencesKey("backdrop_dim_alpha")
@@ -153,12 +155,19 @@ class SettingsRepository(private val context: Context) {
     private fun effectiveAccent(prefs: Preferences): AccentPalette =
         if (nexusApplied(prefs)) AccentPalette.fromRaw(prefs[Keys.ACCENT_PALETTE]) else AccentPalette.NEXUS_PINK
 
+    // CapCut Sky is the default wallpaper: until the user picks a wallpaper after this update, it wins
+    // over whatever was stored (a custom photo the user chose is always kept).
     private fun effectiveBackdrop(prefs: Preferences): BackdropMode {
         val stored = BackdropMode.fromRaw(prefs[Keys.BACKDROP_MODE])
-        return if (nexusApplied(prefs) || stored == BackdropMode.CUSTOM_PHOTO) stored else BackdropMode.ICHIGO_ARTWORK
+        if (stored == BackdropMode.CUSTOM_PHOTO) return stored
+        return if (prefs[Keys.CAPCUT_SKY_DEFAULT_V1] == true) stored else BackdropMode.CAPCUT_SKY
     }
 
     private fun persistNexusDefaults(prefs: androidx.datastore.preferences.core.MutablePreferences) {
+        if (prefs[Keys.CAPCUT_SKY_DEFAULT_V1] != true) {
+            prefs[Keys.BACKDROP_MODE] = effectiveBackdrop(prefs).name
+            prefs[Keys.CAPCUT_SKY_DEFAULT_V1] = true
+        }
         if (nexusApplied(prefs)) return
         prefs[Keys.THEME_MODE] = effectiveThemeMode(prefs).name
         prefs[Keys.ACCENT_PALETTE] = effectiveAccent(prefs).name
@@ -170,7 +179,7 @@ class SettingsRepository(private val context: Context) {
         context.maginSettingsDataStore.edit { prefs ->
             persistNexusDefaults(prefs)
             prefs[Keys.THEME_MODE] = mode.name
-            if (mode == AppThemeMode.ICHIGO_NEON && prefs[Keys.BACKDROP_MODE] != BackdropMode.CUSTOM_PHOTO.name) {
+            if (mode == AppThemeMode.ICHIGO_NEON && prefs[Keys.BACKDROP_MODE] == BackdropMode.CLEAN_SURFACE.name) {
                 prefs[Keys.BACKDROP_MODE] = BackdropMode.ICHIGO_ARTWORK.name
             }
         }
