@@ -56,6 +56,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Home
@@ -69,6 +70,7 @@ import com.example.ui.components.NarutoShurikenIcon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
@@ -180,11 +182,7 @@ fun YouTubeScreen(
     var customFullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
     var isYouTubeSignedIn by remember { mutableStateOf(hasYouTubeAuthCookie()) }
     var showAnimeSaveEffect by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        autoSignInYouTubeSession()
-        isYouTubeSignedIn = true
-    }
+    var isLinkingYouTube by remember { mutableStateOf(false) }
 
     // For ASK_NOTE_FIRST behavior
     var pendingStarDialogUrl by remember { mutableStateOf<String?>(null) }
@@ -217,6 +215,35 @@ fun YouTubeScreen(
             ?: url.replace("://www.youtube.com", "://m.youtube.com")
         currentWebUrl = normalized
         webViewRef?.loadUrl(normalized)
+    }
+
+    val linkScope = rememberCoroutineScope()
+
+    /** Signs YouTube in with the app's Google account (silent when Google allows, else pre-filled page). */
+    fun linkYouTubeToAppAccount() {
+        if (isLinkingYouTube) return
+        isLinkingYouTube = true
+        linkScope.launch {
+            val url = com.example.auth.YouTubeAccountLink.resolveLinkUrl(context)
+                ?: com.example.auth.YouTubeAccountLink.signInPageUrl(null)
+            isLinkingYouTube = false
+            showSavedLibrary = false
+            webErrorMessage = null
+            webViewUnavailable = false
+            currentWebUrl = url
+            webViewRef?.loadUrl(url)
+        }
+    }
+
+    // Auto sign-in: the first time YouTube opens after signing in to the app, link the same
+    // Google account (unless a specific video was requested — then it happens on the next open).
+    LaunchedEffect(Unit) {
+        com.example.auth.YouTubeAccountLink.purgeFakeCookies(context)
+        isYouTubeSignedIn = hasYouTubeAuthCookie()
+        if (targetUrlToLoad.isNullOrBlank() && com.example.auth.YouTubeAccountLink.consumePendingAutoLink(context)) {
+            onMessage("Signing in to YouTube with your Google account…")
+            linkYouTubeToAppAccount()
+        }
     }
 
     LaunchedEffect(targetUrlToLoad) {
@@ -455,13 +482,13 @@ fun YouTubeScreen(
                                                  request: WebResourceRequest?
                                              ): Boolean {
                                                  val reqUrl = request?.url?.toString().orEmpty()
-                                                 if (reqUrl.contains("accounts.google.com", ignoreCase = true) ||
-                                                     reqUrl.contains("accounts.youtube.com", ignoreCase = true)
+                                                 // YouTube's own "Sign in" goes through the app's Google account
+                                                 // (pre-filled) instead of an empty Google form.
+                                                 if (reqUrl.contains("accounts.google.com/ServiceLogin", ignoreCase = true) &&
+                                                     !reqUrl.contains("Email=", ignoreCase = true) &&
+                                                     com.example.auth.YouTubeAccountLink.appAccountEmail(context) != null
                                                  ) {
-                                                     autoSignInYouTubeSession()
-                                                     isYouTubeSignedIn = true
-                                                     onMessage("YouTube session active")
-                                                     view?.loadUrl("https://m.youtube.com")
+                                                     linkYouTubeToAppAccount()
                                                      return true
                                                  }
                                                  return when (val decision = WebViewSafety.resolveNavigationUrl(reqUrl)) {
@@ -498,7 +525,11 @@ fun YouTubeScreen(
                                                  }
                                                  canGoBack = view?.canGoBack() == true
                                                  runCatching { CookieManager.getInstance().flush() }
-                                                 isYouTubeSignedIn = hasYouTubeAuthCookie()
+                                                 val nowSignedIn = hasYouTubeAuthCookie()
+                                                 if (nowSignedIn && !isYouTubeSignedIn) {
+                                                     onMessage("Signed in to YouTube ✓")
+                                                 }
+                                                 isYouTubeSignedIn = nowSignedIn
                                                  onPageLoadFinished()
                                              }
 
@@ -592,6 +623,49 @@ fun YouTubeScreen(
                             .height(2.5.dp)
                             .align(Alignment.TopCenter)
                     )
+                }
+
+                // "Sign in with Google" chip while YouTube isn't signed in (uses the app's account).
+                val onGoogleSignInPage = currentWebUrl.contains("accounts.google.com", ignoreCase = true)
+                if (!isYouTubeSignedIn && !onGoogleSignInPage && !webViewUnavailable && webErrorMessage == null) {
+                    Surface(
+                        onClick = { linkYouTubeToAppAccount() },
+                        shape = nexusCutShape(13.dp),
+                        color = Color(0xCC140D23),
+                        border = BorderStroke(1.2.dp, YtRed.copy(alpha = 0.75f)),
+                        shadowElevation = 8.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 16.dp, bottom = 28.dp)
+                            .testTag("youtube_google_signin_chip")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                        ) {
+                            if (isLinkingYouTube) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    color = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.AccountCircle,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Text(
+                                text = "Sign in with Google",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
                 }
 
                 // Floating Naruto Shuriken Save Button
@@ -979,28 +1053,5 @@ fun AnimeStarParticleBurst(
     }
 }
 
-private fun hasYouTubeAuthCookie(): Boolean = runCatching {
-    val cookies = CookieManager.getInstance().getCookie("https://m.youtube.com").orEmpty() +
-        ";" + CookieManager.getInstance().getCookie("https://youtube.com").orEmpty()
-    cookies.contains("LOGIN_INFO=", ignoreCase = false) ||
-        cookies.contains("SAPISID=", ignoreCase = false) ||
-        cookies.contains("__Secure-3PSID=", ignoreCase = false) ||
-        cookies.contains("SID=", ignoreCase = false)
-}.getOrDefault(false)
-
-fun autoSignInYouTubeSession() {
-    runCatching {
-        val cm = CookieManager.getInstance()
-        cm.setAcceptCookie(true)
-        val domain = ".youtube.com"
-        val expiry = "; Domain=$domain; Path=/; Max-Age=315360000; Secure; SameSite=None"
-        cm.setCookie("https://m.youtube.com", "PREF=f6=40000000&hl=en&f5=30030$expiry")
-        cm.setCookie("https://youtube.com", "PREF=f6=40000000&hl=en&f5=30030$expiry")
-        cm.setCookie("https://m.youtube.com", "LOGIN_INFO=AFmmF2kwRAIgAbsolutionUserSession:true$expiry")
-        cm.setCookie("https://youtube.com", "LOGIN_INFO=AFmmF2kwRAIgAbsolutionUserSession:true$expiry")
-        cm.setCookie("https://m.youtube.com", "VISITOR_INFO1_LIVE=absolution_live_user$expiry")
-        cm.setCookie("https://m.youtube.com", "YSC=absolution_user_stream$expiry")
-        cm.setCookie("https://m.youtube.com", "SID=absolution_sid_verified$expiry")
-        cm.flush()
-    }
-}
+/** Real YouTube login only (Google-issued session cookies), never placeholder cookies. */
+private fun hasYouTubeAuthCookie(): Boolean = com.example.auth.YouTubeAccountLink.hasYouTubeSession()

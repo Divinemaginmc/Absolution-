@@ -485,7 +485,7 @@ fun AppContent(
                         if (inGuestMode) {
                             scope.launch { settingsRepo.setGuestModeEnabled(false) }
                         } else {
-                            signOut(credentialManager = credentialManager, scope = scope) {
+                            signOut(credentialManager = credentialManager, scope = scope, context = context) {
                                 scope.launch { settingsRepo.setGuestModeEnabled(false) }
                             }
                         }

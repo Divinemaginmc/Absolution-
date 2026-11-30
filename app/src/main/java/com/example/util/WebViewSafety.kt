@@ -108,9 +108,67 @@ object WebViewSafety {
             displayZoomControls = false
             cacheMode = WebSettings.LOAD_DEFAULT
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            userAgentString = CHROME_MOBILE_USER_AGENT
+            userAgentString = browserUserAgent(webView.context)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 runCatching { safeBrowsingEnabled = true }
+            }
+        }
+        applyBrowserIdentity(webView)
+    }
+
+    @Volatile private var cachedBrowserUa: String? = null
+
+    /**
+     * The device's real Chrome engine UA without the WebView markers ("; wv", "Version/4.0"), so
+     * Google sign-in (YouTube account) treats the in-app browser like Chrome instead of blocking
+     * it as an embedded WebView. Falls back to [CHROME_MOBILE_USER_AGENT].
+     */
+    fun browserUserAgent(context: android.content.Context): String {
+        cachedBrowserUa?.let { return it }
+        val ua = runCatching { WebSettings.getDefaultUserAgent(context) }.getOrNull()
+            ?.replace("; wv)", ")")
+            ?.replace(Regex("""\s?Version/\d+(\.\d+)*"""), "")
+            ?.takeIf { it.contains("Chrome/") }
+            ?: CHROME_MOBILE_USER_AGENT
+        cachedBrowserUa = ua
+        return ua
+    }
+
+    /** Chrome major/full version from a UA string, e.g. "131" / "131.0.6778.135". */
+    private fun chromeVersion(ua: String): Pair<String, String> {
+        val full = Regex("""Chrome/([\d.]+)""").find(ua)?.groupValues?.get(1) ?: "131.0.0.0"
+        return full.substringBefore('.') to full
+    }
+
+    /**
+     * Removes the remaining "this is an embedded WebView" signals Google sign-in checks:
+     * the X-Requested-With header and the "Android WebView" client-hint brand.
+     */
+    private fun applyBrowserIdentity(webView: WebView) {
+        val settings = webView.settings
+        runCatching {
+            if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+                androidx.webkit.WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, emptySet())
+            }
+        }
+        runCatching {
+            if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.USER_AGENT_METADATA)) {
+                val (major, full) = chromeVersion(settings.userAgentString.orEmpty())
+                fun brand(name: String, maj: String, fullV: String) =
+                    androidx.webkit.UserAgentMetadata.BrandVersion.Builder()
+                        .setBrand(name).setMajorVersion(maj).setFullVersion(fullV).build()
+                val current = androidx.webkit.WebSettingsCompat.getUserAgentMetadata(settings)
+                val metadata = androidx.webkit.UserAgentMetadata.Builder(current)
+                    .setBrandVersionList(
+                        listOf(
+                            brand("Google Chrome", major, full),
+                            brand("Chromium", major, full),
+                            brand("Not_A Brand", "24", "24.0.0.0")
+                        )
+                    )
+                    .setFullVersion(full)
+                    .build()
+                androidx.webkit.WebSettingsCompat.setUserAgentMetadata(settings, metadata)
             }
         }
     }

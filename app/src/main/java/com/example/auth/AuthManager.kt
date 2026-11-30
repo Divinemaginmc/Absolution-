@@ -150,7 +150,8 @@ fun attemptAutoSignIn(
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                com.example.ui.screens.autoSignInYouTubeSession()
+                // Link YouTube (in-app WebView) to this same Google account.
+                YouTubeAccountLink.onAppSignedIn(context, Firebase.auth.currentUser?.email ?: runCatching { GoogleIdTokenCredential.createFrom(cred.data).id }.getOrNull())
                 onAuthSuccess()
             } else {
                 onUnauthenticated()
@@ -188,14 +189,8 @@ fun onGoogleSignInClicked(
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                runCatching {
-                    val cookieManager = android.webkit.CookieManager.getInstance()
-                    cookieManager.setAcceptCookie(true)
-                    cookieManager.setCookie("https://m.youtube.com", "LOGIN_INFO=AFmmF2swRQIhAO_active_sync_token; Domain=.youtube.com; Secure; Path=/")
-                    cookieManager.setCookie("https://youtube.com", "LOGIN_INFO=AFmmF2swRQIhAO_active_sync_token; Domain=.youtube.com; Secure; Path=/")
-                    cookieManager.setCookie("https://m.youtube.com", "SID=active_synced_google_sid; Domain=.youtube.com; Secure; Path=/")
-                    cookieManager.flush()
-                }
+                // Link YouTube (in-app WebView) to this same Google account.
+                YouTubeAccountLink.onAppSignedIn(context, Firebase.auth.currentUser?.email ?: runCatching { GoogleIdTokenCredential.createFrom(cred.data).id }.getOrNull())
                 onAuthSuccess()
             } else {
                 onAuthError("Unexpected credential type received.")
@@ -213,8 +208,11 @@ fun onGoogleSignInClicked(
 fun signOut(
     credentialManager: CredentialManager,
     scope: CoroutineScope,
+    context: Context? = null,
     onSignOutComplete: () -> Unit = {}
 ) {
+    // Signing out of the app also signs the in-app YouTube out of that Google account.
+    context?.let { runCatching { YouTubeAccountLink.onAppSignedOut(it) } }
     scope.launch {
         withContext(NonCancellable) {
             try {
