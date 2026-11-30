@@ -24,6 +24,7 @@ private const val DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1
 private const val MODEL_CACHE_TTL_MS = 10 * 60_000L
 private const val FAILED_MODEL_COOLDOWN_MS = 2 * 60_000L
 private const val MAX_MODEL_ATTEMPTS = 6
+private const val VERIFIED_TTL_MS = 15 * 60_000L
 
 data class NvidiaChatMessage(
     val role: String,
@@ -58,6 +59,56 @@ class NvidiaNimClient(
     private var cachedModelsFetchedAtMs: Long = 0L
 
     private val failedModels = ConcurrentHashMap<String, Long>()
+
+    /** modelId → time it last passed the tiny probe ("always confirm a model works before using the key"). */
+    private val verifiedModels = ConcurrentHashMap<String, Long>()
+
+    private enum class Probe { OK, FAILED, UNAUTHORIZED }
+
+    /**
+     * Confirms [modelId] really answers before the real request is spent on it: a 1-token
+     * "ping" completion. Results are remembered for [VERIFIED_TTL_MS].
+     */
+    private suspend fun ensureVerified(apiKey: String, modelId: String): Probe {
+        val at = verifiedModels[modelId]
+        if (at != null && System.currentTimeMillis() - at < VERIFIED_TTL_MS) return Probe.OK
+        val outcome = singleHttpRequest(
+            apiKey = apiKey,
+            modelId = modelId,
+            messages = listOf(NvidiaChatMessage(role = "user", text = "ping")),
+            includeImages = false,
+            temperature = 0.0,
+            maxTokens = 4,
+            stream = false,
+            onPartialText = {}
+        )
+        return when {
+            outcome.unauthorized -> Probe.UNAUTHORIZED
+            outcome.content != null || outcome.errorSummary.startsWith("Empty") -> {
+                verifiedModels[modelId] = System.currentTimeMillis()
+                Probe.OK
+            }
+            else -> {
+                verifiedModels.remove(modelId)
+                Log.w(NVIDIA_TAG, "NVIDIA probe failed for '$modelId' (${outcome.errorSummary}); switching model")
+                Probe.FAILED
+            }
+        }
+    }
+
+    /** Finds (and remembers) the first NVIDIA model that passes the probe. Null when none work. */
+    suspend fun findWorkingModel(requiresVision: Boolean = false): String? = withContext(Dispatchers.IO) {
+        if (!hasConfiguredKey()) return@withContext null
+        val key = apiKeyProvider().trim()
+        for (modelId in resolveCandidateModels(requiresVision).take(MAX_MODEL_ATTEMPTS)) {
+            when (ensureVerified(key, modelId)) {
+                Probe.OK -> { activeModelId = modelId; return@withContext modelId }
+                Probe.UNAUTHORIZED -> return@withContext null
+                Probe.FAILED -> markModelFailed(modelId)
+            }
+        }
+        null
+    }
 
     fun hasConfiguredKey(): Boolean {
         val key = apiKeyProvider().trim()
@@ -127,6 +178,18 @@ class NvidiaNimClient(
             if (attempts >= MAX_MODEL_ATTEMPTS) break
             attempts++
 
+            when (ensureVerified(key, modelId)) {
+                Probe.UNAUTHORIZED -> {
+                    Log.w(NVIDIA_TAG, "NVIDIA API key rejected during probe")
+                    return@withContext null
+                }
+                Probe.FAILED -> {
+                    markModelFailed(modelId)
+                    continue
+                }
+                Probe.OK -> Unit
+            }
+
             val attempt = executeChatAttempt(
                 apiKey = key,
                 modelId = modelId,
@@ -175,6 +238,15 @@ class NvidiaNimClient(
             currentCoroutineContext().ensureActive()
             if (attempts >= MAX_MODEL_ATTEMPTS) break
             attempts++
+
+            when (ensureVerified(key, modelId)) {
+                Probe.UNAUTHORIZED -> return@withContext null
+                Probe.FAILED -> {
+                    markModelFailed(modelId)
+                    continue
+                }
+                Probe.OK -> Unit
+            }
 
             val attempt = executeChatAttempt(
                 apiKey = key,
@@ -420,6 +492,7 @@ class NvidiaNimClient(
 
     private fun markModelFailed(modelId: String) {
         failedModels[modelId] = System.currentTimeMillis()
+        verifiedModels.remove(modelId)
         if (activeModelId == modelId) {
             activeModelId = null
         }

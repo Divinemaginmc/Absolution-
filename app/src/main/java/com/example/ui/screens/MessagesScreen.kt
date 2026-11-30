@@ -164,6 +164,28 @@ import com.example.ui.chat.neonColorFor
 import com.example.ui.chat.neonGlass
 import com.example.ui.chat.previewText
 import com.example.ui.chat.rememberMinecraftFx
+import com.example.ui.chat.ArrowNote
+import com.example.ui.chat.ArrowNoteCard
+import com.example.ui.chat.MaginAiBadge
+import com.example.ui.chat.MaginAvatar
+import com.example.ui.chat.MaginRefereeOverlay
+import com.example.ui.chat.MaginThinkingPulse
+import com.example.ui.chat.MoodPill
+import com.example.ui.chat.RefereeBadge
+import com.example.ui.chat.RefereeBadgeChip
+import com.example.ui.chat.RefereeBannerCard
+import com.example.ui.chat.RefereePill
+import com.example.ui.chat.TopicShiftDivider
+import com.example.ui.chat.VibeTag
+import com.example.ui.chat.VibeTagText
+import com.example.ui.chat.rememberMaginReferee
+import com.example.ui.components.MaginDragonHost
+import com.example.chat.ChatEngine
+import com.example.ai.magin.MaginAction
+import com.example.ai.magin.MaginChatAgent
+import com.example.ai.magin.MaginX
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -225,6 +247,13 @@ fun MessagesScreen(
     }
 
     val fx = rememberMinecraftFx(enabled = minecraftMode && openConversationId != null)
+
+    // MAGIN-X [ACTION:SOUND_ON/OFF] from the AI DM flips the chat sound toggle live.
+    LaunchedEffect(Unit) {
+        MaginX.uiEvents.collect { action ->
+            if (action is MaginAction.Sound) soundOn = action.on
+        }
+    }
 
     val joinRoomWithFlyby: (String) -> Unit = { roomId ->
         onOpenConversation(onJoinRoom(roomId))
@@ -396,7 +425,9 @@ private fun ChatInbox(
     onShowToast: (String) -> Unit
 ) {
     var pendingDelete by remember { mutableStateOf<Conversation?>(null) }
-    val dms = remember(conversations) { conversations.filter { it.kind == ChatKind.DM } }
+    val inboxContext = LocalContext.current
+    val maginConversation = remember(conversations) { conversations.firstOrNull { it.id == ChatEngine.MAGIN_CONVERSATION_ID } }
+    val dms = remember(conversations) { conversations.filter { it.kind == ChatKind.DM && it.id != ChatEngine.MAGIN_CONVERSATION_ID } }
     val roomConversations = remember(conversations) { conversations.filter { it.kind == ChatKind.ROOM } }
     val dmUnread = dms.sumOf { it.unread }
     val roomUnread = roomConversations.sumOf { it.unread }
@@ -465,6 +496,13 @@ private fun ChatInbox(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxSize().testTag("messages_conversation_list")
                     ) {
+                        item(key = "magin_x_pinned") {
+                            MaginPinnedRow(
+                                conversation = maginConversation,
+                                onClick = { onOpen(ChatEngine.get(inboxContext).ensureMaginDm()) },
+                                modifier = Modifier.testTag("conversation_row_magin_x")
+                            )
+                        }
                         if (activePeople.isNotEmpty()) {
                             item(key = "active_people") {
                                 ActivePeopleStrip(people = activePeople, presence = presence, now = now, onStartDm = onStartDm)
@@ -1020,7 +1058,8 @@ private fun ChatThread(
     var draft by rememberSaveable(conversationId) { mutableStateOf("") }
     var replyTo by remember(conversationId) { mutableStateOf<ChatMessage?>(null) }
     var showMemes by rememberSaveable { mutableStateOf(false) }
-    val title = conversation?.title ?: conversationId.substringAfter(':').let { if (conversationId.startsWith("room:")) "#$it" else it }
+    val title = if (conversationId == ChatEngine.MAGIN_CONVERSATION_ID) ChatEngine.MAGIN_NAME
+        else conversation?.title ?: conversationId.substringAfter(':').let { if (conversationId.startsWith("room:")) "#$it" else it }
     val isRoom = conversation?.kind == ChatKind.ROOM || conversationId.startsWith("room:")
     val peerId = conversation?.targetId ?: conversationId.substringAfter(':')
     val peerPresence = if (!isRoom) presence[peerId] else null
@@ -1031,13 +1070,25 @@ private fun ChatThread(
     val isOnline: (String) -> Boolean = { id -> id in activeIds || presence[id]?.online == true }
     val mentionTokens = remember(myChatId) { listOf("@$myChatId", "@everyone", "@here").filter { it.length > 1 } }
 
+    // ── MAGIN-X: AI DM, live referee, @ai and ✨ AI Reply
+    val threadContext = LocalContext.current
+    val isMaginDm = conversationId == ChatEngine.MAGIN_CONVERSATION_ID
+    val referee = if (!isMaginDm) rememberMaginReferee(conversationId, messages) else null
+    val bubbleBounds = remember(conversationId) { HashMap<String, Rect>() }
+    val maginThinking by MaginChatAgent.thinking.collectAsState()
+    val maginBusy = conversationId in maginThinking
+    var aiChips by remember(conversationId) { mutableStateOf<List<String>>(emptyList()) }
+    var aiChipsLoading by remember(conversationId) { mutableStateOf(false) }
+    val maginCore by MaginX.lastCore.collectAsState()
+
     LaunchedEffect(draft.isNotBlank()) { fx.typing = draft.isNotBlank() }
 
-    // Auto-scroll to the newest message (and to the typing indicator when it appears).
-    LaunchedEffect(rows.size, typingName != null) {
-        val last = rows.size + (if (typingName != null) 1 else 0) - 1
+    // Auto-scroll to the newest message (and to the typing / MAGIN-X indicators when they appear).
+    LaunchedEffect(rows.size, typingName != null, maginBusy) {
+        val last = rows.size + (if (typingName != null) 1 else 0) + (if (maginBusy) 1 else 0) - 1
         if (last >= 0) listState.animateScrollToItem(last)
     }
+    LaunchedEffect(maginBusy) { if (maginBusy) sfx(Sfx.AI_PULSE, 0.6f) }
 
     // Event FX: incoming message → sculk wave + click (or Warden heartbeat on @mention);
     // reactions → amethyst chime; dragon reaction → Ender Dragon flyby.
@@ -1079,7 +1130,30 @@ private fun ChatThread(
     fun send(text: String) {
         val clean = text.trim()
         if (clean.isEmpty() || myChatId.isBlank()) return
-        onSend(conversationId, clean, replyTo)
+        aiChips = emptyList()
+        when {
+            isMaginDm -> {
+                onSend(conversationId, clean, replyTo)
+                MaginChatAgent.replyInMaginDm(threadContext, clean, messages)
+            }
+            MaginChatAgent.isAiCommand(clean) -> {
+                // @ai <prompt>: my message goes out normally, then this phone answers as MAGIN-X for everyone.
+                val askId = java.util.UUID.randomUUID().toString()
+                val target = replyTo
+                ChatEngine.get(threadContext).send(conversationId, clean, target, presetId = askId)
+                MaginChatAgent.answer(
+                    context = threadContext,
+                    conversationId = conversationId,
+                    isRoom = isRoom,
+                    rawText = clean,
+                    askerMessageId = askId,
+                    askerName = ChatEngine.get(threadContext).currentUserName.ifBlank { myChatId },
+                    replyTarget = target,
+                    recent = messages
+                )
+            }
+            else -> onSend(conversationId, clean, replyTo)
+        }
         replyTo = null
         if (minecraftMode) fx.shoot()
         sfx(Sfx.BOW_SHOOT, 0.9f)
@@ -1122,7 +1196,11 @@ private fun ChatThread(
                 IconButton(onClick = onBack, modifier = Modifier.testTag("chat_thread_back_btn")) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to inbox", tint = ChatNeon.White)
                 }
-                NeonAvatar(name = title, size = 40.dp, online = if (isRoom) (roomInfo?.activeCount ?: 0) > 0 else peerPresence?.online == true, isRoom = isRoom)
+                if (isMaginDm) {
+                    MaginAvatar(size = 40.dp)
+                } else {
+                    NeonAvatar(name = title, size = 40.dp, online = if (isRoom) (roomInfo?.activeCount ?: 0) > 0 else peerPresence?.online == true, isRoom = isRoom)
+                }
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1135,16 +1213,28 @@ private fun ChatThread(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false).testTag("chat_thread_title")
                         )
-                        if (peerBadge != null) {
+                        if (isMaginDm) {
+                            Spacer(Modifier.width(6.dp))
+                            MaginAiBadge()
+                        } else if (peerBadge != null) {
                             Spacer(Modifier.width(6.dp))
                             RoleBadge(peerBadge)
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (typingName != null) {
+                        if (isMaginDm) {
+                            Text(
+                                text = if (maginBusy) "MAGIN-X thinking…" else (maginCore?.tag ?: "⚡ supreme AI core") + " · by Absolute Magin",
+                                color = ChatNeon.Cyan,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else if (typingName != null) {
                             TypingDots(dotSize = 4.dp)
                             Spacer(Modifier.width(5.dp))
                         }
+                        if (!isMaginDm) {
                         val subtitle = when {
                             typingName != null -> if (isRoom) "$typingName is typing…" else "typing…"
                             isRoom -> roomInfo?.let { "${it.activeCount} online · ${it.room.topic}" } ?: "Room · $peerId"
@@ -1159,6 +1249,7 @@ private fun ChatThread(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        }
                     }
                 }
                 IconButton(onClick = onToggleSound, modifier = Modifier.size(40.dp).testTag("chat_sound_toggle")) {
@@ -1176,6 +1267,45 @@ private fun ChatThread(
                     )
                 }
                 ConnectionDot(state = connectionState, onRetry = onRetry)
+            }
+
+            if (referee != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ChatNeon.PlumDeep.copy(alpha = 0.7f))
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                ) {
+                    RefereePill(
+                        enabled = referee.enabled,
+                        elected = referee.isElected,
+                        thinking = referee.thinking,
+                        onToggle = {
+                            referee.toggle()
+                            sfx(if (referee.enabled) Sfx.AMETHYST_CHIME else Sfx.SCULK_CLICK, 0.7f)
+                            onShowToast(if (referee.enabled) "👁️ MAGIN-X is watching this chat" else "AI Referee off")
+                        },
+                        modifier = Modifier.testTag("chat_ai_referee_pill")
+                    )
+                    if (referee.enabled) MoodPill(mood = referee.mood)
+                    Spacer(Modifier.weight(1f))
+                    Text("@ai to summon", color = ChatNeon.TextLow, fontSize = 10.sp, maxLines = 1)
+                }
+                AnimatedVisibility(
+                    visible = referee.banner != null,
+                    enter = expandVertically(spring(dampingRatio = 0.7f)) + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    referee.banner?.let { b ->
+                        RefereeBannerCard(
+                            banner = b,
+                            onDismiss = { referee.dismissBanner() },
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
             }
 
             // Messages
@@ -1203,23 +1333,83 @@ private fun ChatThread(
                 items(rows, key = { it.key }) { row ->
                     when (row) {
                         is ThreadRow.DayHeader -> DayChip(row.label)
-                        is ThreadRow.Bubble -> MessageBubble(
-                            message = row.message,
-                            isRoom = isRoom,
-                            firstInGroup = row.firstInGroup,
-                            myChatId = myChatId,
-                            minecraftMode = minecraftMode,
-                            senderOnline = isOnline(row.message.senderId),
-                            senderBadge = row.message.senderBadge ?: badgeOf[row.message.senderId],
-                            onReply = { replyTo = it },
-                            onReact = { emoji -> onReact(conversationId, row.message.id, emoji) },
-                            onCopy = onShowToast,
-                            modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
-                        )
+                        is ThreadRow.Bubble -> Column(modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) {
+                            if (referee != null && referee.topicDividers.containsKey(row.message.id)) TopicShiftDivider()
+                            MessageBubble(
+                                message = row.message,
+                                isRoom = isRoom,
+                                firstInGroup = row.firstInGroup,
+                                myChatId = myChatId,
+                                minecraftMode = minecraftMode,
+                                senderOnline = isOnline(row.message.senderId),
+                                senderBadge = row.message.senderBadge ?: badgeOf[row.message.senderId],
+                                onReply = { replyTo = it },
+                                onReact = { emoji -> onReact(conversationId, row.message.id, emoji) },
+                                onCopy = onShowToast,
+                                refereeBadge = referee?.badges?.get(row.message.id),
+                                vibeTag = referee?.vibeTags?.get(row.message.senderId),
+                                arrowNote = referee?.arrowNotes?.get(row.message.id),
+                                showMaginSender = !isMaginDm,
+                                onBounds = { r -> bubbleBounds[row.message.id] = Rect(r.left, r.top - rootTop, r.right, r.bottom - rootTop) }
+                            )
+                        }
                     }
                 }
                 if (typingName != null) {
                     item(key = "typing_indicator") { TypingBubble(name = typingName, minecraftMode = minecraftMode) }
+                }
+                if (maginBusy) {
+                    item(key = "magin_thinking") {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp, start = 2.dp)) {
+                            MaginAvatar(size = 28.dp)
+                            Spacer(Modifier.width(8.dp))
+                            MaginThinkingPulse()
+                        }
+                    }
+                }
+            }
+
+            // ✨ AI Reply chips
+            AnimatedVisibility(
+                visible = aiChips.isNotEmpty() || aiChipsLoading,
+                enter = expandVertically(spring(dampingRatio = 0.8f)) + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ChatNeon.PlumDeep.copy(alpha = 0.9f))
+                        .testTag("chat_ai_reply_chips")
+                ) {
+                    if (aiChipsLoading) {
+                        item(key = "chips_loading") { MaginThinkingPulse(label = "MAGIN-X COOKING REPLIES…") }
+                    }
+                    items(aiChips, key = { it }) { chip ->
+                        Text(
+                            text = chip,
+                            color = ChatNeon.White,
+                            fontSize = 13.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .widthIn(max = 240.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Brush.linearGradient(listOf(ChatNeon.Cyan.copy(alpha = 0.22f), ChatNeon.Violet.copy(alpha = 0.22f))))
+                                .border(1.dp, ChatNeon.Cyan.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                                .clickable {
+                                    aiChips = emptyList()
+                                    send(chip)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                    item(key = "chips_close") {
+                        IconButton(onClick = { aiChips = emptyList(); aiChipsLoading = false }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Hide AI replies", tint = ChatNeon.TextMid)
+                        }
+                    }
                 }
             }
 
@@ -1272,13 +1462,42 @@ private fun ChatThread(
                 ) {
                     Icon(Icons.Rounded.EmojiEmotions, contentDescription = "Meme picker", tint = ChatNeon.Cyan)
                 }
+                if (!isMaginDm) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .padding(bottom = 6.dp)
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(ChatNeon.Cyan.copy(alpha = 0.25f), ChatNeon.Violet.copy(alpha = 0.25f))))
+                            .border(1.dp, ChatNeon.Cyan.copy(alpha = 0.6f), CircleShape)
+                            .clickable(enabled = !aiChipsLoading) {
+                                val last = messages.lastOrNull { !it.outgoing && it.text.isNotBlank() } ?: messages.lastOrNull { it.text.isNotBlank() }
+                                if (last == null) {
+                                    onShowToast("Nothing to reply to yet")
+                                } else {
+                                    aiChipsLoading = true
+                                    sfx(Sfx.AI_PULSE, 0.5f)
+                                    scope.launch {
+                                        val ctxLines = messages.takeLast(6).map { m -> "${if (m.outgoing) "Me" else m.senderName}: ${previewText(m.text).take(200)}" }
+                                        aiChips = runCatching { MaginX.quickReplies(last.senderName, previewText(last.text), ctxLines) }.getOrDefault(emptyList()).distinct()
+                                        aiChipsLoading = false
+                                        if (aiChips.isNotEmpty()) sfx(Sfx.XP_ORB, 0.6f)
+                                    }
+                                }
+                            }
+                            .testTag("chat_ai_reply_btn")
+                    ) {
+                        Text("✨", fontSize = 18.sp)
+                    }
+                }
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { value ->
                         draft = value
                         onTyping(conversationId, value.isNotBlank())
                     },
-                    placeholder = { Text(if (myChatId.isBlank()) "Setting up your chat ID…" else "Message $title", color = ChatNeon.TextLow, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    placeholder = { Text(if (myChatId.isBlank()) "Setting up your chat ID…" else if (isMaginDm) "Ask MAGIN-X anything…" else "Message $title · @ai to summon", color = ChatNeon.TextLow, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     minLines = 1,
                     maxLines = 6,
                     shape = if (minecraftMode) PixelCornerShape(5.dp) else RoundedCornerShape(22.dp),
@@ -1327,6 +1546,15 @@ private fun ChatThread(
                 }
             )
         }
+        if (referee != null) {
+            MaginRefereeOverlay(
+                controller = referee,
+                bubbleBounds = bubbleBounds,
+                headerBottomPx = fx.headerBottomPx,
+                sfx = sfx
+            )
+        }
+        MaginDragonHost()
     }
 
     if (showMemes) {
@@ -1416,9 +1644,15 @@ private fun MessageBubble(
     onReply: (ChatMessage) -> Unit,
     onReact: (String) -> Unit,
     onCopy: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    refereeBadge: RefereeBadge? = null,
+    vibeTag: VibeTag? = null,
+    arrowNote: ArrowNote? = null,
+    showMaginSender: Boolean = true,
+    onBounds: (Rect) -> Unit = {}
 ) {
     val outgoing = message.outgoing
+    val isMagin = message.senderId == ChatEngine.MAGIN_ID && !outgoing
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val clipboard = LocalClipboardManager.current
@@ -1428,7 +1662,7 @@ private fun MessageBubble(
     var showPicker by remember { mutableStateOf(false) }
     var heartPop by remember { mutableIntStateOf(0) }
     val image = isImageMessage(message.text)
-    val showSender = isRoom && !outgoing && firstInGroup
+    val showSender = (isRoom && !outgoing && firstInGroup) || (isMagin && firstInGroup && showMaginSender)
     val myReaction = message.reactions.firstOrNull { it.userId == myChatId }?.emoji
 
     // Spring pop-in for messages that just arrived.
@@ -1491,9 +1725,9 @@ private fun MessageBubble(
                     }
                 )
         ) {
-            if (isRoom && !outgoing) {
+            if ((isRoom && !outgoing) || (isMagin && showMaginSender)) {
                 if (firstInGroup) {
-                    NeonAvatar(name = message.senderName, size = 32.dp, online = senderOnline)
+                    if (isMagin) MaginAvatar(size = 32.dp) else NeonAvatar(name = message.senderName, size = 32.dp, online = senderOnline)
                 } else {
                     Spacer(Modifier.width(32.dp))
                 }
@@ -1502,18 +1736,27 @@ private fun MessageBubble(
             Column(horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start, modifier = Modifier.widthIn(max = 290.dp)) {
                 if (showSender) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)) {
-                        Text(message.senderName, color = neonColorFor(message.senderName), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                        if (senderBadge != null) {
+                        Text(message.senderName, color = if (isMagin) ChatNeon.Cyan else neonColorFor(message.senderName), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                        if (isMagin) {
+                            Spacer(Modifier.width(5.dp))
+                            MaginAiBadge()
+                        } else if (senderBadge != null) {
                             Spacer(Modifier.width(5.dp))
                             RoleBadge(senderBadge)
+                        }
+                        if (vibeTag != null) {
+                            Spacer(Modifier.width(4.dp))
+                            VibeTagText(vibeTag)
                         }
                     }
                 }
                 Box {
                     Box(
                         modifier = Modifier
+                            .onGloballyPositioned { onBounds(it.boundsInRoot()) }
+                            .then(if (isMagin) Modifier.maginGlow(shape) else Modifier)
                             .clip(shape)
-                            .then(bubbleBackground(outgoing, minecraftMode, message.id, shape))
+                            .then(if (isMagin) maginBubbleBackground(shape) else bubbleBackground(outgoing, minecraftMode, message.id, shape))
                             .combinedClickable(
                                 onClick = {},
                                 onDoubleClick = {
@@ -1554,6 +1797,15 @@ private fun MessageBubble(
                     }
                     // Double-tap heart pop
                     HeartPop(trigger = heartPop, modifier = Modifier.align(Alignment.Center))
+                    // MAGIN-X referee stamp ("🔥 THAT'S HOT", "😎 CERTIFIED COOL"…)
+                    if (refereeBadge != null) {
+                        RefereeBadgeChip(
+                            badge = refereeBadge,
+                            modifier = Modifier
+                                .align(if (outgoing) Alignment.TopStart else Alignment.TopEnd)
+                                .offset(x = if (outgoing) (-14).dp else 14.dp, y = (-12).dp)
+                        )
+                    }
 
                     if (showPicker) {
                         Popup(
@@ -1588,6 +1840,9 @@ private fun MessageBubble(
                         onToggle = onReact,
                         modifier = Modifier.offset(y = (-4).dp).padding(horizontal = 6.dp)
                     )
+                }
+                if (arrowNote != null) {
+                    ArrowNoteCard(note = arrowNote, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
@@ -2111,5 +2366,66 @@ private fun formatListTime(millis: Long): String {
         sameYear && dayDiff == 1 -> "Yesterday"
         sameYear && dayDiff in 2..6 -> SimpleDateFormat("EEE", Locale.getDefault()).format(Date(millis))
         else -> SimpleDateFormat("dd/MM/yy", Locale.getDefault()).format(Date(millis))
+    }
+}
+
+
+// ============================================================================ MAGIN-X helpers
+
+/** Glowing neon-cyan aura behind a MAGIN-X bubble. */
+private fun Modifier.maginGlow(shape: Shape): Modifier = this.drawBehind {
+    drawRoundRect(
+        Brush.radialGradient(listOf(ChatNeon.Cyan.copy(alpha = 0.28f), Color.Transparent), center = center, radius = size.maxDimension * 0.75f),
+        topLeft = Offset(-10f, -10f),
+        size = Size(size.width + 20f, size.height + 20f),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(40f)
+    )
+}
+
+private fun maginBubbleBackground(shape: Shape): Modifier = Modifier
+    .background(Brush.linearGradient(listOf(Color(0xFF06303A), Color(0xFF0E1F3A), Color(0xFF1C0F3A))))
+    .border(1.2.dp, Brush.linearGradient(listOf(ChatNeon.Cyan, ChatNeon.Violet, ChatNeon.Cyan.copy(alpha = 0.6f))), shape)
+
+/** Pinned MAGIN-X DM at the top of Direct Messages. */
+@Composable
+private fun MaginPinnedRow(conversation: Conversation?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val tr = rememberInfiniteTransition(label = "magin_row")
+    val glow by tr.animateFloat(0.35f, 0.9f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "magin_row_glow")
+    val unread = (conversation?.unread ?: 0) > 0
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(PixelCornerShape(6.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF062B36).copy(alpha = 0.92f), Color(0xFF1A0B33).copy(alpha = 0.92f))))
+            .border(1.dp, ChatNeon.Cyan.copy(alpha = glow), PixelCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        MaginAvatar(size = 50.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("MAGIN-X", color = ChatNeon.Cyan, fontWeight = FontWeight.Black, fontSize = 16.sp, letterSpacing = 1.sp)
+                Spacer(Modifier.width(6.dp))
+                MaginAiBadge()
+                Spacer(Modifier.width(6.dp))
+                Text("📌", fontSize = 11.sp)
+                Spacer(Modifier.weight(1f))
+                if (conversation != null && conversation.lastTimestampMillis > 0L) {
+                    Text(formatListTime(conversation.lastTimestampMillis), fontSize = 11.sp, color = ChatNeon.TextLow)
+                }
+            }
+            Spacer(Modifier.height(3.dp))
+            val preview = conversation?.lastText?.takeIf { it.isNotBlank() }?.let { previewText(it) }
+                ?: "Supreme AI core · roasts, answers, memes. Tap to talk."
+            Text(
+                text = if (conversation?.lastOutgoing == true) "You: $preview" else preview,
+                color = if (unread) ChatNeon.White else ChatNeon.TextMid,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

@@ -16,6 +16,10 @@ import com.example.ai.RecallAiService
 import com.example.data.LocalVaultStore
 import com.example.data.RecallRepository
 import com.example.data.SettingsRepository
+import com.example.ai.magin.MaginAction
+import com.example.ai.magin.MaginActions
+import com.example.ai.magin.MaginChatAgent
+import com.example.ai.magin.MaginX
 import com.example.model.AccentPalette
 import com.example.model.ActionPulseEvent
 import com.example.model.AlarmSoundPreference
@@ -2400,19 +2404,30 @@ class RecallViewModel(
                         finalAnswer = chunk.partialText
                         finalImages = chunk.imageThumbnails
                     } else if (chunk.partialText.isNotBlank()) {
-                        _assistantState.value = AssistantUiState.Streaming(chunk.partialText)
+                        val visible = MaginActions.stripForStreaming(chunk.partialText)
+                        if (visible.isNotBlank()) _assistantState.value = AssistantUiState.Streaming(visible)
                     }
                 }
 
                 if (finalAnswer.isNotBlank()) {
+                    val parsed = MaginActions.parse(finalAnswer)
+                    val imageQuery = parsed.actions.filterIsInstance<MaginAction.Image>().firstOrNull()?.query
+                    val replyId = UUID.randomUUID().toString()
+                    val chips = parsed.actions.mapNotNull { actionChip(it) }
                     _assistantMessages.value = _assistantMessages.value + AssistantMessage(
-                        id = UUID.randomUUID().toString(),
+                        id = replyId,
                         isUser = false,
-                        text = finalAnswer,
+                        text = parsed.text.ifBlank { if (parsed.actions.isNotEmpty()) "Done. Flawlessly, obviously. 😎" else finalAnswer },
                         suggestedQuery = effectiveQuestion,
-                        imageThumbnails = finalImages
+                        imageThumbnails = finalImages,
+                        coreTag = MaginX.lastCore.value?.tag,
+                        engineLabel = MaginX.lastEngine.value,
+                        maginImageQuery = imageQuery,
+                        maginImageLoading = imageQuery != null,
+                        actionChips = chips
                     )
                     _assistantState.value = AssistantUiState.Idle
+                    executeMaginActions(parsed.actions, replyId)
                 } else {
                     _assistantState.value = AssistantUiState.Error("Magin AI returned an empty response.")
                 }
@@ -2506,6 +2521,56 @@ class RecallViewModel(
     fun resetAssistantChat() {
         _assistantMessages.value = emptyList()
         _assistantState.value = AssistantUiState.Idle
+    }
+
+    // ───────────────────────────────────────── MAGIN-X action tags
+
+    private fun actionChip(action: MaginAction): String? = when (action) {
+        is MaginAction.Theme -> when (action.kind) {
+            MaginAction.ThemeKind.SCULK -> "🟦 Sculk theme"
+            MaginAction.ThemeKind.CYBER -> "💗 Cyber theme"
+            MaginAction.ThemeKind.DARK -> "🌑 Dark theme"
+        }
+        MaginAction.SpawnDragon -> "🐉 Dragon summoned"
+        is MaginAction.Sound -> if (action.on) "🔊 Sounds on" else "🔇 Sounds off"
+        MaginAction.ClearChat -> null
+        is MaginAction.Image -> null
+    }
+
+    /** Executes `[ACTION:…]` tags from a MAGIN-X reply, live. */
+    private fun executeMaginActions(actions: List<MaginAction>, replyId: String) {
+        if (actions.isEmpty()) return
+        viewModelScope.launch {
+            for (action in actions) {
+                runCatching {
+                    when (action) {
+                        is MaginAction.Theme -> when (action.kind) {
+                            MaginAction.ThemeKind.DARK -> settingsRepository.setThemeMode(AppThemeMode.AMOLED_BLACK)
+                            MaginAction.ThemeKind.SCULK -> {
+                                settingsRepository.setThemeMode(AppThemeMode.AMOLED_BLACK)
+                                settingsRepository.setAccentPalette(AccentPalette.NEON_CYAN)
+                            }
+                            MaginAction.ThemeKind.CYBER -> {
+                                settingsRepository.setThemeMode(AppThemeMode.ICHIGO_NEON)
+                                settingsRepository.setAccentPalette(AccentPalette.NEXUS_PINK)
+                            }
+                        }
+                        MaginAction.SpawnDragon -> MaginX.emitUi(action)
+                        is MaginAction.Sound -> appContext?.let { com.example.ui.chat.ChatFxPrefs.setSound(it, action.on) }
+                        MaginAction.ClearChat -> {
+                            delay(1_400L) // let the user read the roast first
+                            resetAssistantChat()
+                        }
+                        is MaginAction.Image -> {
+                            val url = MaginChatAgent.findImage(action.query)
+                            _assistantMessages.value = _assistantMessages.value.map { msg ->
+                                if (msg.id == replyId) msg.copy(maginImageUrl = url, maginImageLoading = false) else msg
+                            }
+                        }
+                    }
+                }.onFailure { Log.w(TAG, "MAGIN-X action $action failed: ${it.message}") }
+            }
+        }
     }
 
     private suspend fun parseAndApplySettingsCommand(question: String): String? {

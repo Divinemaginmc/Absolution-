@@ -164,7 +164,9 @@ jobs:
           # The secrets-gradle-plugin reads .env (falls back to .env.example). Only the presence of the
           # key is reported, never its value.
           cp .env.example .env
-          if [ -n "$NVIDIA_API_KEY" ]; then
+          if grep -q '^NVIDIA_API_KEY=nvapi-' .env; then
+            echo "::notice::NVIDIA key provided in .env.example - MAGIN-X verifies a working NVIDIA model before using it."
+          elif [ -n "$NVIDIA_API_KEY" ]; then
             python3 - <<'PY'
           import os, pathlib
           p = pathlib.Path(".env")

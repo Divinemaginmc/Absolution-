@@ -307,7 +307,7 @@ class ExampleRobolectricTest {
           val resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
           s.getOutputStream().write(resp.toByteArray())
         }
-        // 2. POST /chat/completions -> first model fails with 503
+        // 2. POST /chat/completions -> verification probe of the first model fails with 503
         server.accept().use { s ->
           val reader = s.getInputStream().bufferedReader()
           while (true) {
@@ -318,7 +318,18 @@ class ExampleRobolectricTest {
           val resp = "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
           s.getOutputStream().write(resp.toByteArray())
         }
-        // 3. POST /chat/completions -> switches to next available model and succeeds
+        // 3. POST /chat/completions -> tiny verification probe on the next model passes
+        server.accept().use { s ->
+          val reader = s.getInputStream().bufferedReader()
+          while (true) {
+            val line = reader.readLine() ?: break
+            if (line.isEmpty()) break
+          }
+          val body = """{"choices":[{"message":{"content":"pong"}}]}"""
+          val resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
+          s.getOutputStream().write(resp.toByteArray())
+        }
+        // 4. POST /chat/completions -> the verified model answers the real request
         server.accept().use { s ->
           val reader = s.getInputStream().bufferedReader()
           while (true) {

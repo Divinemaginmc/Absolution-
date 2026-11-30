@@ -154,6 +154,8 @@ dependencies {
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp) // MQTT-over-WSS transport for Messages
+  // MAGIN-X offline core #1: Gemini Nano on-device via ML Kit GenAI Prompt API (Android 8+, AICore devices)
+  implementation("com.google.mlkit:genai-prompt:1.0.0-beta5")
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

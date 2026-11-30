@@ -101,6 +101,30 @@ object MemeFeed {
         SearchPage(imgflip(query), null, fromFallback = true)
     }
 
+    /**
+     * General picture search for MAGIN-X's `[ACTION:IMAGE:<q>]`: Reddit `search.json`, keeping only
+     * direct .jpg/.png/.gif/.webp links with `over_18 == false`, best-scored first.
+     */
+    suspend fun imageSearch(query: String): List<MemeItem> = withContext(Dispatchers.IO) {
+        val q = URLEncoder.encode(query.trim().take(80), "UTF-8")
+        for (host in listOf("https://www.reddit.com", "https://old.reddit.com")) {
+            val items = runCatching {
+                val body = get("$host/search.json?q=$q&type=link&sort=relevance&limit=40&raw_json=1&include_over_18=off")
+                    ?: return@runCatching null
+                val children = JSONObject(body).optJSONObject("data")?.optJSONArray("children") ?: return@runCatching null
+                (0 until children.length()).mapNotNull { i ->
+                    val d = children.optJSONObject(i)?.optJSONObject("data") ?: return@mapNotNull null
+                    if (d.optBoolean("over_18", true)) return@mapNotNull null
+                    val url = d.optString("url_overridden_by_dest").ifBlank { d.optString("url") }
+                    if (!isDirectImage(url)) return@mapNotNull null
+                    d.optInt("score", 0) to MemeItem(url, d.optString("title"), "r/${d.optString("subreddit")}")
+                }.sortedByDescending { it.first }.map { it.second }
+            }.onFailure { Log.d(TAG, "image search failed: ${it.message}") }.getOrNull()
+            if (!items.isNullOrEmpty()) return@withContext items
+        }
+        search(query, null).items
+    }
+
     /** Imgflip's public meme templates whose name matches the query (no key needed). */
     private fun imgflip(query: String): List<MemeItem> = runCatching {
         val body = get("https://api.imgflip.com/get_memes") ?: return@runCatching emptyList()

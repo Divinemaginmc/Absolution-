@@ -24,7 +24,17 @@ enum class Sfx(val rawName: String) {
     AMETHYST_CHIME("amethyst_chime"),
     SKELETON_STEP("skeleton_step"),
     WARDEN_HEARTBEAT("warden_heartbeat"),
-    ENDER_DRAGON("ender_dragon")
+    ENDER_DRAGON("ender_dragon"),
+    // MAGIN-X referee / vibe engine
+    WARDEN_BOOM("warden_boom"),
+    WARDEN_CREAK("warden_creak"),
+    ARROW_HIT("arrow_hit"),
+    COOL_SHADES("cool_shades"),
+    VILLAGER_HMMM("villager_hmmm"),
+    LEVEL_UP("level_up"),
+    GENTLE_CHIME("gentle_chime"),
+    TYPE_TICK("type_tick"),
+    AI_PULSE("ai_pulse")
 }
 
 /**
@@ -120,7 +130,7 @@ object MinecraftSounds {
 
     private fun synth(sfx: Sfx): ShortArray {
         // Pitch-varied sounds are re-rendered each time for variety; the rest are cached.
-        if (sfx == Sfx.XP_ORB || sfx == Sfx.AMETHYST_CHIME) return render(sfx)
+        if (sfx == Sfx.XP_ORB || sfx == Sfx.AMETHYST_CHIME || sfx == Sfx.TYPE_TICK) return render(sfx)
         return synthCache.getOrPut(sfx) { render(sfx) }
     }
 
@@ -132,6 +142,15 @@ object MinecraftSounds {
         Sfx.SKELETON_STEP -> skeletonStep()
         Sfx.WARDEN_HEARTBEAT -> wardenHeartbeat()
         Sfx.ENDER_DRAGON -> enderDragon()
+        Sfx.WARDEN_BOOM -> wardenBoom()
+        Sfx.WARDEN_CREAK -> wardenCreak()
+        Sfx.ARROW_HIT -> arrowHit()
+        Sfx.COOL_SHADES -> coolShades()
+        Sfx.VILLAGER_HMMM -> villagerHmmm()
+        Sfx.LEVEL_UP -> levelUp()
+        Sfx.GENTLE_CHIME -> gentleChime()
+        Sfx.TYPE_TICK -> typeTick()
+        Sfx.AI_PULSE -> aiPulse()
     }
 
     private inline fun build(seconds: Float, sample: (t: Float, i: Int) -> Float): ShortArray {
@@ -249,5 +268,95 @@ object MinecraftSounds {
             val trem = 0.7f + 0.3f * sin(2f * PI.toFloat() * 9f * t)
             (saw * 0.45f + lp * 1.4f) * swell * trem * 0.8f
         }
+    }
+
+    /** Sonic boom: sub-bass drop + a crackling noise burst. */
+    private fun wardenBoom(): ShortArray {
+        var lp = 0f
+        return build(1.15f) { t, _ ->
+            val drop = tau(62f - 30f * t, t) * exp(-t * 2.6f) * 0.9f
+            lp += 0.18f * (noise() - lp)
+            val crack = lp * (if (t < 0.02f) t / 0.02f else exp(-(t - 0.02f) * 5f)) * 1.6f
+            val ring = tau(420f, t) * exp(-t * 9f) * 0.18f
+            (drop + crack + ring).coerceIn(-1f, 1f)
+        }
+    }
+
+    /** Low wooden creak as the Warden wakes. */
+    private fun wardenCreak(): ShortArray {
+        var phase = 0f
+        return build(0.9f) { t, _ ->
+            val f = 55f + 35f * sin(2f * PI.toFloat() * 1.3f * t) + 8f * noise()
+            phase += f / RATE
+            val buzz = (2f * (phase - kotlin.math.floor(phase)) - 1f)
+            val env = if (t < 0.1f) t / 0.1f else exp(-(t - 0.1f) * 3f)
+            buzz * env * 0.55f
+        }
+    }
+
+    /** Arrow thunk into a block. */
+    private fun arrowHit(): ShortArray {
+        var lp = 0f
+        return build(0.32f) { t, _ ->
+            lp += 0.3f * (noise() - lp)
+            val thunk = tau(180f - 120f * t, t) * exp(-t * 26f) * 0.8f
+            val wobble = tau(320f, t) * sin(2f * PI.toFloat() * 38f * t) * exp(-t * 12f) * 0.25f
+            thunk + lp * exp(-t * 40f) * 0.9f + wobble
+        }
+    }
+
+    /** "Deal with it" — two quick rising synth blips + a sparkle. */
+    private fun coolShades(): ShortArray = build(0.7f) { t, _ ->
+        fun blip(start: Float, f: Float): Float {
+            val tt = t - start
+            if (tt < 0f || tt > 0.16f) return 0f
+            val sq = if (sin(2f * PI.toFloat() * f * tt) >= 0f) 1f else -1f
+            return sq * exp(-tt * 14f) * 0.28f
+        }
+        val sparkle = if (t > 0.3f) tau(2093f, t) * exp(-(t - 0.3f) * 7f) * 0.22f else 0f
+        blip(0f, 523f) + blip(0.12f, 784f) + sparkle
+    }
+
+    /** Villager "hmmm": nasal formant hum with a pitch dip. */
+    private fun villagerHmmm(): ShortArray {
+        var phase = 0f
+        return build(0.85f) { t, _ ->
+            val f = 170f - 40f * sin(PI.toFloat() * (t / 0.85f)) + 6f * sin(2f * PI.toFloat() * 7f * t)
+            phase += f / RATE
+            val p = 2f * PI.toFloat() * phase
+            val voice = sin(p) * 0.5f + sin(2f * p) * 0.3f + sin(3f * p) * 0.18f + sin(5f * p) * 0.08f
+            val env = if (t < 0.06f) t / 0.06f else if (t > 0.7f) exp(-(t - 0.7f) * 18f) else 1f
+            voice * env * 0.55f
+        }
+    }
+
+    /** XP level-up: bright rising arpeggio. */
+    private fun levelUp(): ShortArray = build(0.95f) { t, _ ->
+        val notes = floatArrayOf(784f, 988f, 1175f, 1568f)
+        var v = 0f
+        for (k in notes.indices) {
+            val tt = t - k * 0.09f
+            if (tt >= 0f) v += (sin(2f * PI.toFloat() * notes[k] * tt) * 0.6f + sin(4f * PI.toFloat() * notes[k] * tt) * 0.15f) * exp(-tt * 5f) * 0.22f
+        }
+        v
+    }
+
+    /** Soft two-note chime (pep talk). */
+    private fun gentleChime(): ShortArray = build(1.4f) { t, _ ->
+        val a = tau(659f, t) * exp(-t * 2.2f) * 0.3f
+        val b = if (t > 0.18f) tau(988f, t - 0.18f) * exp(-(t - 0.18f) * 2.4f) * 0.26f else 0f
+        a + b
+    }
+
+    /** Tiny key tick while MAGIN-X streams text. */
+    private fun typeTick(): ShortArray {
+        val f = 1800f + Random.nextFloat() * 900f
+        return build(0.035f) { t, _ -> (tau(f, t) * 0.5f + noise() * 0.3f) * exp(-t * 120f) }
+    }
+
+    /** Low synth swell for the "MAGIN-X THINKING…" pulse. */
+    private fun aiPulse(): ShortArray = build(0.6f) { t, _ ->
+        val env = sin(PI.toFloat() * (t / 0.6f))
+        (tau(220f, t) * 0.4f + tau(330f, t) * 0.25f + tau(440f + 30f * t, t) * 0.15f) * env * 0.35f
     }
 }

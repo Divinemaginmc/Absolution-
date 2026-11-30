@@ -560,7 +560,16 @@ data class AssistantMessage(
     val autoSavedMemoryId: String? = null,
     val autoSavedTitle: String? = null,
     val autoSavedReminderLabel: String? = null,
-    val autoSaveUndone: Boolean = false
+    val autoSaveUndone: Boolean = false,
+    /** MAGIN-X: core that answered ("⚡ ONLINE CORE" / "📴 LOCAL CORE") and the engine label. */
+    val coreTag: String? = null,
+    val engineLabel: String? = null,
+    /** MAGIN-X `[ACTION:IMAGE:<q>]`: search query, resolved image url and loading flag. */
+    val maginImageQuery: String? = null,
+    val maginImageUrl: String? = null,
+    val maginImageLoading: Boolean = false,
+    /** Short chips describing actions MAGIN-X executed ("🎨 Sculk theme", "🐉 Dragon"…). */
+    val actionChips: List<String> = emptyList()
 )
 
 object YouTubeUtils {

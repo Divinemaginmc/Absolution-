@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
 
         configureAppCheck(this, intent)
         com.example.ai.AiKeyStore.init(this)
+        com.example.ai.magin.MaginX.init(this)
         com.example.util.NotificationHelper.createNotificationChannels(this)
         try {
             CookieManager.getInstance().setAcceptCookie(true)
@@ -116,6 +117,10 @@ class MainActivity : ComponentActivity() {
                 incomingChatPeer = pendingChatPeer,
                 onChatPeerConsumed = { incomingChatPeerFlow.value = null }
             )
+        }
+        // Hidden WebView host for MAGIN-X's offline Transformers.js core.
+        (findViewById<android.view.View>(android.R.id.content) as? android.view.ViewGroup)?.let {
+            com.example.ai.magin.MaginX.attachHost(it)
         }
     }
 
