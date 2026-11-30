@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -641,9 +642,11 @@ fun YouTubeScreen(
         val fsView = customFullscreenView
         if (fsView != null) {
             // Edge-to-edge fullscreen window that follows rotation; locked to landscape, ✕ closes.
+            // Follow the real video orientation: portrait videos stay portrait, landscape rotates.
+            val fsRatio = com.example.util.rememberYouTubeAspectRatio(currentWebUrl)
             com.example.ui.components.FullscreenVideoDialog(
-                landscape = true,
-                videoAspectRatio = 16f / 9f,
+                landscape = fsRatio > 1.05f,
+                videoAspectRatio = fsRatio,
                 onClose = { exitWebFullscreen() },
                 testTag = "youtube_fullscreen_dialog"
             ) {
@@ -834,33 +837,40 @@ private fun SavedYouTubeLibrary(
                 ) {
                     Column {
                         if (!thumbUrl.isNullOrBlank()) {
+                            // Real orientation: portrait videos get a tall (height-capped) 9:16 frame, landscape 16:9.
+                            val savedRatio = com.example.util.rememberYouTubeAspectRatio(targetUrl)
                             Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(16f / 9f)
-                                    .background(Color.Black)
+                                modifier = Modifier.fillMaxWidth().background(Color.Black),
+                                contentAlignment = Alignment.Center
                             ) {
-                                AsyncImage(
-                                    model = remember(thumbUrl, context) {
-                                        ImageRequest.Builder(context).data(thumbUrl).build()
-                                    },
-                                    contentDescription = "Video thumbnail",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(Color.Black.copy(alpha = 0.24f)),
-                                    contentAlignment = Alignment.Center
+                                        .heightIn(max = 420.dp)
+                                        .aspectRatio(savedRatio)
+                                        .background(Color.Black)
                                 ) {
-                                    Surface(
-                                        color = YtRed,
-                                        shape = CircleShape,
-                                        modifier = Modifier.size(46.dp)
+                                    AsyncImage(
+                                        model = remember(thumbUrl, context) {
+                                            ImageRequest.Builder(context).data(thumbUrl).build()
+                                        },
+                                        contentDescription = "Video thumbnail",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color.Black.copy(alpha = 0.24f)),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Watch", tint = Color.White, modifier = Modifier.size(26.dp))
+                                        Surface(
+                                            color = YtRed,
+                                            shape = CircleShape,
+                                            modifier = Modifier.size(46.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(Icons.Rounded.PlayArrow, contentDescription = "Watch", tint = Color.White, modifier = Modifier.size(26.dp))
+                                            }
                                         }
                                     }
                                 }

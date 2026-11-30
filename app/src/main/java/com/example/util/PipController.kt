@@ -19,6 +19,8 @@ import androidx.compose.runtime.setValue
 object PipController {
     var isInPipMode by mutableStateOf(false)
     var hasActiveVideo by mutableStateOf(false)
+    /** Width / height of the active video, so the system PiP window is portrait for portrait videos. */
+    var videoAspectRatio by mutableStateOf(16f / 9f)
     var pauseSignal by mutableIntStateOf(0)
 
     /** Installed by MainActivity; returns true if the system PiP window was opened. */
