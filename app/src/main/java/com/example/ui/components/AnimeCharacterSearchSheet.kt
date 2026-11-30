@@ -233,7 +233,7 @@ fun AnimeCharacterSearchSheet(
 
     BackHandler(onBack = onDismiss)
 
-    Dialog(
+    EdgeToEdgeDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,

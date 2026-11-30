@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -524,8 +525,10 @@ data class FloatingNavDestination<T>(
 )
 
 /**
- * Dark frosted-glass floating pill navigation bar with glowing spinning
- * Naruto Shuriken for the Plus/Create destination.
+ * Pinterest-style compact floating navigation: a centred row of separate rounded glass tiles
+ * (icon + label) that floats just above the system navigation bar instead of a full-width pill.
+ * Selection changes are smooth colour/glow crossfades (no bouncy springs); the Plus shuriken does a
+ * single eased half-turn.
  */
 @Composable
 fun <T> FloatingGlassNavBar(
@@ -538,149 +541,110 @@ fun <T> FloatingGlassNavBar(
     var shurikenSpinTarget by remember { mutableFloatStateOf(0f) }
     val shurikenRotation by animateFloatAsState(
         targetValue = shurikenSpinTarget,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
+        animationSpec = androidx.compose.animation.core.tween(
+            durationMillis = 620,
+            easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
         ),
         label = "nav_shuriken_spin"
     )
 
-    Box(
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .background(Color.Transparent)
-            .padding(horizontal = 24.dp, vertical = 2.dp),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 16.dp, vertical = 2.dp)
     ) {
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = Color(0xE0120C26),
-            border = BorderStroke(
-                1.dp,
-                Brush.horizontalGradient(
-                    listOf(IchigoCyan.copy(alpha = 0.55f), NeonViolet.copy(alpha = 0.3f), NeonMagenta.copy(alpha = 0.55f))
-                )
-            ),
-            shadowElevation = 14.dp,
-            modifier = Modifier.widthIn(max = 372.dp)
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
+        destinations.forEach { dest ->
+            val selected = dest.route == currentRoute
+            val isShurikenAdd = dest.testTag == "nav_tab_add"
+            val selectFraction by animateFloatAsState(
+                targetValue = if (selected) 1f else 0f,
+                animationSpec = androidx.compose.animation.core.tween(
+                    durationMillis = 280,
+                    easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                ),
+                label = "nav_select_${dest.testTag}"
+            )
+            val tintColor = androidx.compose.ui.graphics.lerp(Color.White.copy(alpha = 0.66f), Color.White, selectFraction)
+            val tileShape = RoundedCornerShape(18.dp)
+
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            ) {
-                destinations.forEach { dest ->
-                    val selected = dest.route == currentRoute
-                    val isShurikenAdd = dest.testTag == "nav_tab_add"
-                    val pillColor = if (selected) {
-                        NeonMagenta.copy(alpha = 0.14f)
-                    } else {
-                        Color.Transparent
+                    .size(width = 62.dp, height = 56.dp)
+                    .let { mod ->
+                        if (dest.guideTarget != null) mod.registerGuideTarget(dest.guideTarget) else mod
                     }
-                    val tintColor = if (selected) Color.White else Color.White.copy(alpha = 0.72f)
-
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = pillColor,
-                        border = if (selected) {
-                            BorderStroke(1.dp, Brush.linearGradient(listOf(IchigoCyan.copy(alpha = 0.8f), NeonMagenta.copy(alpha = 0.8f))))
-                        } else null,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(54.dp)
-                            .minimumInteractiveComponentSize()
-                            .let { mod ->
-                                if (dest.guideTarget != null) mod.registerGuideTarget(dest.guideTarget) else mod
-                            }
-                            .clip(RoundedCornerShape(50))
-                            .clickable(
-                                indication = ripple(bounded = true),
-                                interactionSource = remember { MutableInteractionSource() },
-                                onClick = {
-                                    if (isShurikenAdd) {
-                                        shurikenSpinTarget += 180f
-                                    }
-                                    if (!selected) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                    onSelect(dest.route)
-                                }
+                    .shadow(10.dp, tileShape, clip = false, ambientColor = Color.Black, spotColor = Color.Black)
+                    .clip(tileShape)
+                    .background(Color(0xF01A1622))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                NeonMagenta.copy(alpha = 0.20f * selectFraction),
+                                IchigoCyan.copy(alpha = 0.10f * selectFraction)
                             )
-                            .testTag(dest.testTag)
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                        ) {
-                            val icon = if (selected) dest.selectedIcon else dest.unselectedIcon
-                            when {
-                                isShurikenAdd -> {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                Brush.radialGradient(
-                                                    colors = listOf(
-                                                        IchigoCyan.copy(alpha = if (selected) 0.40f else 0.22f),
-                                                        IchigoGold.copy(alpha = 0.12f),
-                                                        Color.Transparent
-                                                    )
-                                                )
-                                            )
-                                    ) {
-                                        NarutoShurikenIcon(
-                                            modifier = Modifier.size(21.dp),
-                                            tint = if (selected) IchigoGold else Color(0xFFF59E0B),
-                                            ringGleam = IchigoCyan,
-                                            rotationDegrees = shurikenRotation
-                                        )
-                                    }
-                                }
-                                dest.badgeCount > 0 -> {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge(
-                                                containerColor = IchigoCrimson,
-                                                contentColor = Color.White
-                                            ) {
-                                                Text("${dest.badgeCount}", fontSize = 9.sp)
-                                            }
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = icon,
-                                            contentDescription = dest.label,
-                                            tint = tintColor,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                }
-                                else -> {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = dest.label,
-                                        tint = tintColor,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-
-                            Text(
-                                text = dest.label,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                                color = tintColor,
-                                maxLines = 1
+                        )
+                    )
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.linearGradient(
+                            listOf(
+                                IchigoCyan.copy(alpha = 0.10f + 0.70f * selectFraction),
+                                NeonMagenta.copy(alpha = 0.10f + 0.70f * selectFraction)
+                            )
+                        ),
+                        shape = tileShape
+                    )
+                    .clickable(
+                        indication = ripple(bounded = true),
+                        interactionSource = remember { MutableInteractionSource() },
+                        onClick = {
+                            if (isShurikenAdd) shurikenSpinTarget += 180f
+                            if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(dest.route)
+                        }
+                    )
+                    .testTag(dest.testTag)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 5.dp)
+                ) {
+                    val icon = if (selected) dest.selectedIcon else dest.unselectedIcon
+                    when {
+                        isShurikenAdd -> {
+                            NarutoShurikenIcon(
+                                modifier = Modifier.size(22.dp),
+                                tint = if (selected) IchigoGold else Color(0xFFF59E0B),
+                                ringGleam = IchigoCyan,
+                                rotationDegrees = shurikenRotation
                             )
                         }
+                        dest.badgeCount > 0 -> {
+                            BadgedBox(
+                                badge = {
+                                    Badge(containerColor = IchigoCrimson, contentColor = Color.White) {
+                                        Text("${dest.badgeCount}", fontSize = 9.sp)
+                                    }
+                                }
+                            ) {
+                                Icon(imageVector = icon, contentDescription = dest.label, tint = tintColor, modifier = Modifier.size(22.dp))
+                            }
+                        }
+                        else -> {
+                            Icon(imageVector = icon, contentDescription = dest.label, tint = tintColor, modifier = Modifier.size(22.dp))
+                        }
                     }
+                    Text(
+                        text = dest.label,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 11.sp),
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                        color = tintColor,
+                        maxLines = 1
+                    )
                 }
             }
         }

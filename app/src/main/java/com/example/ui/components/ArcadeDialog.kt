@@ -48,9 +48,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -70,6 +70,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -224,7 +225,7 @@ fun ArcadeDialog(
         if (activeCategory == ALL_CATEGORIES) games else games.filter { it.category == activeCategory }
     }
 
-    Dialog(
+    EdgeToEdgeDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
@@ -726,6 +727,9 @@ private const val LAYOUT_SETTLE_MS = 120L
 /** Safety net: load anyway if the WebView never reports a usable size. */
 private const val MAX_LAYOUT_WAIT_MS = 1_500L
 
+/** Landscape games wait up to this long for the device rotation before loading anyway. */
+private const val MAX_ROTATION_WAIT_MS = 2_600L
+
 /** Re-announce a new viewport to games that only measure on resize / orientationchange events. */
 private const val RESIZE_EVENT_JS =
     "try{window.dispatchEvent(new Event('resize'));}catch(e){}"
@@ -751,6 +755,18 @@ private fun GamePlayerModal(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // Landscape games (GamePix `orientation`) rotate the player to landscape automatically; portrait
+    // games lock to portrait. "all" follows the phone. The rotate pill lets the player override it.
+    var orientationOverride by remember(game.id) { mutableStateOf<String?>(null) }
+    val effectiveOrientation = orientationOverride ?: game.orientation
+    val wantLandscape = effectiveOrientation == "landscape"
+    val wantPortrait = effectiveOrientation == "portrait"
+    val requestedOrientation = when {
+        wantLandscape -> DialogOrientation.LANDSCAPE
+        wantPortrait -> DialogOrientation.PORTRAIT
+        else -> null
+    }
+    val wantLandscapeState = rememberUpdatedState(wantLandscape)
     var webView by remember { mutableStateOf<WebView?>(null) }
     var reloadNonce by remember(game.id) { mutableStateOf(0) }
     val gameBaseDomain = remember(game.url) { baseDomain(game.host) }
@@ -781,16 +797,15 @@ private fun GamePlayerModal(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Dialog(
+    EdgeToEdgeDialog(
         onDismissRequest = onExit,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
             dismissOnClickOutside = false
-        )
+        ),
+        requestedOrientation = requestedOrientation
     ) {
-        ImmersiveDialogSystemBarsEffect()
-        GameWindowEdgeToEdgeEffect()
         BackHandler(onBack = onExit)
 
         // w-screen h-screen container: the game fills 100% of the screen.
@@ -903,6 +918,9 @@ private fun GamePlayerModal(
                                 val h = bottom - top
                                 if (w <= 0 || h <= 0) return@addOnLayoutChangeListener
                                 if (!started) {
+                                    // A landscape game waits for the rotation to land so it measures a
+                                    // 16:9-ish viewport instead of a portrait one.
+                                    if (wantLandscapeState.value && w < h) return@addOnLayoutChangeListener
                                     v.removeCallbacks(startLoad)
                                     v.postDelayed(startLoad, LAYOUT_SETTLE_MS)
                                     return@addOnLayoutChangeListener
@@ -914,7 +932,7 @@ private fun GamePlayerModal(
                                 val js = if (rotated) ORIENTATION_EVENT_JS else RESIZE_EVENT_JS
                                 v.postDelayed({ (v as? WebView)?.takeIf { it.isAttachedToWindow }?.evaluateJavascript(js, null) }, 150L)
                             }
-                            postDelayed(startLoad, MAX_LAYOUT_WAIT_MS)
+                            postDelayed(startLoad, if (wantLandscapeState.value) MAX_ROTATION_WAIT_MS else MAX_LAYOUT_WAIT_MS)
                             webView = this
                         }
                     },
@@ -941,8 +959,8 @@ private fun GamePlayerModal(
                     showSlowHint = showSlowHint,
                     loadFailed = loadFailed,
                     orientationHint = when {
-                        game.orientation == "portrait" && isLandscape -> "Best played in portrait — rotate your phone"
-                        game.orientation == "landscape" && !isLandscape -> "Best played in landscape — rotate your phone"
+                        wantLandscape -> "Landscape game — rotated to fit your screen"
+                        wantPortrait -> "Portrait game — locked upright"
                         else -> null
                     },
                     onRetry = {
@@ -985,13 +1003,14 @@ private fun GamePlayerModal(
                     }
                 )
                 PlayerPillButton(
-                    text = "Play Fullscreen in New Tab",
-                    compact = gameVisible,
-                    icon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp)) },
-                    testTag = "arcade_open_new_tab_btn",
+                    text = if (wantLandscape || (!wantPortrait && isLandscape)) "Portrait" else "Landscape",
+                    compact = true,
+                    icon = { Icon(Icons.Rounded.ScreenRotation, contentDescription = "Rotate game", tint = Color.White, modifier = Modifier.size(15.dp)) },
+                    testTag = "arcade_rotate_btn",
                     onClick = {
                         triggerHapticPulse(context, 12L)
-                        if (!openInBrowser(context, game.url)) onShowToast("No browser available to open this game")
+                        val landscapeNow = wantLandscape || (!wantPortrait && isLandscape)
+                        orientationOverride = if (landscapeNow) "portrait" else "landscape"
                     }
                 )
             }
@@ -1161,37 +1180,6 @@ private fun PlayerPillButton(
                 )
             }
         }
-    }
-}
-
-/**
- * Makes the game dialog window truly full screen: MATCH_PARENT in both directions and drawn under the
- * camera cutout / hidden status bar, so no strip of the app shows through at the top or side.
- */
-@Composable
-private fun GameWindowEdgeToEdgeEffect() {
-    val view = LocalView.current
-    SideEffect {
-        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
-        val attrs = window.attributes
-        var changed = false
-        if (attrs.width != ViewGroup.LayoutParams.MATCH_PARENT || attrs.height != ViewGroup.LayoutParams.MATCH_PARENT) {
-            attrs.width = ViewGroup.LayoutParams.MATCH_PARENT
-            attrs.height = ViewGroup.LayoutParams.MATCH_PARENT
-            changed = true
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val cutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            } else {
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
-            if (attrs.layoutInDisplayCutoutMode != cutoutMode) {
-                attrs.layoutInDisplayCutoutMode = cutoutMode
-                changed = true
-            }
-        }
-        if (changed) window.attributes = attrs
     }
 }
 

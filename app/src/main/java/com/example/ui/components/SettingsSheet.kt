@@ -1,5 +1,18 @@
 package com.example.ui.components
 
+import com.example.R
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.border
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -239,50 +252,50 @@ fun SettingsSheet(
             BranchTileSpec(
                 branch = SettingsBranch.APPEARANCE,
                 icon = Icons.Rounded.Palette,
-                badgeBg = Color(0xFFE6E0FF),
-                badgeTint = Color(0xFF4F378B),
+                badgeBg = Color(0xFFFF3DA8),
+                badgeTint = Color(0xFF9D5CFF),
                 keywords = "theme dark light neon font scale typography layout motion welcome manifesto"
             ),
             BranchTileSpec(
                 branch = SettingsBranch.BACKDROP,
                 icon = Icons.Rounded.Image,
-                badgeBg = Color(0xFFDCEEFF),
-                badgeTint = Color(0xFF0B57D0),
+                badgeBg = Color(0xFF9D5CFF),
+                badgeTint = Color(0xFF2BE4FF),
                 keywords = "background photo artwork blur dim opacity glass watermark absolution"
             ),
             BranchTileSpec(
                 branch = SettingsBranch.YOUTUBE,
                 icon = Icons.Rounded.Star,
-                badgeBg = Color(0xFFFFE4E8),
-                badgeTint = Color(0xFFB3261E),
+                badgeBg = Color(0xFFFFB84D),
+                badgeTint = Color(0xFFFF4D6D),
                 keywords = "youtube star favorites save playback in-app browser"
             ),
             BranchTileSpec(
                 branch = SettingsBranch.AI_SEARCH,
                 icon = Icons.Rounded.AutoAwesome,
-                badgeBg = Color(0xFFDFF4EA),
-                badgeTint = Color(0xFF146C2E),
+                badgeBg = Color(0xFF2BE4FF),
+                badgeTint = Color(0xFF7DFFAF),
                 keywords = "ai organize suggestions ink proactive recalls google search engine"
             ),
             BranchTileSpec(
                 branch = SettingsBranch.MUSIC_STUDIO,
                 icon = Icons.Rounded.MusicNote,
-                badgeBg = Color(0xFFEDE9FE),
-                badgeTint = Color(0xFF6D28D9),
+                badgeBg = Color(0xFF9D5CFF),
+                badgeTint = Color(0xFFFF3DA8),
                 keywords = "music track audio lofi synth anime ambient phone boot startup jingle chime"
             ),
             BranchTileSpec(
                 branch = SettingsBranch.ALARMS,
                 icon = Icons.AutoMirrored.Rounded.VolumeUp,
-                badgeBg = Color(0xFFFFF0D9),
-                badgeTint = Color(0xFF8C5000),
+                badgeBg = Color(0xFFFF4D6D),
+                badgeTint = Color(0xFFFFB84D),
                 keywords = "alarm chime sound timer reminder notification phone"
             ),
             BranchTileSpec(
                 branch = SettingsBranch.ACCOUNT_VAULT,
                 icon = Icons.Rounded.Person,
-                badgeBg = Color(0xFFE7E0EC),
-                badgeTint = Color(0xFF49454F),
+                badgeBg = Color(0xFF2BE4FF),
+                badgeTint = Color(0xFF8AB4FF),
                 keywords = "profile avatar name google sync friends collaborators clear vault sign out json backup restore html capsule share pin shadow vault"
             )
         )
@@ -301,21 +314,19 @@ fun SettingsSheet(
         }
     }
 
-    Dialog(
+    EdgeToEdgeDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false
         )
     ) {
-        ImmersiveDialogSystemBarsEffect()
-
-        Surface(
-            color = MaterialTheme.colorScheme.background,
-            shape = RoundedCornerShape(0.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("branch_settings_dialog")
+      NeonAnimeTheme {
+        NeonAnimeBackdrop(
+            bannerRes = R.drawable.bg_neon_anime,
+            bannerHeight = 250.dp,
+            bannerAlpha = 0.5f,
+            modifier = Modifier.testTag("branch_settings_dialog")
         ) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -336,116 +347,120 @@ fun SettingsSheet(
                         }
                     }
 
-                    // Top Navigation Header
+                    // Neon header: glass back button + accent title over the anime banner.
+                    val atRoot = selectedTopTab == SettingsTopTab.USERS || activeBranch == SettingsBranch.ROOT
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .statusBarsPadding()
+                            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
                     ) {
-                        IconButton(
-                            onClick = {
-                                if (selectedTopTab == SettingsTopTab.SETTINGS && activeBranch != SettingsBranch.ROOT) {
-                                    activeBranch = SettingsBranch.ROOT
-                                } else {
-                                    onDismiss()
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(NeonInk.PanelGlass)
+                                .border(1.dp, NeonInk.Hairline, CircleShape)
+                                .clickable {
+                                    if (selectedTopTab == SettingsTopTab.SETTINGS && activeBranch != SettingsBranch.ROOT) {
+                                        activeBranch = SettingsBranch.ROOT
+                                    } else {
+                                        onDismiss()
+                                    }
                                 }
-                            },
-                            modifier = Modifier.testTag("settings_close_btn")
+                                .testTag("settings_close_btn")
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = if (selectedTopTab == SettingsTopTab.SETTINGS && activeBranch != SettingsBranch.ROOT) "Back to Settings" else "Close Settings"
+                                contentDescription = if (selectedTopTab == SettingsTopTab.SETTINGS && activeBranch != SettingsBranch.ROOT) "Back to Settings" else "Close Settings",
+                                tint = NeonInk.TextHigh
                             )
                         }
-
-                        Text(
-                            text = if (selectedTopTab == SettingsTopTab.USERS) "Users" else activeBranch.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            if (atRoot) {
+                                NeonAccentTitle(
+                                    lead = if (selectedTopTab == SettingsTopTab.USERS) "Discover " else "Your ",
+                                    accent = if (selectedTopTab == SettingsTopTab.USERS) "Users" else "Settings",
+                                    fontSize = 28.sp
+                                )
+                            } else {
+                                Text(
+                                    text = activeBranch.title,
+                                    color = NeonInk.TextHigh,
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = if (selectedTopTab == SettingsTopTab.USERS) "Find people & share your vault" else activeBranch.subtitle,
+                                color = NeonInk.TextLow,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
-                    // Instagram-style top segmented underline tabs: Settings | Users
-                    if (selectedTopTab == SettingsTopTab.USERS || activeBranch == SettingsBranch.ROOT) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth()
+                    // Segmented glass pill: Settings | Users, with a sliding gradient thumb.
+                    if (atRoot) {
+                        val thumbFraction by animateFloatAsState(
+                            targetValue = if (selectedTopTab == SettingsTopTab.USERS) 1f else 0f,
+                            animationSpec = tween(360, easing = InkMotion.EaseOut),
+                            label = "settings_tab_thumb"
+                        )
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(NeonInk.PanelGlass)
+                                .border(1.dp, NeonInk.Hairline, RoundedCornerShape(50))
+                                .padding(4.dp)
                         ) {
-                            val isSettingsSelected = selectedTopTab == SettingsTopTab.SETTINGS
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
+                            val half = maxWidth / 2
+                            Box(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .clickable { selectedTopTab = SettingsTopTab.SETTINGS }
-                                    .padding(top = 12.dp)
-                                    .testTag("settings_root_tab")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(bottom = 10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Settings,
-                                        contentDescription = null,
-                                        tint = if (isSettingsSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = "Settings",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (isSettingsSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSettingsSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    .offset(x = half * thumbFraction)
+                                    .width(half)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Brush.linearGradient(listOf(NeonInk.Magenta.copy(alpha = 0.85f), NeonInk.Violet.copy(alpha = 0.85f))))
+                            )
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                listOf(SettingsTopTab.SETTINGS, SettingsTopTab.USERS).forEach { tab ->
+                                    val sel = selectedTopTab == tab
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable { selectedTopTab = tab }
+                                            .testTag(if (tab == SettingsTopTab.SETTINGS) "settings_root_tab" else "settings_users_tab")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (tab == SettingsTopTab.SETTINGS) Icons.Rounded.Settings else Icons.Rounded.Group,
+                                            contentDescription = null,
+                                            tint = if (sel) Color.White else NeonInk.TextLow,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                        Text(
+                                            text = if (tab == SettingsTopTab.SETTINGS) "Settings" else if (allUsers.isNotEmpty()) "Users (${allUsers.size})" else "Users",
+                                            color = if (sel) Color.White else NeonInk.TextLow,
+                                            fontSize = 14.sp,
+                                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    }
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(2.dp)
-                                        .background(if (isSettingsSelected) MaterialTheme.colorScheme.onBackground else Color.Transparent)
-                                )
-                            }
-
-                            val isUsersSelected = selectedTopTab == SettingsTopTab.USERS
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .clickable { selectedTopTab = SettingsTopTab.USERS }
-                                    .padding(top = 12.dp)
-                                    .testTag("settings_users_tab")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(bottom = 10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Group,
-                                        contentDescription = null,
-                                        tint = if (isUsersSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = if (allUsers.isNotEmpty()) "Users (${allUsers.size})" else "Users",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (isUsersSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isUsersSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(2.dp)
-                                        .background(if (isUsersSelected) MaterialTheme.colorScheme.onBackground else Color.Transparent)
-                                )
                             }
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     }
 
                     if (selectedTopTab == SettingsTopTab.USERS) {
@@ -464,13 +479,12 @@ fun SettingsSheet(
                         AnimatedContent(
                             targetState = activeBranch,
                             transitionSpec = {
-                                if (targetState == SettingsBranch.ROOT) {
-                                    (fadeIn() + slideInHorizontally { -it / 4 }) togetherWith
-                                        (fadeOut() + slideOutHorizontally { it / 4 })
-                                } else {
-                                    (fadeIn() + slideInHorizontally { it / 4 }) togetherWith
-                                        (fadeOut() + slideOutHorizontally { -it / 4 })
-                                }
+                                // Ink glide: content drifts a short distance and settles; no hard slide.
+                                val dir = if (targetState == SettingsBranch.ROOT) -1 else 1
+                                (fadeIn(tween(340, delayMillis = 60, easing = InkMotion.EaseOut)) +
+                                    slideInHorizontally(tween(460, easing = InkMotion.EaseOut)) { dir * it / 10 }) togetherWith
+                                    (fadeOut(tween(160, easing = InkMotion.EaseIn)) +
+                                        slideOutHorizontally(tween(220, easing = InkMotion.EaseIn)) { -dir * it / 14 })
                             },
                             label = "settings_branch_nav",
                             modifier = Modifier.weight(1f)
@@ -486,32 +500,48 @@ fun SettingsSheet(
                             when (branch) {
                                 SettingsBranch.ROOT -> {
                                     // Rounded "Search settings" bar
-                                    OutlinedTextField(
+                                    TextField(
                                         value = searchQuery,
                                         onValueChange = { searchQuery = it },
-                                        placeholder = { Text("Search settings") },
-                                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                                        placeholder = { Text("Search settings", color = NeonInk.TextLow) },
+                                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = NeonInk.Cyan) },
                                         singleLine = true,
                                         shape = RoundedCornerShape(50),
+                                        colors = TextFieldDefaults.colors(
+                                            focusedContainerColor = NeonInk.PanelGlass,
+                                            unfocusedContainerColor = NeonInk.PanelGlass,
+                                            focusedIndicatorColor = Color.Transparent,
+                                            unfocusedIndicatorColor = Color.Transparent,
+                                            cursorColor = NeonInk.Cyan
+                                        ),
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .border(
+                                                1.dp,
+                                                Brush.linearGradient(listOf(NeonInk.Cyan.copy(alpha = 0.45f), NeonInk.Magenta.copy(alpha = 0.35f))),
+                                                RoundedCornerShape(50)
+                                            )
                                             .testTag("settings_search_input")
                                     )
 
                                     Text(
-                                        text = "Branches & Controls",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = 4.dp)
+                                        text = "BRANCHES & CONTROLS",
+                                        color = NeonInk.TextLow,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.6.sp,
+                                        modifier = Modifier.padding(start = 4.dp, top = 6.dp)
                                     )
 
-                                    filteredBranches.forEach { spec ->
-                                        BranchSummaryRowCard(
-                                            spec = spec,
-                                            onClick = {
-                                                activeBranch = spec.branch
-                                            }
-                                        )
+                                    filteredBranches.forEachIndexed { index, spec ->
+                                        InkRiseIn(key = spec.branch, delayMillis = index * 45) {
+                                            BranchSummaryRowCard(
+                                                spec = spec,
+                                                onClick = {
+                                                    activeBranch = spec.branch
+                                                }
+                                            )
+                                        }
                                     }
 
                                     // Discreet bottom appendix disclosure for the Codex (hidden away from top)
@@ -1791,6 +1821,7 @@ fun SettingsSheet(
                 )
             }
         }
+      }
     }
 
     if (confirmClearVault) {
@@ -1876,11 +1907,11 @@ private fun BranchSummaryRowCard(
     spec: BranchTileSpec,
     onClick: () -> Unit
 ) {
-    Surface(
+    NeonGlassCard(
+        accent = spec.badgeTint,
+        corner = 22.dp,
+        contentPadding = 0.dp,
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("settings_branch_${spec.branch.name}")
@@ -1890,43 +1921,39 @@ private fun BranchSummaryRowCard(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
         ) {
-            Surface(
-                color = spec.badgeBg,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.size(46.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = spec.icon,
-                        contentDescription = null,
-                        tint = spec.badgeTint,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-
+            NeonIconOrb(icon = spec.icon, colors = listOf(spec.badgeTint, spec.badgeBg), size = 46.dp)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = spec.branch.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    color = NeonInk.TextHigh,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = spec.branch.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = NeonInk.TextLow,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(spec.badgeTint.copy(alpha = 0.14f))
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = spec.badgeTint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }
@@ -1936,33 +1963,20 @@ private fun BranchHeaderSummary(
     icon: ImageVector,
     subtitle: String
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-    ) {
-        Surface(
-            color = MaterialTheme.colorScheme.primaryContainer,
-            shape = CircleShape,
-            modifier = Modifier.size(48.dp)
+    NeonGlassCard(corner = 20.dp, contentPadding = 14.dp, accent = NeonInk.Violet, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+            NeonIconOrb(icon = icon, colors = listOf(NeonInk.Cyan, NeonInk.Magenta), size = 44.dp)
+            Text(
+                text = subtitle,
+                color = NeonInk.TextLow,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.weight(1f)
+            )
         }
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
-        )
     }
 }
 
@@ -1976,55 +1990,58 @@ private fun ExpandableBranchCard(
     onToggleExpand: () -> Unit,
     expandedContent: @Composable () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isExpanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-            else MaterialTheme.colorScheme.outlineVariant
-        ),
+    val chevron by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = tween(380, easing = InkMotion.EaseOut),
+        label = "expand_chevron_$id"
+    )
+    NeonGlassCard(
+        accent = if (isExpanded) NeonInk.Cyan else null,
+        corner = 20.dp,
+        contentPadding = 16.dp,
+        onClick = onToggleExpand,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onToggleExpand)
             .testTag("expandable_setting_$id")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text(
-                        text = summary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-                Icon(
-                    imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (isExpanded) "Collapse" else "Expand"
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, color = NeonInk.TextHigh, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = summary,
+                    color = NeonInk.Cyan,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
                 )
             }
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = if (isExpanded) "Collapse" else "Expand",
+                tint = NeonInk.TextLow,
+                modifier = Modifier.graphicsLayer { rotationZ = chevron }
+            )
+        }
 
-            AnimatedVisibility(
-                visible = isExpanded,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                Column(modifier = Modifier.padding(top = 10.dp)) {
-                    Text(
-                        text = description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    expandedContent()
-                }
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = fadeIn(tween(300, delayMillis = 60, easing = InkMotion.EaseOut)) +
+                expandVertically(tween(420, easing = InkMotion.EaseOut)),
+            exit = fadeOut(tween(140, easing = InkMotion.EaseIn)) +
+                shrinkVertically(tween(280, easing = InkMotion.EaseOut))
+        ) {
+            Column(modifier = Modifier.padding(top = 10.dp)) {
+                Text(
+                    text = description,
+                    color = NeonInk.TextLow,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                expandedContent()
             }
         }
     }
@@ -2040,45 +2057,57 @@ private fun BranchSwitchCard(
 ) {
     var showDetail by remember { mutableStateOf(false) }
 
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable { showDetail = !showDetail }
+    NeonGlassCard(
+        accent = if (checked) NeonInk.Lime else null,
+        corner = 20.dp,
+        contentPadding = 14.dp,
+        onClick = { showDetail = !showDetail },
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(text = title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                }
-                Switch(checked = checked, onCheckedChange = onCheckedChange)
-            }
-
-            AnimatedVisibility(visible = showDetail) {
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp)
+                NeonIconOrb(
+                    icon = icon,
+                    colors = if (checked) listOf(NeonInk.Lime, NeonInk.Cyan) else listOf(NeonInk.TextLow, NeonInk.Violet),
+                    size = 36.dp,
+                    iconSize = 18.dp
                 )
+                Text(text = title, color = NeonInk.TextHigh, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = NeonInk.Magenta,
+                    checkedBorderColor = Color.Transparent,
+                    uncheckedThumbColor = NeonInk.TextLow,
+                    uncheckedTrackColor = NeonInk.PanelHigh,
+                    uncheckedBorderColor = NeonInk.Hairline
+                )
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showDetail,
+            enter = fadeIn(tween(260, easing = InkMotion.EaseOut)) + expandVertically(tween(360, easing = InkMotion.EaseOut)),
+            exit = fadeOut(tween(120)) + shrinkVertically(tween(240, easing = InkMotion.EaseOut))
+        ) {
+            Text(
+                text = description,
+                color = NeonInk.TextLow,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                modifier = Modifier.padding(top = 8.dp)
+            )
         }
     }
 }

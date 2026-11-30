@@ -188,9 +188,14 @@ private fun paletteForTone(tone: HudTone): HudVisualPalette = when (tone) {
 }
 
 /**
- * Flashy Anime Action HUD with exact 2s fade-in -> >=1s opaque hold (waiting if
- * holdUntilReady / YouTube page load is still in progress) -> 2s fade-out.
- * Displays 1 Codex highlight entry with no "Tap to skip" prompt.
+ * Ink-splash action HUD shown when a major screen opens (Settings, Magin AI, YouTube, ...).
+ *
+ * Replaces the old 2-second opaque "energy ring" overlay that spun, bounced and blocked the screen.
+ * It's now a short (~1.3s), translucent, non-blocking ink moment:
+ *  1. A drop of neon ink blooms from the centre with a wet, wobbling edge and flicks droplets.
+ *  2. A tapered brush stroke paints itself under the title while the title is "inked" in.
+ *  3. Everything dissolves with an ease-in fade.
+ * If [isHoldingUntilReady] (YouTube still loading) the ink gently breathes until ready (max 12s).
  */
 @Composable
 fun NeonIchigoActionHud(
@@ -206,364 +211,210 @@ fun NeonIchigoActionHud(
     if (event == null) return
 
     val holdReadyState by rememberUpdatedState(isHoldingUntilReady)
-    val scaleAnim = remember(event.id) { Animatable(if (reducedMotion) 1f else 0.92f) }
-    val inkReveal = remember(event.id) { Animatable(1f) }
-    val ringRotation = remember(event.id) { Animatable(0f) }
-    val slashSweep = remember(event.id) { Animatable(0f) }
-    val auraPulse = remember(event.id) { Animatable(0f) }
-    val hudAlpha = remember(event.id) { Animatable(1f) }
-
-    val singleCodex = remember(event.id) {
-        event.codexEntries.firstOrNull()
-            ?: AbsoluteMaginCodex.selectSingleCodexForAction(event.titleAbove)
-    }
     val palette = remember(event.tone) { paletteForTone(event.tone) }
+    val bloom = remember(event.id) { Animatable(0f) }
+    val brush = remember(event.id) { Animatable(0f) }
+    val ink = remember(event.id) { Animatable(0f) }
+    val breathe = remember(event.id) { Animatable(0f) }
+    val master = remember(event.id) { Animatable(1f) }
+    val seed = remember(event.id) { ((event.id % 1000L).toFloat() / 1000f) * 6.28f }
 
     LaunchedEffect(event.id, reducedMotion) {
-        // Immediately opaque at alpha = 1f with zero fade-in
-        hudAlpha.snapTo(1f)
         if (reducedMotion) {
-            scaleAnim.snapTo(1f)
-            inkReveal.snapTo(1f)
-            slashSweep.snapTo(1f)
-            delay(2000L)
-            var waited = 0L
-            while (holdReadyState && waited < 10_000L) {
-                delay(120L)
-                waited += 120L
-            }
-            hudAlpha.animateTo(0f, tween(450, easing = FastOutSlowInEasing))
-            onFinished(event.id)
+            bloom.snapTo(1f); brush.snapTo(1f); ink.snapTo(1f)
+            delay(700L)
         } else {
-            val spinJob = launch {
-                while (true) {
-                    ringRotation.animateTo(ringRotation.value + 360f, tween(1500, easing = LinearEasing))
-                }
-            }
-            val auraJob = launch {
-                while (true) {
-                    auraPulse.animateTo(1f, tween(750, easing = FastOutSlowInEasing))
-                    auraPulse.animateTo(0f, tween(750, easing = FastOutSlowInEasing))
-                }
-            }
-            val slashJob = launch {
-                slashSweep.animateTo(1f, tween(650, easing = FastOutSlowInEasing))
-            }
-            val springJob = launch {
-                scaleAnim.animateTo(
-                    1f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                )
-            }
-
-            // 1. Hold immediately opaque for exact 2 seconds
-            delay(2000L)
-            springJob.join()
-            slashJob.join()
-
-            // 2. Extend opaque hold only while YouTube/page load is still active (safety cap 12s)
-            var extraWaited = 0L
-            while (holdReadyState && extraWaited < 12_000L) {
-                delay(120L)
-                extraWaited += 120L
-            }
-
-            // 3. Smooth fade-out
-            hudAlpha.animateTo(0f, tween(550, easing = FastOutSlowInEasing))
-            spinJob.cancel()
-            auraJob.cancel()
-            onFinished(event.id)
+            launch { bloom.animateTo(1f, tween(620, easing = InkMotion.EaseOut)) }
+            launch { delay(140L); brush.animateTo(1f, tween(560, easing = InkMotion.EaseOut)) }
+            launch { delay(200L); ink.animateTo(1f, tween(520, easing = InkMotion.EaseOut)) }
+            delay(950L)
         }
+        var waited = 0L
+        if (holdReadyState) {
+            val breatheJob = launch {
+                while (true) {
+                    breathe.animateTo(1f, tween(900, easing = InkMotion.EaseInOut))
+                    breathe.animateTo(0f, tween(900, easing = InkMotion.EaseInOut))
+                }
+            }
+            while (holdReadyState && waited < 12_000L) {
+                delay(100L)
+                waited += 100L
+            }
+            breatheJob.cancel()
+        }
+        master.animateTo(0f, tween(if (reducedMotion) 220 else 420, easing = InkMotion.EaseIn))
+        onFinished(event.id)
     }
 
-    val masterAlpha = hudAlpha.value.coerceIn(0f, 1f)
-    if (masterAlpha <= 0.005f && !reducedMotion) {
-        // Keep transparent host mounted during first frame of fade-in
-    }
-    val inkFraction = inkReveal.value.coerceIn(0f, 1f)
-    val scaleVal = scaleAnim.value
-    val pulseVal = auraPulse.value
-    val slashVal = slashSweep.value
+    val alpha = master.value.coerceIn(0f, 1f)
+    val b = bloom.value
+    val br = brush.value
+    val inkP = ink.value
+    val breath = breathe.value
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxSize()
-            .background(palette.backdrop.copy(alpha = masterAlpha))
+            .graphicsLayer { this.alpha = alpha }
             .testTag("neon_ichigo_action_hud")
     ) {
-        // Full-screen Anime Energy Aura & Diagonal Getsuga Crescent Slash Canvas
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = masterAlpha }
-        ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
             val cx = w * 0.5f
-            val cy = h * 0.44f
+            val cy = h * 0.5f
+            val minDim = size.minDimension
 
-            // Pulsing radial core bloom
-            drawCircle(
+            // Soft translucent veil so the ink reads on any screen (never fully opaque).
+            drawRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(
-                        palette.primaryAccent.copy(alpha = 0.26f + 0.16f * pulseVal),
-                        palette.secondaryAccent.copy(alpha = 0.12f),
-                        Color.Transparent
-                    ),
+                    colors = listOf(palette.backdrop.copy(alpha = 0.62f * b), palette.backdrop.copy(alpha = 0.18f * b)),
                     center = Offset(cx, cy),
-                    radius = size.minDimension * (0.50f + 0.09f * pulseVal)
-                ),
-                center = Offset(cx, cy),
-                radius = size.minDimension * 0.65f
+                    radius = maxOf(w, h) * 0.75f
+                )
             )
 
-            // Expanding anime shockwave energy ring
-            if (!reducedMotion) {
-                val shockR = size.minDimension * (0.20f + 0.22f * pulseVal)
+            // Outer neon glow behind the drop.
+            val glowR = minDim * (0.42f + 0.04f * breath) * b
+            if (glowR > 1f) {
                 drawCircle(
-                    color = palette.primaryAccent.copy(alpha = (1f - pulseVal) * 0.42f),
-                    radius = shockR,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = 2.dp.toPx())
-                )
-
-                // Radial anime focus speed-lines around outer perimeter
-                val speedRayCount = 16
-                val rayBase = ringRotation.value * 0.25f * (PI / 180.0)
-                val innerRayR = size.minDimension * 0.44f
-                val outerRayR = size.minDimension * (0.56f + 0.05f * pulseVal)
-                for (i in 0 until speedRayCount) {
-                    val ang = rayBase + i * (2.0 * PI / speedRayCount)
-                    val rStart = Offset(
-                        cx + (cos(ang) * innerRayR).toFloat(),
-                        cy + (sin(ang) * innerRayR).toFloat()
-                    )
-                    val rEnd = Offset(
-                        cx + (cos(ang) * outerRayR).toFloat(),
-                        cy + (sin(ang) * outerRayR).toFloat()
-                    )
-                    drawLine(
-                        color = (if (i % 2 == 0) palette.primaryAccent else palette.secondaryAccent)
-                            .copy(alpha = 0.22f + 0.18f * pulseVal),
-                        start = rStart,
-                        end = rEnd,
-                        strokeWidth = 1.8.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                }
-            }
-
-            // Diagonal Getsuga crescent slash sweep
-            if (!reducedMotion && slashVal > 0.02f) {
-                val slashProgress = slashVal
-                val startX = w * 0.08f
-                val startY = cy + h * 0.14f
-                val endX = startX + (w * 0.84f) * slashProgress
-                val endY = startY - (h * 0.28f) * slashProgress
-                drawLine(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            palette.slashColor.copy(alpha = 0.78f),
-                            palette.primaryAccent.copy(alpha = 0.92f),
-                            Color.White.copy(alpha = 0.85f)
-                        ),
-                        start = Offset(startX, startY),
-                        end = Offset(endX, endY)
+                    brush = Brush.radialGradient(
+                        listOf(palette.primaryAccent.copy(alpha = 0.30f), palette.secondaryAccent.copy(alpha = 0.10f), Color.Transparent),
+                        center = Offset(cx, cy),
+                        radius = glowR
                     ),
-                    start = Offset(startX, startY),
-                    end = Offset(endX, endY),
-                    strokeWidth = (3.5f + 2.5f * pulseVal).dp.toPx(),
-                    cap = StrokeCap.Round
+                    radius = glowR,
+                    center = Offset(cx, cy)
                 )
             }
 
-            // Orbiting anime energy sparks
-            if (!reducedMotion) {
-                val baseAngle = ringRotation.value * (PI / 180.0)
-                val orbitR = size.minDimension * 0.30f
-                for (i in 0 until 8) {
-                    val ang = baseAngle + i * (PI / 4.0)
-                    val r = orbitR * (if (i % 2 == 0) 1.0f else 0.76f)
-                    val px = cx + (cos(ang) * r).toFloat()
-                    val py = cy + (sin(ang) * r).toFloat()
-                    val sparkColor = if (i % 2 == 0) palette.primaryAccent else palette.secondaryAccent
+            // The ink drop: organic wobbling edge that calms as it settles.
+            val r = minDim * (0.27f + 0.012f * breath) * b
+            if (r > 1f) {
+                val wobble = r * (0.10f * (1f - b) + 0.025f + 0.01f * breath)
+                val blob = Path()
+                val steps = 90
+                for (k in 0..steps) {
+                    val a = (k.toFloat() / steps) * 2f * PI.toFloat()
+                    val n = sin(a * 3f + seed) * 0.55f + sin(a * 5f + seed * 1.9f) * 0.30f + sin(a * 9f + seed * 0.7f) * 0.15f
+                    val rr = r + wobble * n
+                    val x = cx + rr * cos(a)
+                    val y = cy + rr * sin(a)
+                    if (k == 0) blob.moveTo(x, y) else blob.lineTo(x, y)
+                }
+                blob.close()
+                drawPath(
+                    path = blob,
+                    brush = Brush.radialGradient(
+                        listOf(palette.cardBg.copy(alpha = 0.96f), palette.backdrop.copy(alpha = 0.92f)),
+                        center = Offset(cx, cy - r * 0.2f),
+                        radius = r * 1.2f
+                    )
+                )
+                drawPath(
+                    path = blob,
+                    brush = Brush.sweepGradient(
+                        listOf(palette.primaryAccent, palette.slashColor, palette.secondaryAccent, palette.primaryAccent),
+                        center = Offset(cx, cy)
+                    ),
+                    style = Stroke(width = 1.6.dp.toPx())
+                )
+
+                // Flicked droplets that fly out and shrink as the drop lands.
+                for (k in 0 until 11) {
+                    val a = seed + k * 2.39996f // golden angle spread
+                    val dist = r * (1.12f + 0.55f * ((k * 37 % 11) / 11f)) * (0.6f + 0.4f * b)
+                    val dr = (2.2f + (k % 3) * 1.4f).dp.toPx() * (1.15f - 0.55f * b)
+                    val dc = if (k % 2 == 0) palette.primaryAccent else palette.slashColor
                     drawCircle(
-                        color = sparkColor.copy(alpha = 0.65f + 0.25f * pulseVal),
-                        radius = (2.5f + (i % 3)).dp.toPx(),
-                        center = Offset(px, py)
+                        color = dc.copy(alpha = 0.85f * (1f - 0.35f * b)),
+                        radius = dr,
+                        center = Offset(cx + dist * cos(a), cy + dist * sin(a))
                     )
                 }
+            }
+
+            // Tapered calligraphy brush stroke under the title.
+            if (br > 0.01f) {
+                val sx = cx - minDim * 0.24f
+                val len = minDim * 0.48f * br
+                val sy = cy + 23.dp.toPx()
+                val maxW = 5.5.dp.toPx()
+                val top = Path()
+                val segs = 40
+                for (k in 0..segs) {
+                    val u = k.toFloat() / segs
+                    val x = sx + len * u
+                    val y = sy - sin(u * PI.toFloat()) * 4.dp.toPx() - maxW * sin(u * PI.toFloat()) * (0.4f + 0.6f * (1f - u))
+                    if (k == 0) top.moveTo(x, y) else top.lineTo(x, y)
+                }
+                for (k in segs downTo 0) {
+                    val u = k.toFloat() / segs
+                    val x = sx + len * u
+                    val y = sy - sin(u * PI.toFloat()) * 4.dp.toPx() + maxW * 0.35f * sin(u * PI.toFloat())
+                    top.lineTo(x, y)
+                }
+                top.close()
+                drawPath(
+                    path = top,
+                    brush = Brush.horizontalGradient(
+                        listOf(palette.primaryAccent, palette.slashColor, palette.secondaryAccent),
+                        startX = sx,
+                        endX = sx + minDim * 0.48f
+                    )
+                )
             }
         }
 
+        // Title "inked" in left-to-right with a soft lift; subtitle follows.
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
             modifier = Modifier
-                .padding(horizontal = 24.dp)
-                .graphicsLayer {
-                    alpha = masterAlpha
-                    scaleX = scaleVal
-                    scaleY = scaleVal
-                }
+                .padding(horizontal = 32.dp)
+                .padding(bottom = 18.dp)
+                .graphicsLayer { translationY = (1f - inkP) * 10.dp.toPx() }
         ) {
-            // Top Action Title Pill
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = palette.cardBg,
-                border = BorderStroke(1.4.dp, palette.primaryAccent.copy(alpha = 0.65f)),
-                modifier = Modifier.drawWithContent {
-                    clipRect(right = size.width * inkFraction) {
-                        this@drawWithContent.drawContent()
+            Image(
+                painter = painterResource(id = R.drawable.ic_absolute_magin_icon),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(46.dp)
+                    .graphicsLayer {
+                        val s = 0.85f + 0.15f * b
+                        scaleX = s
+                        scaleY = s
+                        this.alpha = b
                     }
-                }
-            ) {
-                Text(
-                    text = event.titleAbove,
-                    fontFamily = PlayfairDisplayFontFamily,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.7.sp,
-                    color = palette.primaryAccent,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-                )
-            }
-
-            Spacer(Modifier.height(18.dp))
-
-            // Centered Anime Crest + Counter-Rotating Arcane Rings
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(124.dp)
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val outerStroke = 4.2.dp.toPx()
-                    val innerStroke = 2.4.dp.toPx()
-
-                    // Outer primary neon arc ring (CW)
-                    rotate(ringRotation.value) {
-                        drawArc(
-                            brush = Brush.sweepGradient(
-                                colors = listOf(
-                                    palette.primaryAccent,
-                                    palette.secondaryAccent,
-                                    palette.slashColor,
-                                    palette.primaryAccent
-                                )
-                            ),
-                            startAngle = 0f,
-                            sweepAngle = 295f,
-                            useCenter = false,
-                            style = Stroke(width = outerStroke, cap = StrokeCap.Round)
-                        )
-                    }
-
-                    // Counter-rotating inner magic ring (CCW)
-                    rotate(-ringRotation.value * 1.45f) {
-                        val inset = 9.dp.toPx()
-                        drawArc(
-                            color = palette.secondaryAccent.copy(alpha = 0.85f),
-                            startAngle = 20f,
-                            sweepAngle = 140f,
-                            useCenter = false,
-                            topLeft = Offset(inset, inset),
-                            size = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2),
-                            style = Stroke(width = innerStroke, cap = StrokeCap.Round)
-                        )
-                        drawArc(
-                            color = palette.slashColor.copy(alpha = 0.85f),
-                            startAngle = 200f,
-                            sweepAngle = 140f,
-                            useCenter = false,
-                            topLeft = Offset(inset, inset),
-                            size = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2),
-                            style = Stroke(width = innerStroke, cap = StrokeCap.Round)
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(84.dp)
-                        .clip(CircleShape)
-                        .background(palette.cardBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_absolute_magin_icon),
-                        contentDescription = "Absolution Crest",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape)
-                    )
-                }
-            }
-
+                    .clip(CircleShape)
+            )
             Spacer(Modifier.height(10.dp))
-
+            Text(
+                text = event.titleAbove,
+                fontFamily = PlayfairDisplayFontFamily,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.6.sp,
+                color = palette.titleColor,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.drawWithContent {
+                    clipRect(right = size.width * inkP) { this@drawWithContent.drawContent() }
+                }
+            )
             if (event.messageBelow.isNotBlank()) {
+                Spacer(Modifier.height(22.dp))
                 Text(
                     text = event.messageBelow,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
                     color = palette.subtitleColor,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .widthIn(max = 280.dp)
+                        .graphicsLayer { this.alpha = ((inkP - 0.35f) / 0.65f).coerceIn(0f, 1f) }
                 )
-                Spacer(Modifier.height(14.dp))
-            } else {
-                Spacer(Modifier.height(10.dp))
-            }
-
-            // Single Codex Highlight Card (never 3 cards / never 1 / 3)
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = palette.cardBg,
-                border = BorderStroke(1.2.dp, palette.secondaryAccent.copy(alpha = 0.55f)),
-                modifier = Modifier
-                    .widthIn(max = 420.dp)
-                    .fillMaxWidth()
-                    .drawWithContent {
-                        clipRect(right = size.width * inkFraction) {
-                            this@drawWithContent.drawContent()
-                        }
-                    }
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "CODEX ${singleCodex.chapterRoman} · ${singleCodex.chapterTitle.uppercase()}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.primaryAccent,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Text(
-                        text = singleCodex.subsectionTitle,
-                        fontFamily = PlayfairDisplayFontFamily,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.titleColor,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Text(
-                        text = singleCodex.summary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.subtitleColor,
-                        textAlign = TextAlign.Center
-                    )
-                }
             }
         }
     }

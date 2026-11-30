@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.border
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -137,66 +138,55 @@ fun ProfileIdentitySheet(
         }
     }
 
-    Dialog(
+    EdgeToEdgeDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false
         )
     ) {
-        ImmersiveDialogSystemBarsEffect()
         BackHandler(onBack = onDismiss)
 
+      NeonAnimeTheme {
+      NeonAnimeBackdrop(bannerRes = com.example.R.drawable.bg_neon_anime, bannerHeight = 300.dp, bannerAlpha = 0.6f) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFF0D0816), ObsidianCanvas, Color(0xFF08040E))
-                    )
-                )
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                Surface(
-                    color = Color(0xFF101522).copy(alpha = 0.94f),
-                    border = BorderStroke(1.dp, ProfileChromeBorder),
-                    shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(NeonInk.PanelGlass)
+                            .border(1.dp, NeonInk.Hairline, CircleShape)
+                            .clickable(onClick = onDismiss)
+                            .testTag("profile_sheet_close_btn")
                     ) {
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("profile_sheet_close_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back",
-                                tint = ObsidianPrimaryText
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "SHINOBI IDENTITY // 3D CHROME",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = ObsidianPrimaryText
-                            )
-                            Text(
-                                text = "Your profile & chat identity",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = IchigoCyan
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = NeonInk.TextHigh
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        NeonAccentTitle(lead = "Shinobi ", accent = "Identity", fontSize = 26.sp)
+                        Text(
+                            text = "Your profile & chat identity",
+                            color = NeonInk.TextLow,
+                            fontSize = 12.sp
+                        )
                     }
                 }
 
@@ -209,9 +199,12 @@ fun ProfileIdentitySheet(
                 ) {
                     // Hero Avatar & Handle Card
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = Color(0xFF121826),
-                        border = BorderStroke(1.dp, ProfileChromeBorder),
+                        shape = RoundedCornerShape(26.dp),
+                        color = NeonInk.PanelGlass,
+                        border = BorderStroke(
+                            1.dp,
+                            Brush.linearGradient(listOf(NeonInk.Magenta.copy(alpha = 0.6f), Color.White.copy(alpha = 0.05f), NeonInk.Cyan.copy(alpha = 0.6f)))
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -440,6 +433,8 @@ fun ProfileIdentitySheet(
                     .padding(horizontal = 24.dp, vertical = 22.dp)
             )
         }
+      }
+      }
     }
 }
 

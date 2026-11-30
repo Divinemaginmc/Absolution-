@@ -450,7 +450,7 @@ fun GachaRecallModal(
         memory.photoUri?.takeIf { it.isNotBlank() } ?: YouTubeUtils.getThumbnailUrl(memory.youtubeUrl)
     }
 
-    Dialog(
+    EdgeToEdgeDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {

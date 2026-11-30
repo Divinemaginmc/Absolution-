@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -81,6 +82,26 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.Summarize
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.R
 import com.example.model.AssistantMessage
 import com.example.model.SearchEngineOption
 import com.example.ui.AssistantUiState
@@ -89,9 +110,10 @@ import com.example.ui.theme.YtRed
 import com.example.util.WebSearchUtils
 
 /**
- * Full-Screen Gemini AI Overlay rendered directly in the main Activity window
- * so imePadding() and the pinned bottom prompt input bar always remain visible
- * and adjust smoothly above the soft keyboard.
+ * Full-screen Magin AI panel in the neon-anime style of the reference mockups: near-black canvas
+ * with drifting ink glows, an art hero, glass cards and a floating capsule composer.
+ * Rendered directly in the main Activity window so imePadding() keeps the composer above the
+ * keyboard.
  */
 @Composable
 fun AiAssistantSheet(
@@ -109,46 +131,47 @@ fun AiAssistantSheet(
 ) {
     BackHandler(onBack = onDismiss)
 
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val solidBg = if (isDark) Color(0xFF0E0818) else Color(0xFFF8FAFC)
-
-    Surface(
-        color = solidBg,
-        modifier = Modifier
-            .fillMaxSize()
-            .zIndex(99f)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {}
-            )
-            .testTag("ai_assistant_fullscreen")
-    ) {
+    NeonAnimeTheme {
         Box(
             contentAlignment = Alignment.TopCenter,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(99f)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .testTag("ai_assistant_fullscreen")
         ) {
-            AiAssistantContent(
-                messages = messages,
-                assistantState = assistantState,
-                searchEngine = searchEngine,
-                activeModelLabel = activeModelLabel,
-                onAsk = onAsk,
-                onResetChat = onResetChat,
-                onClearError = onClearError,
-                onSaveImageToMemory = onSaveImageToMemory,
-                onUndoAutoSavedMemory = onUndoAutoSavedMemory,
-                onSaveIdeaAsMemory = onSaveIdeaAsMemory,
-                onDismiss = onDismiss,
-                modifier = Modifier
-                    .widthIn(max = 760.dp)
-                    .fillMaxSize()
-            )
+            InkRevealBox(key = "ai_panel", origin = androidx.compose.ui.geometry.Offset(0.5f, 0.15f), modifier = Modifier.fillMaxSize()) {
+                NeonAnimeBackdrop {
+                    Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize()) {
+                        AiAssistantContent(
+                            messages = messages,
+                            assistantState = assistantState,
+                            searchEngine = searchEngine,
+                            activeModelLabel = activeModelLabel,
+                            onAsk = onAsk,
+                            onResetChat = onResetChat,
+                            onClearError = onClearError,
+                            onSaveImageToMemory = onSaveImageToMemory,
+                            onUndoAutoSavedMemory = onUndoAutoSavedMemory,
+                            onSaveIdeaAsMemory = onSaveIdeaAsMemory,
+                            onDismiss = onDismiss,
+                            modifier = Modifier
+                                .widthIn(max = 760.dp)
+                                .fillMaxSize()
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private data class QuickPrompt(val text: String, val icon: ImageVector, val color: Color)
+
 @Composable
 fun AiAssistantContent(
     messages: List<AssistantMessage>,
@@ -174,20 +197,18 @@ fun AiAssistantContent(
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) {
-            attachedImageUri = uri.toString()
-        }
+        if (uri != null) attachedImageUri = uri.toString()
     }
 
+    val showHero = messages.isEmpty() && assistantState is AssistantUiState.Idle
     LaunchedEffect(messages.size, assistantState) {
-        val total = messages.size + if (assistantState !is AssistantUiState.Idle) 1 else 0
-        if (total > 0) {
-            listState.animateScrollToItem(total - 1)
-        }
+        val total = (if (showHero) 1 else 0) + messages.size + if (assistantState !is AssistantUiState.Idle) 1 else 0
+        if (total > 0) listState.animateScrollToItem(total - 1)
     }
 
+    val canSend = (promptInput.isNotBlank() || !attachedImageUri.isNullOrBlank()) && !isBusy
     val sendAction = {
-        if ((promptInput.isNotBlank() || !attachedImageUri.isNullOrBlank()) && !isBusy) {
+        if (canSend) {
             val q = promptInput
             val img = attachedImageUri
             promptInput = ""
@@ -196,314 +217,248 @@ fun AiAssistantContent(
         }
     }
 
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val solidBg = if (isDark) Color(0xFF0E0818) else Color(0xFFF8FAFC)
-
-    Scaffold(
-        containerColor = solidBg,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(solidBg)
-                    .statusBarsPadding()
-                    .padding(top = 8.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
+    Column(modifier = modifier) {
+        // ---------------------------------------------------------------- Header
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            if (onDismiss != null) {
+                GlassCircleButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("assistant_back_btn")
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        if (onDismiss != null) {
-                            IconButton(
-                                onClick = onDismiss,
-                                modifier = Modifier.testTag("assistant_back_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "Back"
-                                )
-                            }
-                        }
-
-                        Surface(
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                            shape = CircleShape,
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                GeminiSparkleBotIcon(size = 19.dp)
-                            }
-                        }
-
-                        Column {
-                            Text(
-                                text = "Magin AI",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "$activeModelLabel • Vault recall",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    IconButton(onClick = onResetChat) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "New conversation"
-                        )
-                    }
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = NeonInk.TextHigh)
                 }
-                HorizontalDivider()
             }
-        },
-        bottomBar = {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                tonalElevation = 3.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .testTag("assistant_bottom_input_bar")
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    HorizontalDivider()
-
-                    if (!attachedImageUri.isNullOrBlank()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
-                        ) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context).data(attachedImageUri).build(),
-                                contentDescription = "Attached image preview",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
-                            Text(
-                                text = "Photo ready for Gemini Vision",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(
-                                onClick = { attachedImageUri = null },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Remove attached photo",
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            MaginAvatarOrb(size = 44.dp, busy = isBusy)
+            Column(modifier = Modifier.weight(1f)) {
+                NeonAccentTitle(
+                    lead = "Magin ",
+                    accent = "AI",
+                    fontSize = 21.sp,
+                    accentBrush = Brush.linearGradient(listOf(NeonInk.Magenta, NeonInk.Cyan))
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                    ) {
-                        IconButton(
-                            onClick = {
-                                imagePickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            enabled = !isBusy,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("assistant_attach_image_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AddPhotoAlternate,
-                                contentDescription = "Attach photo for Gemini Vision",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = promptInput,
-                            onValueChange = { promptInput = it },
-                            placeholder = { Text("Ask Gemini AI anything or analyze a photo…") },
-                            maxLines = 4,
-                            enabled = !isBusy,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                            ),
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Sentences,
-                                imeAction = ImeAction.Send
-                            ),
-                            keyboardActions = KeyboardActions(onSend = { sendAction() }),
-                            shape = RoundedCornerShape(24.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("assistant_prompt_input")
-                        )
-
-                        IconButton(
-                            onClick = sendAction,
-                            enabled = (promptInput.isNotBlank() || !attachedImageUri.isNullOrBlank()) && !isBusy,
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = Color.White,
-                                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            ),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("assistant_send_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = "Send prompt"
-                            )
-                        }
-                    }
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (isBusy) NeonInk.Amber else NeonInk.Lime)
+                    )
+                    Text(
+                        text = if (isBusy) "Thinking…" else activeModelLabel,
+                        color = NeonInk.TextLow,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
-        },
-        modifier = modifier
-    ) { innerPadding ->
+            GlassCircleButton(onClick = onResetChat) {
+                Icon(Icons.Rounded.Refresh, contentDescription = "New conversation", tint = NeonInk.Cyan)
+            }
+        }
+
+        // ---------------------------------------------------------------- Conversation
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
+                .weight(1f)
+                .fillMaxWidth()
         ) {
-            if (messages.isEmpty() && assistantState is AssistantUiState.Idle) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(
-                            text = "Ask anything with real Gemini 3.8 Flash — summarize your saved photos & notes, answer questions, brainstorm ideas, or attach a photo to analyze.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        val quickPrompts = listOf(
-                            "What do I have to eat today?",
-                            "Summarize my recent saved memories",
-                            "What reminders do I have coming up?",
-                            "Help me brainstorm a creative story concept"
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            quickPrompts.forEach { sample ->
-                                AssistChip(
-                                    onClick = { onAsk(sample, null) },
-                                    label = { Text(sample) }
-                                )
-                            }
-                        }
-                    }
+            if (showHero) {
+                item(key = "hero") {
+                    AssistantHero(onAsk = { onAsk(it, null) })
                 }
             }
 
             items(messages, key = { it.id }) { msg ->
-                AssistantBubble(
-                    text = msg.text,
-                    isUser = msg.isUser,
-                    suggestedQuery = msg.suggestedQuery,
-                    imageThumbnails = msg.imageThumbnails,
-                    autoSavedMemoryId = msg.autoSavedMemoryId,
-                    autoSavedReminderLabel = msg.autoSavedReminderLabel,
-                    autoSaveUndone = msg.autoSaveUndone,
-                    onGoogleImages = { q -> activeGoogleImageQuery = q },
-                    onFactCheck = { q -> WebSearchUtils.openFactCheck(context, q, searchEngine) },
-                    onSaveImage = { imgUrl ->
-                        onSaveImageToMemory(imgUrl, msg.suggestedQuery ?: "AI Assistant Image")
-                    },
-                    onUndoAutoSaved = {
-                        msg.autoSavedMemoryId?.let { memId ->
-                            onUndoAutoSavedMemory(memId, msg.id)
-                        }
-                    },
-                    onSaveIdea = { onSaveIdeaAsMemory(msg.text) }
-                )
+                InkRiseIn(key = msg.id) {
+                    AssistantBubble(
+                        text = msg.text,
+                        isUser = msg.isUser,
+                        suggestedQuery = msg.suggestedQuery,
+                        imageThumbnails = msg.imageThumbnails,
+                        autoSavedMemoryId = msg.autoSavedMemoryId,
+                        autoSavedReminderLabel = msg.autoSavedReminderLabel,
+                        autoSaveUndone = msg.autoSaveUndone,
+                        onGoogleImages = { q -> activeGoogleImageQuery = q },
+                        onFactCheck = { q -> WebSearchUtils.openFactCheck(context, q, searchEngine) },
+                        onSaveImage = { imgUrl ->
+                            onSaveImageToMemory(imgUrl, msg.suggestedQuery ?: "AI Assistant Image")
+                        },
+                        onUndoAutoSaved = {
+                            msg.autoSavedMemoryId?.let { memId -> onUndoAutoSavedMemory(memId, msg.id) }
+                        },
+                        onSaveIdea = { onSaveIdeaAsMemory(msg.text) }
+                    )
+                }
             }
 
             when (assistantState) {
-                is AssistantUiState.Loading -> {
-                    item {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(8.dp)
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            Text(
-                                text = "Magin AI is thinking…",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-                is AssistantUiState.Streaming -> {
-                    item {
-                        AssistantBubble(
-                            text = assistantState.text,
-                            isUser = false,
-                            suggestedQuery = null,
-                            imageThumbnails = emptyList(),
-                            onGoogleImages = {},
-                            onFactCheck = {},
-                            onSaveImage = {}
-                        )
-                    }
-                }
-                is AssistantUiState.Error -> {
-                    item {
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = assistantState.message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                                OutlinedButton(onClick = onClearError) {
-                                    Text("Dismiss")
+                is AssistantUiState.Loading -> item(key = "loading") {
+                    InkRiseIn(key = "loading") {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MaginAvatarOrb(size = 30.dp, busy = true)
+                            NeonGlassCard(corner = 20.dp, contentPadding = 14.dp, accent = NeonInk.Cyan) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    InkTypingDots()
+                                    Text("Magin is thinking…", color = NeonInk.TextLow, fontSize = 13.sp)
                                 }
                             }
                         }
                     }
                 }
+                is AssistantUiState.Streaming -> item(key = "streaming") {
+                    AssistantBubble(
+                        text = assistantState.text,
+                        isUser = false,
+                        suggestedQuery = null,
+                        imageThumbnails = emptyList(),
+                        onGoogleImages = {},
+                        onFactCheck = {},
+                        onSaveImage = {}
+                    )
+                }
+                is AssistantUiState.Error -> item(key = "error") {
+                    InkRiseIn(key = assistantState.message) {
+                        NeonGlassCard(accent = Color(0xFFFF6B8B), modifier = Modifier.fillMaxWidth()) {
+                            Text(text = assistantState.message, color = Color(0xFFFFD9E0), fontSize = 13.sp)
+                            Spacer(Modifier.height(10.dp))
+                            NeonPillAction(text = "Dismiss", icon = Icons.Rounded.Close, color = Color(0xFFFF6B8B), onClick = onClearError)
+                        }
+                    }
+                }
                 AssistantUiState.Idle -> Unit
+            }
+        }
+
+        // ---------------------------------------------------------------- Composer
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp)
+                .testTag("assistant_bottom_input_bar")
+        ) {
+            if (!attachedImageUri.isNullOrBlank()) {
+                NeonGlassCard(corner = 18.dp, contentPadding = 8.dp, accent = NeonInk.Violet, modifier = Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context).data(attachedImageUri).build(),
+                            contentDescription = "Attached image preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                        Text(
+                            text = "Photo ready for Gemini Vision",
+                            color = NeonInk.TextHigh,
+                            fontSize = 13.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { attachedImageUri = null }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Remove attached photo", tint = NeonInk.TextLow, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+
+            val capsule = RoundedCornerShape(30.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(capsule)
+                    .background(NeonInk.PanelGlass)
+                    .border(
+                        1.dp,
+                        Brush.linearGradient(
+                            listOf(NeonInk.Magenta.copy(alpha = 0.55f), NeonInk.Violet.copy(alpha = 0.25f), NeonInk.Cyan.copy(alpha = 0.55f))
+                        ),
+                        capsule
+                    )
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+            ) {
+                IconButton(
+                    onClick = {
+                        imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    enabled = !isBusy,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .testTag("assistant_attach_image_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AddPhotoAlternate,
+                        contentDescription = "Attach photo for Gemini Vision",
+                        tint = if (isBusy) NeonInk.TextLow else NeonInk.Cyan
+                    )
+                }
+
+                TextField(
+                    value = promptInput,
+                    onValueChange = { promptInput = it },
+                    placeholder = { Text("Ask Magin anything…", color = NeonInk.TextLow, maxLines = 1) },
+                    maxLines = 4,
+                    enabled = !isBusy,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = NeonInk.TextHigh),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent,
+                        cursorColor = NeonInk.Cyan,
+                        focusedTextColor = NeonInk.TextHigh,
+                        unfocusedTextColor = NeonInk.TextHigh,
+                        disabledTextColor = NeonInk.TextLow
+                    ),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Send
+                    ),
+                    keyboardActions = KeyboardActions(onSend = { sendAction() }),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("assistant_prompt_input")
+                )
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (canSend) NeonInk.SendBrush
+                            else Brush.linearGradient(listOf(NeonInk.PanelHigh, NeonInk.PanelHigh))
+                        )
+                        .clickable(enabled = canSend, onClick = sendAction)
+                        .testTag("assistant_send_button")
+                ) {
+                    if (isBusy) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = NeonInk.Cyan)
+                    } else {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = "Send prompt",
+                            tint = if (canSend) Color.White else NeonInk.TextLow,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
         }
     }
@@ -516,6 +471,178 @@ fun AiAssistantContent(
             onSaveImageToMemory = onSaveImageToMemory,
             onDismiss = { activeGoogleImageQuery = null }
         )
+    }
+}
+
+/** Empty-state hero: anime art banner with an accent headline, then 2x2 prompt cards. */
+@Composable
+private fun AssistantHero(onAsk: (String) -> Unit) {
+    val prompts = remember {
+        listOf(
+            QuickPrompt("What do I have to eat today?", Icons.Rounded.Restaurant, NeonInk.Amber),
+            QuickPrompt("Summarize my recent saved memories", Icons.Rounded.Summarize, NeonInk.Cyan),
+            QuickPrompt("What reminders do I have coming up?", Icons.Rounded.NotificationsActive, NeonInk.Magenta),
+            QuickPrompt("Help me brainstorm a creative story concept", Icons.Rounded.Lightbulb, NeonInk.Lime)
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        InkRiseIn(key = "hero_banner") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(210.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .border(
+                        1.dp,
+                        Brush.linearGradient(listOf(NeonInk.Magenta.copy(alpha = 0.6f), Color.Transparent, NeonInk.Cyan.copy(alpha = 0.6f))),
+                        RoundedCornerShape(28.dp)
+                    )
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.bg_neon_anime),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.45f to NeonInk.Bg.copy(alpha = 0.35f),
+                                1f to NeonInk.Bg.copy(alpha = 0.95f)
+                            )
+                        )
+                )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(18.dp)
+                ) {
+                    NeonChip(text = "Gemini Vision • Vault recall", color = NeonInk.Cyan)
+                    NeonAccentTitle(lead = "Your vault, ", accent = "awakened.", fontSize = 26.sp)
+                    Text(
+                        text = "Ask about your saved photos & notes, brainstorm, or attach a photo to analyze.",
+                        color = NeonInk.TextHigh.copy(alpha = 0.78f),
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = "TRY ASKING",
+            color = NeonInk.TextLow,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.6.sp,
+            modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+        )
+        prompts.chunked(2).forEachIndexed { row, pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                pair.forEachIndexed { col, prompt ->
+                    InkRiseIn(key = prompt.text, delayMillis = 80 + (row * 2 + col) * 60, modifier = Modifier.weight(1f)) {
+                        NeonGlassCard(
+                            accent = prompt.color,
+                            corner = 22.dp,
+                            contentPadding = 14.dp,
+                            onClick = { onAsk(prompt.text) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(118.dp)
+                        ) {
+                            NeonIconOrb(icon = prompt.icon, colors = listOf(prompt.color, NeonInk.Violet), size = 36.dp, iconSize = 18.dp)
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                text = prompt.text,
+                                color = NeonInk.TextHigh,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 17.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Magin avatar: crest inside a slowly turning neon ring (spins faster while thinking). */
+@Composable
+private fun MaginAvatarOrb(size: androidx.compose.ui.unit.Dp, busy: Boolean) {
+    val tr = rememberInfiniteTransition(label = "magin_orb")
+    val angle by tr.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(if (busy) 1800 else 7000, easing = LinearEasing)),
+        label = "magin_orb_angle"
+    )
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(size)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { rotationZ = angle }
+                .clip(CircleShape)
+                .background(Brush.sweepGradient(listOf(NeonInk.Magenta, NeonInk.Violet, NeonInk.Cyan, NeonInk.Lime, NeonInk.Magenta)))
+        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .padding(2.dp)
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(NeonInk.Panel)
+        ) {
+            GeminiSparkleBotIcon(size = size * 0.48f)
+        }
+    }
+}
+
+@Composable
+private fun GlassCircleButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(42.dp)
+            .clip(CircleShape)
+            .background(NeonInk.PanelGlass)
+            .border(1.dp, NeonInk.Hairline, CircleShape)
+            .clickable(onClick = onClick)
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun NeonPillAction(
+    text: String,
+    icon: ImageVector,
+    color: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.12f))
+            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = color, modifier = Modifier.size(15.dp))
+        Text(text = text, color = NeonInk.TextHigh, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -536,112 +663,76 @@ private fun AssistantBubble(
     onSaveIdea: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    if (isUser) {
+        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 320.dp)
+                    .fillMaxWidth(0.86f)
+                    .wrapContentWidthEnd()
+            ) {
+                Text(
+                    text = text,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    lineHeight = 21.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 6.dp))
+                        .background(Brush.linearGradient(listOf(NeonInk.Magenta.copy(alpha = 0.92f), NeonInk.Violet.copy(alpha = 0.92f))))
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                )
+            }
+        }
+        return
+    }
+
     Row(
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Surface(
-            color = if (isUser) {
-                YtBlue.copy(alpha = 0.22f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            },
-            shape = RoundedCornerShape(
-                topStart = 16.dp,
-                topEnd = 16.dp,
-                bottomStart = if (isUser) 16.dp else 4.dp,
-                bottomEnd = if (isUser) 4.dp else 16.dp
-            ),
-            border = BorderStroke(
-                1.dp,
-                if (isUser) YtBlue.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant
-            ),
-            modifier = Modifier.fillMaxWidth(0.92f)
+        MaginAvatarOrb(size = 30.dp, busy = false)
+        NeonGlassCard(
+            corner = 22.dp,
+            contentPadding = 14.dp,
+            accent = NeonInk.Cyan,
+            modifier = Modifier.weight(1f)
         ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (!isUser && autoSavedMemoryId != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (autoSavedMemoryId != null) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = "AI · Automatic",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                            NeonChip(text = "✦ AI · Automatic", color = NeonInk.Lime)
                             if (!autoSavedReminderLabel.isNullOrBlank()) {
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.surfaceVariant
-                                ) {
-                                    Text(
-                                        text = autoSavedReminderLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
+                                NeonChip(text = autoSavedReminderLabel, color = NeonInk.Amber)
                             }
                         }
-
                         if (autoSaveUndone) {
-                            Text(
-                                text = "Undone",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Text("Undone", color = NeonInk.TextLow, fontSize = 11.sp)
                         } else {
-                            OutlinedButton(
+                            NeonPillAction(
+                                text = "Undo",
+                                icon = Icons.AutoMirrored.Rounded.Undo,
+                                color = NeonInk.Magenta,
                                 onClick = onUndoAutoSaved,
-                                shape = RoundedCornerShape(50),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                 modifier = Modifier.testTag("assistant_undo_autosave_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Undo,
-                                    contentDescription = "Undo automatic AI memory",
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text("Undo", style = MaterialTheme.typography.labelSmall)
-                            }
+                            )
                         }
                     }
                 }
 
                 Text(
                     text = text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = NeonInk.TextHigh,
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp
                 )
 
-                if (!isUser && imageThumbnails.isNotEmpty()) {
+                if (imageThumbnails.isNotEmpty()) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
@@ -650,77 +741,33 @@ private fun AssistantBubble(
                             .testTag("assistant_image_gallery")
                     ) {
                         imageThumbnails.forEach { imageUrl ->
-                            val req = remember(imageUrl, context) {
-                                ImageRequest.Builder(context).data(imageUrl).build()
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            val req = remember(imageUrl, context) { ImageRequest.Builder(context).data(imageUrl).build() }
+                            AsyncImage(
+                                model = req,
+                                contentDescription = "Tap to save image to Memories",
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(width = 136.dp, height = 96.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .size(width = 140.dp, height = 100.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .border(1.dp, NeonInk.Hairline, RoundedCornerShape(16.dp))
                                     .clickable { onSaveImage(imageUrl) }
-                            ) {
-                                AsyncImage(
-                                    model = req,
-                                    contentDescription = "Tap to save image to Memories",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
+                            )
                         }
                     }
-                    Text(
-                        text = "Tap any image above to save it to Memories",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Text("Tap any image to save it to Memories", color = NeonInk.Cyan, fontSize = 11.sp)
                 }
 
-                if (!isUser && (!suggestedQuery.isNullOrBlank() || (autoSavedMemoryId == null && text.isNotBlank()))) {
+                if (!suggestedQuery.isNullOrBlank() || (autoSavedMemoryId == null && text.isNotBlank())) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (autoSavedMemoryId == null && text.isNotBlank()) {
-                            OutlinedButton(
-                                onClick = onSaveIdea,
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.BookmarkAdd,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text("Save Idea", style = MaterialTheme.typography.labelSmall)
-                            }
+                            NeonPillAction(text = "Save Idea", icon = Icons.Rounded.BookmarkAdd, color = NeonInk.Lime, onClick = onSaveIdea)
                         }
                         if (!suggestedQuery.isNullOrBlank()) {
-                            OutlinedButton(
-                                onClick = { onGoogleImages(suggestedQuery) },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ImageSearch,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text("Google Images", style = MaterialTheme.typography.labelSmall)
-                            }
-                            OutlinedButton(
-                                onClick = { onFactCheck(suggestedQuery) },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.FactCheck,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text("Fact Check", style = MaterialTheme.typography.labelSmall)
-                            }
+                            NeonPillAction(text = "Images", icon = Icons.Rounded.ImageSearch, color = NeonInk.Cyan, onClick = { onGoogleImages(suggestedQuery) })
+                            NeonPillAction(text = "Fact Check", icon = Icons.AutoMirrored.Rounded.FactCheck, color = NeonInk.Magenta, onClick = { onFactCheck(suggestedQuery) })
                         }
                     }
                 }
@@ -728,3 +775,6 @@ private fun AssistantBubble(
         }
     }
 }
+
+private fun Modifier.wrapContentWidthEnd(): Modifier =
+    this.then(Modifier.wrapContentWidth(Alignment.End))
