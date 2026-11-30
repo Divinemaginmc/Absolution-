@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -185,57 +186,64 @@ fun MemoryCard(
                         .crossfade(false)
                         .build()
                 }
+                // Real orientation: portrait videos get a tall (height-capped) 9:16 frame, landscape 16:9.
+                val ytCardRatio = com.example.util.rememberYouTubeAspectRatio(item.youtubeUrl)
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .background(Color.Black)
-                        .clickable {
-                            item.youtubeUrl?.let { yt ->
-                                if (onOpenYouTube != null) {
-                                    onOpenYouTube(yt)
-                                } else {
-                                    YouTubeUtils.openExternalUrl(context, yt)
-                                }
-                            }
-                        }
+                    modifier = Modifier.fillMaxWidth().background(Color.Black),
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (!thumbFailed) {
-                        AsyncImage(
-                            model = thumbRequest,
-                            contentDescription = "YouTube thumbnail",
-                            contentScale = ContentScale.Crop,
-                            onError = { thumbFailed = true },
-                            onSuccess = { thumbFailed = false },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color(0xFF160E26))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.BrokenImage,
-                                contentDescription = "YouTube thumbnail unavailable offline",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                    }
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.28f)),
-                        contentAlignment = Alignment.Center
+                            .heightIn(max = 420.dp)
+                            .aspectRatio(ytCardRatio)
+                            .background(Color.Black)
+                            .clickable {
+                                item.youtubeUrl?.let { yt ->
+                                    if (onOpenYouTube != null) {
+                                        onOpenYouTube(yt)
+                                    } else {
+                                        YouTubeUtils.openExternalUrl(context, yt)
+                                    }
+                                }
+                            }
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayCircle,
-                            contentDescription = "Watch video",
-                            tint = Color.White,
-                            modifier = Modifier.size(44.dp)
-                        )
+                        if (!thumbFailed) {
+                            AsyncImage(
+                                model = thumbRequest,
+                                contentDescription = "YouTube thumbnail",
+                                contentScale = ContentScale.Crop,
+                                onError = { thumbFailed = true },
+                                onSuccess = { thumbFailed = false },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0xFF160E26))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.BrokenImage,
+                                    contentDescription = "YouTube thumbnail unavailable offline",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.28f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayCircle,
+                                contentDescription = "Watch video",
+                                tint = Color.White,
+                                modifier = Modifier.size(44.dp)
+                            )
+                        }
                     }
                 }
             } else if (isYtChannel && !item.youtubeUrl.isNullOrBlank()) {

@@ -109,7 +109,12 @@ fun FloatingMiniPlayer(
     var offsetX by remember { mutableFloatStateOf(initialOffsetX) }
     var offsetY by remember { mutableFloatStateOf(initialOffsetY) }
     var widthDp by remember { mutableFloatStateOf(prefs.getFloat(KEY_WIDTH_DP, DEFAULT_WIDTH_DP)) }
-    val shownWidthDp = widthDp.coerceIn(MIN_WIDTH_DP, maxWidthDp)
+    // Real orientation: portrait videos get a tall, narrower player; landscape stays 16:9.
+    val videoRatio = com.example.util.rememberYouTubeAspectRatio(memory.youtubeUrl)
+    val isPortraitVideo = videoRatio < 1f
+    androidx.compose.runtime.LaunchedEffect(videoRatio) { com.example.util.PipController.videoAspectRatio = videoRatio }
+    val baseWidthDp = widthDp.coerceIn(MIN_WIDTH_DP, maxWidthDp)
+    val shownWidthDp = baseWidthDp * (if (isPortraitVideo) 0.58f else 1f)
     var isMuted by remember(memory.id) { mutableStateOf(false) }
     var isPaused by remember(memory.id) { mutableStateOf(false) }
     var webRef by remember { mutableStateOf<WebView?>(null) }
@@ -170,7 +175,7 @@ fun FloatingMiniPlayer(
     ) {
         Column {
             Box(
-                modifier = (if (pipMode) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                modifier = (if (pipMode) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(videoRatio))
                     .clip(if (pipMode) RectangleShape else RoundedCornerShape(topStart = 15.dp, topEnd = 15.dp))
                     .background(Color.Black)
             ) {
@@ -189,7 +194,7 @@ fun FloatingMiniPlayer(
                                 detectTapGestures(
                                     onDoubleTap = {
                                         val large = maxWidthDp
-                                        widthDp = if (shownWidthDp < (MIN_WIDTH_DP + large) / 2f) large else DEFAULT_WIDTH_DP
+                                        widthDp = if (baseWidthDp < (MIN_WIDTH_DP + large) / 2f) large else DEFAULT_WIDTH_DP
                                         clampOffsets()
                                     }
                                 )

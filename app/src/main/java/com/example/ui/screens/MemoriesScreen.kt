@@ -1372,11 +1372,19 @@ private fun PinterestMasonryTile(
     }
     val isYtVideo = item.photoUri.isNullOrBlank() && !item.youtubeUrl.isNullOrBlank() && !isYtChannel
     val ytTargetUrl = item.youtubeUrl?.takeIf { it.isNotBlank() && item.photoUri.isNullOrBlank() }
-    val masonryRatio = remember(item.id, index, isYtVideo, isYtShorts, hasVideo) {
+    // Real orientation: portrait videos get a tall 9:16 tile, landscape ones a wide 16:9 tile.
+    // Title/tag hints are only the first guess; YouTube / the video file decide (cached).
+    val ytRatio = if (isYtVideo) {
+        com.example.util.rememberYouTubeAspectRatio(
+            url = item.youtubeUrl,
+            fallbackGuess = if (isYtShorts) com.example.util.VideoAspect.PORTRAIT else com.example.util.VideoAspect.LANDSCAPE
+        )
+    } else null
+    val localVideoRatio = if (hasVideo) com.example.util.rememberLocalVideoAspectRatio(item.videoUri) else null
+    val masonryRatio = remember(item.id, index, isYtVideo, ytRatio, hasVideo, localVideoRatio) {
         when {
-            isYtShorts -> 9f / 16f
-            isYtVideo -> 16f / 9f
-            hasVideo -> if (index % 2 == 0) 9f / 16f else 4f / 5f
+            isYtVideo && ytRatio != null -> ytRatio
+            hasVideo -> localVideoRatio ?: (9f / 16f)
             else -> when (index % 4) {
                 0 -> 0.72f
                 1 -> 0.88f

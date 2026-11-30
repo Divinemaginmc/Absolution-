@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity() {
         // Android 12+: let the system animate straight into PiP when the user leaves the app while a
         // video is playing (and turn that off again when no video is active).
         lifecycleScope.launch {
-            snapshotFlow { PipController.hasActiveVideo }.collect {
+            snapshotFlow { PipController.hasActiveVideo to PipController.videoAspectRatio }.collect {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     runCatching { setPictureInPictureParams(buildPipParams()) }
                 }
@@ -144,7 +144,9 @@ class MainActivity : ComponentActivity() {
 
     @RequiresApi(Build.VERSION_CODES.O)
     private fun buildPipParams(): PictureInPictureParams {
-        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+        // Portrait videos get a portrait PiP window (Android allows 1:2.39 … 2.39:1).
+        val ratio = PipController.videoAspectRatio.coerceIn(0.42f, 2.39f)
+        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setAutoEnterEnabled(PipController.hasActiveVideo)
             builder.setSeamlessResizeEnabled(true)
