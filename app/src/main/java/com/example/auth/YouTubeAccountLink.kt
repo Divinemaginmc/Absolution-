@@ -27,6 +27,7 @@ object YouTubeAccountLink {
     private const val PREFS = "youtube_account_link_v1"
     private const val KEY_EMAIL = "email"
     private const val KEY_PENDING = "pending"
+    private const val KEY_AUTO_TRIED = "auto_tried_email"
     private const val KEY_FAKE_PURGED = "fake_cookies_purged_v1"
 
     private const val YT_HOME = "https://m.youtube.com/"
@@ -60,7 +61,7 @@ object YouTubeAccountLink {
 
     /** Call on app sign-out: forget the link and sign the WebView out of Google/YouTube. */
     fun onAppSignedOut(context: Context) {
-        prefs(context).edit().remove(KEY_EMAIL).remove(KEY_PENDING).apply()
+        prefs(context).edit().remove(KEY_EMAIL).remove(KEY_PENDING).remove(KEY_AUTO_TRIED).apply()
         clearGoogleSessionCookies()
     }
 
@@ -71,9 +72,12 @@ object YouTubeAccountLink {
     /** One-shot: true the first time YouTube opens after an app sign-in that still needs linking. */
     fun consumePendingAutoLink(context: Context): Boolean {
         val p = prefs(context)
-        val pending = p.getBoolean(KEY_PENDING, false)
-        if (pending) p.edit().putBoolean(KEY_PENDING, false).apply()
-        return pending && shouldLink(context)
+        val email = appAccountEmail(context) ?: return false
+        // Pending after a fresh app sign-in, or once for an account that was already signed in
+        // before this feature existed (never auto-linked yet).
+        val pending = p.getBoolean(KEY_PENDING, false) || p.getString(KEY_AUTO_TRIED, null) != email
+        p.edit().putBoolean(KEY_PENDING, false).putString(KEY_AUTO_TRIED, email).apply()
+        return pending && !hasYouTubeSession()
     }
 
     /** Google's YouTube sign-in page, pre-filled with the app account. */
