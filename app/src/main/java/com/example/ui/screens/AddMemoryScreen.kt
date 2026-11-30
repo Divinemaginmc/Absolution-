@@ -16,6 +16,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import com.example.ui.components.InkMotion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -430,7 +431,7 @@ fun AddMemoryScreen(
             initialValue = 0.94f,
             targetValue = 1.08f,
             animationSpec = infiniteRepeatable(
-                animation = tween(1400, easing = FastOutSlowInEasing),
+                animation = tween(1600, easing = InkMotion.EaseInOut),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "sparkle_scale"
@@ -483,12 +484,12 @@ fun AddMemoryScreen(
                 suggestionAlpha.snapTo(1f)
                 inkProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 900, easing = InkMotion.EaseOut)
                 )
                 delay(3200L)
                 suggestionAlpha.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 420, easing = InkMotion.EaseIn)
                 )
                 delay(300L)
             }
@@ -673,8 +674,7 @@ fun AddMemoryScreen(
                 AnimatedContent(
                     targetState = conversationalFeedback,
                     transitionSpec = {
-                        (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 4 })
-                            .togetherWith(fadeOut(tween(160)) + slideOutVertically(tween(160)) { -it / 4 })
+                        com.example.ui.components.InkTransitions.swap()
                     },
                     label = "assistant_feedback_transition"
                 ) { feedbackText ->
@@ -776,7 +776,7 @@ fun AddMemoryScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                AnimatedVisibility(visible = !clipboardDetectedUrl.isNullOrBlank() && pendingYouTubeUrl != clipboardDetectedUrl) {
+                AnimatedVisibility(visible = !clipboardDetectedUrl.isNullOrBlank() && pendingYouTubeUrl != clipboardDetectedUrl, enter = com.example.ui.components.InkTransitions.expand(), exit = com.example.ui.components.InkTransitions.shrink()) {
                     CyberHudFrameCard(
                         cutCorner = 10.dp,
                         accentColor = IchigoCyan,
@@ -822,7 +822,7 @@ fun AddMemoryScreen(
                     }
                 }
 
-                AnimatedVisibility(visible = duplicateYouTubePin != null) {
+                AnimatedVisibility(visible = duplicateYouTubePin != null, enter = com.example.ui.components.InkTransitions.expand(), exit = com.example.ui.components.InkTransitions.shrink()) {
                     duplicateYouTubePin?.let { dup ->
                         CyberHudFrameCard(
                             cutCorner = 10.dp,
@@ -961,7 +961,7 @@ fun AddMemoryScreen(
                 }
 
                 // Live listening / voice feedback indicator
-                AnimatedVisibility(visible = isListening || speechHint != null) {
+                AnimatedVisibility(visible = isListening || speechHint != null, enter = com.example.ui.components.InkTransitions.expand(), exit = com.example.ui.components.InkTransitions.shrink()) {
                     Surface(
                         shape = nexusCutShape(8.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
@@ -997,8 +997,8 @@ fun AddMemoryScreen(
                 // Compact Left Popup Menu: Add Images | Add Videos
                 AnimatedVisibility(
                     visible = showLeftMediaMenu,
-                    enter = fadeIn(tween(180)) + expandVertically(tween(200)),
-                    exit = fadeOut(tween(150)) + shrinkVertically(tween(180))
+                    enter = com.example.ui.components.InkTransitions.expand(),
+                    exit = com.example.ui.components.InkTransitions.shrink()
                 ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1088,18 +1088,18 @@ fun AddMemoryScreen(
         }
 
         // FULL-SCREEN WRITING STUDIO OVERLAY
-        val studioEasing = remember { CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f) }
+        val studioEasing = InkMotion.EaseOut // ink settle, no mechanical overshoot
         AnimatedVisibility(
             visible = isComposerExpanded,
             enter = if (settings.reducedMotion) {
                 fadeIn(tween(120))
             } else {
-                fadeIn(tween(220)) + scaleIn(tween(280, easing = studioEasing), initialScale = 0.94f)
+                fadeIn(tween(260, easing = InkMotion.EaseOut)) + scaleIn(tween(560, easing = studioEasing), initialScale = 0.94f)
             },
             exit = if (settings.reducedMotion) {
                 fadeOut(tween(100))
             } else {
-                fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.96f)
+                fadeOut(tween(180, easing = InkMotion.EaseIn)) + scaleOut(tween(220, easing = InkMotion.EaseIn), targetScale = 0.97f)
             }
         ) {
             Surface(

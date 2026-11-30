@@ -124,14 +124,7 @@ fun DailyTaskProgressCard(
 ) {
     val animatedProgress by animateFloatAsState(
         targetValue = stats.tasksProgress,
-        animationSpec = if (reducedMotion) {
-            spring(stiffness = Spring.StiffnessHigh)
-        } else {
-            spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessLow
-            )
-        },
+        animationSpec = if (reducedMotion) tween(120) else tween(900, easing = InkMotion.EaseOut),
         label = "daily_tasks_progress_bar"
     )
 
@@ -141,7 +134,7 @@ fun DailyTaskProgressCard(
         initialValue = 1f,
         targetValue = if (needsFirstTaskPulse) 1.12f else 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(950, easing = FastOutSlowInEasing),
+            animation = tween(1100, easing = InkMotion.EaseInOut),
             repeatMode = RepeatMode.Reverse
         ),
         label = "daily_goal_pulse_scale"
@@ -150,7 +143,7 @@ fun DailyTaskProgressCard(
         initialValue = if (needsFirstTaskPulse) 0.25f else 0.14f,
         targetValue = if (needsFirstTaskPulse) 0.72f else 0.14f,
         animationSpec = infiniteRepeatable(
-            animation = tween(950, easing = FastOutSlowInEasing),
+            animation = tween(1100, easing = InkMotion.EaseInOut),
             repeatMode = RepeatMode.Reverse
         ),
         label = "daily_goal_pulse_alpha"
@@ -357,7 +350,7 @@ fun DailyGoalAchievedModal(
         initialValue = 0.92f,
         targetValue = 1.12f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1100, easing = FastOutSlowInEasing),
+            animation = tween(1300, easing = InkMotion.EaseInOut),
             repeatMode = RepeatMode.Reverse
         ),
         label = "goal_modal_ring_pulse"
@@ -367,21 +360,18 @@ fun DailyGoalAchievedModal(
         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         if (!reducedMotion) {
             launch {
-                cardAlpha.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+                cardAlpha.animateTo(1f, tween(320, easing = InkMotion.EaseOut))
             }
             launch {
                 cardScale.animateTo(
                     targetValue = 1f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
+                    animationSpec = tween(620, easing = InkMotion.EaseOut)
                 )
             }
             launch {
                 burstProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(1450, easing = FastOutSlowInEasing)
+                    animationSpec = tween(1500, easing = InkMotion.EaseOut)
                 )
             }
             launch {

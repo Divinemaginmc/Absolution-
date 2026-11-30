@@ -269,12 +269,8 @@ fun FirstLaunchGuideOverlay(
         }
     }
 
-    val moveSpring = remember {
-        spring<Float>(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        )
-    }
+    // Spotlight glides between targets like spreading ink (long silky settle, no spring jolt).
+    val moveSpring = remember { tween<Float>(640, easing = InkMotion.EaseOut) }
 
     val animLeft by animateFloatAsState(
         targetValue = resolvedTargetRect.left,
@@ -317,18 +313,12 @@ fun FirstLaunchGuideOverlay(
 
     val pointerX by animateFloatAsState(
         targetValue = pointerDest.x,
-        animationSpec = if (reducedMotion) tween(120) else spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
+        animationSpec = if (reducedMotion) tween(120) else tween(760, delayMillis = 60, easing = InkMotion.EaseOut),
         label = "pointer_x"
     )
     val pointerY by animateFloatAsState(
         targetValue = pointerDest.y,
-        animationSpec = if (reducedMotion) tween(120) else spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
+        animationSpec = if (reducedMotion) tween(120) else tween(760, delayMillis = 60, easing = InkMotion.EaseOut),
         label = "pointer_y"
     )
 
@@ -614,8 +604,7 @@ fun FirstLaunchGuideOverlay(
                     if (reducedMotion) {
                         fadeIn(tween(120)) togetherWith fadeOut(tween(100))
                     } else {
-                        (fadeIn(tween(240)) + slideInVertically(tween(260)) { it / 8 }) togetherWith
-                            (fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 8 })
+                        InkTransitions.swap()
                     }
                 },
                 label = "guide_step_card",

@@ -177,37 +177,35 @@ fun NarutoCinematicSaveOverlay(
     val textSlide = remember { Animatable(30f) }
 
     LaunchedEffect(visible) {
-        // Step 1: Scrim fade-in and explosive zoom-spin
+        // Step 1: ink-wash scrim and a whip-spin that settles smoothly (no abrupt stop)
         launch {
-            scrimAlpha.animateTo(0.88f, tween(240, easing = FastOutSlowInEasing))
+            scrimAlpha.animateTo(0.88f, tween(360, easing = InkMotion.EaseOut))
         }
         launch {
-            shurikenScale.animateTo(2.4f, tween(480, easing = FastOutSlowInEasing))
-            shurikenScale.animateTo(2.1f, tween(300, easing = FastOutSlowInEasing))
+            shurikenScale.animateTo(2.35f, tween(520, easing = InkMotion.EaseOut))
+            shurikenScale.animateTo(2.1f, tween(520, easing = InkMotion.EaseInOut))
         }
         launch {
-            spinAngle.animateTo(1080f, tween(850, easing = FastOutLinearInEasing))
-        }
-
-        // Step 2: Anime impact text reveal
-        delay(320L)
-        launch {
-            textAlpha.animateTo(1f, tween(260))
-            textSlide.animateTo(0f, tween(260, easing = FastOutSlowInEasing))
+            spinAngle.animateTo(1080f, tween(1100, easing = InkMotion.EaseOut))
         }
 
-        // Step 3: Hold for full cinematic experience then auto-dismiss
+        // Step 2: impact text drifts up and inks in at the same time
+        delay(280L)
+        launch { textAlpha.animateTo(1f, tween(360, easing = InkMotion.EaseOut)) }
+        launch { textSlide.animateTo(0f, tween(520, easing = InkMotion.EaseOut)) }
+
+        // Step 3: hold, then dissolve outward
         delay(1400L)
         launch {
-            scrimAlpha.animateTo(0f, tween(280))
+            scrimAlpha.animateTo(0f, tween(320, easing = InkMotion.EaseIn))
         }
         launch {
-            textAlpha.animateTo(0f, tween(240))
+            textAlpha.animateTo(0f, tween(240, easing = InkMotion.EaseIn))
         }
         launch {
-            shurikenScale.animateTo(3.2f, tween(280))
+            shurikenScale.animateTo(3.2f, tween(320, easing = InkMotion.EaseIn))
         }
-        delay(290L)
+        delay(330L)
         onDismiss()
     }
 

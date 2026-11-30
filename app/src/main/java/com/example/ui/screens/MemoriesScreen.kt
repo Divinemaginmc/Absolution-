@@ -260,7 +260,7 @@ fun MemoriesScreen(
     }
     val headerCollapse by animateFloatAsState(
         targetValue = if (showSearchDrawer) 0f else rawCollapseProgress,
-        animationSpec = tween(durationMillis = if (settings.reducedMotion) 0 else 160),
+        animationSpec = tween(durationMillis = if (settings.reducedMotion) 0 else 280, easing = com.example.ui.components.InkMotion.EaseOut),
         label = "pinterest_brand_collapse"
     )
 
@@ -689,8 +689,8 @@ fun MemoriesScreen(
             // Expandable Search + Album + View Switch Drawer
             AnimatedVisibility(
                 visible = showSearchDrawer,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
+                enter = com.example.ui.components.InkTransitions.expand(),
+                exit = com.example.ui.components.InkTransitions.shrink()
             ) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1070,8 +1070,8 @@ fun MemoriesScreen(
         // Long-Press Multi-Select Batch Action Bar
         AnimatedVisibility(
             visible = isMultiSelectActive,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically(),
+            enter = com.example.ui.components.InkTransitions.riseIn(),
+            exit = com.example.ui.components.InkTransitions.sinkOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -1300,10 +1300,7 @@ private fun PinterestMasonryTile(
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
         targetValue = if (isPressed) 0.96f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = tween(if (isPressed) 140 else 380, easing = com.example.ui.components.InkMotion.EaseOut),
         label = "tile_press_scale"
     )
 
@@ -1315,13 +1312,8 @@ private fun PinterestMasonryTile(
     LaunchedEffect(item.id, animateEntrance) {
         if (animateEntrance) {
             kotlinx.coroutines.delay((index.coerceAtMost(8) * 28).toLong())
-            launch { enterAlpha.animateTo(1f, tween(260, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) }
-            launch {
-                enterOffsetY.animateTo(
-                    0f,
-                    spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
-                )
-            }
+            launch { enterAlpha.animateTo(1f, tween(340, easing = com.example.ui.components.InkMotion.EaseOut)) }
+            launch { enterOffsetY.animateTo(0f, tween(560, easing = com.example.ui.components.InkMotion.EaseOut)) }
         }
     }
 
@@ -1330,7 +1322,7 @@ private fun PinterestMasonryTile(
     LaunchedEffect(isSlashing) {
         if (isSlashing) {
             slashProgress.snapTo(0f)
-            slashProgress.animateTo(1f, tween(400, easing = FastOutSlowInEasing))
+            slashProgress.animateTo(1f, tween(420, easing = com.example.ui.components.InkMotion.EaseOut))
             onDelete?.invoke()
         }
     }
@@ -1341,20 +1333,8 @@ private fun PinterestMasonryTile(
     LaunchedEffect(isPopping) {
         if (isPopping) {
             popScale.snapTo(0.92f)
-            popScale.animateTo(
-                targetValue = 1.07f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
-            popScale.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessLow
-                )
-            )
+            popScale.animateTo(1.05f, tween(260, easing = com.example.ui.components.InkMotion.EaseOut))
+            popScale.animateTo(1f, tween(460, easing = com.example.ui.components.InkMotion.EaseInOut))
         }
     }
     val mediaUrl = remember(item.photoUri, item.youtubeUrl) {
