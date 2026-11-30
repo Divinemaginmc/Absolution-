@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -120,6 +121,9 @@ import com.example.ui.components.FloatingMiniPlayer
 import com.example.ui.components.FloatingMiniTimerBar
 import com.example.ui.components.FloatingNavDestination
 import com.example.ui.components.GachaRecallModal
+import com.example.ui.components.EdgeToEdgeDialog
+import com.example.ui.components.InkMotion
+import com.example.ui.components.InkRevealBox
 import com.example.ui.components.GlowingBrandLogo
 import com.example.ui.components.GuideTarget
 import com.example.ui.components.ImmersiveDialogSystemBarsEffect
@@ -692,26 +696,31 @@ fun RecallHomeScreen(
                                 }
                             )
                         } else {
-                            // Smooth Material "fade-through": the old screen fades out quickly while the
-                            // new one fades in with a slight delay and a gentle decelerating zoom. The
-                            // previous spec used an overshooting (bouncy) curve on alpha *and* scale, which
-                            // made tab switches look stiff and jumpy; SizeTransform(clip=false) also stops
-                            // AnimatedContent from animating/clipping the container size every frame.
-                            val emphasizedDecelerate = remember { CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f) }
-                            val emphasizedAccelerate = remember { CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f) }
+                            // Ink-drop tab switch: the new screen spreads over the old one like a drop of
+                            // ink from the nav bar (organic edge, eased settle, no bounce) while the old
+                            // screen dissolves underneath. The first screen at launch appears instantly.
+                            val initialTab = remember { currentTab }
+                            var leftInitialTab by remember { mutableStateOf(false) }
+                            LaunchedEffect(currentTab) { if (currentTab != initialTab) leftInitialTab = true }
                             AnimatedContent(
                                 targetState = currentTab,
                                 transitionSpec = {
-                                    (fadeIn(tween(durationMillis = 240, delayMillis = 70, easing = emphasizedDecelerate)) +
-                                        scaleIn(
-                                            initialScale = 0.985f,
-                                            animationSpec = tween(durationMillis = 320, delayMillis = 70, easing = emphasizedDecelerate)
-                                        )) togetherWith
-                                        fadeOut(tween(durationMillis = 90, easing = emphasizedAccelerate)) using
-                                        androidx.compose.animation.SizeTransform(clip = false)
+                                    val spec = if (settings.reducedMotion) {
+                                        fadeIn(tween(160)) togetherWith fadeOut(tween(120))
+                                    } else {
+                                        EnterTransition.None togetherWith
+                                            fadeOut(tween(durationMillis = 380, delayMillis = 140, easing = InkMotion.EaseIn))
+                                    }
+                                    spec using androidx.compose.animation.SizeTransform(clip = false)
                                 },
                                 label = "tab_switch"
                             ) { tab ->
+                              InkRevealBox(
+                                key = tab,
+                                enabled = !settings.reducedMotion && (tab != initialTab || leftInitialTab),
+                                origin = androidx.compose.ui.geometry.Offset(0.5f, 0.96f),
+                                modifier = Modifier.fillMaxSize()
+                              ) {
                                 TabContent(
                                     currentTab = tab,
                                     viewModel = viewModel,
@@ -793,6 +802,7 @@ fun RecallHomeScreen(
                                         isWritingInComposer = writing
                                     }
                                 )
+                              }
                             }
                         }
                     }
@@ -800,19 +810,15 @@ fun RecallHomeScreen(
                     // Transparent Bottom Bar — ACTIVE ON PLUS TAB ONLY WHEN NOT WRITING (6.5s auto-fade or pinned)
                     androidx.compose.animation.AnimatedVisibility(
                         visible = currentTab == RecallTab.ADD && showFloatingBars && !useRail && !isWritingInComposer,
-                        enter = androidx.compose.animation.fadeIn(tween(220)) +
-                            androidx.compose.animation.slideInVertically(
-                                androidx.compose.animation.core.spring(
-                                    dampingRatio = 0.82f,
-                                    stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
-                                    visibilityThreshold = androidx.compose.ui.unit.IntOffset(1, 1)
-                                )
-                            ) { it / 2 },
-                        exit = androidx.compose.animation.fadeOut(tween(200)) +
-                            androidx.compose.animation.slideOutVertically(tween(220, easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f))) { it / 3 },
+                        enter = androidx.compose.animation.fadeIn(tween(260, easing = InkMotion.EaseOut)) +
+                            androidx.compose.animation.slideInVertically(tween(420, easing = InkMotion.EaseOut)) { it / 3 },
+                        exit = androidx.compose.animation.fadeOut(tween(180, easing = InkMotion.EaseIn)) +
+                            androidx.compose.animation.slideOutVertically(tween(220, easing = InkMotion.EaseIn)) { it / 4 },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 26.dp)
+                            // Float just above the system navigation bar (Pinterest-style), never over it.
+                            .navigationBarsPadding()
+                            .padding(bottom = 10.dp)
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             FloatingMiniTimerBar(
@@ -1142,7 +1148,7 @@ fun RecallHomeScreen(
 
     // Cloud Friends Directory (optional secondary dialog for signed-in Google users)
     if (showCloudFriendsDialog) {
-        Dialog(
+        EdgeToEdgeDialog(
             onDismissRequest = { showCloudFriendsDialog = false },
             properties = DialogProperties(
                 usePlatformDefaultWidth = false,

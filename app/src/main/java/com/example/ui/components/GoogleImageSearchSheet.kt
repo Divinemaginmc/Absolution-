@@ -246,7 +246,7 @@ fun GoogleImageSearchSheet(
         }
     }
 
-    Dialog(
+    EdgeToEdgeDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,

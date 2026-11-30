@@ -139,7 +139,7 @@ fun VaultStoryViewerDialog(
         label = "ken_burns_scale"
     )
 
-    Dialog(
+    EdgeToEdgeDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
@@ -268,35 +268,29 @@ fun VaultStoryViewerDialog(
                 }
             }
 
-            // Bottom Pin Note + Open Pin Action
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            // Bottom: Open Pin action only (no caption text over the artwork).
+            Button(
+                onClick = { onOpenPin(item) },
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xCC0B0814),
+                    contentColor = Color.White
+                ),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    Brush.horizontalGradient(listOf(IchigoCyan, Color(0xFFFF3DA8)))
+                ),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp),
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
+                    .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 18.dp)
+                    .padding(end = 16.dp, bottom = 18.dp)
+                    .height(44.dp)
+                    .testTag("story_open_pin_btn")
             ) {
-                Text(
-                    text = item.content.ifBlank { item.sharedListName },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.9f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(12.dp))
-                Button(
-                    onClick = { onOpenPin(item) },
-                    colors = ButtonDefaults.buttonColors(containerColor = IchigoCyan, contentColor = Color(0xFF002026)),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Open Pin", fontWeight = FontWeight.Bold)
-                }
+                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = IchigoCyan, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Open Pin", fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -341,7 +335,7 @@ fun ArtistReferenceLightboxDialog(
         ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
     }
 
-    Dialog(
+    EdgeToEdgeDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
@@ -545,7 +539,7 @@ fun SplitCompareDialog(
         ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
     }
 
-    Dialog(
+    EdgeToEdgeDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {

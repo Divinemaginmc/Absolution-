@@ -318,7 +318,7 @@ fun PinterestPinDetailDialog(
         customWebFullscreenCallback = null
     }
 
-    Dialog(
+    EdgeToEdgeDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
@@ -347,9 +347,7 @@ fun PinterestPinDetailDialog(
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = 32.dp)
             ) {
-                Spacer(Modifier.height(6.dp))
-
-                // Tall Rounded Hero Visual with overlaid circular `<` Back & Visual Search buttons
+                // Tall Rounded Hero Visual (flush with the top edge: no gap above it) with overlaid circular `<` Back & Visual Search buttons
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
