@@ -29,6 +29,31 @@ object ChatProtocol {
     fun presenceTopic(userId: String): String = "$ROOT/presence/${normalizeId(userId)}"
     fun typingTopic(conversationTopic: String): String = "$conversationTopic/typing"
 
+    /** Public room directory: retained room cards (name, topic, creator). */
+    fun roomMetaTopic(roomId: String): String = "$ROOT/rooms/meta/${normalizeId(roomId)}"
+    const val ROOM_META_WILDCARD = "$ROOT/rooms/meta/+"
+    /** Retained per-member heartbeat while someone is in a room (active user counts). */
+    fun roomLiveTopic(roomId: String, userId: String): String = "$ROOT/rooms/live/${normalizeId(roomId)}/${normalizeId(userId)}"
+    const val ROOM_LIVE_WILDCARD = "$ROOT/rooms/live/+/+"
+    /** Retained user card (chat id, name, badge, hashed account id) for New Chat + Discover Users. */
+    fun userCardTopic(userId: String): String = "$ROOT/users/${normalizeId(userId)}"
+    const val USER_CARD_WILDCARD = "$ROOT/users/+"
+
+    /** A room member counts as active if their heartbeat is newer than this. */
+    const val LIVE_WINDOW_MS = 3 * 60_000L
+    const val HEARTBEAT_MS = 60_000L
+
+    /** Rooms everyone sees in the Public Rooms directory, even before anyone creates one. */
+    val BUILT_IN_ROOMS = listOf(
+        PublicRoom("general", "general", "Hang out with everyone in Absolution 👋", "system", 0L, builtIn = true),
+        PublicRoom("anime", "anime", "Anime talk, recs & hot takes 🌸", "system", 0L, builtIn = true),
+        PublicRoom("gaming", "gaming", "Squad up · Minecraft, Fortnite & more 🎮", "system", 0L, builtIn = true),
+        PublicRoom("memes", "memes", "Post your best memes 😂", "system", 0L, builtIn = true)
+    )
+
+    /** Role badges users can wear next to their name. */
+    val BADGES = listOf("Shinobi", "Gamer", "Otaku", "Creator", "Builder", "Legend", "Sculk")
+
     fun dmConversationId(peerId: String): String = "dm:${normalizeId(peerId)}"
     fun roomConversationId(roomId: String): String = "room:${normalizeId(roomId)}"
 
@@ -70,7 +95,12 @@ data class ChatMessage(
     val text: String,
     val timestampMillis: Long,
     val status: MessageStatus,
-    val outgoing: Boolean
+    val outgoing: Boolean,
+    val replyToId: String? = null,
+    val replyToName: String? = null,
+    val replyToText: String? = null,
+    val senderBadge: String? = null,
+    val reactions: List<MessageReaction> = emptyList()
 ) {
     val timestampIso: String get() = ChatProtocol.toIso(timestampMillis)
 }
@@ -89,6 +119,39 @@ data class Conversation(
     val unread: Int
 )
 
+data class MessageReaction(val userId: String, val userName: String, val emoji: String)
+
+/** A room in the Public Rooms directory. */
+data class PublicRoom(
+    val id: String,
+    val name: String,
+    val topic: String,
+    val createdBy: String,
+    val createdAt: Long,
+    val builtIn: Boolean = false
+)
+
+data class RoomMember(val userId: String, val name: String, val badge: String?, val lastBeatMillis: Long)
+
+/** Directory entry: the room plus who's active in it right now. */
+data class PublicRoomInfo(
+    val room: PublicRoom,
+    val activeMembers: List<RoomMember>,
+    val joined: Boolean
+) {
+    val activeCount: Int get() = activeMembers.size
+}
+
+/** Someone who has used chat (from their retained user card). */
+data class DirectoryUser(
+    val id: String,
+    val name: String,
+    val badge: String?,
+    /** Short hash of their Google account uid, used to match Discover Users profiles to chat ids. */
+    val accountHash: String?,
+    val lastSeenMillis: Long
+)
+
 /** The JSON message payload exchanged over MQTT. */
 data class WireMessage(
     val id: String,
@@ -102,7 +165,14 @@ data class WireMessage(
     val kind: String = "dm",
     val recipientId: String? = null,
     val roomId: String? = null,
-    val receiptIds: List<String> = emptyList()
+    val receiptIds: List<String> = emptyList(),
+    val replyToId: String? = null,
+    val replyToName: String? = null,
+    val replyToText: String? = null,
+    val badge: String? = null,
+    /** For type="reaction": the message being reacted to, and the emoji ("" removes). */
+    val reactTo: String? = null,
+    val emoji: String? = null
 ) {
     fun toJson(): String = JSONObject().apply {
         put("id", id)
@@ -116,6 +186,12 @@ data class WireMessage(
         recipientId?.let { put("recipientId", it) }
         roomId?.let { put("roomId", it) }
         if (receiptIds.isNotEmpty()) put("receiptIds", JSONArray(receiptIds))
+        replyToId?.let { put("replyToId", it) }
+        replyToName?.let { put("replyToName", it) }
+        replyToText?.let { put("replyToText", it) }
+        badge?.let { put("badge", it) }
+        reactTo?.let { put("reactTo", it) }
+        emoji?.let { put("emoji", it) }
     }.toString()
 
     companion object {
@@ -137,7 +213,13 @@ data class WireMessage(
                 kind = o.optString("kind", "dm"),
                 recipientId = o.optString("recipientId").takeIf { it.isNotBlank() }?.let(ChatProtocol::normalizeId),
                 roomId = o.optString("roomId").takeIf { it.isNotBlank() }?.let(ChatProtocol::normalizeId),
-                receiptIds = ids.filter { it.isNotBlank() }
+                receiptIds = ids.filter { it.isNotBlank() },
+                replyToId = o.optString("replyToId").takeIf { it.isNotBlank() }?.take(64),
+                replyToName = o.optString("replyToName").takeIf { it.isNotBlank() }?.take(40),
+                replyToText = o.optString("replyToText").takeIf { it.isNotBlank() }?.take(300),
+                badge = o.optString("badge").takeIf { it.isNotBlank() }?.take(16),
+                reactTo = o.optString("reactTo").takeIf { it.isNotBlank() }?.take(64),
+                emoji = if (o.has("emoji")) o.optString("emoji").take(16) else null
             )
         }.getOrNull()
     }

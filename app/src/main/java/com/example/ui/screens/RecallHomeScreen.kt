@@ -215,6 +215,9 @@ fun RecallHomeScreen(
     val chatTotalUnread by viewModel.chatTotalUnread.collectAsStateWithLifecycle()
     val chatTyping by viewModel.chatTyping.collectAsStateWithLifecycle()
     val chatPresence by viewModel.chatPresence.collectAsStateWithLifecycle()
+    val chatPublicRooms by viewModel.chatPublicRooms.collectAsStateWithLifecycle()
+    val chatDirectory by viewModel.chatDirectory.collectAsStateWithLifecycle()
+    val chatBadge by viewModel.chatBadge.collectAsStateWithLifecycle()
     val musicScope = rememberCoroutineScope()
 
     val networkMonitor = remember(context) { NetworkMonitor(context) }
@@ -463,7 +466,7 @@ fun RecallHomeScreen(
         viewModel.chatIncoming.collect { event ->
             if (latestTab != RecallTab.MESSAGES || latestOpenChat != event.conversationId) {
                 val who = if (event.title == event.senderName) event.senderName else "${event.senderName} in ${event.title}"
-                viewModel.showMessage("💬 $who: ${event.text.take(60)}")
+                viewModel.showMessage("💬 $who: ${com.example.ui.chat.previewText(event.text).take(60)}")
             }
         }
     }
@@ -475,15 +478,21 @@ fun RecallHomeScreen(
             conversations = chatConversations,
             typing = chatTyping,
             presence = chatPresence,
+            publicRooms = chatPublicRooms,
+            directory = chatDirectory,
+            myBadge = chatBadge,
+            onSetBadge = viewModel::setChatBadge,
             openConversationId = openChatId,
             onOpenConversation = { openChatId = it },
             messagesFor = viewModel::chatMessages,
-            onSend = viewModel::sendChatMessage,
+            onSend = { conversationId, text, replyTo -> viewModel.sendChatMessage(conversationId, text, replyTo) },
+            onReact = viewModel::reactToChatMessage,
             onTyping = viewModel::notifyChatTyping,
             onThreadMounted = viewModel::openChatThread,
             onThreadUnmounted = viewModel::closeChatThread,
             onStartDm = viewModel::startChatDm,
             onJoinRoom = viewModel::joinChatRoom,
+            onCreateRoom = viewModel::createPublicChatRoom,
             onDeleteConversation = viewModel::deleteChat,
             onRetryConnection = viewModel::retryChatConnection,
             onBackToHome = { navigateToTab(RecallTab.ADD) },
@@ -1107,6 +1116,11 @@ fun RecallHomeScreen(
                     viewModel.showMessage("User ID: ${targetUser.userId} (save a memory first to share)")
                 }
             },
+            onMessageChatUser = { peer ->
+                showSettingsSheet = false
+                openChatId = viewModel.startChatDm(peer)
+                navigateToTab(RecallTab.MESSAGES)
+            },
             onOpenCommunity = {
                 showSettingsSheet = false
                 navigateToTab(RecallTab.MESSAGES)
@@ -1201,7 +1215,13 @@ fun RecallHomeScreen(
                                 viewModel.showMessage("User ID: ${targetUser.userId} (save a memory first to share)")
                             }
                         },
-                        onCopiedMessage = { msg -> viewModel.showMessage(msg) }
+                        onCopiedMessage = { msg -> viewModel.showMessage(msg) },
+                        chatIdForAccount = remember(chatDirectory) { { uid: String -> viewModel.chatIdForAccount(uid) } },
+                        onMessageUser = { peer ->
+                            showCloudFriendsDialog = false
+                            openChatId = viewModel.startChatDm(peer)
+                            navigateToTab(RecallTab.MESSAGES)
+                        }
                     )
                 }
             }

@@ -37,10 +37,15 @@ class ChatStore(context: Context, dbName: String = DB_NAME) :
                 body TEXT NOT NULL,
                 ts INTEGER NOT NULL,
                 status TEXT NOT NULL,
-                outgoing INTEGER NOT NULL
+                outgoing INTEGER NOT NULL,
+                reply_to_id TEXT,
+                reply_to_name TEXT,
+                reply_to_text TEXT,
+                sender_badge TEXT
             )
             """.trimIndent()
         )
+        createReactionsTable(db)
         db.execSQL("CREATE INDEX idx_messages_conv_ts ON messages(conversation_id, ts)")
         db.execSQL("CREATE INDEX idx_messages_outbox ON messages(outgoing, status)")
         db.execSQL(
@@ -55,7 +60,77 @@ class ChatStore(context: Context, dbName: String = DB_NAME) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // v1 is the first schema; future migrations go here.
+        if (oldVersion < 2) {
+            // v2: swipe-to-reply quotes, role badges and emoji reactions.
+            listOf("reply_to_id", "reply_to_name", "reply_to_text", "sender_badge").forEach { col ->
+                runCatching { db.execSQL("ALTER TABLE messages ADD COLUMN $col TEXT") }
+            }
+            createReactionsTable(db)
+        }
+    }
+
+    private fun createReactionsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS reactions (
+                message_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                user_name TEXT NOT NULL,
+                emoji TEXT NOT NULL,
+                ts INTEGER NOT NULL,
+                PRIMARY KEY (message_id, user_id)
+            )
+            """.trimIndent()
+        )
+    }
+
+    // ---------------------------------------------------------------- reactions
+
+    /** One reaction per user per message (Instagram-style); an empty emoji removes it. */
+    @Synchronized
+    fun setReaction(messageId: String, userId: String, userName: String, emoji: String): Boolean {
+        val db = writableDatabase
+        return if (emoji.isBlank()) {
+            db.delete("reactions", "message_id = ? AND user_id = ?", arrayOf(messageId, userId)) > 0
+        } else {
+            val values = ContentValues().apply {
+                put("message_id", messageId)
+                put("user_id", userId)
+                put("user_name", userName)
+                put("emoji", emoji)
+                put("ts", System.currentTimeMillis())
+            }
+            db.insertWithOnConflict("reactions", null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L
+        }
+    }
+
+    @Synchronized
+    fun reactionOf(messageId: String, userId: String): String? =
+        readableDatabase.rawQuery(
+            "SELECT emoji FROM reactions WHERE message_id = ? AND user_id = ?",
+            arrayOf(messageId, userId)
+        ).use { if (it.moveToFirst()) it.getString(0) else null }
+
+    @Synchronized
+    fun messageConversation(messageId: String): String? =
+        readableDatabase.rawQuery("SELECT conversation_id FROM messages WHERE id = ?", arrayOf(messageId))
+            .use { if (it.moveToFirst()) it.getString(0) else null }
+
+    private fun reactionsFor(conversationId: String): Map<String, List<MessageReaction>> {
+        val map = HashMap<String, MutableList<MessageReaction>>()
+        readableDatabase.rawQuery(
+            """
+            SELECT r.message_id, r.user_id, r.user_name, r.emoji FROM reactions r
+            JOIN messages m ON m.id = r.message_id
+            WHERE m.conversation_id = ? ORDER BY r.ts ASC
+            """.trimIndent(),
+            arrayOf(conversationId)
+        ).use { c ->
+            while (c.moveToNext()) {
+                map.getOrPut(c.getString(0)) { mutableListOf() } += MessageReaction(c.getString(1), c.getString(2), c.getString(3))
+            }
+        }
+        return map
     }
 
     // ---------------------------------------------------------------- conversations
@@ -104,6 +179,7 @@ class ChatStore(context: Context, dbName: String = DB_NAME) :
         val db = writableDatabase
         db.beginTransaction()
         try {
+            db.execSQL("DELETE FROM reactions WHERE message_id IN (SELECT id FROM messages WHERE conversation_id = ?)", arrayOf(id))
             db.delete("messages", "conversation_id = ?", arrayOf(id))
             db.delete("conversations", "id = ?", arrayOf(id))
             db.setTransactionSuccessful()
@@ -162,6 +238,10 @@ class ChatStore(context: Context, dbName: String = DB_NAME) :
             put("ts", message.timestampMillis)
             put("status", message.status.wire)
             put("outgoing", if (message.outgoing) 1 else 0)
+            message.replyToId?.let { put("reply_to_id", it) }
+            message.replyToName?.let { put("reply_to_name", it) }
+            message.replyToText?.let { put("reply_to_text", it) }
+            message.senderBadge?.let { put("sender_badge", it) }
         }
         val row = writableDatabase.insertWithOnConflict("messages", null, values, SQLiteDatabase.CONFLICT_IGNORE)
         return row != -1L
@@ -195,7 +275,8 @@ class ChatStore(context: Context, dbName: String = DB_NAME) :
         readableDatabase.rawQuery(
             """
             SELECT * FROM (
-                SELECT id, conversation_id, sender_id, sender_name, body, ts, status, outgoing, rowid AS r
+                SELECT id, conversation_id, sender_id, sender_name, body, ts, status, outgoing,
+                       reply_to_id, reply_to_name, reply_to_text, sender_badge, rowid AS r
                 FROM messages WHERE conversation_id = ? ORDER BY ts DESC, rowid DESC LIMIT ?
             ) ORDER BY ts ASC, r ASC
             """.trimIndent(),
@@ -203,7 +284,9 @@ class ChatStore(context: Context, dbName: String = DB_NAME) :
         ).use { c ->
             while (c.moveToNext()) result += c.toMessage()
         }
-        return result
+        val reactions = reactionsFor(conversationId)
+        if (reactions.isEmpty()) return result
+        return result.mapTo(ArrayList(result.size)) { m -> reactions[m.id]?.let { m.copy(reactions = it) } ?: m }
     }
 
     /** Outgoing messages still waiting to reach the broker, oldest first. */
@@ -212,7 +295,8 @@ class ChatStore(context: Context, dbName: String = DB_NAME) :
         val result = ArrayList<ChatMessage>()
         readableDatabase.rawQuery(
             """
-            SELECT id, conversation_id, sender_id, sender_name, body, ts, status, outgoing
+            SELECT id, conversation_id, sender_id, sender_name, body, ts, status, outgoing,
+                   reply_to_id, reply_to_name, reply_to_text, sender_badge
             FROM messages WHERE outgoing = 1 AND status = ? ORDER BY ts ASC, rowid ASC
             """.trimIndent(),
             arrayOf(MessageStatus.SENDING.wire)
@@ -257,11 +341,15 @@ class ChatStore(context: Context, dbName: String = DB_NAME) :
         text = getString(4),
         timestampMillis = getLong(5),
         status = MessageStatus.fromWire(getString(6)),
-        outgoing = getInt(7) == 1
+        outgoing = getInt(7) == 1,
+        replyToId = if (columnCount > 8 && !isNull(8)) getString(8) else null,
+        replyToName = if (columnCount > 9 && !isNull(9)) getString(9) else null,
+        replyToText = if (columnCount > 10 && !isNull(10)) getString(10) else null,
+        senderBadge = if (columnCount > 11 && !isNull(11)) getString(11) else null
     )
 
     companion object {
         const val DB_NAME = "absolution_chat.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
     }
 }

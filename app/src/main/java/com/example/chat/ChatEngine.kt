@@ -30,6 +30,10 @@ import java.util.concurrent.Executors
  *  - Inbox:     app_chat_v1/inbox/<myId>      (first-contact copies of DMs + delivery receipts)
  *  - Typing:    <conversation topic>/typing    (QoS 0, subscribed only while a thread is open)
  *  - Presence:  app_chat_v1/presence/<id>      (retained; last-will flips it to offline)
+ *  - Rooms dir: app_chat_v1/rooms/meta/<roomId> (retained room cards: name, topic, creator)
+ *  - Room live: app_chat_v1/rooms/live/<roomId>/<id> (retained heartbeat → active user counts)
+ *  - Users:     app_chat_v1/users/<id>         (retained user card: name, badge, account hash)
+ *  - Reactions: type="reaction" messages on the conversation topic
  */
 class ChatEngine private constructor(
     context: Context,
@@ -68,6 +72,21 @@ class ChatEngine private constructor(
 
     private val revision = MutableStateFlow(0L)
 
+    private val roomMeta = mutableMapOf<String, PublicRoom>()
+    private val roomLive = mutableMapOf<String, MutableMap<String, RoomMember>>()
+    private val _publicRooms = MutableStateFlow(ChatProtocol.BUILT_IN_ROOMS.map { PublicRoomInfo(it, emptyList(), false) })
+    /** Public Rooms directory: built-in + user-created rooms with live active members. */
+    val publicRooms: StateFlow<List<PublicRoomInfo>> = _publicRooms.asStateFlow()
+
+    private val directoryMap = mutableMapOf<String, DirectoryUser>()
+    private val _directory = MutableStateFlow<List<DirectoryUser>>(emptyList())
+    /** Everyone who has used chat (retained user cards), newest first. */
+    val directory: StateFlow<List<DirectoryUser>> = _directory.asStateFlow()
+
+    private var myBadge: String? = null
+    private var myAccountHash: String? = null
+    private var heartbeatJob: Job? = null
+
     private var myId: String = ""
     private var myName: String = ""
     private var session: MqttSession? = null
@@ -83,7 +102,80 @@ class ChatEngine private constructor(
     val currentUserId: String get() = myId
 
     init {
-        scope.launch { refresh() }
+        scope.launch {
+            myBadge = appContext.getSharedPreferences("absolution_chat", Context.MODE_PRIVATE)
+                .getString("badge", ChatProtocol.BADGES.first())
+            refresh()
+        }
+    }
+
+    /** Role badge shown next to my name in chats. */
+    fun setBadge(badge: String?) = scope.launch {
+        myBadge = badge?.takeIf { it.isNotBlank() }
+        appContext.getSharedPreferences("absolution_chat", Context.MODE_PRIVATE).edit().putString("badge", myBadge).apply()
+        publishPresenceCards()
+    }
+
+    fun badge(): String? = myBadge ?: appContext.getSharedPreferences("absolution_chat", Context.MODE_PRIVATE)
+        .getString("badge", ChatProtocol.BADGES.first())
+
+    /** Short hash of the signed-in Google account, so Discover Users can show this user's chat id. */
+    fun setAccountHash(hash: String?) = scope.launch {
+        if (hash == myAccountHash) return@launch
+        myAccountHash = hash
+        publishPresenceCards()
+    }
+
+    /** Creates a public room in the directory (retained card) and joins it. */
+    fun createPublicRoom(nameRaw: String, topicRaw: String): String {
+        val room = ChatProtocol.normalizeId(nameRaw)
+        val conversationId = joinRoom(room)
+        scope.launch {
+            if (room.isBlank()) return@launch
+            if (roomMeta.containsKey(room) || ChatProtocol.BUILT_IN_ROOMS.any { it.id == room }) return@launch
+            val meta = PublicRoom(room, room, topicRaw.trim().take(120).ifBlank { "A new room in Absolution" }, myId, System.currentTimeMillis())
+            roomMeta[room] = meta
+            session?.publish(
+                ChatProtocol.roomMetaTopic(room),
+                JSONObject().apply {
+                    put("id", meta.id); put("name", meta.name); put("topic", meta.topic)
+                    put("createdBy", meta.createdBy); put("createdAt", ChatProtocol.toIso(meta.createdAt))
+                }.toString().toByteArray(Charsets.UTF_8),
+                qos = 1,
+                retain = true
+            )
+            refreshRooms()
+        }
+        return conversationId
+    }
+
+    /** Toggles my reaction on a message (same emoji again removes it). */
+    fun react(conversationId: String, messageId: String, emoji: String) = scope.launch {
+        if (myId.isBlank()) return@launch
+        val conversation = store.conversation(conversationId) ?: return@launch
+        val current = store.reactionOf(messageId, myId)
+        val next = if (current == emoji) "" else emoji
+        store.setReaction(messageId, myId, myName, next)
+        refresh()
+        val s = session ?: return@launch
+        val topic = topicFor(conversationId) ?: return@launch
+        val wire = WireMessage(
+            id = UUID.randomUUID().toString(),
+            senderId = myId,
+            senderName = myName,
+            text = "",
+            timestamp = ChatProtocol.toIso(System.currentTimeMillis()),
+            status = MessageStatus.SENT.wire,
+            type = "reaction",
+            kind = if (conversation.kind == ChatKind.DM) "dm" else "room",
+            recipientId = conversation.targetId.takeIf { conversation.kind == ChatKind.DM },
+            roomId = conversation.targetId.takeIf { conversation.kind == ChatKind.ROOM },
+            reactTo = messageId,
+            emoji = next
+        )
+        val bytes = wire.toJson().toByteArray(Charsets.UTF_8)
+        s.publish(topic, bytes, qos = 1)
+        if (conversation.kind == ChatKind.DM) s.publish(ChatProtocol.inboxTopic(conversation.targetId), bytes, qos = 1)
     }
 
     // ================================================================== public API
@@ -141,6 +233,7 @@ class ChatEngine private constructor(
             if (room.isBlank()) return@launch
             store.ensureConversation(conversationId, ChatKind.ROOM, room, "#$room")
             subscribeConversation(conversationId)
+            publishRoomBeat(room, present = true)
             refresh()
         }
         return conversationId
@@ -148,6 +241,7 @@ class ChatEngine private constructor(
 
     fun deleteConversation(conversationId: String) = scope.launch {
         topicFor(conversationId)?.let { session?.unsubscribe(listOf(it)) }
+        if (conversationId.startsWith("room:")) publishRoomBeat(conversationId.removePrefix("room:"), present = false)
         store.deleteConversation(conversationId)
         refresh()
     }
@@ -155,7 +249,7 @@ class ChatEngine private constructor(
     fun messages(conversationId: String): Flow<List<ChatMessage>> =
         revision.map { store.messages(conversationId) }.distinctUntilChanged().flowOn(dispatcher)
 
-    fun send(conversationId: String, rawText: String) = scope.launch {
+    fun send(conversationId: String, rawText: String, replyTo: ChatMessage? = null) = scope.launch {
         val text = rawText.trim().take(4000)
         if (text.isEmpty() || myId.isBlank()) return@launch
         val conversation = store.conversation(conversationId) ?: return@launch
@@ -167,7 +261,11 @@ class ChatEngine private constructor(
             text = text,
             timestampMillis = System.currentTimeMillis(),
             status = MessageStatus.SENDING,
-            outgoing = true
+            outgoing = true,
+            replyToId = replyTo?.id,
+            replyToName = replyTo?.senderName,
+            replyToText = replyTo?.text?.take(300),
+            senderBadge = myBadge
         )
         store.insertMessage(message)
         store.touchConversation(conversationId, message.timestampMillis)
@@ -246,6 +344,8 @@ class ChatEngine private constructor(
 
     private fun teardownSession() {
         val old = session ?: return
+        heartbeatJob?.cancel()
+        heartbeatJob = null
         session = null
         pendingAcks.clear()
         old.stop(finalPublish = Triple(ChatProtocol.presenceTopic(sessionUserId), presencePayload(online = false), true))
@@ -269,6 +369,7 @@ class ChatEngine private constructor(
                 // Thread-scoped topics are re-subscribed by the session; presence + outbox here.
                 s.publish(ChatProtocol.presenceTopic(myId), presencePayload(online = true), qos = 1, retain = true)
                 flushOutbox()
+                startHeartbeat()
             }
         }
 
@@ -287,6 +388,9 @@ class ChatEngine private constructor(
     private fun baseSubscriptions(): Map<String, Int> {
         val topics = LinkedHashMap<String, Int>()
         topics[ChatProtocol.inboxTopic(myId)] = 1
+        topics[ChatProtocol.ROOM_META_WILDCARD] = 1
+        topics[ChatProtocol.ROOM_LIVE_WILDCARD] = 0
+        topics[ChatProtocol.USER_CARD_WILDCARD] = 0
         store.conversations().forEach { c -> topicFor(c.id)?.let { topics[it] = 1 } }
         activeThread?.let { id -> threadTopics[id]?.forEach { topics[it] = 0 } }
         return topics
@@ -317,7 +421,11 @@ class ChatEngine private constructor(
             status = MessageStatus.SENT.wire,
             kind = if (conversation.kind == ChatKind.DM) "dm" else "room",
             recipientId = conversation.targetId.takeIf { conversation.kind == ChatKind.DM },
-            roomId = conversation.targetId.takeIf { conversation.kind == ChatKind.ROOM }
+            roomId = conversation.targetId.takeIf { conversation.kind == ChatKind.ROOM },
+            replyToId = message.replyToId,
+            replyToName = message.replyToName,
+            replyToText = message.replyToText,
+            badge = message.senderBadge
         )
         val bytes = wire.toJson().toByteArray(Charsets.UTF_8)
         s.publish(topic, bytes, qos = 1) { packetId ->
@@ -335,11 +443,19 @@ class ChatEngine private constructor(
         when {
             topic.endsWith("/typing") -> handleTyping(topic.removeSuffix("/typing"), raw)
             topic.startsWith("${ChatProtocol.ROOT}/presence/") -> handlePresence(topic.substringAfterLast('/'), raw)
+            topic.startsWith("${ChatProtocol.ROOT}/rooms/meta/") -> handleRoomMeta(topic.substringAfterLast('/'), raw)
+            topic.startsWith("${ChatProtocol.ROOT}/rooms/live/") -> {
+                val parts = topic.removePrefix("${ChatProtocol.ROOT}/rooms/live/").split('/')
+                if (parts.size == 2) handleRoomBeat(parts[0], parts[1], raw)
+            }
+            topic.startsWith("${ChatProtocol.ROOT}/users/") -> handleUserCard(topic.substringAfterLast('/'), raw)
             else -> {
                 if (retained && raw.isBlank()) return
                 val wire = WireMessage.parse(raw) ?: return
                 if (wire.type == "receipt") {
                     handleReceipt(wire)
+                } else if (wire.type == "reaction") {
+                    handleReaction(topic, wire)
                 } else {
                     handleChatMessage(topic, wire)
                 }
@@ -389,7 +505,11 @@ class ChatEngine private constructor(
                 text = wire.text,
                 timestampMillis = ts,
                 status = if (fromMe) MessageStatus.SENT else MessageStatus.DELIVERED,
-                outgoing = fromMe
+                outgoing = fromMe,
+                replyToId = wire.replyToId,
+                replyToName = wire.replyToName,
+                replyToText = wire.replyToText,
+                senderBadge = wire.badge
             )
         )
         if (!inserted) return
@@ -406,6 +526,149 @@ class ChatEngine private constructor(
             }
         }
         refresh()
+    }
+
+    private fun handleReaction(topic: String, wire: WireMessage) {
+        val target = wire.reactTo ?: return
+        if (wire.senderId == myId) return // already applied locally
+        // Only accept reactions for messages in the conversation the topic belongs to.
+        val roomPrefix = "${ChatProtocol.ROOT}/room/"
+        val conversationId = if (topic.startsWith(roomPrefix)) {
+            ChatProtocol.roomConversationId(topic.removePrefix(roomPrefix))
+        } else {
+            if (wire.recipientId != null && wire.recipientId != myId) return
+            ChatProtocol.dmConversationId(wire.senderId)
+        }
+        if (store.messageConversation(target) != conversationId) return
+        if (store.setReaction(target, wire.senderId, wire.senderName, wire.emoji.orEmpty())) refresh()
+    }
+
+    // ------------------------------------------------------------ directory (rooms + users)
+
+    private fun handleRoomMeta(roomRaw: String, raw: String) {
+        val room = ChatProtocol.normalizeId(roomRaw)
+        if (room.isBlank()) return
+        if (raw.isBlank()) {
+            roomMeta.remove(room); refreshRooms(); return
+        }
+        val meta = runCatching {
+            val o = JSONObject(raw)
+            PublicRoom(
+                id = room,
+                name = ChatProtocol.normalizeId(o.optString("name").ifBlank { room }).ifBlank { room },
+                topic = o.optString("topic").take(120),
+                createdBy = ChatProtocol.normalizeId(o.optString("createdBy")),
+                createdAt = ChatProtocol.parseIso(o.optString("createdAt")) ?: 0L
+            )
+        }.getOrNull() ?: return
+        roomMeta[room] = meta
+        refreshRooms()
+    }
+
+    private fun handleRoomBeat(roomRaw: String, userRaw: String, raw: String) {
+        val room = ChatProtocol.normalizeId(roomRaw)
+        val user = ChatProtocol.normalizeId(userRaw)
+        if (room.isBlank() || user.isBlank()) return
+        val members = roomLive.getOrPut(room) { mutableMapOf() }
+        if (raw.isBlank()) {
+            members.remove(user)
+        } else {
+            val member = runCatching {
+                val o = JSONObject(raw)
+                if (!o.optBoolean("present", true)) null
+                else RoomMember(
+                    userId = user,
+                    name = o.optString("name").ifBlank { user }.take(40),
+                    badge = o.optString("badge").takeIf { it.isNotBlank() },
+                    lastBeatMillis = ChatProtocol.parseIso(o.optString("ts")) ?: 0L
+                )
+            }.getOrNull()
+            if (member == null) members.remove(user) else members[user] = member
+        }
+        refreshRooms()
+    }
+
+    private fun handleUserCard(userRaw: String, raw: String) {
+        val user = ChatProtocol.normalizeId(userRaw)
+        if (user.isBlank()) return
+        if (raw.isBlank()) {
+            directoryMap.remove(user)
+        } else {
+            val card = runCatching {
+                val o = JSONObject(raw)
+                DirectoryUser(
+                    id = user,
+                    name = o.optString("name").ifBlank { user }.take(40),
+                    badge = o.optString("badge").takeIf { it.isNotBlank() },
+                    accountHash = o.optString("account").takeIf { it.isNotBlank() },
+                    lastSeenMillis = ChatProtocol.parseIso(o.optString("ts")) ?: 0L
+                )
+            }.getOrNull() ?: return
+            directoryMap[user] = card
+            if (user != myId) store.upsertContact(user, card.name)
+        }
+        _directory.value = directoryMap.values.sortedByDescending { it.lastSeenMillis }
+    }
+
+    private fun refreshRooms() {
+        val now = System.currentTimeMillis()
+        val joined = store.conversations().filter { it.kind == ChatKind.ROOM }.map { it.targetId }.toSet()
+        val all = LinkedHashMap<String, PublicRoom>()
+        ChatProtocol.BUILT_IN_ROOMS.forEach { all[it.id] = it }
+        roomMeta.values.sortedBy { it.createdAt }.forEach { if (!all.containsKey(it.id)) all[it.id] = it }
+        _publicRooms.value = all.values.map { room ->
+            val active = roomLive[room.id].orEmpty().values
+                .filter { now - it.lastBeatMillis < ChatProtocol.LIVE_WINDOW_MS }
+                .sortedByDescending { it.lastBeatMillis }
+            PublicRoomInfo(room, active, joined.contains(room.id))
+        }.sortedWith(compareByDescending<PublicRoomInfo> { it.room.id == "general" }.thenByDescending { it.activeCount })
+    }
+
+    /** Heartbeat for every joined room + my user card, while connected. */
+    private fun startHeartbeat() {
+        heartbeatJob?.cancel()
+        heartbeatJob = scope.launch {
+            while (session != null) {
+                publishPresenceCards()
+                refreshRooms()
+                delay(ChatProtocol.HEARTBEAT_MS)
+            }
+        }
+    }
+
+    private fun publishPresenceCards() {
+        val s = session ?: return
+        if (myId.isBlank()) return
+        store.conversations().filter { it.kind == ChatKind.ROOM }.forEach { publishRoomBeat(it.targetId, present = true) }
+        s.publish(
+            ChatProtocol.userCardTopic(myId),
+            JSONObject().apply {
+                put("id", myId)
+                put("name", myName)
+                myBadge?.let { put("badge", it) }
+                myAccountHash?.let { put("account", it) }
+                put("ts", ChatProtocol.toIso(System.currentTimeMillis()))
+            }.toString().toByteArray(Charsets.UTF_8),
+            qos = 0,
+            retain = true
+        )
+    }
+
+    private fun publishRoomBeat(room: String, present: Boolean) {
+        val s = session ?: return
+        if (myId.isBlank() || room.isBlank()) return
+        val payload = if (present) {
+            JSONObject().apply {
+                put("name", myName)
+                myBadge?.let { put("badge", it) }
+                put("present", true)
+                put("ts", ChatProtocol.toIso(System.currentTimeMillis()))
+            }.toString().toByteArray(Charsets.UTF_8)
+        } else ByteArray(0) // clears the retained heartbeat
+        s.publish(ChatProtocol.roomLiveTopic(room, myId), payload, qos = 0, retain = true)
+        // Reflect my own presence immediately.
+        val members = roomLive.getOrPut(room) { mutableMapOf() }
+        if (present) members[myId] = RoomMember(myId, myName, myBadge, System.currentTimeMillis()) else members.remove(myId)
     }
 
     private fun handleReceipt(wire: WireMessage) {
@@ -507,6 +770,7 @@ class ChatEngine private constructor(
         _conversations.value = store.conversations()
         _totalUnread.value = store.totalUnread()
         revision.value = revision.value + 1
+        refreshRooms()
     }
 
     /** Stops the connection for good (tests / process teardown). */

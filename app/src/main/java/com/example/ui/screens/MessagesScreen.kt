@@ -1,16 +1,23 @@
 package com.example.ui.screens
 
-import com.example.ui.components.nexusCutShape
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -20,8 +27,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,50 +43,59 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldColors
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -83,37 +103,84 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.chat.ChatKind
 import com.example.chat.ChatMessage
 import com.example.chat.ChatProtocol
 import com.example.chat.Conversation
+import com.example.chat.DirectoryUser
 import com.example.chat.MessageStatus
 import com.example.chat.MqttConnectionState
 import com.example.chat.PeerPresence
-import com.example.ui.theme.IchigoCyan
-import com.example.ui.theme.IchigoViolet
-import com.example.ui.theme.NeonMagenta
+import com.example.chat.PublicRoomInfo
+import com.example.ui.chat.ChatFxPrefs
+import com.example.ui.chat.ChatImages
+import com.example.ui.chat.ChatNeon
+import com.example.ui.chat.MemePickerSheet
+import com.example.ui.chat.MinecraftBackdropLayer
+import com.example.ui.chat.MinecraftForegroundLayer
+import com.example.ui.chat.MinecraftFxController
+import com.example.ui.chat.MinecraftSounds
+import com.example.ui.chat.NeonAvatar
+import com.example.ui.chat.PixelCornerShape
+import com.example.ui.chat.RoleBadge
+import com.example.ui.chat.Sfx
+import com.example.ui.chat.ShimmerBlock
+import com.example.ui.chat.TypingDots
+import com.example.ui.chat.badgeLabel
+import com.example.ui.chat.isImageMessage
+import com.example.ui.chat.neonColorFor
+import com.example.ui.chat.neonGlass
+import com.example.ui.chat.previewText
+import com.example.ui.chat.rememberMinecraftFx
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private val REACTION_EMOJIS = listOf("❤️", "😂", "🔥", "😮", "😢", "👍", "🐉")
+private const val SPECIAL_REACTION = "🐉"
 
 /**
- * Messages tab: inbox ⇄ thread. The open conversation id is hoisted so deep links
- * (absolution://chat?user=...) and the profile sheet can jump straight into a DM.
+ * Messages: neon-glass inbox (Direct Messages | Public Rooms) ⇄ chat room. The open conversation
+ * id is hoisted so deep links (absolution://chat?user=...) and profiles can jump into a DM.
+ * Includes the optional Minecraft theme (Skeleton, Warden, Ender Dragon) and sound mode.
  */
 @Composable
 fun MessagesScreen(
@@ -122,73 +189,148 @@ fun MessagesScreen(
     conversations: List<Conversation>,
     typing: Map<String, String>,
     presence: Map<String, PeerPresence>,
+    publicRooms: List<PublicRoomInfo>,
+    directory: List<DirectoryUser>,
+    myBadge: String?,
+    onSetBadge: (String?) -> Unit,
     openConversationId: String?,
     onOpenConversation: (String?) -> Unit,
     messagesFor: (String) -> Flow<List<ChatMessage>>,
-    onSend: (conversationId: String, text: String) -> Unit,
+    onSend: (conversationId: String, text: String, replyTo: ChatMessage?) -> Unit,
+    onReact: (conversationId: String, messageId: String, emoji: String) -> Unit,
     onTyping: (conversationId: String, typing: Boolean) -> Unit,
     onThreadMounted: (String) -> Unit,
     onThreadUnmounted: (String) -> Unit,
     onStartDm: (String) -> String,
     onJoinRoom: (String) -> String,
+    onCreateRoom: (name: String, topic: String) -> String,
     onDeleteConversation: (String) -> Unit,
     onRetryConnection: () -> Unit,
     onBackToHome: () -> Unit,
     onShowToast: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var showNewChat by rememberSaveable { mutableStateOf(false) }
+    var showCreateRoom by rememberSaveable { mutableStateOf(false) }
+    var showBadgePicker by rememberSaveable { mutableStateOf(false) }
+    var roomsTab by rememberSaveable { mutableStateOf(false) }
+    var minecraftMode by remember { mutableStateOf(ChatFxPrefs.minecraftMode(context)) }
+    var soundOn by remember { mutableStateOf(ChatFxPrefs.sound(context)) }
 
-    AnimatedContent(
-        targetState = openConversationId,
-        transitionSpec = {
-            if (targetState != null) {
-                (slideInHorizontally(tween(260)) { it / 3 } + fadeIn(tween(200))) togetherWith fadeOut(tween(120))
-            } else {
-                fadeIn(tween(200)) togetherWith (slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(160)))
+    LaunchedEffect(Unit) { MinecraftSounds.init(context) }
+    val latestSound by rememberUpdatedState(soundOn)
+    val sfx: (Sfx, Float) -> Unit = remember(context) {
+        { s, vol -> if (latestSound) MinecraftSounds.play(context, s, vol) }
+    }
+
+    val fx = rememberMinecraftFx(enabled = minecraftMode && openConversationId != null)
+
+    val joinRoomWithFlyby: (String) -> Unit = { roomId ->
+        onOpenConversation(onJoinRoom(roomId))
+        if (minecraftMode) fx.dragon()
+        sfx(Sfx.ENDER_DRAGON, 0.8f)
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(ChatNeon.PlumDeep, ChatNeon.Obsidian, Color(0xFF07030B))))
+            .drawBehind {
+                // soft neon blooms in the corners
+                drawCircle(
+                    Brush.radialGradient(listOf(ChatNeon.Pink.copy(alpha = 0.16f), Color.Transparent), center = Offset(0f, size.height * 0.08f), radius = size.width * 0.8f),
+                    radius = size.width * 0.8f, center = Offset(0f, size.height * 0.08f)
+                )
+                drawCircle(
+                    Brush.radialGradient(listOf(ChatNeon.Cyan.copy(alpha = 0.10f), Color.Transparent), center = Offset(size.width, size.height * 0.9f), radius = size.width * 0.9f),
+                    radius = size.width * 0.9f, center = Offset(size.width, size.height * 0.9f)
+                )
             }
-        },
-        label = "messages_inbox_thread",
-        modifier = modifier.fillMaxSize()
-    ) { conversationId ->
-        if (conversationId == null) {
-            ChatInbox(
-                myChatId = myChatId,
-                connectionState = connectionState,
-                conversations = conversations,
-                typing = typing,
-                onOpen = { onOpenConversation(it) },
-                onNewChat = { showNewChat = true },
-                onDelete = onDeleteConversation,
-                onRetry = onRetryConnection,
-                onBack = onBackToHome,
-                onShowToast = onShowToast
-            )
-        } else {
-            BackHandler { onOpenConversation(null) }
-            ChatThread(
-                conversationId = conversationId,
-                conversation = conversations.firstOrNull { it.id == conversationId },
-                myChatId = myChatId,
-                connectionState = connectionState,
-                typingName = typing[conversationId],
-                presence = conversations.firstOrNull { it.id == conversationId }
-                    ?.takeIf { it.kind == ChatKind.DM }
-                    ?.let { presence[it.targetId] },
-                messagesFor = messagesFor,
-                onSend = onSend,
-                onTyping = onTyping,
-                onMounted = onThreadMounted,
-                onUnmounted = onThreadUnmounted,
-                onRetry = onRetryConnection,
-                onBack = { onOpenConversation(null) }
-            )
+    ) {
+        AnimatedContent(
+            targetState = openConversationId,
+            transitionSpec = {
+                if (targetState != null) {
+                    (slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) { it / 3 } + fadeIn(tween(200))) togetherWith fadeOut(tween(120))
+                } else {
+                    fadeIn(tween(200)) togetherWith (slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(160)))
+                }
+            },
+            label = "messages_inbox_thread",
+            modifier = Modifier.fillMaxSize()
+        ) { conversationId ->
+            if (conversationId == null) {
+                ChatInbox(
+                    myChatId = myChatId,
+                    myBadge = myBadge,
+                    connectionState = connectionState,
+                    conversations = conversations,
+                    typing = typing,
+                    presence = presence,
+                    publicRooms = publicRooms,
+                    directory = directory,
+                    roomsTab = roomsTab,
+                    onRoomsTab = { roomsTab = it },
+                    onOpen = { onOpenConversation(it) },
+                    onJoinRoom = joinRoomWithFlyby,
+                    onStartDm = { onOpenConversation(onStartDm(it)) },
+                    onNewChat = { showNewChat = true },
+                    onCreateRoom = { showCreateRoom = true },
+                    onPickBadge = { showBadgePicker = true },
+                    onDelete = onDeleteConversation,
+                    onRetry = onRetryConnection,
+                    onBack = onBackToHome,
+                    onShowToast = onShowToast
+                )
+            } else {
+                BackHandler { onOpenConversation(null) }
+                val conversation = conversations.firstOrNull { it.id == conversationId }
+                val roomInfo = if (conversationId.startsWith("room:")) {
+                    publicRooms.firstOrNull { ChatProtocol.roomConversationId(it.room.id) == conversationId }
+                } else null
+                ChatThread(
+                    conversationId = conversationId,
+                    conversation = conversation,
+                    roomInfo = roomInfo,
+                    myChatId = myChatId,
+                    connectionState = connectionState,
+                    typingName = typing[conversationId],
+                    presence = presence,
+                    directory = directory,
+                    messagesFor = messagesFor,
+                    onSend = onSend,
+                    onReact = onReact,
+                    onTyping = onTyping,
+                    onMounted = onThreadMounted,
+                    onUnmounted = onThreadUnmounted,
+                    onRetry = onRetryConnection,
+                    onBack = { onOpenConversation(null) },
+                    onShowToast = onShowToast,
+                    fx = fx,
+                    minecraftMode = minecraftMode,
+                    onToggleMinecraft = {
+                        minecraftMode = !minecraftMode
+                        ChatFxPrefs.setMinecraftMode(context, minecraftMode)
+                        onShowToast(if (minecraftMode) "⛏ Minecraft mode on" else "Minecraft mode off")
+                    },
+                    soundOn = soundOn,
+                    onToggleSound = {
+                        soundOn = !soundOn
+                        ChatFxPrefs.setSound(context, soundOn)
+                        if (soundOn) MinecraftSounds.play(context, Sfx.XP_ORB, 0.7f)
+                    },
+                    sfx = sfx
+                )
+            }
         }
     }
 
     if (showNewChat) {
-        NewChatDialog(
+        NewChatSheet(
             myChatId = myChatId,
+            directory = directory,
+            presence = presence,
             onDismiss = { showNewChat = false },
             onStartDm = { id ->
                 showNewChat = false
@@ -196,7 +338,32 @@ fun MessagesScreen(
             },
             onJoinRoom = { room ->
                 showNewChat = false
-                onOpenConversation(onJoinRoom(room))
+                joinRoomWithFlyby(room)
+            }
+        )
+    }
+    if (showCreateRoom) {
+        CreateRoomDialog(
+            existing = publicRooms.map { it.room.id }.toSet(),
+            onDismiss = { showCreateRoom = false },
+            onCreate = { name, topic ->
+                showCreateRoom = false
+                onOpenConversation(onCreateRoom(name, topic))
+                if (minecraftMode) fx.dragon()
+                sfx(Sfx.ENDER_DRAGON, 0.8f)
+                onShowToast("#${ChatProtocol.normalizeId(name)} created — share it with friends!")
+            }
+        )
+    }
+    if (showBadgePicker) {
+        BadgePickerDialog(
+            current = myBadge,
+            onDismiss = { showBadgePicker = false },
+            onPick = {
+                showBadgePicker = false
+                onSetBadge(it)
+                sfx(Sfx.AMETHYST_CHIME, 0.8f)
+                onShowToast(if (it == null) "Badge removed" else "Badge set: ${badgeLabel(it)}")
             }
         )
     }
@@ -208,156 +375,365 @@ fun MessagesScreen(
 @Composable
 private fun ChatInbox(
     myChatId: String,
+    myBadge: String?,
     connectionState: MqttConnectionState,
     conversations: List<Conversation>,
     typing: Map<String, String>,
+    presence: Map<String, PeerPresence>,
+    publicRooms: List<PublicRoomInfo>,
+    directory: List<DirectoryUser>,
+    roomsTab: Boolean,
+    onRoomsTab: (Boolean) -> Unit,
     onOpen: (String) -> Unit,
+    onJoinRoom: (String) -> Unit,
+    onStartDm: (String) -> Unit,
     onNewChat: () -> Unit,
+    onCreateRoom: () -> Unit,
+    onPickBadge: () -> Unit,
     onDelete: (String) -> Unit,
     onRetry: () -> Unit,
     onBack: () -> Unit,
     onShowToast: (String) -> Unit
 ) {
-    val clipboard = LocalClipboardManager.current
     var pendingDelete by remember { mutableStateOf<Conversation?>(null) }
+    val dms = remember(conversations) { conversations.filter { it.kind == ChatKind.DM } }
+    val roomConversations = remember(conversations) { conversations.filter { it.kind == ChatKind.ROOM } }
+    val dmUnread = dms.sumOf { it.unread }
+    val roomUnread = roomConversations.sumOf { it.unread }
+    val now = System.currentTimeMillis()
+    val activePeople = remember(directory, myChatId, presence) {
+        directory.filter { it.id != myChatId }
+            .sortedByDescending { if (presence[it.id]?.online == true) Long.MAX_VALUE else it.lastSeenMillis }
+            .take(20)
+    }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("messages_inbox")
-    ) {
+    Box(modifier = Modifier.fillMaxSize().testTag("messages_inbox")) {
         Column(modifier = Modifier.fillMaxSize()) {
+            // Header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(start = 6.dp, end = 14.dp, top = 8.dp, bottom = 4.dp)
+                    .padding(start = 4.dp, end = 14.dp, top = 6.dp)
             ) {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("messages_back_home_btn")) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to Plus tab")
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to Plus tab", tint = ChatNeon.White)
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Messages",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable(enabled = myChatId.isNotBlank()) {
-                                clipboard.setText(AnnotatedString(myChatId))
-                                onShowToast("Chat ID copied: $myChatId")
-                            }
-                            .padding(vertical = 2.dp)
-                            .testTag("messages_my_id")
-                    ) {
-                        Text(
-                            text = "Your ID: ${myChatId.ifBlank { "…" }}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            Icons.Rounded.ContentCopy,
-                            contentDescription = "Copy chat ID",
-                            modifier = Modifier.size(13.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                ConnectionPill(state = connectionState, onRetry = onRetry)
+                Text(
+                    text = "MESSAGES",
+                    color = ChatNeon.White,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 22.sp,
+                    letterSpacing = 3.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                NeonConnectionPill(state = connectionState, onRetry = onRetry)
             }
 
-            if (conversations.isEmpty()) {
-                EmptyInbox(onNewChat = onNewChat, modifier = Modifier.weight(1f))
-            } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 110.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("messages_conversation_list")
-                ) {
-                    items(conversations, key = { it.id }) { conversation ->
-                        ConversationRow(
-                            conversation = conversation,
-                            typingName = typing[conversation.id],
-                            modifier = Modifier
-                                .animateItem()
-                                .clip(nexusCutShape(11.dp))
-                                .combinedClickable(
-                                    onClick = { onOpen(conversation.id) },
-                                    onLongClick = { pendingDelete = conversation }
-                                )
-                                .testTag("conversation_row_${conversation.id}")
-                        )
+            // My ID card
+            MyIdCard(
+                myChatId = myChatId,
+                myBadge = myBadge,
+                onPickBadge = onPickBadge,
+                onShowToast = onShowToast,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+            )
+
+            // Direct Messages | Public Rooms
+            NeonSegmentedTabs(
+                roomsSelected = roomsTab,
+                dmBadge = dmUnread,
+                roomBadge = roomUnread,
+                onSelect = onRoomsTab,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+            )
+
+            AnimatedContent(
+                targetState = roomsTab,
+                transitionSpec = {
+                    val dir = if (targetState) 1 else -1
+                    (slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)) { dir * it / 4 } + fadeIn(tween(180))) togetherWith
+                        (slideOutHorizontally(tween(180)) { -dir * it / 4 } + fadeOut(tween(120)))
+                },
+                label = "inbox_tabs",
+                modifier = Modifier.weight(1f)
+            ) { rooms ->
+                if (!rooms) {
+                    LazyColumn(
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 120.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxSize().testTag("messages_conversation_list")
+                    ) {
+                        if (activePeople.isNotEmpty()) {
+                            item(key = "active_people") {
+                                ActivePeopleStrip(people = activePeople, presence = presence, now = now, onStartDm = onStartDm)
+                            }
+                        }
+                        if (dms.isEmpty()) {
+                            item(key = "empty") { EmptyInbox(onNewChat = onNewChat) }
+                        }
+                        items(dms, key = { it.id }) { conversation ->
+                            ConversationRow(
+                                conversation = conversation,
+                                typingName = typing[conversation.id],
+                                online = presence[conversation.targetId]?.online == true,
+                                badge = directory.firstOrNull { it.id == conversation.targetId }?.badge,
+                                modifier = Modifier
+                                    .animateItem()
+                                    .clip(PixelCornerShape(6.dp))
+                                    .combinedClickable(
+                                        onClick = { onOpen(conversation.id) },
+                                        onLongClick = { pendingDelete = conversation }
+                                    )
+                                    .testTag("conversation_row_${conversation.id}")
+                            )
+                        }
                     }
+                } else {
+                    PublicRoomsList(
+                        publicRooms = publicRooms,
+                        roomConversations = roomConversations,
+                        typing = typing,
+                        onJoinRoom = onJoinRoom,
+                        onOpen = onOpen,
+                        onLongPress = { pendingDelete = it }
+                    )
                 }
             }
         }
 
-        ExtendedFloatingActionButton(
-            onClick = onNewChat,
-            icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-            text = { Text("New Chat", fontWeight = FontWeight.Bold) },
-            containerColor = IchigoCyan,
-            contentColor = Color(0xFF002026),
+        // FAB
+        Surface(
+            onClick = if (roomsTab) onCreateRoom else onNewChat,
+            shape = PixelCornerShape(6.dp),
+            color = Color.Transparent,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
                 .padding(end = 18.dp, bottom = 22.dp)
-                .testTag("messages_new_chat_btn")
-        )
+                .testTag(if (roomsTab) "messages_create_room_btn" else "messages_new_chat_btn")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .background(Brush.linearGradient(listOf(ChatNeon.Pink, ChatNeon.Violet)))
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
+            ) {
+                Icon(if (roomsTab) Icons.Rounded.Groups else Icons.Rounded.Add, contentDescription = null, tint = ChatNeon.White)
+                Spacer(Modifier.width(8.dp))
+                Text(if (roomsTab) "Create Room" else "New Chat", color = ChatNeon.White, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp)
+            }
+        }
     }
 
     pendingDelete?.let { conversation ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text("Delete chat?") },
+            containerColor = ChatNeon.Plum,
+            titleContentColor = ChatNeon.White,
+            textContentColor = ChatNeon.TextMid,
+            title = { Text(if (conversation.kind == ChatKind.ROOM) "Leave room?" else "Delete chat?") },
             text = { Text("Remove “${conversation.title}” and its history from this device?") },
             confirmButton = {
                 TextButton(onClick = {
                     onDelete(conversation.id)
                     pendingDelete = null
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }) { Text("Delete", color = ChatNeon.Danger, fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel", color = ChatNeon.TextMid) } }
         )
     }
 }
 
 @Composable
-private fun EmptyInbox(onNewChat: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+private fun MyIdCard(
+    myChatId: String,
+    myBadge: String?,
+    onPickBadge: () -> Unit,
+    onShowToast: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val clipboard = LocalClipboardManager.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 36.dp)
+            .neonGlass(PixelCornerShape(6.dp), border = ChatNeon.Pink.copy(alpha = 0.45f))
+            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+            .testTag("messages_my_id_card")
+    ) {
+        NeonAvatar(name = myChatId.ifBlank { "me" }, size = 40.dp, online = true)
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text("YOUR CHAT ID", color = ChatNeon.PinkSoft, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
+            Text(
+                text = myChatId.ifBlank { "setting up…" },
+                color = ChatNeon.White,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("messages_my_id")
+            )
+        }
+        Surface(
+            onClick = onPickBadge,
+            shape = RoundedCornerShape(50),
+            color = Color.Transparent,
+            modifier = Modifier.testTag("messages_badge_btn")
+        ) {
+            Box(modifier = Modifier.padding(6.dp)) {
+                if (myBadge != null) RoleBadge(myBadge) else Text("+ Badge", color = ChatNeon.TextMid, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        IconButton(
+            onClick = {
+                if (myChatId.isNotBlank()) {
+                    clipboard.setText(AnnotatedString(myChatId))
+                    onShowToast("Chat ID copied: $myChatId")
+                }
+            },
+            modifier = Modifier.testTag("messages_copy_id_btn")
+        ) {
+            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy chat ID", tint = ChatNeon.Cyan, modifier = Modifier.size(19.dp))
+        }
+    }
+}
+
+@Composable
+private fun NeonSegmentedTabs(
+    roomsSelected: Boolean,
+    dmBadge: Int,
+    roomBadge: Int,
+    onSelect: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .neonGlass(RoundedCornerShape(50))
+            .padding(4.dp)
+            .testTag("messages_segmented_tabs")
+    ) {
+        val half = maxWidth / 2
+        val indicatorX by animateDpAsState(
+            targetValue = if (roomsSelected) half else 0.dp,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+            label = "tab_indicator"
+        )
+        Box(
+            modifier = Modifier
+                .offset(x = indicatorX)
+                .width(half)
+                .fillMaxSize()
+                .clip(RoundedCornerShape(50))
+                .background(Brush.horizontalGradient(listOf(ChatNeon.Pink.copy(alpha = 0.85f), ChatNeon.Violet.copy(alpha = 0.85f))))
+        )
+        Row(modifier = Modifier.fillMaxSize()) {
+            SegmentLabel("Direct Messages", selected = !roomsSelected, badge = dmBadge, onClick = { onSelect(false) }, modifier = Modifier.weight(1f).testTag("messages_tab_dm"))
+            SegmentLabel("Public Rooms", selected = roomsSelected, badge = roomBadge, onClick = { onSelect(true) }, modifier = Modifier.weight(1f).testTag("messages_tab_rooms"))
+        }
+    }
+}
+
+@Composable
+private fun SegmentLabel(text: String, selected: Boolean, badge: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+    ) {
+        Text(
+            text,
+            color = if (selected) ChatNeon.White else ChatNeon.TextLow,
+            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+            fontSize = 13.sp
+        )
+        if (badge > 0) {
+            Spacer(Modifier.width(6.dp))
+            UnreadBadge(badge, color = if (selected) ChatNeon.White else ChatNeon.Cyan)
+        }
+    }
+}
+
+@Composable
+private fun UnreadBadge(count: Int, color: Color = ChatNeon.Cyan) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .heightIn(min = 18.dp)
+            .widthIn(min = 18.dp)
+            .clip(CircleShape)
+            .background(color)
+            .padding(horizontal = 5.dp)
+            .testTag("conversation_unread_badge")
+    ) {
+        Text(if (count > 99) "99+" else count.toString(), color = ChatNeon.Obsidian, fontSize = 10.sp, fontWeight = FontWeight.Black)
+    }
+}
+
+@Composable
+private fun ActivePeopleStrip(
+    people: List<DirectoryUser>,
+    presence: Map<String, PeerPresence>,
+    now: Long,
+    onStartDm: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("ON ABSOLUTION CHAT", color = ChatNeon.TextLow, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(people, key = { "p_${it.id}" }) { user ->
+                val online = presence[user.id]?.online == true || now - user.lastSeenMillis < ChatProtocol.LIVE_WINDOW_MS
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .width(62.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onStartDm(user.id) }
+                        .padding(vertical = 2.dp)
+                        .testTag("active_person_${user.id}")
+                ) {
+                    NeonAvatar(name = user.name, size = 52.dp, online = online)
+                    Spacer(Modifier.height(4.dp))
+                    Text(user.name, color = ChatNeon.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyInbox(onNewChat: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 30.dp, vertical = 40.dp)
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(84.dp)
-                .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(IchigoCyan.copy(alpha = 0.25f), NeonMagenta.copy(alpha = 0.25f))))
+                .clip(PixelCornerShape(8.dp))
+                .background(Brush.linearGradient(listOf(ChatNeon.Cyan.copy(alpha = 0.22f), ChatNeon.Pink.copy(alpha = 0.22f))))
         ) {
-            Icon(Icons.Rounded.Forum, contentDescription = null, tint = IchigoCyan, modifier = Modifier.size(40.dp))
+            Icon(Icons.Rounded.Forum, contentDescription = null, tint = ChatNeon.Cyan, modifier = Modifier.size(40.dp))
         }
         Spacer(Modifier.height(16.dp))
-        Text("No chats yet", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("No direct messages yet", color = ChatNeon.White, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Share your ID with a friend, or tap New Chat to message a username or join a room like “general”.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            text = "Share your chat ID, reveal a friend's ID in Discover Users, or hop into a Public Room.",
+            color = ChatNeon.TextMid,
+            textAlign = TextAlign.Center,
+            fontSize = 14.sp
         )
-        Spacer(Modifier.height(18.dp))
-        TextButton(onClick = onNewChat) { Text("Start a chat") }
+        Spacer(Modifier.height(14.dp))
+        TextButton(onClick = onNewChat) { Text("Start a chat", color = ChatNeon.Pink, fontWeight = FontWeight.Bold) }
     }
 }
 
@@ -365,125 +741,297 @@ private fun EmptyInbox(onNewChat: () -> Unit, modifier: Modifier = Modifier) {
 private fun ConversationRow(
     conversation: Conversation,
     typingName: String?,
+    online: Boolean,
+    badge: String?,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
-        shape = nexusCutShape(11.dp),
-        modifier = modifier.fillMaxWidth()
+    val unread = conversation.unread > 0
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .neonGlass(PixelCornerShape(6.dp), border = if (unread) ChatNeon.Cyan.copy(alpha = 0.55f) else ChatNeon.GlassBorder)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            InitialsAvatar(name = conversation.title, isRoom = conversation.kind == ChatKind.ROOM, size = 48)
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+        NeonAvatar(name = conversation.title, size = 50.dp, online = online, isRoom = conversation.kind == ChatKind.ROOM)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = conversation.title,
+                    color = ChatNeon.White,
+                    fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    fontSize = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (badge != null) {
+                    Spacer(Modifier.width(6.dp))
+                    RoleBadge(badge)
+                }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = formatListTime(conversation.lastTimestampMillis),
+                    fontSize = 11.sp,
+                    color = if (unread) ChatNeon.Cyan else ChatNeon.TextLow
+                )
+            }
+            Spacer(Modifier.height(3.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (typingName != null) {
+                    TypingDots(dotSize = 5.dp)
+                    Spacer(Modifier.width(6.dp))
                     Text(
-                        text = conversation.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = if (conversation.unread > 0) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        text = if (conversation.kind == ChatKind.ROOM) "$typingName is typing…" else "typing…",
+                        color = ChatNeon.Cyan,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    if (conversation.lastOutgoing && conversation.lastStatus != null) {
+                        StatusTick(conversation.lastStatus, onBubble = false)
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    val text = previewText(conversation.lastText)
+                    val preview = when {
+                        conversation.lastText.isBlank() -> if (conversation.kind == ChatKind.ROOM) "Room joined — say hi!" else "Say hi 👋"
+                        conversation.lastOutgoing -> "You: $text"
+                        conversation.kind == ChatKind.ROOM -> "${conversation.lastSenderName}: $text"
+                        else -> text
+                    }
+                    Text(
+                        text = preview,
+                        color = if (unread) ChatNeon.White else ChatNeon.TextMid,
+                        fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        text = formatListTime(conversation.lastTimestampMillis),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (conversation.unread > 0) IchigoCyan else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
-                Spacer(Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (typingName != null) {
-                        Text(
-                            text = if (conversation.kind == ChatKind.ROOM) "$typingName is typing…" else "typing…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = IchigoCyan,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            modifier = Modifier.weight(1f)
-                        )
-                    } else {
-                        if (conversation.lastOutgoing && conversation.lastStatus != null) {
-                            StatusTick(conversation.lastStatus, onBubble = false)
-                            Spacer(Modifier.width(4.dp))
-                        }
-                        val preview = when {
-                            conversation.lastText.isBlank() -> if (conversation.kind == ChatKind.ROOM) "Room joined — say hi!" else "Say hi 👋"
-                            conversation.lastOutgoing -> "You: ${conversation.lastText}"
-                            conversation.kind == ChatKind.ROOM -> "${conversation.lastSenderName}: ${conversation.lastText}"
-                            else -> conversation.lastText
-                        }
-                        Text(
-                            text = preview,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    if (conversation.unread > 0) {
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .heightIn(min = 22.dp)
-                                .widthIn(min = 22.dp)
-                                .clip(CircleShape)
-                                .background(IchigoCyan)
-                                .padding(horizontal = 6.dp)
-                                .testTag("conversation_unread_badge")
-                        ) {
-                            Text(
-                                text = if (conversation.unread > 99) "99+" else conversation.unread.toString(),
-                                color = Color(0xFF002026),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-                    }
+                if (unread) {
+                    Spacer(Modifier.width(8.dp))
+                    UnreadBadge(conversation.unread)
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PublicRoomsList(
+    publicRooms: List<PublicRoomInfo>,
+    roomConversations: List<Conversation>,
+    typing: Map<String, String>,
+    onJoinRoom: (String) -> Unit,
+    onOpen: (String) -> Unit,
+    onLongPress: (Conversation) -> Unit
+) {
+    val directoryIds = publicRooms.map { ChatProtocol.roomConversationId(it.room.id) }.toSet()
+    val privateRooms = roomConversations.filter { it.id !in directoryIds }
+    val sorted = remember(publicRooms) {
+        publicRooms.sortedWith(compareByDescending<PublicRoomInfo> { it.room.id == "general" }.thenByDescending { it.activeCount }.thenBy { it.room.name })
+    }
+    LazyColumn(
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxSize().testTag("public_rooms_list")
+    ) {
+        item(key = "rooms_header") {
+            Text("LIVE ROOMS", color = ChatNeon.TextLow, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
+        }
+        items(sorted, key = { "room_${it.room.id}" }) { info ->
+            val convId = ChatProtocol.roomConversationId(info.room.id)
+            val conversation = roomConversations.firstOrNull { it.id == convId }
+            PublicRoomRow(
+                info = info,
+                unread = conversation?.unread ?: 0,
+                typingName = typing[convId],
+                lastLine = conversation?.takeIf { it.lastText.isNotBlank() }?.let { "${if (it.lastOutgoing) "You" else it.lastSenderName}: ${previewText(it.lastText)}" },
+                modifier = Modifier
+                    .animateItem()
+                    .clip(PixelCornerShape(6.dp))
+                    .combinedClickable(
+                        onClick = { if (conversation != null) onOpen(convId) else onJoinRoom(info.room.id) },
+                        onLongClick = { conversation?.let(onLongPress) }
+                    )
+                    .testTag("public_room_${info.room.id}")
+            )
+        }
+        if (privateRooms.isNotEmpty()) {
+            item(key = "private_header") {
+                Text("YOUR PRIVATE ROOMS", color = ChatNeon.TextLow, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+            items(privateRooms, key = { it.id }) { conversation ->
+                ConversationRow(
+                    conversation = conversation,
+                    typingName = typing[conversation.id],
+                    online = false,
+                    badge = null,
+                    modifier = Modifier
+                        .animateItem()
+                        .clip(PixelCornerShape(6.dp))
+                        .combinedClickable(onClick = { onOpen(conversation.id) }, onLongClick = { onLongPress(conversation) })
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PublicRoomRow(
+    info: PublicRoomInfo,
+    unread: Int,
+    typingName: String?,
+    lastLine: String?,
+    modifier: Modifier = Modifier
+) {
+    val live = info.activeCount > 0
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .neonGlass(PixelCornerShape(6.dp), border = if (info.joined) ChatNeon.Pink.copy(alpha = 0.5f) else ChatNeon.GlassBorder)
+            .padding(horizontal = 12.dp, vertical = 11.dp)
+    ) {
+        NeonAvatar(name = info.room.name, size = 50.dp, online = live, isRoom = true)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("#${info.room.name}", color = ChatNeon.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Spacer(Modifier.width(8.dp))
+                LiveCountPill(info.activeCount)
+                Spacer(Modifier.weight(1f))
+                if (unread > 0) UnreadBadge(unread)
+            }
+            Spacer(Modifier.height(3.dp))
+            when {
+                typingName != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    TypingDots(dotSize = 5.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text("$typingName is typing…", color = ChatNeon.Cyan, fontSize = 13.sp, maxLines = 1)
+                }
+                else -> Text(info.room.topic, color = ChatNeon.TextMid, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (lastLine != null && typingName == null) {
+                Text(lastLine, color = ChatNeon.TextLow, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (info.activeMembers.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    info.activeMembers.take(5).forEachIndexed { i, m ->
+                        NeonAvatar(name = m.name, size = 22.dp, online = false, modifier = Modifier.offset(x = (-6 * i).dp))
+                    }
+                    if (info.activeCount > 5) {
+                        Text("+${info.activeCount - 5}", color = ChatNeon.TextLow, fontSize = 11.sp, modifier = Modifier.offset(x = (-24).dp))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (info.joined) "OPEN" else "JOIN",
+            color = if (info.joined) ChatNeon.Cyan else ChatNeon.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 1.sp,
+            modifier = Modifier
+                .clip(PixelCornerShape(3.dp))
+                .background(if (info.joined) ChatNeon.Cyan.copy(alpha = 0.14f) else ChatNeon.Pink)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun LiveCountPill(count: Int) {
+    val transition = rememberInfiniteTransition(label = "live_pill")
+    val a by transition.animateFloat(0.4f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "live_alpha")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background((if (count > 0) ChatNeon.XpGreen else ChatNeon.TextLow).copy(alpha = 0.13f))
+            .padding(horizontal = 7.dp, vertical = 2.dp)
+    ) {
+        Box(
+            Modifier
+                .size(6.dp)
+                .alpha(if (count > 0) a else 0.6f)
+                .clip(CircleShape)
+                .background(if (count > 0) ChatNeon.XpGreen else ChatNeon.TextLow)
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            if (count > 0) "$count online" else "quiet",
+            color = if (count > 0) ChatNeon.XpGreen else ChatNeon.TextLow,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
 // ============================================================================ thread
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatThread(
     conversationId: String,
     conversation: Conversation?,
+    roomInfo: PublicRoomInfo?,
     myChatId: String,
     connectionState: MqttConnectionState,
     typingName: String?,
-    presence: PeerPresence?,
+    presence: Map<String, PeerPresence>,
+    directory: List<DirectoryUser>,
     messagesFor: (String) -> Flow<List<ChatMessage>>,
-    onSend: (String, String) -> Unit,
+    onSend: (String, String, ChatMessage?) -> Unit,
+    onReact: (String, String, String) -> Unit,
     onTyping: (String, Boolean) -> Unit,
     onMounted: (String) -> Unit,
     onUnmounted: (String) -> Unit,
     onRetry: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onShowToast: (String) -> Unit,
+    fx: MinecraftFxController,
+    minecraftMode: Boolean,
+    onToggleMinecraft: () -> Unit,
+    soundOn: Boolean,
+    onToggleSound: () -> Unit,
+    sfx: (Sfx, Float) -> Unit
 ) {
-    // Subscribe on mount / unsubscribe on unmount (typing + presence topics).
     val latestMounted by rememberUpdatedState(onMounted)
     val latestUnmounted by rememberUpdatedState(onUnmounted)
     DisposableEffect(conversationId) {
         latestMounted(conversationId)
-        onDispose { latestUnmounted(conversationId) }
+        onDispose {
+            latestUnmounted(conversationId)
+            fx.typing = false
+        }
     }
 
+    val scope = rememberCoroutineScope()
     val messagesFlow = remember(conversationId) { messagesFor(conversationId) }
     val messages by messagesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val listState = rememberLazyListState()
     var draft by rememberSaveable(conversationId) { mutableStateOf("") }
-    val title = conversation?.title ?: conversationId.substringAfter(':')
+    var replyTo by remember(conversationId) { mutableStateOf<ChatMessage?>(null) }
+    var showMemes by rememberSaveable { mutableStateOf(false) }
+    val title = conversation?.title ?: conversationId.substringAfter(':').let { if (conversationId.startsWith("room:")) "#$it" else it }
     val isRoom = conversation?.kind == ChatKind.ROOM || conversationId.startsWith("room:")
+    val peerId = conversation?.targetId ?: conversationId.substringAfter(':')
+    val peerPresence = if (!isRoom) presence[peerId] else null
+    val peerBadge = if (!isRoom) directory.firstOrNull { it.id == peerId }?.badge else null
     val rows = remember(messages) { buildThreadRows(messages) }
+    val activeIds = remember(roomInfo) { roomInfo?.activeMembers?.map { it.userId }?.toSet() ?: emptySet() }
+    val badgeOf = remember(directory) { directory.associate { it.id to it.badge } }
+    val isOnline: (String) -> Boolean = { id -> id in activeIds || presence[id]?.online == true }
+    val mentionTokens = remember(myChatId) { listOf("@$myChatId", "@everyone", "@here").filter { it.length > 1 } }
+
+    LaunchedEffect(draft.isNotBlank()) { fx.typing = draft.isNotBlank() }
 
     // Auto-scroll to the newest message (and to the typing indicator when it appears).
     LaunchedEffect(rows.size, typingName != null) {
@@ -491,126 +1039,251 @@ private fun ChatThread(
         if (last >= 0) listState.animateScrollToItem(last)
     }
 
-    Column(
+    // Event FX: incoming message → sculk wave + click (or Warden heartbeat on @mention);
+    // reactions → amethyst chime; dragon reaction → Ender Dragon flyby.
+    var primed by remember(conversationId) { mutableStateOf(false) }
+    var lastMessageId by remember(conversationId) { mutableStateOf<String?>(null) }
+    var lastReactionTotal by remember(conversationId) { mutableIntStateOf(0) }
+    var lastDragonTotal by remember(conversationId) { mutableIntStateOf(0) }
+    val reactionTotal = messages.sumOf { it.reactions.size }
+    val dragonTotal = messages.sumOf { m -> m.reactions.count { it.emoji == SPECIAL_REACTION } }
+    LaunchedEffect(messages) {
+        val last = messages.lastOrNull()
+        if (!primed) {
+            if (messages.isNotEmpty() || last == null) {
+                lastMessageId = last?.id
+                lastReactionTotal = reactionTotal
+                lastDragonTotal = dragonTotal
+                delay(600)
+                primed = true
+            }
+            return@LaunchedEffect
+        }
+        if (last != null && last.id != lastMessageId) {
+            lastMessageId = last.id
+            if (!last.outgoing) {
+                val mentioned = mentionTokens.any { last.text.contains(it, ignoreCase = true) }
+                if (minecraftMode) fx.vibrate()
+                sfx(if (mentioned) Sfx.WARDEN_HEARTBEAT else Sfx.SCULK_CLICK, if (mentioned) 1f else 0.8f)
+            }
+        }
+        if (reactionTotal > lastReactionTotal) sfx(Sfx.AMETHYST_CHIME, 0.85f)
+        lastReactionTotal = reactionTotal
+        if (dragonTotal > lastDragonTotal) {
+            if (minecraftMode) fx.dragon()
+            sfx(Sfx.ENDER_DRAGON, 0.8f)
+        }
+        lastDragonTotal = dragonTotal
+    }
+
+    fun send(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty() || myChatId.isBlank()) return
+        onSend(conversationId, clean, replyTo)
+        replyTo = null
+        if (minecraftMode) fx.shoot()
+        sfx(Sfx.BOW_SHOOT, 0.9f)
+        scope.launch {
+            delay(260)
+            sfx(Sfx.XP_ORB, 0.7f)
+        }
+    }
+
+    var lastStepAt by remember { mutableLongStateOf(0L) }
+    var rootTop by remember { mutableFloatStateOf(0f) }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .imePadding()
+            .onGloballyPositioned { rootTop = it.boundsInRoot().top }
             .testTag("chat_thread_$conversationId")
     ) {
-        // Header
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        if (minecraftMode) {
+            MinecraftBackdropLayer(fx = fx)
+        }
+        Column(modifier = Modifier.fillMaxSize().imePadding()) {
+            // Header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(ChatNeon.PlumDeep.copy(alpha = 0.96f), ChatNeon.PlumDeep.copy(alpha = 0.82f))))
+                    .drawBehind {
+                        drawRect(
+                            Brush.horizontalGradient(listOf(Color.Transparent, ChatNeon.Pink.copy(alpha = 0.7f), ChatNeon.Cyan.copy(alpha = 0.7f), Color.Transparent)),
+                            topLeft = Offset(0f, size.height - 1.dp.toPx()),
+                            size = Size(size.width, 1.dp.toPx())
+                        )
+                    }
                     .statusBarsPadding()
-                    .padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
+                    .padding(start = 2.dp, end = 4.dp, top = 4.dp, bottom = 6.dp)
+                    .onGloballyPositioned { fx.headerBottomPx = it.boundsInRoot().bottom - rootTop }
             ) {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("chat_thread_back_btn")) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to inbox")
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to inbox", tint = ChatNeon.White)
                 }
-                InitialsAvatar(name = title, isRoom = isRoom, size = 40)
+                NeonAvatar(name = title, size = 40.dp, online = if (isRoom) (roomInfo?.activeCount ?: 0) > 0 else peerPresence?.online == true, isRoom = isRoom)
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("chat_thread_title")
-                    )
-                    val subtitle = when {
-                        typingName != null -> if (isRoom) "$typingName is typing…" else "typing…"
-                        isRoom -> "Room · ${conversation?.targetId ?: conversationId.substringAfter(':')}"
-                        presence?.online == true -> "online"
-                        presence?.lastSeenMillis != null -> "last seen ${formatListTime(presence.lastSeenMillis)}"
-                        else -> "@${conversation?.targetId ?: conversationId.substringAfter(':')}"
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = title,
+                            color = ChatNeon.White,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false).testTag("chat_thread_title")
+                        )
+                        if (peerBadge != null) {
+                            Spacer(Modifier.width(6.dp))
+                            RoleBadge(peerBadge)
+                        }
                     }
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (typingName != null || presence?.online == true) IchigoCyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (typingName != null) {
+                            TypingDots(dotSize = 4.dp)
+                            Spacer(Modifier.width(5.dp))
+                        }
+                        val subtitle = when {
+                            typingName != null -> if (isRoom) "$typingName is typing…" else "typing…"
+                            isRoom -> roomInfo?.let { "${it.activeCount} online · ${it.room.topic}" } ?: "Room · $peerId"
+                            peerPresence?.online == true -> "online"
+                            peerPresence?.lastSeenMillis != null -> "last seen ${formatListTime(peerPresence.lastSeenMillis)}"
+                            else -> "@$peerId"
+                        }
+                        Text(
+                            text = subtitle,
+                            color = if (typingName != null) ChatNeon.Cyan else if (peerPresence?.online == true) ChatNeon.XpGreen else ChatNeon.TextLow,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(onClick = onToggleSound, modifier = Modifier.size(40.dp).testTag("chat_sound_toggle")) {
+                    Icon(
+                        if (soundOn) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                        contentDescription = if (soundOn) "Mute chat sounds" else "Unmute chat sounds",
+                        tint = if (soundOn) ChatNeon.XpGreen else ChatNeon.TextLow
                     )
                 }
-                ConnectionPill(state = connectionState, onRetry = onRetry)
+                IconButton(onClick = onToggleMinecraft, modifier = Modifier.size(40.dp).testTag("chat_minecraft_toggle")) {
+                    Icon(
+                        Icons.Rounded.ViewInAr,
+                        contentDescription = if (minecraftMode) "Turn off Minecraft mode" else "Turn on Minecraft mode",
+                        tint = if (minecraftMode) ChatNeon.SculkGlow else ChatNeon.TextLow
+                    )
+                }
+                ConnectionDot(state = connectionState, onRetry = onRetry)
             }
-        }
 
-        // Messages
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .testTag("chat_message_list")
-        ) {
-            if (rows.isEmpty()) {
-                item(key = "empty") {
-                    Text(
-                        text = if (isRoom) "Welcome to #$title. Messages here are public to everyone in the room."
-                        else "Say hi to $title 👋\nMessages are stored on this device.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            // Messages
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 10.dp, bottom = if (minecraftMode) 34.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .testTag("chat_message_list")
+            ) {
+                if (rows.isEmpty()) {
+                    item(key = "empty") {
+                        Text(
+                            text = if (isRoom) "Welcome to $title ✦\nMessages here are public to everyone in the room."
+                            else "Say hi to $title 👋\nSwipe a message to reply · double-tap to ❤",
+                            color = ChatNeon.TextMid,
+                            textAlign = TextAlign.Center,
+                            fontSize = 14.sp,
+                            modifier = Modifier.fillMaxWidth().padding(top = 40.dp, start = 24.dp, end = 24.dp)
+                        )
+                    }
+                }
+                items(rows, key = { it.key }) { row ->
+                    when (row) {
+                        is ThreadRow.DayHeader -> DayChip(row.label)
+                        is ThreadRow.Bubble -> MessageBubble(
+                            message = row.message,
+                            isRoom = isRoom,
+                            firstInGroup = row.firstInGroup,
+                            myChatId = myChatId,
+                            minecraftMode = minecraftMode,
+                            senderOnline = isOnline(row.message.senderId),
+                            senderBadge = row.message.senderBadge ?: badgeOf[row.message.senderId],
+                            onReply = { replyTo = it },
+                            onReact = { emoji -> onReact(conversationId, row.message.id, emoji) },
+                            onCopy = onShowToast,
+                            modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
+                        )
+                    }
+                }
+                if (typingName != null) {
+                    item(key = "typing_indicator") { TypingBubble(name = typingName, minecraftMode = minecraftMode) }
+                }
+            }
+
+            // Reply preview
+            AnimatedVisibility(
+                visible = replyTo != null,
+                enter = expandVertically(spring(dampingRatio = 0.8f)) + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                val r = replyTo
+                if (r != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 40.dp, start = 24.dp, end = 24.dp)
-                    )
+                            .background(ChatNeon.PlumDeep.copy(alpha = 0.94f))
+                            .padding(start = 14.dp, end = 4.dp, top = 6.dp)
+                            .testTag("chat_reply_preview")
+                    ) {
+                        Box(Modifier.width(3.dp).height(34.dp).background(ChatNeon.Pink))
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Replying to ${if (r.outgoing) "yourself" else r.senderName}", color = ChatNeon.PinkSoft, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(previewText(r.text), color = ChatNeon.TextMid, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        IconButton(onClick = { replyTo = null }) { Icon(Icons.Rounded.Close, contentDescription = "Cancel reply", tint = ChatNeon.TextMid) }
+                    }
                 }
             }
-            items(rows, key = { it.key }) { row ->
-                when (row) {
-                    is ThreadRow.DayHeader -> DayChip(row.label)
-                    is ThreadRow.Bubble -> MessageBubble(
-                        message = row.message,
-                        showSender = isRoom && !row.message.outgoing && row.firstInGroup,
-                        firstInGroup = row.firstInGroup
-                    )
-                }
-            }
-            if (typingName != null) {
-                item(key = "typing_indicator") {
-                    TypingBubble(name = typingName)
-                }
-            }
-        }
 
-        // Input bar
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+            // Input bar
             Row(
                 verticalAlignment = Alignment.Bottom,
                 modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { fx.inputTopPx = it.boundsInRoot().top - rootTop }
+                    .background(ChatNeon.PlumDeep.copy(alpha = 0.94f))
+                    .drawBehind {
+                        drawRect(
+                            if (minecraftMode) ChatNeon.SculkGlow.copy(alpha = 0.45f) else ChatNeon.Pink.copy(alpha = 0.35f),
+                            size = Size(size.width, 1.dp.toPx())
+                        )
+                    }
                     .navigationBarsPadding()
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
             ) {
+                IconButton(
+                    onClick = { showMemes = true },
+                    modifier = Modifier.padding(bottom = 4.dp).testTag("chat_meme_btn")
+                ) {
+                    Icon(Icons.Rounded.EmojiEmotions, contentDescription = "Meme picker", tint = ChatNeon.Cyan)
+                }
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { value ->
                         draft = value
                         onTyping(conversationId, value.isNotBlank())
                     },
-                    placeholder = { Text(if (myChatId.isBlank()) "Setting up your chat ID…" else "Message") },
+                    placeholder = { Text(if (myChatId.isBlank()) "Setting up your chat ID…" else "Message $title", color = ChatNeon.TextLow, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     minLines = 1,
                     maxLines = 6,
-                    shape = nexusCutShape(14.dp),
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Default
-                    ),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = IchigoCyan,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                    ),
+                    shape = if (minecraftMode) PixelCornerShape(5.dp) else RoundedCornerShape(22.dp),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
+                    colors = neonFieldColors(if (minecraftMode) ChatNeon.SculkGlow else ChatNeon.Pink),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -618,30 +1291,75 @@ private fun ChatThread(
                 )
                 Spacer(Modifier.width(8.dp))
                 val canSend = draft.isNotBlank() && myChatId.isNotBlank()
-                FilledIconButton(
-                    onClick = {
-                        val text = draft.trim()
-                        if (text.isNotEmpty()) {
-                            onSend(conversationId, text)
-                            draft = ""
-                        }
-                    },
-                    enabled = canSend,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = IchigoCyan,
-                        contentColor = Color(0xFF002026)
-                    ),
+                val sendScale by animateFloatAsStateCompat(if (canSend) 1f else 0.86f)
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .padding(bottom = 4.dp)
-                        .size(48.dp)
+                        .padding(bottom = 2.dp)
+                        .size(50.dp)
+                        .scale(sendScale)
+                        .clip(if (minecraftMode) PixelCornerShape(6.dp) else CircleShape)
+                        .background(
+                            if (canSend) Brush.linearGradient(
+                                if (minecraftMode) listOf(ChatNeon.SculkGlow, ChatNeon.Cyan) else listOf(ChatNeon.Pink, ChatNeon.Violet)
+                            ) else Brush.linearGradient(listOf(ChatNeon.GlassStrong, ChatNeon.Glass))
+                        )
+                        .clickable(enabled = canSend) {
+                            send(draft)
+                            draft = ""
+                            onTyping(conversationId, false)
+                        }
                         .testTag("chat_send_btn")
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send")
+                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send", tint = if (canSend) (if (minecraftMode) ChatNeon.Obsidian else ChatNeon.White) else ChatNeon.TextLow)
                 }
             }
         }
+        if (minecraftMode) {
+            MinecraftForegroundLayer(
+                fx = fx,
+                onStep = {
+                    val t = System.currentTimeMillis()
+                    if (t - lastStepAt > 420L) {
+                        lastStepAt = t
+                        sfx(Sfx.SKELETON_STEP, 0.22f)
+                    }
+                }
+            )
+        }
+    }
+
+    if (showMemes) {
+        MemePickerSheet(
+            onSend = { meme ->
+                showMemes = false
+                send(meme.url)
+            },
+            onDismiss = { showMemes = false }
+        )
     }
 }
+
+@Composable
+private fun animateFloatAsStateCompat(target: Float) =
+    androidx.compose.animation.core.animateFloatAsState(target, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium), label = "send_scale")
+
+@Composable
+private fun neonFieldColors(accent: Color): TextFieldColors = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = ChatNeon.White,
+    unfocusedTextColor = ChatNeon.White,
+    focusedBorderColor = accent,
+    unfocusedBorderColor = ChatNeon.GlassBorder,
+    focusedContainerColor = ChatNeon.Glass,
+    unfocusedContainerColor = ChatNeon.Glass,
+    cursorColor = accent,
+    focusedLabelColor = accent,
+    unfocusedLabelColor = ChatNeon.TextLow,
+    focusedPrefixColor = accent,
+    unfocusedPrefixColor = ChatNeon.TextLow,
+    focusedSupportingTextColor = ChatNeon.TextLow,
+    unfocusedSupportingTextColor = ChatNeon.TextLow
+)
 
 private sealed class ThreadRow(val key: String) {
     class DayHeader(val label: String) : ThreadRow("day_$label")
@@ -660,8 +1378,8 @@ private fun buildThreadRows(messages: List<ChatMessage>): List<ThreadRow> {
             lastDay = day
             newDay = true
         }
-        val first = newDay || previous == null || previous!!.senderId != m.senderId ||
-            m.timestampMillis - previous!!.timestampMillis > 5 * 60_000L
+        val prev = previous
+        val first = newDay || prev == null || prev.senderId != m.senderId || m.timestampMillis - prev.timestampMillis > 5 * 60_000L
         rows += ThreadRow.Bubble(m, first)
         previous = m
     }
@@ -671,78 +1389,379 @@ private fun buildThreadRows(messages: List<ChatMessage>): List<ThreadRow> {
 @Composable
 private fun DayChip(label: String) {
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f),
-            shape = RoundedCornerShape(50),
-            modifier = Modifier.padding(vertical = 8.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+        Text(
+            text = label.uppercase(Locale.getDefault()),
+            color = ChatNeon.TextMid,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.2.sp,
+            modifier = Modifier
+                .padding(vertical = 8.dp)
+                .neonGlass(RoundedCornerShape(50))
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MessageBubble(
+    message: ChatMessage,
+    isRoom: Boolean,
+    firstInGroup: Boolean,
+    myChatId: String,
+    minecraftMode: Boolean,
+    senderOnline: Boolean,
+    senderBadge: String?,
+    onReply: (ChatMessage) -> Unit,
+    onReact: (String) -> Unit,
+    onCopy: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val outgoing = message.outgoing
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val clipboard = LocalClipboardManager.current
+    val replyThresholdPx = with(density) { 64.dp.toPx() }
+    var dragX by remember { mutableFloatStateOf(0f) }
+    var armed by remember { mutableStateOf(false) }
+    var showPicker by remember { mutableStateOf(false) }
+    var heartPop by remember { mutableIntStateOf(0) }
+    val image = isImageMessage(message.text)
+    val showSender = isRoom && !outgoing && firstInGroup
+    val myReaction = message.reactions.firstOrNull { it.userId == myChatId }?.emoji
+
+    // Spring pop-in for messages that just arrived.
+    val entrance = remember(message.id) {
+        Animatable(if (System.currentTimeMillis() - message.timestampMillis < 4_000L) 0.75f else 1f)
+    }
+    LaunchedEffect(message.id) {
+        if (entrance.value < 1f) entrance.animateTo(1f, spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMediumLow))
+    }
+
+    val shape: Shape = when {
+        minecraftMode -> PixelCornerShape(5.dp)
+        outgoing -> RoundedCornerShape(topStart = 18.dp, topEnd = if (firstInGroup) 4.dp else 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+        else -> RoundedCornerShape(topStart = if (firstInGroup) 4.dp else 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = if (firstInGroup) 6.dp else 0.dp)
+    ) {
+        // swipe-to-reply hint icon
+        val progress = (abs(dragX) / replyThresholdPx).coerceIn(0f, 1f)
+        if (progress > 0.05f) {
+            Icon(
+                Icons.AutoMirrored.Rounded.Reply,
+                contentDescription = null,
+                tint = ChatNeon.Cyan.copy(alpha = progress),
+                modifier = Modifier
+                    .align(if (outgoing) Alignment.CenterEnd else Alignment.CenterStart)
+                    .padding(horizontal = 10.dp)
+                    .scale(0.6f + 0.6f * progress)
             )
+        }
+        Row(
+            horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start,
+            verticalAlignment = Alignment.Top,
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(dragX.roundToInt(), 0) }
+                .graphicsLayer {
+                    scaleX = entrance.value
+                    scaleY = entrance.value
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (outgoing) 1f else 0f, 1f)
+                }
+                .draggable(
+                    orientation = Orientation.Horizontal,
+                    state = rememberDraggableState { delta ->
+                        // Incoming swipes right, outgoing swipes left; rubber-band past the threshold.
+                        val next = dragX + delta * (if (abs(dragX) > replyThresholdPx) 0.35f else 1f)
+                        dragX = if (outgoing) next.coerceIn(-replyThresholdPx * 1.6f, 0f) else next.coerceIn(0f, replyThresholdPx * 1.6f)
+                        val nowArmed = abs(dragX) >= replyThresholdPx
+                        if (nowArmed && !armed) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        armed = nowArmed
+                    },
+                    onDragStopped = {
+                        if (armed) onReply(message)
+                        armed = false
+                        animate(dragX, 0f, animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium)) { v, _ -> dragX = v }
+                    }
+                )
+        ) {
+            if (isRoom && !outgoing) {
+                if (firstInGroup) {
+                    NeonAvatar(name = message.senderName, size = 32.dp, online = senderOnline)
+                } else {
+                    Spacer(Modifier.width(32.dp))
+                }
+                Spacer(Modifier.width(6.dp))
+            }
+            Column(horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start, modifier = Modifier.widthIn(max = 290.dp)) {
+                if (showSender) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)) {
+                        Text(message.senderName, color = neonColorFor(message.senderName), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                        if (senderBadge != null) {
+                            Spacer(Modifier.width(5.dp))
+                            RoleBadge(senderBadge)
+                        }
+                    }
+                }
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .clip(shape)
+                            .then(bubbleBackground(outgoing, minecraftMode, message.id, shape))
+                            .combinedClickable(
+                                onClick = {},
+                                onDoubleClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    if (myReaction != "❤️") onReact("❤️")
+                                    heartPop++
+                                },
+                                onLongClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    showPicker = true
+                                }
+                            )
+                            .padding(if (image) 4.dp else 0.dp)
+                            .testTag(if (outgoing) "chat_bubble_outgoing" else "chat_bubble_incoming")
+                    ) {
+                        Column(modifier = Modifier.padding(start = if (image) 0.dp else 12.dp, end = if (image) 0.dp else 10.dp, top = if (image) 0.dp else 7.dp, bottom = 6.dp)) {
+                            if (message.replyToId != null) {
+                                ReplyQuote(name = message.replyToName ?: "message", text = message.replyToText.orEmpty(), outgoing = outgoing, minecraftMode = minecraftMode)
+                                Spacer(Modifier.height(5.dp))
+                            }
+                            val textColor = bubbleTextColor(outgoing, minecraftMode)
+                            if (image) {
+                                ChatImage(url = message.text.trim())
+                            } else {
+                                Text(text = message.text, color = textColor, fontSize = 15.sp, lineHeight = 20.sp)
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.align(Alignment.End).padding(end = if (image) 6.dp else 0.dp, top = 2.dp)
+                            ) {
+                                Text(formatTime(message.timestampMillis), fontSize = 10.sp, color = textColor.copy(alpha = 0.6f))
+                                if (outgoing) {
+                                    Spacer(Modifier.width(3.dp))
+                                    StatusTick(message.status, onBubble = true)
+                                }
+                            }
+                        }
+                    }
+                    // Double-tap heart pop
+                    HeartPop(trigger = heartPop, modifier = Modifier.align(Alignment.Center))
+
+                    if (showPicker) {
+                        Popup(
+                            alignment = if (outgoing) Alignment.TopEnd else Alignment.TopStart,
+                            offset = IntOffset(0, with(density) { (-58).dp.roundToPx() }),
+                            onDismissRequest = { showPicker = false },
+                            properties = PopupProperties(focusable = true)
+                        ) {
+                            ReactionPicker(
+                                selected = myReaction,
+                                onPick = { emoji ->
+                                    showPicker = false
+                                    onReact(emoji)
+                                },
+                                onReply = {
+                                    showPicker = false
+                                    onReply(message)
+                                },
+                                onCopy = {
+                                    showPicker = false
+                                    clipboard.setText(AnnotatedString(message.text))
+                                    onCopy(if (image) "Image link copied" else "Message copied")
+                                }
+                            )
+                        }
+                    }
+                }
+                if (message.reactions.isNotEmpty()) {
+                    ReactionChips(
+                        message = message,
+                        myChatId = myChatId,
+                        onToggle = onReact,
+                        modifier = Modifier.offset(y = (-4).dp).padding(horizontal = 6.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun bubbleTextColor(outgoing: Boolean, minecraftMode: Boolean): Color = when {
+    minecraftMode -> ChatNeon.White
+    outgoing -> ChatNeon.White
+    else -> ChatNeon.White
+}
+
+/** Bubble fill: neon gradient / glass normally; sculk & obsidian blocks with pixel corners in Minecraft mode. */
+private fun bubbleBackground(outgoing: Boolean, minecraftMode: Boolean, seed: String, shape: Shape): Modifier = when {
+    minecraftMode && outgoing -> Modifier
+        .background(Brush.verticalGradient(listOf(ChatNeon.Sculk, ChatNeon.SculkDeep)))
+        .border(BorderStroke(1.5.dp, ChatNeon.SculkGlow.copy(alpha = 0.75f)), shape)
+        .drawBehind { drawBlockTexture(seed, ChatNeon.SculkGlow.copy(alpha = 0.16f)) }
+    minecraftMode -> Modifier
+        .background(ChatNeon.ObsidianBlock)
+        .border(BorderStroke(1.5.dp, ChatNeon.ObsidianFleck), shape)
+        .drawBehind { drawBlockTexture(seed, ChatNeon.ObsidianFleck.copy(alpha = 0.55f)) }
+    outgoing -> Modifier.background(Brush.linearGradient(listOf(ChatNeon.Pink.copy(alpha = 0.92f), ChatNeon.Violet.copy(alpha = 0.88f))))
+    else -> Modifier
+        .background(ChatNeon.GlassStrong)
+        .border(BorderStroke(0.8.dp, ChatNeon.GlassBorder), shape)
+}
+
+/** Deterministic pixel flecks so each block bubble looks like a textured Minecraft block. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBlockTexture(seed: String, color: Color) {
+    val px = 4.dp.toPx()
+    var h = seed.hashCode()
+    val cols = (size.width / px).toInt().coerceAtLeast(1)
+    val rowsN = (size.height / px).toInt().coerceAtLeast(1)
+    val count = (cols * rowsN / 9).coerceIn(4, 60)
+    repeat(count) {
+        h = h * 1103515245 + 12345
+        val x = ((h ushr 8) and 0xFFFF) % cols
+        h = h * 1103515245 + 12345
+        val y = ((h ushr 8) and 0xFFFF) % rowsN
+        drawRect(color, topLeft = Offset(x * px, y * px), size = Size(px, px))
+    }
+}
+
+@Composable
+private fun ReplyQuote(name: String, text: String, outgoing: Boolean, minecraftMode: Boolean) {
+    Row(
+        modifier = Modifier
+            .clip(if (minecraftMode) PixelCornerShape(3.dp) else RoundedCornerShape(8.dp))
+            .background(Color.Black.copy(alpha = if (outgoing) 0.22f else 0.28f))
+            .padding(end = 8.dp)
+            .heightIn(min = 34.dp)
+    ) {
+        Box(Modifier.width(3.dp).height(38.dp).background(if (minecraftMode) ChatNeon.SculkGlow else ChatNeon.Cyan))
+        Column(modifier = Modifier.padding(start = 7.dp, top = 3.dp, bottom = 3.dp)) {
+            Text(name, color = if (minecraftMode) ChatNeon.SculkGlow else ChatNeon.Cyan, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            Text(previewText(text), color = ChatNeon.White.copy(alpha = 0.8f), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 @Composable
-private fun MessageBubble(message: ChatMessage, showSender: Boolean, firstInGroup: Boolean) {
-    val outgoing = message.outgoing
-    val shape = if (outgoing) {
-        RoundedCornerShape(topStart = 18.dp, topEnd = if (firstInGroup) 4.dp else 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
-    } else {
-        RoundedCornerShape(topStart = if (firstInGroup) 4.dp else 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
-    }
-    Row(
-        horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start,
+private fun ChatImage(url: String) {
+    val context = LocalContext.current
+    val loader = remember(context) { ChatImages.loader(context) }
+    var loaded by remember(url) { mutableStateOf(false) }
+    var failed by remember(url) { mutableStateOf(false) }
+    Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = if (firstInGroup) 6.dp else 0.dp)
+            .widthIn(max = 260.dp)
+            .heightIn(min = if (loaded) 0.dp else 160.dp)
+            .clip(RoundedCornerShape(12.dp))
     ) {
-        Box(
-            modifier = Modifier
-                .widthIn(max = 300.dp)
-                .clip(shape)
-                .then(
-                    if (outgoing) {
-                        Modifier.background(
-                            Brush.linearGradient(listOf(IchigoCyan.copy(alpha = 0.92f), IchigoViolet.copy(alpha = 0.85f)))
-                        )
-                    } else {
-                        Modifier
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f))
-                            .border(BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)), shape)
-                    }
-                )
-                .padding(start = 12.dp, end = 10.dp, top = 7.dp, bottom = 6.dp)
-                .testTag(if (outgoing) "chat_bubble_outgoing" else "chat_bubble_incoming")
-        ) {
-            Column {
-                if (showSender) {
-                    Text(
-                        text = message.senderName,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colorForName(message.senderName)
-                    )
-                }
-                val textColor = if (outgoing) Color(0xFF04121A) else MaterialTheme.colorScheme.onSurface
-                Text(text = message.text, style = MaterialTheme.typography.bodyLarge, color = textColor)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.align(Alignment.End)
-                ) {
-                    Text(
-                        text = formatTime(message.timestampMillis),
-                        fontSize = 10.sp,
-                        color = textColor.copy(alpha = 0.65f)
-                    )
-                    if (outgoing) {
-                        Spacer(Modifier.width(3.dp))
-                        StatusTick(message.status, onBubble = true)
-                    }
+        if (!failed) {
+            AsyncImage(
+                model = remember(url) { ImageRequest.Builder(context).data(url).crossfade(true).build() },
+                imageLoader = loader,
+                contentDescription = "Meme",
+                contentScale = ContentScale.FillWidth,
+                onSuccess = { loaded = true },
+                onError = { failed = true },
+                modifier = Modifier.width(240.dp).heightIn(max = 340.dp)
+            )
+        }
+        if (!loaded && !failed) ShimmerBlock(Modifier.width(240.dp).height(160.dp))
+        if (failed) {
+            Text(url, color = ChatNeon.Cyan, fontSize = 12.sp, modifier = Modifier.width(240.dp).padding(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun HeartPop(trigger: Int, modifier: Modifier = Modifier) {
+    if (trigger == 0) return
+    val scale = remember { Animatable(0f) }
+    val alpha = remember { Animatable(0f) }
+    LaunchedEffect(trigger) {
+        scale.snapTo(0.2f)
+        alpha.snapTo(1f)
+        launch { scale.animateTo(1.25f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMediumLow)) }
+        delay(450)
+        alpha.animateTo(0f, tween(350, easing = FastOutSlowInEasing))
+    }
+    Text(
+        "❤️",
+        fontSize = 44.sp,
+        modifier = modifier.graphicsLayer {
+            scaleX = scale.value
+            scaleY = scale.value
+            this.alpha = alpha.value
+        }
+    )
+}
+
+@Composable
+private fun ReactionPicker(selected: String?, onPick: (String) -> Unit, onReply: () -> Unit, onCopy: () -> Unit) {
+    val appear = remember { Animatable(0.4f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium)) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .graphicsLayer {
+                scaleX = appear.value
+                scaleY = appear.value
+                alpha = appear.value.coerceIn(0f, 1f)
+            }
+            .clip(RoundedCornerShape(50))
+            .background(ChatNeon.Plum)
+            .border(BorderStroke(1.dp, Brush.horizontalGradient(listOf(ChatNeon.Pink, ChatNeon.Cyan))), RoundedCornerShape(50))
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .testTag("chat_reaction_picker")
+    ) {
+        REACTION_EMOJIS.forEach { emoji ->
+            Text(
+                emoji,
+                fontSize = 24.sp,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (emoji == selected) ChatNeon.Pink.copy(alpha = 0.3f) else Color.Transparent)
+                    .clickable { onPick(emoji) }
+                    .padding(5.dp)
+                    .testTag("reaction_$emoji")
+            )
+        }
+        Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(24.dp).background(ChatNeon.GlassBorder))
+        IconButton(onClick = onReply, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.AutoMirrored.Rounded.Reply, contentDescription = "Reply", tint = ChatNeon.Cyan, modifier = Modifier.size(20.dp))
+        }
+        IconButton(onClick = onCopy, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = ChatNeon.TextMid, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun ReactionChips(message: ChatMessage, myChatId: String, onToggle: (String) -> Unit, modifier: Modifier = Modifier) {
+    val groups = remember(message.reactions) { message.reactions.groupBy { it.emoji }.entries.sortedByDescending { it.value.size } }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = modifier) {
+        groups.forEach { (emoji, list) ->
+            val mine = list.any { it.userId == myChatId }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (mine) ChatNeon.Pink.copy(alpha = 0.28f) else ChatNeon.Plum)
+                    .border(BorderStroke(1.dp, if (mine) ChatNeon.Pink else ChatNeon.GlassBorder), RoundedCornerShape(50))
+                    .clickable { onToggle(emoji) }
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                    .testTag("reaction_chip_$emoji")
+            ) {
+                Text(emoji, fontSize = 13.sp)
+                if (list.size > 1) {
+                    Spacer(Modifier.width(3.dp))
+                    Text(list.size.toString(), color = ChatNeon.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -757,218 +1776,313 @@ private fun StatusTick(status: MessageStatus, onBubble: Boolean) {
         MessageStatus.DELIVERED -> Icons.Rounded.DoneAll to "Delivered"
     }
     val tint = when {
-        onBubble && status == MessageStatus.DELIVERED -> Color(0xFF1A0B3D)
-        onBubble -> Color(0xFF04121A).copy(alpha = 0.6f)
-        status == MessageStatus.DELIVERED -> IchigoCyan
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        status == MessageStatus.DELIVERED -> ChatNeon.Cyan
+        onBubble -> ChatNeon.White.copy(alpha = 0.7f)
+        else -> ChatNeon.TextLow
     }
     Icon(
         imageVector = icon,
         contentDescription = label,
         tint = tint,
-        modifier = Modifier
-            .size(15.dp)
-            .testTag("status_${status.wire}")
+        modifier = Modifier.size(15.dp).testTag("status_${status.wire}")
     )
 }
 
 @Composable
-private fun TypingBubble(name: String) {
-    val transition = rememberInfiniteTransition(label = "typing_dots")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 3f,
-        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
-        label = "typing_phase"
-    )
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .padding(top = 6.dp)
-            .clip(nexusCutShape(11.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f))
-            .padding(horizontal = 12.dp, vertical = 9.dp)
-            .testTag("chat_typing_indicator")
-    ) {
-        repeat(3) { i ->
-            val active = phase.toInt() == i
-            Box(
-                modifier = Modifier
-                    .padding(end = 3.dp)
-                    .size(7.dp)
-                    .alpha(if (active) 1f else 0.35f)
-                    .clip(CircleShape)
-                    .background(IchigoCyan)
-            )
-        }
+private fun TypingBubble(name: String, minecraftMode: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp).testTag("chat_typing_indicator")) {
+        NeonAvatar(name = name, size = 28.dp, online = true)
         Spacer(Modifier.width(6.dp))
-        Text(
-            text = "$name is typing…",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(if (minecraftMode) PixelCornerShape(4.dp) else RoundedCornerShape(16.dp))
+                .background(if (minecraftMode) ChatNeon.ObsidianBlock else ChatNeon.GlassStrong)
+                .border(BorderStroke(1.dp, if (minecraftMode) ChatNeon.SculkGlow.copy(alpha = 0.5f) else ChatNeon.Cyan.copy(alpha = 0.35f)), if (minecraftMode) PixelCornerShape(4.dp) else RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            TypingDots(color = if (minecraftMode) ChatNeon.SculkGlow else ChatNeon.Cyan)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text("$name is typing…", color = ChatNeon.TextLow, fontSize = 12.sp)
     }
 }
 
 // ============================================================================ shared bits
 
 @Composable
-fun ConnectionPill(state: MqttConnectionState, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+private fun NeonConnectionPill(state: MqttConnectionState, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     val (label, color) = when (state) {
-        MqttConnectionState.CONNECTED -> "Connected" to Color(0xFF22C55E)
-        MqttConnectionState.CONNECTING -> "Connecting..." to Color(0xFFF59E0B)
-        MqttConnectionState.OFFLINE -> "Offline" to Color(0xFFEF4444)
+        MqttConnectionState.CONNECTED -> "LIVE" to ChatNeon.XpGreen
+        MqttConnectionState.CONNECTING -> "LINKING" to Color(0xFFFFC233)
+        MqttConnectionState.OFFLINE -> "OFFLINE" to ChatNeon.Danger
     }
     val pulse = rememberInfiniteTransition(label = "conn_pulse")
     val dotAlpha by pulse.animateFloat(
         initialValue = 1f,
-        targetValue = if (state == MqttConnectionState.CONNECTING) 0.25f else 1f,
-        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+        targetValue = 0.25f,
+        animationSpec = infiniteRepeatable(tween(if (state == MqttConnectionState.CONNECTING) 450 else 1100), RepeatMode.Reverse),
         label = "conn_dot_alpha"
     )
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = color.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.55f)),
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.12f))
+            .border(BorderStroke(1.dp, color.copy(alpha = 0.55f)), RoundedCornerShape(50))
             .clickable(enabled = state == MqttConnectionState.OFFLINE, onClick = onRetry)
+            .padding(horizontal = 10.dp, vertical = 5.dp)
             .testTag("chat_connection_pill")
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .alpha(dotAlpha)
-                    .clip(CircleShape)
-                    .background(color)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = color)
-        }
+        Box(Modifier.size(7.dp).alpha(dotAlpha).clip(CircleShape).background(color))
+        Spacer(Modifier.width(6.dp))
+        Text(label, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, color = color)
     }
 }
 
 @Composable
-private fun InitialsAvatar(name: String, isRoom: Boolean, size: Int) {
-    val base = colorForName(name)
+private fun ConnectionDot(state: MqttConnectionState, onRetry: () -> Unit) {
+    val color = when (state) {
+        MqttConnectionState.CONNECTED -> ChatNeon.XpGreen
+        MqttConnectionState.CONNECTING -> Color(0xFFFFC233)
+        MqttConnectionState.OFFLINE -> ChatNeon.Danger
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(size.dp)
+            .size(28.dp)
             .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(base, base.copy(alpha = 0.55f))))
+            .clickable(enabled = state == MqttConnectionState.OFFLINE, onClick = onRetry)
+            .testTag("chat_connection_pill")
     ) {
-        if (isRoom) {
-            Icon(Icons.Rounded.Tag, contentDescription = null, tint = Color.White, modifier = Modifier.size((size * 0.5f).dp))
-        } else {
-            Text(
-                text = initialsOf(name),
-                color = Color.White,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = (size * 0.36f).sp
-            )
-        }
+        Box(Modifier.size(9.dp).clip(CircleShape).background(color))
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NewChatDialog(
+private fun NewChatSheet(
     myChatId: String,
+    directory: List<DirectoryUser>,
+    presence: Map<String, PeerPresence>,
     onDismiss: () -> Unit,
     onStartDm: (String) -> Unit,
     onJoinRoom: (String) -> Unit
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var roomMode by rememberSaveable { mutableStateOf(false) }
     var input by rememberSaveable { mutableStateOf("") }
     val normalized = ChatProtocol.normalizeId(input)
     val isSelf = !roomMode && normalized.isNotBlank() && normalized == ChatProtocol.normalizeId(myChatId)
     val valid = normalized.length >= 2 && !isSelf
+    val now = System.currentTimeMillis()
+    val people = remember(directory, input, myChatId) {
+        val q = input.trim().lowercase(Locale.ROOT)
+        directory.filter { it.id != myChatId && (q.isBlank() || it.name.lowercase(Locale.ROOT).contains(q) || it.id.contains(q)) }
+            .sortedByDescending { it.lastSeenMillis }
+            .take(40)
+    }
 
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = ChatNeon.PlumDeep,
+        contentColor = ChatNeon.White,
+        dragHandle = {
+            Box(
+                Modifier
+                    .padding(top = 10.dp, bottom = 6.dp)
+                    .size(width = 44.dp, height = 4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Brush.horizontalGradient(listOf(ChatNeon.Pink, ChatNeon.Cyan)))
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .navigationBarsPadding()
+                .imePadding()
+                .testTag("new_chat_sheet")
+        ) {
+            Text("NEW CHAT", color = ChatNeon.White, fontWeight = FontWeight.Black, fontSize = 20.sp, letterSpacing = 2.sp)
+            Spacer(Modifier.height(12.dp))
+            NeonSegmentedTabs(
+                roomsSelected = roomMode,
+                dmBadge = 0,
+                roomBadge = 0,
+                onSelect = { roomMode = it }
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it.take(40) },
+                singleLine = true,
+                label = { Text(if (roomMode) "Room name (e.g. general)" else "Search people or paste an abs_… ID") },
+                prefix = { Text(if (roomMode) "#" else "@") },
+                leadingIcon = { Icon(if (roomMode) Icons.Rounded.Groups else Icons.Rounded.Search, contentDescription = null, tint = ChatNeon.Cyan) },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { if (valid) if (roomMode) onJoinRoom(normalized) else onStartDm(normalized) }),
+                isError = isSelf,
+                supportingText = {
+                    Text(
+                        when {
+                            isSelf -> "That's your own ID."
+                            roomMode -> "Anyone with the same room name joins the same room."
+                            else -> "Tip: tap “Reveal ID” on someone in Discover Users to copy theirs."
+                        }
+                    )
+                },
+                shape = PixelCornerShape(5.dp),
+                colors = neonFieldColors(ChatNeon.Pink),
+                modifier = Modifier.fillMaxWidth().testTag("new_chat_input")
+            )
+            Spacer(Modifier.height(8.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(PixelCornerShape(5.dp))
+                    .background(
+                        if (valid) Brush.horizontalGradient(listOf(ChatNeon.Pink, ChatNeon.Violet))
+                        else Brush.horizontalGradient(listOf(ChatNeon.GlassStrong, ChatNeon.Glass))
+                    )
+                    .clickable(enabled = valid) { if (roomMode) onJoinRoom(normalized) else onStartDm(normalized) }
+                    .testTag("new_chat_start_btn")
+            ) {
+                Text(
+                    if (roomMode) "Join #${normalized.ifBlank { "room" }}" else "Message @${normalized.ifBlank { "…" }}",
+                    color = if (valid) ChatNeon.White else ChatNeon.TextLow,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+            if (!roomMode && people.isNotEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                Text("PEOPLE ON CHAT", color = ChatNeon.TextLow, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
+                Spacer(Modifier.height(6.dp))
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                    modifier = Modifier.heightIn(max = 360.dp)
+                ) {
+                    items(people, key = { it.id }) { user ->
+                        val online = presence[user.id]?.online == true || now - user.lastSeenMillis < ChatProtocol.LIVE_WINDOW_MS
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(PixelCornerShape(5.dp))
+                                .neonGlass(PixelCornerShape(5.dp))
+                                .clickable { onStartDm(user.id) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .testTag("new_chat_person_${user.id}")
+                        ) {
+                            NeonAvatar(name = user.name, size = 40.dp, online = online)
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(user.name, color = ChatNeon.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                    user.badge?.let {
+                                        Spacer(Modifier.width(6.dp))
+                                        RoleBadge(it)
+                                    }
+                                }
+                                Text(user.id, color = ChatNeon.TextLow, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                            }
+                            Text(if (online) "online" else formatListTime(user.lastSeenMillis), color = if (online) ChatNeon.XpGreen else ChatNeon.TextLow, fontSize = 11.sp)
+                        }
+                    }
+                }
+            } else {
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreateRoomDialog(existing: Set<String>, onDismiss: () -> Unit, onCreate: (String, String) -> Unit) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var topic by rememberSaveable { mutableStateOf("") }
+    val id = ChatProtocol.normalizeId(name)
+    val exists = id in existing
+    val valid = id.length >= 2
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = null, tint = IchigoCyan) },
-        title = { Text("New Chat") },
+        containerColor = ChatNeon.Plum,
+        titleContentColor = ChatNeon.White,
+        textContentColor = ChatNeon.TextMid,
+        icon = { Icon(Icons.Rounded.Groups, contentDescription = null, tint = ChatNeon.Pink) },
+        title = { Text("Create a Public Room", fontWeight = FontWeight.ExtraBold) },
         text = {
-            Column {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = !roomMode,
-                        onClick = { roomMode = false },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        modifier = Modifier.testTag("new_chat_mode_dm")
-                    ) { Text("Direct") }
-                    SegmentedButton(
-                        selected = roomMode,
-                        onClick = { roomMode = true },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        modifier = Modifier.testTag("new_chat_mode_room")
-                    ) { Text("Room") }
-                }
-                Spacer(Modifier.height(14.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it.take(40) },
+                    value = name,
+                    onValueChange = { name = it.take(32) },
                     singleLine = true,
-                    label = { Text(if (roomMode) "Room ID (e.g. general)" else "Username / chat ID") },
-                    prefix = { Text(if (roomMode) "#" else "@") },
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.None,
-                        imeAction = ImeAction.Go
-                    ),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = {
-                        if (valid) if (roomMode) onJoinRoom(normalized) else onStartDm(normalized)
-                    }),
-                    isError = isSelf,
-                    supportingText = {
-                        Text(
-                            when {
-                                isSelf -> "That's your own ID."
-                                roomMode -> "Anyone with the same room ID joins the same room."
-                                else -> "Ask your friend for their ID (Profile → Chat ID). Yours: $myChatId"
-                            }
-                        )
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("new_chat_input")
+                    label = { Text("Room name") },
+                    prefix = { Text("#") },
+                    supportingText = { Text(if (exists) "#$id already exists — you'll join it." else "Everyone can find and join it in Public Rooms.") },
+                    colors = neonFieldColors(ChatNeon.Pink),
+                    shape = PixelCornerShape(5.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("create_room_name")
+                )
+                OutlinedTextField(
+                    value = topic,
+                    onValueChange = { topic = it.take(120) },
+                    label = { Text("Topic (optional)") },
+                    maxLines = 3,
+                    colors = neonFieldColors(ChatNeon.Cyan),
+                    shape = PixelCornerShape(5.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("create_room_topic")
                 )
             }
         },
         confirmButton = {
-            TextButton(
-                enabled = valid,
-                onClick = { if (roomMode) onJoinRoom(normalized) else onStartDm(normalized) },
-                modifier = Modifier.testTag("new_chat_start_btn")
-            ) { Text(if (roomMode) "Join room" else "Start chat") }
+            TextButton(enabled = valid, onClick = { onCreate(id, topic) }, modifier = Modifier.testTag("create_room_confirm")) {
+                Text(if (exists) "Join" else "Create", color = if (valid) ChatNeon.Pink else ChatNeon.TextLow, fontWeight = FontWeight.ExtraBold)
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = ChatNeon.TextMid) } }
+    )
+}
+
+@Composable
+private fun BadgePickerDialog(current: String?, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ChatNeon.Plum,
+        titleContentColor = ChatNeon.White,
+        textContentColor = ChatNeon.TextMid,
+        title = { Text("Your role badge", fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Shown next to your name in chats and rooms.", fontSize = 13.sp)
+                ChatProtocol.BADGES.chunked(3).forEach { rowBadges ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowBadges.forEach { badge ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (badge == current) ChatNeon.Pink.copy(alpha = 0.22f) else Color.Transparent)
+                                    .border(BorderStroke(1.dp, if (badge == current) ChatNeon.Pink else ChatNeon.GlassBorder), RoundedCornerShape(8.dp))
+                                    .clickable { onPick(badge) }
+                                    .padding(8.dp)
+                                    .testTag("badge_option_$badge")
+                            ) { RoleBadge(badge) }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onPick(null) }) { Text("No badge", color = ChatNeon.TextMid) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close", color = ChatNeon.Pink, fontWeight = FontWeight.Bold) } }
     )
 }
 
 // ============================================================================ formatting
-
-private val avatarPalette = listOf(
-    Color(0xFF00B8D4), Color(0xFFA855F7), Color(0xFFFF3DCB), Color(0xFFF59E0B),
-    Color(0xFF22C55E), Color(0xFF3B82F6), Color(0xFFEF4444), Color(0xFF14B8A6)
-)
-
-private fun colorForName(name: String): Color =
-    avatarPalette[(name.lowercase(Locale.ROOT).hashCode() and Int.MAX_VALUE) % avatarPalette.size]
-
-internal fun initialsOf(name: String): String {
-    val parts = name.trim().removePrefix("@").removePrefix("#")
-        .split(Regex("[\\s_.-]+")).filter { it.isNotBlank() }
-    return when {
-        parts.isEmpty() -> "?"
-        parts.size == 1 -> parts[0].take(2).uppercase(Locale.ROOT)
-        else -> (parts[0].take(1) + parts[1].take(1)).uppercase(Locale.ROOT)
-    }
-}
 
 private fun formatTime(millis: Long): String =
     SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(millis))
@@ -987,6 +2101,7 @@ private fun formatDay(millis: Long): String {
 }
 
 private fun formatListTime(millis: Long): String {
+    if (millis <= 0L) return ""
     val now = Calendar.getInstance()
     val then = Calendar.getInstance().apply { timeInMillis = millis }
     val sameYear = now.get(Calendar.YEAR) == then.get(Calendar.YEAR)

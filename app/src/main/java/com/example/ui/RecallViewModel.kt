@@ -215,6 +215,31 @@ class RecallViewModel(
     val chatTyping: StateFlow<Map<String, String>> = chatEngine?.typing ?: MutableStateFlow(emptyMap())
     val chatPresence: StateFlow<Map<String, PeerPresence>> = chatEngine?.presence ?: MutableStateFlow(emptyMap())
     val chatIncoming: Flow<ChatEngine.IncomingEvent> = chatEngine?.incoming ?: emptyFlow()
+    val chatPublicRooms: StateFlow<List<com.example.chat.PublicRoomInfo>> =
+        chatEngine?.publicRooms ?: MutableStateFlow(ChatProtocol.BUILT_IN_ROOMS.map { com.example.chat.PublicRoomInfo(it, emptyList(), false) })
+    val chatDirectory: StateFlow<List<com.example.chat.DirectoryUser>> = chatEngine?.directory ?: MutableStateFlow(emptyList())
+    private val _chatBadge = MutableStateFlow<String?>(chatEngine?.badge() ?: ChatProtocol.BADGES.first())
+    val chatBadge: StateFlow<String?> = _chatBadge.asStateFlow()
+
+    fun setChatBadge(badge: String?) {
+        _chatBadge.value = badge
+        chatEngine?.setBadge(badge)
+    }
+
+    fun reactToChatMessage(conversationId: String, messageId: String, emoji: String) {
+        chatEngine?.react(conversationId, messageId, emoji)
+    }
+
+    fun createPublicChatRoom(name: String, topic: String): String =
+        chatEngine?.createPublicRoom(name, topic) ?: ChatProtocol.roomConversationId(name)
+
+    /** Chat id (abs_…) of a Discover Users profile, matched through the hashed account id on their chat card. */
+    fun chatIdForAccount(accountUid: String): String? {
+        if (accountUid.isBlank()) return null
+        if (accountUid == currentUserId) return chatId.takeIf { it.isNotBlank() }
+        val hash = com.example.chat.AccountHash.of(accountUid)
+        return chatDirectory.value.firstOrNull { it.accountHash == hash }?.id
+    }
 
     /** The id other people type to reach this user (stable, unique, included in vault backups). */
     val chatId: String get() = ChatProtocol.normalizeId(_absUid.value)
@@ -228,8 +253,8 @@ class RecallViewModel(
     fun joinChatRoom(roomId: String): String =
         chatEngine?.joinRoom(roomId) ?: ChatProtocol.roomConversationId(roomId)
 
-    fun sendChatMessage(conversationId: String, text: String) {
-        chatEngine?.send(conversationId, text)
+    fun sendChatMessage(conversationId: String, text: String, replyTo: ChatMessage? = null) {
+        chatEngine?.send(conversationId, text, replyTo)
     }
 
     fun notifyChatTyping(conversationId: String, typing: Boolean) {
@@ -471,6 +496,10 @@ class RecallViewModel(
                     .collect { (uid, handle) ->
                         if (uid.isNotBlank()) engine.configure(uid, handle)
                     }
+            }
+            // Publish a hashed account id on my chat card so other people's Discover Users can show my abs_ id.
+            if (!isGuestMode && currentUserId.isNotBlank() && currentUserId != "local_guest") {
+                engine.setAccountHash(com.example.chat.AccountHash.of(currentUserId))
             }
         }
         viewModelScope.launch {

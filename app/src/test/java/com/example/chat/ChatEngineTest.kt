@@ -209,6 +209,61 @@ class ChatEngineTest {
         assertEquals(1, aliceStore.conversation("room:general")?.unread)
     }
 
+    @Test
+    fun `replies and reactions travel with the message`() {
+        val broker = FakeBroker()
+        val (alice, aliceStore) = newEngine(broker, "alice", "Alice")
+        val (bob, bobStore) = newEngine(broker, "bob", "Bob")
+        alice.setForeground(true)
+        bob.setForeground(true)
+        awaitTrue("both connected") {
+            alice.connectionState.value == MqttConnectionState.CONNECTED &&
+                bob.connectionState.value == MqttConnectionState.CONNECTED
+        }
+        val aliceConv = alice.startDm("bob")
+        awaitTrue("alice subscribed") { broker.subscribersOf(ChatProtocol.dmTopic("alice", "bob")) >= 1 }
+        alice.send(aliceConv, "original")
+        awaitTrue("bob receives") { bobStore.messages("dm:alice").any { it.text == "original" } }
+        val original = bobStore.messages("dm:alice").first { it.text == "original" }
+
+        bob.send("dm:alice", "quoted reply", replyTo = original)
+        awaitTrue("alice receives reply with quote") {
+            aliceStore.messages(aliceConv).any { it.text == "quoted reply" && it.replyToId == original.id && it.replyToText == "original" }
+        }
+
+        bob.react("dm:alice", original.id, "❤️")
+        awaitTrue("alice sees bob's heart") {
+            aliceStore.messages(aliceConv).first { it.id == original.id }.reactions.any { it.userId == "bob" && it.emoji == "❤️" }
+        }
+        // Same emoji again toggles it off.
+        bob.react("dm:alice", original.id, "❤️")
+        awaitTrue("heart removed") {
+            aliceStore.messages(aliceConv).first { it.id == original.id }.reactions.isEmpty()
+        }
+    }
+
+    @Test
+    fun `public rooms directory and user cards are shared`() {
+        val broker = FakeBroker()
+        val (alice, _) = newEngine(broker, "abs_alice01", "Alice")
+        val (bob, _) = newEngine(broker, "abs_bob0002", "Bob")
+        alice.setForeground(true)
+        bob.setForeground(true)
+        awaitTrue("both connected") {
+            alice.connectionState.value == MqttConnectionState.CONNECTED &&
+                bob.connectionState.value == MqttConnectionState.CONNECTED
+        }
+        alice.setAccountHash(AccountHash.of("google-uid-alice"))
+        assertEquals("room:night_owls", alice.createPublicRoom("Night Owls", "late chats"))
+        awaitTrue("bob sees the new room with alice active") {
+            bob.publicRooms.value.any { it.room.id == "night_owls" && it.room.topic == "late chats" && it.activeMembers.any { m -> m.userId == "abs_alice01" } }
+        }
+        awaitTrue("bob's directory maps alice's account hash to her chat id") {
+            bob.directory.value.any { it.id == "abs_alice01" && it.accountHash == AccountHash.of("google-uid-alice") }
+        }
+        assertTrue(bob.publicRooms.value.any { it.room.id == "general" })
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private fun newEngine(broker: FakeBroker, id: String, name: String): Pair<ChatEngine, ChatStore> {
@@ -232,8 +287,21 @@ class ChatEngineTest {
 /** Minimal in-memory MQTT 3.1.1 broker for tests. */
 private class FakeBroker : MqttTransportFactory {
     private val connections = CopyOnWriteArrayList<Conn>()
+    private val retained = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
 
     fun subscribersOf(topic: String): Int = connections.count { topic in it.subscriptions }
+
+    /** MQTT topic filter matching with + and # wildcards. */
+    fun matches(filter: String, topic: String): Boolean {
+        val f = filter.split('/')
+        val t = topic.split('/')
+        for (i in f.indices) {
+            if (f[i] == "#") return true
+            if (i >= t.size) return false
+            if (f[i] != "+" && f[i] != t[i]) return false
+        }
+        return f.size == t.size
+    }
 
     override fun open(url: String, listener: MqttTransportListener): MqttTransport {
         val conn = Conn(listener)
@@ -291,6 +359,7 @@ private class FakeBroker : MqttTransportFactory {
                     val id = u16(body, 0)
                     var pos = 2
                     val codes = ByteArrayOutputStream()
+                    val newFilters = mutableListOf<String>()
                     while (pos < body.size) {
                         val len = u16(body, pos)
                         val topic = String(body, pos + 2, len, Charsets.UTF_8)
@@ -298,10 +367,15 @@ private class FakeBroker : MqttTransportFactory {
                         val qos = body[pos].toInt() and 0x03
                         pos += 1
                         subscriptions += topic
+                        newFilters += topic
                         codes.write(minOf(qos, 1))
                     }
                     val c = codes.toByteArray()
                     reply(0x90, 2 + c.size, (id shr 8) and 0xFF, id and 0xFF, *c.map { it.toInt() }.toIntArray())
+                    // Deliver retained messages that match the new subscriptions.
+                    retained.forEach { (topic, payload) ->
+                        if (newFilters.any { matches(it, topic) }) listener.onBytes(MqttCodec.publish(topic, payload, 0, true, 0))
+                    }
                 }
                 MqttCodec.UNSUBSCRIBE -> {
                     val id = u16(body, 0)
@@ -324,7 +398,10 @@ private class FakeBroker : MqttTransportFactory {
                         reply(0x40, 2, (id shr 8) and 0xFF, id and 0xFF)
                     }
                     val payload = body.copyOfRange(pos, body.size)
-                    connections.filter { it.open && topic in it.subscriptions }.forEach { target ->
+                    if (header and 0x01 == 1) {
+                        if (payload.isEmpty()) retained.remove(topic) else retained[topic] = payload
+                    }
+                    connections.filter { conn -> conn.open && conn.subscriptions.toList().any { matches(it, topic) } }.forEach { target ->
                         target.listener.onBytes(MqttCodec.publish(topic, payload, minOf(qos, 1), false, 1))
                     }
                 }
