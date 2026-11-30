@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
@@ -109,6 +110,52 @@ object InkMotion {
     val EaseInOut: Easing = CubicBezierEasing(0.45f, 0f, 0.55f, 1f)
 
     const val REVEAL_MS = 520
+}
+
+/**
+ * Ready-made ink transitions for AnimatedVisibility / AnimatedContent: content drifts in and
+ * settles like ink (fade + small lift + slight scale), and leaves with a quick soft sink.
+ */
+object InkTransitions {
+    fun enter(lift: Int = 6): androidx.compose.animation.EnterTransition =
+        androidx.compose.animation.fadeIn(tween(300, easing = InkMotion.EaseOut)) +
+            androidx.compose.animation.slideInVertically(tween(480, easing = InkMotion.EaseOut)) { it / lift } +
+            androidx.compose.animation.scaleIn(tween(480, easing = InkMotion.EaseOut), initialScale = 0.96f)
+
+    fun exit(drop: Int = 10): androidx.compose.animation.ExitTransition =
+        androidx.compose.animation.fadeOut(tween(200, easing = InkMotion.EaseIn)) +
+            androidx.compose.animation.slideOutVertically(tween(240, easing = InkMotion.EaseIn)) { it / drop } +
+            androidx.compose.animation.scaleOut(tween(240, easing = InkMotion.EaseIn), targetScale = 0.98f)
+
+    /** Rising from below (toasts, bottom bars). */
+    fun riseIn(): androidx.compose.animation.EnterTransition =
+        androidx.compose.animation.fadeIn(tween(280, easing = InkMotion.EaseOut)) +
+            androidx.compose.animation.slideInVertically(tween(520, easing = InkMotion.EaseOut)) { it / 2 } +
+            androidx.compose.animation.scaleIn(tween(520, easing = InkMotion.EaseOut), initialScale = 0.92f)
+
+    fun sinkOut(): androidx.compose.animation.ExitTransition =
+        androidx.compose.animation.fadeOut(tween(260, easing = InkMotion.EaseIn)) +
+            androidx.compose.animation.slideOutVertically(tween(300, easing = InkMotion.EaseIn)) { it / 3 } +
+            androidx.compose.animation.scaleOut(tween(300, easing = InkMotion.EaseIn), targetScale = 0.95f)
+
+    /** Inline sections that push content around (banners, hints, expandable rows). */
+    fun expand(): androidx.compose.animation.EnterTransition =
+        androidx.compose.animation.fadeIn(tween(320, delayMillis = 60, easing = InkMotion.EaseOut)) +
+            androidx.compose.animation.expandVertically(tween(440, easing = InkMotion.EaseOut), expandFrom = Alignment.Top)
+
+    fun shrink(): androidx.compose.animation.ExitTransition =
+        androidx.compose.animation.fadeOut(tween(160, easing = InkMotion.EaseIn)) +
+            androidx.compose.animation.shrinkVertically(tween(280, easing = InkMotion.EaseIn), shrinkTowards = Alignment.Top)
+
+    /** Cross-fade with a drift, for AnimatedContent swaps. */
+    fun swap(up: Boolean = true): androidx.compose.animation.ContentTransform {
+        val dir = if (up) 1 else -1
+        val enter = androidx.compose.animation.fadeIn(tween(320, delayMillis = 40, easing = InkMotion.EaseOut)) +
+            androidx.compose.animation.slideInVertically(tween(440, easing = InkMotion.EaseOut)) { dir * it / 6 }
+        val exit = androidx.compose.animation.fadeOut(tween(160, easing = InkMotion.EaseIn)) +
+            androidx.compose.animation.slideOutVertically(tween(200, easing = InkMotion.EaseIn)) { -dir * it / 10 }
+        return enter togetherWith exit
+    }
 }
 
 /**

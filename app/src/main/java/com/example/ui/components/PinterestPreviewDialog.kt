@@ -1698,6 +1698,9 @@ private fun SafeYouTubeWatchWebView(
 ) {
     val context = LocalContext.current
     var webViewInstanceKey by remember { mutableIntStateOf(0) }
+    // Set when the user taps "Sign in" inside the player; once Google hands back a YouTube
+    // session the embed is rebuilt so playback continues signed in.
+    var signInReturnPending by remember { mutableStateOf(false) }
     var rendererCrashCount by remember { mutableIntStateOf(0) }
     var useSoftwareLayer by remember { mutableStateOf(WebViewSafety.defaultUseSoftwareLayer()) }
     var webViewUnavailable by remember { mutableStateOf(false) }
@@ -1861,6 +1864,14 @@ private fun SafeYouTubeWatchWebView(
                                         if (reqUrl.contains("accounts.google.com", ignoreCase = true) ||
                                             reqUrl.contains("accounts.youtube.com", ignoreCase = true)
                                         ) {
+                                            // Google sign-in is allowed when the user asked for it (tap on
+                                            // "Sign in" / "confirm you're not a bot"); silent redirects that
+                                            // would hijack the player are still ignored.
+                                            val userInitiated = request?.hasGesture() == true || signInReturnPending
+                                            if (userInitiated && request?.isForMainFrame == true) {
+                                                signInReturnPending = true
+                                                return false
+                                            }
                                             return true
                                         }
                                         return when (val decision = WebViewSafety.resolveNavigationUrl(reqUrl)) {
@@ -1879,6 +1890,16 @@ private fun SafeYouTubeWatchWebView(
 
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         runCatching { CookieManager.getInstance().flush() }
+                                        val finished = url.orEmpty()
+                                        if (signInReturnPending &&
+                                            !finished.contains("accounts.google.com", ignoreCase = true) &&
+                                            !finished.contains("accounts.youtube.com", ignoreCase = true) &&
+                                            finished.contains("youtube", ignoreCase = true) &&
+                                            com.example.auth.YouTubeAccountLink.hasYouTubeSession()
+                                        ) {
+                                            signInReturnPending = false
+                                            webViewInstanceKey += 1 // rebuild the embed, now signed in
+                                        }
                                     }
 
                                     override fun onReceivedError(

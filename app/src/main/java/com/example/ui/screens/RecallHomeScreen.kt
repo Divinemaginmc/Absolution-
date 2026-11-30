@@ -929,11 +929,11 @@ fun RecallHomeScreen(
                 )
             }
 
-            // Floating compact toast pill with 320ms slide-down exit & spinning mini shuriken for saves
+            // Floating compact toast pill: rises in and sinks out like ink, spinning mini shuriken for saves
             AnimatedVisibility(
                 visible = !snackbarMessage.isNullOrBlank(),
-                enter = fadeIn(tween(200)) + slideInVertically(tween(240)) { it },
-                exit = fadeOut(tween(320)) + slideOutVertically(tween(320)) { it },
+                enter = com.example.ui.components.InkTransitions.riseIn(),
+                exit = com.example.ui.components.InkTransitions.sinkOut(),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
