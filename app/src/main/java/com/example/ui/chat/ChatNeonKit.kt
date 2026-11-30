@@ -359,9 +359,22 @@ fun isImageMessage(text: String): Boolean {
     if (t.contains(' ') || t.contains('\n') || !(t.startsWith("https://") || t.startsWith("http://"))) return false
     val path = t.substringBefore('?').lowercase()
     if (path.endsWith(".jpg") || path.endsWith(".jpeg") || path.endsWith(".png") || path.endsWith(".webp") || path.endsWith(".gif")) return true
+    if (isVideoLink(t)) return true
     val host = runCatching { android.net.Uri.parse(t).host?.lowercase() }.getOrNull() ?: return false
     return host == "i.redd.it" || host == "i.imgur.com" || host == "i.imgflip.com" || host == "preview.redd.it"
 }
 
+/** Direct video file link (mp4 / webm / gifv) — rendered as a poster frame with a ▶ badge. */
+fun isVideoLink(text: String): Boolean {
+    val t = text.trim()
+    if (t.contains(' ') || t.contains('\n') || !(t.startsWith("https://") || t.startsWith("http://"))) return false
+    val path = t.substringBefore('?').lowercase()
+    return path.endsWith(".mp4") || path.endsWith(".webm") || path.endsWith(".gifv") || path.endsWith(".m4v") || path.endsWith(".mov")
+}
+
 /** Inbox preview text for a message body. */
-fun previewText(text: String): String = if (isImageMessage(text)) "🖼️ Meme" else text
+fun previewText(text: String): String = when {
+    isVideoLink(text) -> "🎬 Video"
+    isImageMessage(text) -> if (text.substringBefore('?').lowercase().endsWith(".gif")) "🎞️ GIF" else "🖼️ Meme"
+    else -> text
+}

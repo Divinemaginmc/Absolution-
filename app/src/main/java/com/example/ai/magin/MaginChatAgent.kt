@@ -52,8 +52,16 @@ object MaginChatAgent {
         scope.launch {
             try {
                 val contextLines = recent.filter { it.text.isNotBlank() }.takeLast(8).joinToString("\n") { m ->
-                    "${if (m.senderId == ChatEngine.MAGIN_ID) "MAGIN-X" else m.senderName}: ${m.text.take(300)}"
+                    "${if (m.senderId == ChatEngine.MAGIN_ID) "MAGIN-X" else m.senderName}: ${describe(m.text)}"
                 }
+                // Eyes: the replied-to message, or the latest visual message when summoned bare.
+                val visualSource = when {
+                    replyTarget != null && MaginVision.isVisual(replyTarget.text) -> replyTarget.text
+                    prompt.isBlank() || LOOK_WORDS.containsMatchIn(prompt) ->
+                        recent.takeLast(4).lastOrNull { MaginVision.isVisual(it.text) }?.text
+                    else -> null
+                }
+                val visual = visualSource?.let { MaginVision.load(context, it) }
                 val task = when {
                     prompt.isNotBlank() && replyTarget != null ->
                         "$askerName asks you about ${replyTarget.senderName}'s message \"${replyTarget.text.take(400)}\": $prompt"
@@ -62,9 +70,16 @@ object MaginChatAgent {
                     else -> "$askerName summoned you. Reply to the last few messages of the chat with your signature roast + something useful."
                 }
                 val chatNote = "[CHAT CONTEXT — you are inside a ${if (isRoom) "public room" else "DM"} between humans. Keep it under 70 words, punchy, mirror their slang.]\n$contextLines"
-                val messages = MaginX.buildChat(emptyList(), task, extraContext = chatNote)
+                val userTurn = if (visual != null) "${visual.promptHint()}\n$task" else task
+                val messages = MaginX.buildChat(emptyList(), userTurn, extraContext = chatNote, images = listOfNotNull(visual?.base64Jpeg))
                 MaginMemoryCore.learnFrom(prompt)
-                val reply = MaginX.askMaginAI(messages, temperature = 0.85, maxTokens = 260)
+                var reply = MaginX.askMaginAI(messages, temperature = 0.92, maxTokens = 300)
+                if (reply != null && MaginX.isRepeat(reply.text)) {
+                    reply = MaginX.askMaginAI(
+                        messages + MaginMsg("assistant", reply.text) + MaginMsg("user", "You literally just said that. Say something completely new — new angle, new joke."),
+                        temperature = 1.05, maxTokens = 300
+                    ) ?: reply
+                }
                 val raw = reply?.text ?: localFallback(prompt, replyTarget)
                 val parsed = MaginActions.parse(raw)
                 val text = parsed.text.ifBlank { "Done. Obviously. 😎" }
@@ -104,13 +119,32 @@ object MaginChatAgent {
         _thinking.value = _thinking.value + conv
         scope.launch {
             try {
-                val turns = history.filter { it.text.isNotBlank() && !com.example.ui.chat.isImageMessage(it.text) }
-                    .takeLast(12)
-                    .map { (it.senderId != ChatEngine.MAGIN_ID) to it.text }
+                val raw0 = history.filter { it.text.isNotBlank() }.takeLast(13)
                 // `history` may already contain the message being answered.
-                val trimmed = if (turns.lastOrNull()?.let { it.first && it.second == userText } == true) turns.dropLast(1) else turns
-                MaginMemoryCore.learnFrom(userText)
-                val reply = MaginX.askMaginAI(MaginX.buildChat(trimmed, userText), temperature = 0.85, maxTokens = 700)
+                val prior = if (raw0.lastOrNull()?.let { it.senderId != ChatEngine.MAGIN_ID && it.text == userText } == true) raw0.dropLast(1) else raw0
+                val turns = prior.takeLast(12).map { (it.senderId != ChatEngine.MAGIN_ID) to describe(it.text) }
+                // Eyes: the message itself, or — when they ask about "this/that pic" — the last visual.
+                val visualSource = when {
+                    MaginVision.isVisual(userText) -> userText
+                    LOOK_WORDS.containsMatchIn(userText) -> prior.takeLast(4).lastOrNull { MaginVision.isVisual(it.text) && it.senderId != ChatEngine.MAGIN_ID }?.text
+                    else -> null
+                }
+                val visual = visualSource?.let { MaginVision.load(app, it) }
+                val userTurn = when {
+                    visual != null && MaginVision.isVisual(userText) -> "${visual.promptHint()}\nThe user just sent you this. React to it in character — what is it, what's the joke/vibe, your verdict."
+                    visual != null -> "${visual.promptHint()}\n$userText"
+                    MaginVision.isVisual(userText) -> "(The user sent a picture/GIF/video you couldn't load: $userText) React anyway."
+                    else -> userText
+                }
+                if (!MaginVision.isVisual(userText)) MaginMemoryCore.learnFrom(userText)
+                val chat = MaginX.buildChat(turns, userTurn, images = listOfNotNull(visual?.base64Jpeg))
+                var reply = MaginX.askMaginAI(chat, temperature = 0.92)
+                if (reply != null && MaginX.isRepeat(reply.text)) {
+                    reply = MaginX.askMaginAI(
+                        chat + MaginMsg("assistant", reply.text) + MaginMsg("user", "You just repeated yourself. Answer again with a totally fresh angle and new wording."),
+                        temperature = 1.05
+                    ) ?: reply
+                }
                 val raw = reply?.text ?: run {
                     MaginX.recordLocalFallback()
                     localFallback(userText, null)
@@ -159,6 +193,15 @@ object MaginChatAgent {
                 _thinking.value = _thinking.value - conv
             }
         }
+    }
+
+    private val LOOK_WORDS = Regex("\\b(this|that|the) (pic|picture|image|meme|gif|video|clip|photo|screenshot)\\b|\\b(look|see|watch|rate|explain) (at )?(this|that|it)\\b|what('?s| is) (this|that|happening)", RegexOption.IGNORE_CASE)
+
+    /** Text stand-in for a message in the transcript (visuals become a short tag). */
+    private fun describe(text: String): String = when {
+        com.example.ui.chat.isImageMessage(text) -> if (text.substringBefore('?').lowercase().endsWith(".gif")) "[sent a GIF]" else "[sent an image/meme]"
+        MaginVision.isVideoUrl(text) -> "[sent a video]"
+        else -> text.take(300)
     }
 
     private fun localFallback(prompt: String, replyTarget: ChatMessage?): String {

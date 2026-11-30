@@ -179,6 +179,10 @@ import com.example.ui.chat.TopicShiftDivider
 import com.example.ui.chat.VibeTag
 import com.example.ui.chat.VibeTagText
 import com.example.ui.chat.rememberMaginReferee
+import com.example.ui.chat.ChatImpact
+import com.example.ui.chat.ChatImpactHost
+import com.example.ui.chat.MaginInstinct
+import com.example.ui.chat.chatImpactCamera
 import com.example.ui.components.MaginDragonHost
 import com.example.chat.ChatEngine
 import com.example.ai.magin.MaginAction
@@ -187,6 +191,8 @@ import com.example.ai.magin.MaginX
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -1079,7 +1085,41 @@ private fun ChatThread(
     val maginBusy = conversationId in maginThinking
     var aiChips by remember(conversationId) { mutableStateOf<List<String>>(emptyList()) }
     var aiChipsLoading by remember(conversationId) { mutableStateOf(false) }
+    /** True once the chips on screen came from MAGIN-X (vs. the instant on-device set). */
+    var aiChipsSmart by remember(conversationId) { mutableStateOf(false) }
+    var chipsDismissedFor by remember(conversationId) { mutableStateOf<String?>(null) }
+    var chipSalt by remember(conversationId) { mutableIntStateOf(0) }
     val maginCore by MaginX.lastCore.collectAsState()
+
+    // Turbo memes: disk cache + thumbnails warmed the moment a chat opens, so the picker is instant.
+    LaunchedEffect(Unit) {
+        com.example.data.MemeFeed.attach(threadContext)
+        ChatImpact.attach(threadContext)
+        withContext(Dispatchers.IO) {
+            runCatching { com.example.data.MemeFeed.prefetch { ChatImages.warm(threadContext, it) } }
+        }
+    }
+
+    // Smart replies BEFORE you type: instant on-device chips the moment a message lands, then
+    // MAGIN-X (who can see memes/GIFs/videos) swaps in six fresh AI replies a beat later.
+    val lastIncoming = messages.lastOrNull { !it.outgoing && it.text.isNotBlank() }
+    val lastIsMine = messages.lastOrNull()?.outgoing == true
+    LaunchedEffect(lastIncoming?.id, chipSalt) {
+        val last = lastIncoming ?: return@LaunchedEffect
+        if (isMaginDm || lastIsMine && chipSalt == 0 || chipsDismissedFor == last.id) return@LaunchedEffect
+        aiChips = MaginInstinct.suggest(last, messages, salt = chipSalt)
+        aiChipsSmart = false
+        aiChipsLoading = true
+        val ctxLines = messages.takeLast(8).map { m -> "${if (m.outgoing) "Me" else m.senderName}: ${previewText(m.text).take(200)}" }
+        val visual = if (com.example.ai.magin.MaginVision.isVisual(last.text)) com.example.ai.magin.MaginVision.load(threadContext, last.text) else null
+        val smart = runCatching { MaginX.quickReplies(last.senderName, previewText(last.text), ctxLines, image = visual) }
+            .getOrDefault(emptyList()).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        aiChipsLoading = false
+        if (smart.size >= 3 && lastIncoming?.id == last.id && draft.isBlank()) {
+            aiChips = (smart + aiChips.filter { it !in smart }).take(6)
+            aiChipsSmart = true
+        }
+    }
 
     LaunchedEffect(draft.isNotBlank()) { fx.typing = draft.isNotBlank() }
 
@@ -1114,6 +1154,7 @@ private fun ChatThread(
             lastMessageId = last.id
             if (!last.outgoing) {
                 val mentioned = mentionTokens.any { last.text.contains(it, ignoreCase = true) }
+                if (mentioned) ChatImpact.thump()
                 if (minecraftMode) fx.vibrate()
                 sfx(if (mentioned) Sfx.WARDEN_HEARTBEAT else Sfx.SCULK_CLICK, if (mentioned) 1f else 0.8f)
             }
@@ -1131,6 +1172,8 @@ private fun ChatThread(
         val clean = text.trim()
         if (clean.isEmpty() || myChatId.isBlank()) return
         aiChips = emptyList()
+        aiChipsLoading = false
+        chipsDismissedFor = lastIncoming?.id
         when {
             isMaginDm -> {
                 onSend(conversationId, clean, replyTo)
@@ -1175,7 +1218,7 @@ private fun ChatThread(
         if (minecraftMode) {
             MinecraftBackdropLayer(fx = fx)
         }
-        Column(modifier = Modifier.fillMaxSize().imePadding()) {
+        Column(modifier = Modifier.fillMaxSize().chatImpactCamera().imePadding()) {
             // Header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1371,7 +1414,7 @@ private fun ChatThread(
 
             // ✨ AI Reply chips
             AnimatedVisibility(
-                visible = aiChips.isNotEmpty() || aiChipsLoading,
+                visible = (aiChips.isNotEmpty() || aiChipsLoading) && draft.isBlank(),
                 enter = expandVertically(spring(dampingRatio = 0.8f)) + fadeIn(),
                 exit = shrinkVertically() + fadeOut()
             ) {
@@ -1383,8 +1426,11 @@ private fun ChatThread(
                         .background(ChatNeon.PlumDeep.copy(alpha = 0.9f))
                         .testTag("chat_ai_reply_chips")
                 ) {
-                    if (aiChipsLoading) {
-                        item(key = "chips_loading") { MaginThinkingPulse(label = "MAGIN-X COOKING REPLIES…") }
+                    item(key = "chips_head") {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(top = 6.dp)) {
+                            if (aiChipsLoading) MaginThinkingPulse(label = if (aiChips.isEmpty()) "MAGIN-X COOKING…" else "⚡")
+                            else Text(if (aiChipsSmart) "✨" else "⚡", fontSize = 16.sp)
+                        }
                     }
                     items(aiChips, key = { it }) { chip ->
                         Text(
@@ -1397,7 +1443,8 @@ private fun ChatThread(
                                 .widthIn(max = 240.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(Brush.linearGradient(listOf(ChatNeon.Cyan.copy(alpha = 0.22f), ChatNeon.Violet.copy(alpha = 0.22f))))
-                                .border(1.dp, ChatNeon.Cyan.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                                .border(1.dp, (if (aiChipsSmart) ChatNeon.Cyan else ChatNeon.PinkSoft).copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                                .animateItem()
                                 .clickable {
                                     aiChips = emptyList()
                                     send(chip)
@@ -1406,7 +1453,7 @@ private fun ChatThread(
                         )
                     }
                     item(key = "chips_close") {
-                        IconButton(onClick = { aiChips = emptyList(); aiChipsLoading = false }, modifier = Modifier.size(34.dp)) {
+                        IconButton(onClick = { chipsDismissedFor = lastIncoming?.id; aiChips = emptyList(); aiChipsLoading = false }, modifier = Modifier.size(34.dp)) {
                             Icon(Icons.Rounded.Close, contentDescription = "Hide AI replies", tint = ChatNeon.TextMid)
                         }
                     }
@@ -1471,19 +1518,14 @@ private fun ChatThread(
                             .clip(CircleShape)
                             .background(Brush.linearGradient(listOf(ChatNeon.Cyan.copy(alpha = 0.25f), ChatNeon.Violet.copy(alpha = 0.25f))))
                             .border(1.dp, ChatNeon.Cyan.copy(alpha = 0.6f), CircleShape)
-                            .clickable(enabled = !aiChipsLoading) {
-                                val last = messages.lastOrNull { !it.outgoing && it.text.isNotBlank() } ?: messages.lastOrNull { it.text.isNotBlank() }
-                                if (last == null) {
+                            .clickable {
+                                // ✨ = fresh batch (never the same six twice).
+                                if (lastIncoming == null) {
                                     onShowToast("Nothing to reply to yet")
                                 } else {
-                                    aiChipsLoading = true
+                                    chipsDismissedFor = null
+                                    chipSalt++
                                     sfx(Sfx.AI_PULSE, 0.5f)
-                                    scope.launch {
-                                        val ctxLines = messages.takeLast(6).map { m -> "${if (m.outgoing) "Me" else m.senderName}: ${previewText(m.text).take(200)}" }
-                                        aiChips = runCatching { MaginX.quickReplies(last.senderName, previewText(last.text), ctxLines) }.getOrDefault(emptyList()).distinct()
-                                        aiChipsLoading = false
-                                        if (aiChips.isNotEmpty()) sfx(Sfx.XP_ORB, 0.6f)
-                                    }
                                 }
                             }
                             .testTag("chat_ai_reply_btn")
@@ -1555,6 +1597,7 @@ private fun ChatThread(
             )
         }
         MaginDragonHost()
+        ChatImpactHost()
     }
 
     if (showMemes) {
@@ -1918,7 +1961,10 @@ private fun ChatImage(url: String) {
     ) {
         if (!failed) {
             AsyncImage(
-                model = remember(url) { ImageRequest.Builder(context).data(url).crossfade(true).build() },
+                model = remember(url) {
+                    val src = if (url.substringBefore('?').lowercase().endsWith(".gifv")) url.substringBefore('?').dropLast(5) + ".mp4" else url
+                    ImageRequest.Builder(context).data(src).crossfade(120).build()
+                },
                 imageLoader = loader,
                 contentDescription = "Meme",
                 contentScale = ContentScale.FillWidth,
@@ -1928,6 +1974,17 @@ private fun ChatImage(url: String) {
             )
         }
         if (!loaded && !failed) ShimmerBlock(Modifier.width(240.dp).height(160.dp))
+        if (loaded && com.example.ui.chat.isVideoLink(url)) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .border(2.dp, ChatNeon.Cyan, CircleShape)
+            ) { Text("▶", color = ChatNeon.White, fontSize = 22.sp) }
+        }
         if (failed) {
             Text(url, color = ChatNeon.Cyan, fontSize = 12.sp, modifier = Modifier.width(240.dp).padding(8.dp))
         }

@@ -114,8 +114,11 @@ object RefereePrefs {
  *
  *  - One phone per room is elected referee (lowest chat id among members whose referee is ON and
  *    who sent a heartbeat in the last 45 s). Only that phone calls the AI.
- *  - Trigger: every 3 new messages, or 4 s after activity settles; 12 s cooldown.
- *  - The verdict (tiny JSON) is broadcast on `<topic>/magin`, so every phone plays the same FX.
+ *  - INSTANT layer: [MaginInstinct] reads every new message on-device the moment it lands
+ *    (0 ms, deterministic, so all phones agree) and plays the FX immediately.
+ *  - CLOUD layer: 350 ms after the latest message the elected phone races a FAST-tier verdict
+ *    (≈ sub-second); it upgrades the wording or catches what the reflexes missed. 5 s cooldown.
+ *  - The cloud verdict (tiny JSON) is broadcast on `<topic>/magin`, so every phone plays the same FX.
  */
 @Stable
 class MaginRefereeController internal constructor(
@@ -157,6 +160,9 @@ class MaginRefereeController internal constructor(
     private var primed = false
     private var debounceJob: Job? = null
     private var latest: List<ChatMessage> = emptyList()
+    /** targetMessageId → event already shown by the instant layer (cloud only re-plays if different). */
+    private val instantEvents = HashMap<String, RefereeEvent>()
+    private var lastFxAt = 0L
 
     fun toggle() {
         enabled = !enabled
@@ -226,24 +232,51 @@ class MaginRefereeController internal constructor(
         val fresh = messages.filter { it.id !in knownIds }
         if (fresh.isEmpty()) return
         fresh.forEach { knownIds.add(it.id) }
-        val human = fresh.count { it.senderId != ChatEngine.MAGIN_ID && !isImageMessage(it.text) && it.text.isNotBlank() }
-        if (human == 0) return
-        newSinceTrigger += human
-        if (!enabled || !isElected) return
-        if (newSinceTrigger >= 3) {
+        val humanMsgs = fresh.filter { it.senderId != ChatEngine.MAGIN_ID && !isImageMessage(it.text) && it.text.isNotBlank() }
+        if (humanMsgs.isEmpty()) return
+        newSinceTrigger += humanMsgs.size
+        if (!enabled) return
+        // ⚡ Instant reflexes — before you blink.
+        humanMsgs.takeLast(2).forEach { m ->
+            val hit = runCatching { MaginInstinct.detect(m, messages) }.getOrNull() ?: return@forEach
+            hit.mood?.let { mood = it }
+            if (hit.event == RefereeEvent.NONE) return@forEach
+            instantEvents[m.id] = hit.event
+            if (instantEvents.size > 60) instantEvents.remove(instantEvents.keys.first())
+            apply(
+                RefereeVerdict(
+                    id = "L:${m.id}",
+                    event = hit.event,
+                    targetMessageId = m.id,
+                    badgeText = hit.badge,
+                    aiComment = hit.comment,
+                    helpUser = "",
+                    mood = hit.mood,
+                    react = hit.react,
+                    senderId = m.senderId,
+                    at = System.currentTimeMillis()
+                )
+            )
+        }
+        if (!isElected) return
+        // 🧠 Cloud verdict right behind it.
+        debounceJob?.cancel()
+        debounceJob = scope.launch {
+            delay(if (newSinceTrigger >= 3) 0L else 350L)
             trigger()
-        } else {
-            debounceJob?.cancel()
-            debounceJob = scope.launch {
-                delay(4_000L)
-                trigger()
-            }
         }
     }
 
     private fun trigger() {
         val now = System.currentTimeMillis()
-        if (thinking || now - lastTriggerAt < 12_000L || newSinceTrigger == 0) return
+        if (thinking || now - lastTriggerAt < 5_000L || newSinceTrigger == 0) {
+            // Inside the cooldown: try again as soon as it expires (newest messages still get judged).
+            if (!thinking && newSinceTrigger > 0) {
+                debounceJob?.cancel()
+                debounceJob = scope.launch { delay((5_000L - (now - lastTriggerAt)).coerceAtLeast(200L)); trigger() }
+            }
+            return
+        }
         if (!MaginConnectivityBridge.online()) return
         lastTriggerAt = now
         newSinceTrigger = 0
@@ -259,7 +292,7 @@ class MaginRefereeController internal constructor(
                     engine.publishMaginSignal(conversationId, JSONObject().put("t", "fx").put("v", v.toJson()).toString())
                 }
                 val emoji = v?.react
-                if (v != null && emoji != null && System.currentTimeMillis() - lastReactAt > 25_000L && Math.random() < 0.55) {
+                if (v != null && emoji != null && System.currentTimeMillis() - lastReactAt > 15_000L && Math.random() < 0.6) {
                     lastReactAt = System.currentTimeMillis()
                     engine.reactAsMagin(conversationId, v.targetMessageId, emoji)
                 }
@@ -282,7 +315,7 @@ class MaginRefereeController internal constructor(
             MaginMsg("system", REFEREE_PROMPT),
             MaginMsg("user", transcript)
         )
-        val raw = MaginX.askFast(messages, maxTokens = 130, temperature = 0.5, timeoutMs = 3_500L) ?: return null
+        val raw = MaginX.askFast(messages, maxTokens = 110, temperature = 0.7, timeoutMs = 3_000L) ?: return null
         val ids = window.associate { it.id to it.senderId }
         return RefereeVerdict.fromJson(MaginX.extractJsonObject(raw), ids)
     }
@@ -293,11 +326,16 @@ class MaginRefereeController internal constructor(
         v.mood?.let { mood = it }
         if (!enabled) return
         val now = System.currentTimeMillis()
+        val isInstant = v.id.startsWith("L:")
+        // Cloud verdict that agrees with the instant one: just upgrade the words, don't replay FX.
+        val alreadyPlayed = !isInstant && instantEvents[v.targetMessageId] == v.event
+        // Instant reflexes are throttled so a burst of messages doesn't strobe the screen.
+        val throttled = isInstant && now - lastFxAt < 1_100L
         val ttl = 3 * 60_000L
         when (v.event) {
             RefereeEvent.ROAST_WIN -> badges[v.targetMessageId] = RefereeBadge(v.badgeText.ifBlank { "🔥 THAT'S HOT" }.let { if (it.contains("🔥")) it else "🔥 $it" }, v.event, now + ttl)
             RefereeEvent.ARGUMENT -> {
-                wardenAwakeUntil = now + 7_000L
+                if (!alreadyPlayed || wardenAwakeUntil < now) wardenAwakeUntil = now + 7_000L
                 banner = RefereeBanner(v.id, v.aiComment.ifBlank { "⚔️ Ooh, a duel. MAGIN-X has the popcorn." }, v.event, now)
             }
             RefereeEvent.SKELETON_FIX -> arrowNotes[v.targetMessageId] = ArrowNote(v.helpUser.ifBlank { v.aiComment }.ifBlank { "Fact check incoming." }, now + ttl)
@@ -321,9 +359,10 @@ class MaginRefereeController internal constructor(
             }
             RefereeEvent.NONE -> Unit
         }
-        if (v.event != RefereeEvent.NONE) {
+        if (v.event != RefereeEvent.NONE && !alreadyPlayed && !throttled) {
             lastFx = v
             fxNonce++
+            lastFxAt = now
         }
     }
 
@@ -344,7 +383,7 @@ class MaginRefereeController internal constructor(
         private val REFEREE_PROMPT = """
 You are MAGIN-X, the live AI referee of a group chat. Read the JSON list of the latest messages and reply with ONLY one minified JSON object, nothing else:
 {"event":"ROAST_WIN|ARGUMENT|SKELETON_FIX|TOPIC_SHIFT|COOL_VIBE|CAP_DETECTED|HYPE_LAUGH|RESPECT|EMOTIONAL_SUPPORT|NONE","targetMessageId":"<id from the list>","badgeText":"<max 4 words>","aiComment":"<max 18 words, witty, arrogant MAGIN-X voice>","helpUser":"<max 22 words: correction, fact or comeback; else empty>","mood":"CHILL|HYPED|SUS|MENACE","react":"<one emoji or empty>"}
-ROAST_WIN: a savage, clever roast landed. ARGUMENT: heated back-and-forth. SKELETON_FIX: a factual mistake or someone needs a fact/comeback (put it in helpUser). TOPIC_SHIFT: the conversation just changed topic (target = first message of the new topic). COOL_VIBE: a smooth, effortlessly cool message. CAP_DETECTED: an obvious lie or wild exaggeration (aiComment = sarcastic roast). HYPE_LAUGH: something genuinely funny (aiComment = a follow-up joke). RESPECT: kind, wholesome or impressive. EMOTIONAL_SUPPORT: someone sad or stressed (aiComment = high-ego pep talk). Prefer NONE unless the event is obvious. mood = overall chat vibe.
+ROAST_WIN: a savage, clever roast landed. ARGUMENT: heated back-and-forth. SKELETON_FIX: a factual mistake or someone needs a fact/comeback (put it in helpUser). TOPIC_SHIFT: the conversation just changed topic (target = first message of the new topic). COOL_VIBE: a smooth, effortlessly cool message. CAP_DETECTED: an obvious lie or wild exaggeration (aiComment = sarcastic roast). HYPE_LAUGH: something genuinely funny (aiComment = a follow-up joke). RESPECT: kind, wholesome or impressive. EMOTIONAL_SUPPORT: someone sad or stressed (aiComment = high-ego pep talk). Prefer NONE unless the event is obvious. mood = overall chat vibe. Never reuse a comment you'd typically say — be specific to these messages, fresh and funny.
 """.trim()
     }
 }

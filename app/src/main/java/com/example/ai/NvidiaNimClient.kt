@@ -23,8 +23,8 @@ private const val NVIDIA_TAG = "NvidiaNimClient"
 private const val DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
 private const val MODEL_CACHE_TTL_MS = 10 * 60_000L
 private const val FAILED_MODEL_COOLDOWN_MS = 2 * 60_000L
-private const val MAX_MODEL_ATTEMPTS = 6
-private const val VERIFIED_TTL_MS = 15 * 60_000L
+private const val MAX_MODEL_ATTEMPTS = 5
+private const val VERIFIED_TTL_MS = 3 * 60 * 60_000L
 
 data class NvidiaChatMessage(
     val role: String,
@@ -97,17 +97,33 @@ class NvidiaNimClient(
     }
 
     /** Finds (and remembers) the first NVIDIA model that passes the probe. Null when none work. */
-    suspend fun findWorkingModel(requiresVision: Boolean = false): String? = withContext(Dispatchers.IO) {
+    suspend fun findWorkingModel(requiresVision: Boolean = false, fast: Boolean = false): String? = withContext(Dispatchers.IO) {
         if (!hasConfiguredKey()) return@withContext null
         val key = apiKeyProvider().trim()
-        for (modelId in resolveCandidateModels(requiresVision).take(MAX_MODEL_ATTEMPTS)) {
+        for (modelId in resolveCandidateModels(requiresVision, fast).take(MAX_MODEL_ATTEMPTS)) {
             when (ensureVerified(key, modelId)) {
-                Probe.OK -> { activeModelId = modelId; return@withContext modelId }
+                Probe.OK -> { remember(modelId, requiresVision, fast); return@withContext modelId }
                 Probe.UNAUTHORIZED -> return@withContext null
                 Probe.FAILED -> markModelFailed(modelId)
             }
         }
         null
+    }
+
+    /** Verifies the best FAST, DEEP and VISION models in the background so real requests skip the probe. */
+    suspend fun warmUp() {
+        if (!hasConfiguredKey()) return
+        runCatching { fetchAvailableModels() }
+        runCatching { findWorkingModel(requiresVision = false, fast = true) }
+        runCatching { findWorkingModel(requiresVision = false, fast = false) }
+        runCatching { findWorkingModel(requiresVision = true, fast = false) }
+    }
+
+    private val stickyByMode = ConcurrentHashMap<String, String>()
+    private fun modeKey(vision: Boolean, fast: Boolean) = if (vision) "vision" else if (fast) "fast" else "deep"
+    private fun remember(modelId: String, vision: Boolean, fast: Boolean) {
+        activeModelId = modelId
+        stickyByMode[modeKey(vision, fast)] = modelId
     }
 
     fun hasConfiguredKey(): Boolean {
@@ -165,12 +181,13 @@ class NvidiaNimClient(
         requiresVision: Boolean = false,
         temperature: Double = 0.6,
         maxTokens: Int = 1024,
+        fast: Boolean = false,
         onPartialText: suspend (String) -> Unit
     ): NvidiaChatResult? = withContext(Dispatchers.IO) {
         if (!hasConfiguredKey()) return@withContext null
 
         val key = apiKeyProvider().trim()
-        val candidates = resolveCandidateModels(requiresVision = requiresVision)
+        val candidates = resolveCandidateModels(requiresVision = requiresVision, fast = fast)
         var attempts = 0
 
         for (modelId in candidates) {
@@ -208,7 +225,7 @@ class NvidiaNimClient(
                 }
                 attempt.content != null -> {
                     failedModels.remove(modelId)
-                    activeModelId = modelId
+                    remember(modelId, requiresVision, fast)
                     return@withContext NvidiaChatResult(modelId = modelId, content = attempt.content)
                 }
                 else -> {
@@ -272,54 +289,45 @@ class NvidiaNimClient(
         null
     }
 
-    private suspend fun resolveCandidateModels(requiresVision: Boolean): List<String> {
+    /**
+     * Candidate order for a request. Only general-purpose chat / vision models are ever used —
+     * specialised NIMs (calibration, safety, retrieval, biology, OCR, …) are filtered out, and the
+     * live catalog is ranked by [modelScore] instead of catalog order, so a random niche model can
+     * never become MAGIN-X's brain again.
+     */
+    private suspend fun resolveCandidateModels(requiresVision: Boolean, fast: Boolean = false): List<String> {
         val now = System.currentTimeMillis()
         val liveAll = fetchAvailableModels()
-        val liveChat = liveAll.filter { isChatCapableModel(it) }
-        val pool = if (liveChat.isNotEmpty()) {
-            liveChat
-        } else if (requiresVision) {
-            PREFERRED_VISION_MODELS + PREFERRED_CHAT_MODELS
-        } else {
-            PREFERRED_CHAT_MODELS
+        val liveChat = liveAll.filter { isGeneralChatModel(it) }
+        val priority = when {
+            requiresVision -> PREFERRED_VISION_MODELS
+            fast -> PREFERRED_FAST_MODELS
+            else -> PREFERRED_CHAT_MODELS
         }
-
         val ordered = linkedSetOf<String>()
 
-        // 1. Sticky verified working model first (if suitable for vision requirement)
-        val sticky = activeModelId
-        if (!sticky.isNullOrBlank() &&
+        // 1. Sticky verified model for this mode (only if it is still a sane choice)
+        val sticky = stickyByMode[modeKey(requiresVision, fast)]
+        if (!sticky.isNullOrBlank() && isGeneralChatModel(sticky) &&
             (!requiresVision || isLikelyVisionModel(sticky)) &&
             (liveAll.isEmpty() || liveAll.contains(sticky))
-        ) {
-            ordered.add(sticky)
-        }
+        ) ordered.add(sticky)
 
-        // 2. Prioritized vision or instruct models present in live catalog (or built-in priority list)
-        val priority = if (requiresVision) PREFERRED_VISION_MODELS + PREFERRED_CHAT_MODELS else PREFERRED_CHAT_MODELS
-        for (preferred in priority) {
-            if (liveChat.isEmpty() || liveChat.contains(preferred)) {
-                ordered.add(preferred)
-            }
-        }
+        // 2. Curated priority list (filtered by the live catalog when we have one)
+        priority.forEach { if (liveAll.isEmpty() || liveAll.contains(it)) ordered.add(it) }
 
-        // 3. Any other vision models from live catalog when vision is requested
-        if (requiresVision) {
-            pool.filter { isLikelyVisionModel(it) }.forEach { ordered.add(it) }
-        }
-
-        // 4. Remaining available models from live catalog
-        pool.forEach { ordered.add(it) }
+        // 3. Everything else in the live catalog that qualifies, best first
+        liveChat
+            .filter { !requiresVision || isLikelyVisionModel(it) }
+            .filter { !fast || !isSlowReasoner(it) }
+            .sortedByDescending { modelScore(it, requiresVision, fast) }
+            .forEach { ordered.add(it) }
 
         val nonFailed = ordered.filter { id ->
             val failedAt = failedModels[id]
             failedAt == null || (now - failedAt) > FAILED_MODEL_COOLDOWN_MS
         }
-
-        return if (nonFailed.isNotEmpty()) {
-            nonFailed
-        } else {
-            // Reset cooldown if all candidates were previously marked failed
+        return if (nonFailed.isNotEmpty()) nonFailed else {
             failedModels.clear()
             ordered.toList()
         }
@@ -499,22 +507,49 @@ class NvidiaNimClient(
     }
 
     companion object {
+        /** Big, smart models — hard questions, long answers (default order). */
         private val PREFERRED_CHAT_MODELS = listOf(
             "meta/llama-3.3-70b-instruct",
+            "moonshotai/kimi-k2-instruct",
+            "deepseek-ai/deepseek-v3.1",
+            "qwen/qwen3-235b-a22b",
+            "meta/llama-4-maverick-17b-128e-instruct",
+            "nvidia/llama-3.3-nemotron-super-49b-v1.5",
             "nvidia/llama-3.1-nemotron-70b-instruct",
+            "mistralai/mistral-large-2-instruct",
+            "qwen/qwen2.5-72b-instruct",
             "meta/llama-3.1-70b-instruct",
             "meta/llama-3.1-8b-instruct",
-            "qwen/qwen2.5-72b-instruct",
+            "google/gemma-3-27b-it",
             "mistralai/mixtral-8x7b-instruct-v0.1",
             "google/gemma-2-27b-it",
-            "google/gemma-2-9b-it",
             "microsoft/phi-3.5-mini-instruct"
         )
 
+        /** Low-latency models — chit-chat, roasts, referee, reply chips. */
+        private val PREFERRED_FAST_MODELS = listOf(
+            "meta/llama-3.1-8b-instruct",
+            "meta/llama-4-scout-17b-16e-instruct",
+            "google/gemma-3-12b-it",
+            "mistralai/mistral-small-3.1-24b-instruct-2503",
+            "nvidia/llama-3.1-nemotron-nano-8b-v1",
+            "microsoft/phi-4-mini-instruct",
+            "qwen/qwen2.5-7b-instruct",
+            "google/gemma-2-9b-it",
+            "meta/llama-3.3-70b-instruct"
+        )
+
+        /** Multimodal models — images, GIF frame strips, video key frames. */
         private val PREFERRED_VISION_MODELS = listOf(
+            "meta/llama-4-maverick-17b-128e-instruct",
+            "meta/llama-4-scout-17b-16e-instruct",
             "meta/llama-3.2-90b-vision-instruct",
+            "google/gemma-3-27b-it",
+            "qwen/qwen2.5-vl-72b-instruct",
+            "microsoft/phi-4-multimodal-instruct",
+            "nvidia/llama-3.1-nemotron-nano-vl-8b-v1",
             "meta/llama-3.2-11b-vision-instruct",
-            "nvidia/neva-22b",
+            "mistralai/mistral-medium-3-instruct",
             "microsoft/phi-3.5-vision-instruct"
         )
 
@@ -522,7 +557,20 @@ class NvidiaNimClient(
             "embed", "rerank", "reward", "guard", "shield", "whisper", "tts", "asr",
             "riva", "bge-", "e5-", "deplot", "kosmos", "usdcode", "genmol",
             "corrdiff", "fourcastnet", "alphafold", "esmfold", "diffdock", "nemoretriever",
-            "parse", "ocr", "streampetr", "grounding-dino", "clip", "siglip"
+            "parse", "ocr", "streampetr", "grounding-dino", "clip", "siglip",
+            // specialised NIMs that must never act as the chat brain
+            "ising", "calibration", "quantum", "cosmos", "safety", "nemoguard", "topic-control",
+            "jailbreak", "pii", "translate", "chem", "biolog", "medic", "clinical", "retriever", "audio", "speech",
+            "voice", "vista", "maisi", "sdxl", "flux", "diffusion", "molmim", "protein", "evo2",
+            "cuopt", "weather", "climate", "earth-2", "detector", "deepfake", "synthetic",
+            "changenet", "ocdrnet", "retail", "coder", "starcoder", "codellama", "codegemma",
+            "codestral", "-code-", "granite-guardian", "llemma", "mathstral", "solar-"
+        )
+
+        /** Families that are real general-purpose assistants. */
+        private val GENERAL_FAMILIES = listOf(
+            "llama", "qwen", "mistral", "mixtral", "deepseek", "gemma", "phi-", "nemotron", "kimi",
+            "gpt-oss", "glm", "minimax", "granite", "yi-", "jamba", "command", "dbrx", "seed-oss"
         )
 
         fun isChatCapableModel(modelId: String): Boolean {
@@ -530,10 +578,42 @@ class NvidiaNimClient(
             return EXCLUDED_MODEL_KEYWORDS.none { lower.contains(it) }
         }
 
+        /** Chat-capable AND from a known general-assistant family. */
+        fun isGeneralChatModel(modelId: String): Boolean {
+            val lower = modelId.lowercase(Locale.US)
+            return isChatCapableModel(lower) && GENERAL_FAMILIES.any { lower.contains(it) }
+        }
+
+        private fun isSlowReasoner(modelId: String): Boolean {
+            val l = modelId.lowercase(Locale.US)
+            return l.contains("-r1") || l.contains("thinking") || l.contains("reason") || l.contains("gpt-oss") ||
+                l.contains("qwen3") || l.contains("qwq") || l.contains("405b") || l.contains("ultra")
+        }
+
+        /** Heuristic quality/speed score for ranking live-catalog models not in the curated lists. */
+        fun modelScore(modelId: String, vision: Boolean, fast: Boolean): Int {
+            val l = modelId.lowercase(Locale.US)
+            var score = 0
+            if (l.contains("instruct") || l.endsWith("-it") || l.contains("chat")) score += 20
+            val size = Regex("(\\d+)b").findAll(l).mapNotNull { it.groupValues[1].toIntOrNull() }.maxOrNull() ?: 20
+            score += if (fast) (60 - size.coerceAtMost(60)) else size.coerceAtMost(120) / 2
+            if (l.contains("llama-4") || l.contains("llama-3.3") || l.contains("kimi") || l.contains("deepseek-v3")) score += 25
+            if (vision && isLikelyVisionModel(l)) score += 40
+            if (isSlowReasoner(l)) score -= if (fast) 80 else 5
+            if (l.contains("base") && !l.contains("instruct")) score -= 50
+            return score
+        }
+
         fun isLikelyVisionModel(modelId: String): Boolean {
             val lower = modelId.lowercase(Locale.US)
             return lower.contains("vision") ||
                 lower.contains("vlm") ||
+                lower.contains("-vl") ||
+                lower.contains("multimodal") ||
+                lower.contains("llama-4") ||
+                lower.contains("gemma-3-") && !lower.contains("gemma-3-1b") ||
+                lower.contains("mistral-medium-3") ||
+                lower.contains("pixtral") ||
                 lower.contains("neva") ||
                 lower.contains("vila") ||
                 lower.contains("paligemma")

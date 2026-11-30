@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -126,6 +127,7 @@ fun MemePickerSheet(
                 val page = MemeFeed.search(query.trim(), after)
                 if (gen != generation) return@launch
                 page.items.forEach { if (seen.add(it.url)) { items += it; added++ } }
+                ChatImages.warm(context, page.items.take(24))
                 after = page.after
                 usedFallback = page.fromFallback
                 if (page.after == null) endReached = true
@@ -133,6 +135,7 @@ fun MemePickerSheet(
                 val batch = MemeFeed.category(category)
                 if (gen != generation) return@launch
                 batch.forEach { if (seen.add(it.url)) { items += it; added++ } }
+                ChatImages.warm(context, batch.take(24))
                 emptyStreak = if (added == 0) emptyStreak + 1 else 0
                 if (emptyStreak >= 3) endReached = true
             }
@@ -156,9 +159,16 @@ fun MemePickerSheet(
         scope.launch { gridState.scrollToItem(0) }
     }
 
-    // Category change → fresh feed.
+    // Category change → cached batch on screen instantly, fresh memes stream in behind it.
     LaunchedEffect(category) {
-        if (query.isBlank()) { reset(); loadMore() }
+        MemeFeed.attach(context)
+        if (query.isBlank()) {
+            reset()
+            MemeFeed.resetPaging(category)
+            val instant = MemeFeed.cached(category)
+            instant.forEach { if (seen.add(it.url)) items += it }
+            loadMore()
+        }
     }
     // Debounced (400 ms) live search; clearing the query returns to the category feed.
     LaunchedEffect(query) {
@@ -368,13 +378,15 @@ private fun MemeCard(meme: MemeItem, imageLoader: coil.ImageLoader, onClick: () 
             .testTag("meme_card")
     ) {
         if (!failed) {
+            val ratio = meme.aspect?.coerceIn(0.45f, 2.2f)
             AsyncImage(
-                model = remember(meme.url) { ImageRequest.Builder(context).data(meme.url).crossfade(true).build() },
+                model = remember(meme.url) { ChatImages.thumbRequest(context, meme) },
                 imageLoader = imageLoader,
                 contentDescription = meme.title,
-                contentScale = ContentScale.FillWidth,
+                contentScale = if (ratio != null) ContentScale.Crop else ContentScale.FillWidth,
                 onState = { state = it },
-                modifier = Modifier.fillMaxWidth().heightIn(min = if (loaded) 0.dp else 150.dp)
+                modifier = if (ratio != null) Modifier.fillMaxWidth().aspectRatio(ratio)
+                    else Modifier.fillMaxWidth().heightIn(min = if (loaded) 0.dp else 150.dp)
             )
         }
         if (!loaded && !failed) ShimmerBlock(Modifier.matchParentSize())
@@ -383,7 +395,7 @@ private fun MemeCard(meme: MemeItem, imageLoader: coil.ImageLoader, onClick: () 
                 Icon(Icons.Rounded.BrokenImage, contentDescription = null, tint = ChatNeon.TextLow)
             }
         }
-        if (meme.url.substringBefore('?').lowercase().endsWith(".gif")) {
+        if (meme.isGif) {
             Text(
                 "GIF",
                 color = Color.Black,

@@ -171,6 +171,31 @@ object PixelSprites {
         ))
     }
 
+    /** Warden mid-ROAR: tendrils flared, jaw open with sculk light, chest cracked wide. */
+    val wardenRoar: ImageBitmap by lazy {
+        bitmap(listOf(
+            ".C..............C.",
+            "CT..............TC",
+            ".TT............TT.",
+            "...TTTTTTTTTTTT...",
+            "...TUUUUUUUUUUT...",
+            "...TUCTTTTTTCUT...",
+            "...TUKKKKKKKKUT...",
+            "...TUKCCCCCCKUT...",
+            "...TTKKKKKKKKTT...",
+            ".TTTTTTTTTTTTTTTT.",
+            "TTUTTTTCCCCTTTTUTT",
+            "TTUTTTCCCCCCTTTUTT",
+            "TTUTTTTCCCCTTTTUTT",
+            "TTU.TTTTTTTTTT.UTT",
+            "TTU.TTUTTTTUTT.UTT",
+            "TTT.TTTTTTTTTT.TTT",
+            "....TTTTT.TTTT....",
+            "....TTTT..TTTT....",
+            "....UUUU..UUUU...."
+        ))
+    }
+
     val dragonUp: ImageBitmap by lazy {
         bitmap(listOf(
             "..........KK..................",
@@ -257,14 +282,18 @@ class MinecraftFxController {
     internal var wardenAlertAt = 0L
     internal var dragonStart = 0L
     internal val particles = ArrayList<Particle>()
+    internal val dragonRenderer by lazy { PixelDragonRenderer() }
+    internal var landedAt = 0L
+    internal var lastShotFired = 0L
 
     private fun now() = System.nanoTime()
 
     /** Skeleton stops, aims and shoots an arrow up into the chat. */
     fun shoot() {
         val t = now()
-        aimUntil = t + 600_000_000L
-        shotAt = t + 220_000_000L
+        aimUntil = t + 700_000_000L
+        shotAt = t + 260_000_000L
+        ChatImpact.recoil()
     }
 
     /** Sculk vibration from a new message (origin as a fraction of the layer) up to the Warden. */
@@ -275,6 +304,7 @@ class MinecraftFxController {
     /** Ender Dragon glides across the screen. */
     fun dragon() {
         dragonStart = now()
+        ChatImpact.dragonRoar(DRAGON_NS / 1_000_000L)
     }
 
     internal val dragonActive: Boolean get() = dragonStart != 0L && now() - dragonStart < DRAGON_NS
@@ -329,7 +359,18 @@ fun MinecraftBackdropLayer(fx: MinecraftFxController, modifier: Modifier = Modif
             radius = 70.dp.toPx() * (0.8f + 0.3f * pulse),
             center = core
         )
-        drawSprite(img, wardenTopLeft, px, alpha = 0.55f)
+        // Alive: breathes with the heartbeat, flinches + snaps its head toward every vibration.
+        val sniff = sin(t / 1_000_000_000.0 * 0.9).toFloat() * 3f
+        val flinch = alert * 9f * sin((t - fx.wardenAlertAt) / 40_000_000f)
+        drawPixelImage(
+            if (alert > 0.6f) PixelSprites.wardenRoar else img,
+            wardenTopLeft, px,
+            alpha = 0.6f + 0.35f * alert,
+            rotation = sniff - flinch - alert * 8f,
+            scaleX = 1f + 0.03f * pulse + alert * 0.08f,
+            scaleY = 1f + 0.04f * pulse - alert * 0.05f,
+            pivot = Offset(wardenTopLeft.x + wardenW / 2f, wardenTopLeft.y + img.height * px)
+        )
         drawRect(
             color = ChatNeon.SculkGlow.copy(alpha = (0.5f + 0.5f * pulse).coerceAtMost(1f)),
             topLeft = Offset(core.x - px * 1.5f, core.y - px * 1.5f),
@@ -345,6 +386,8 @@ fun MinecraftBackdropLayer(fx: MinecraftFxController, modifier: Modifier = Modif
             if (age >= 1f) {
                 it.remove()
                 fx.wardenAlertAt = t
+                ChatImpact.shake(0.12f, 200)
+                ChatImpact.haptic(ChatImpact.Haptic.TICK)
                 continue
             }
             val origin = Offset(
@@ -422,16 +465,43 @@ private fun DrawScope.drawSkeleton(fx: MinecraftFxController, t: Long, dt: Float
         fx.walkPhase.toInt() % 2 == 0 -> walkA
         else -> PixelSprites.skeletonWalkB
     }
-    val bob = if (!aiming && fx.walkPhase.toInt() % 2 == 0) -px else 0f
+    val bob = if (!aiming && fx.walkPhase.toInt() % 2 == 0) -px * 1.5f else 0f
     val topLeft = Offset(fx.skelX, fx.inputTopPx - img.height * px + bob + 1.dp.toPx())
+    // Anticipation: crouch + stretch while drawing; recoil kick after release; bouncy walk.
+    val drawK = if (aiming && fx.shotAt != 0L) (1f - (fx.shotAt - t) / 260_000_000f).coerceIn(0f, 1f) else 0f
+    val sinceShot = if (fx.lastShotFired != 0L) (t - fx.lastShotFired) / 1e9f else 9f
+    val kick = if (sinceShot < 0.5f) exp(-sinceShot * 9f) else 0f
+    val walkSquash = if (!aiming) (if (fx.walkPhase.toInt() % 2 == 0) 0.06f else -0.04f) else 0f
+    val tremble = if (drawK > 0f) sin(t / 6e6f) * 1.2f.dp.toPx() * drawK else 0f
     // soft shadow on the input bar edge
     drawOval(Color.Black.copy(alpha = 0.35f), topLeft = Offset(fx.skelX + spriteW * 0.15f, fx.inputTopPx - 2.dp.toPx()), size = Size(spriteW * 0.7f, 4.dp.toPx()))
-    drawSprite(img, topLeft, px, flipX = !aiming && fx.skelDir < 0f)
+    drawPixelImage(
+        img, Offset(topLeft.x + tremble, topLeft.y + kick * 4.dp.toPx()), px,
+        scaleX = 1f + drawK * 0.1f - walkSquash * 0.6f + kick * 0.12f,
+        scaleY = 1f - drawK * 0.12f + walkSquash - kick * 0.14f,
+        rotation = if (aiming) 0f else fx.skelDir * (if (fx.typing) 6f else 3f) * sin(fx.walkPhase * PI.toFloat()),
+        pivot = Offset(fx.skelX + spriteW / 2f, fx.inputTopPx),
+        flipX = !aiming && fx.skelDir < 0f
+    )
+    if (drawK > 0f) {
+        val bow = Offset(fx.skelX + spriteW / 2f, topLeft.y)
+        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.5f * drawK), Color.Transparent), center = bow, radius = 22.dp.toPx() * drawK), radius = 22.dp.toPx() * drawK, center = bow)
+    }
 
     // Launch the arrow when the draw finishes.
     if (fx.shotAt != 0L && t >= fx.shotAt) {
         fx.arrows += t to (fx.skelX + PixelSprites.skeletonAim.width * px / 2f)
         fx.shotAt = 0L
+        fx.lastShotFired = t
+        // muzzle burst
+        repeat(10) {
+            fx.particles += Particle(
+                x = fx.skelX + spriteW / 2f, y = topLeft.y,
+                vx = (Random.nextFloat() - 0.5f) * 160.dp.toPx(), vy = -(40 + Random.nextFloat() * 160).dp.toPx(),
+                born = t, life = 0.35f + Random.nextFloat() * 0.3f, size = 2.5f.dp.toPx(),
+                color = if (it % 2 == 0) Color.White else ChatNeon.SculkGlow
+            )
+        }
     }
     val arrowImg = PixelSprites.arrow
     val apx = 2.4.dp.toPx()
@@ -441,14 +511,17 @@ private fun DrawScope.drawSkeleton(fx: MinecraftFxController, t: Long, dt: Float
         val age = (t - born) / 1_000_000_000f
         val y = fx.inputTopPx - spriteH - age * 2200.dp.toPx() * (0.6f + age)
         if (y < -arrowImg.height * apx * 2) { it.remove(); continue }
-        // motion trail
-        for (k in 1..4) {
+        // motion trail + speed lines
+        for (k in 1..8) {
             drawRect(
-                color = Color.White.copy(alpha = 0.18f / k),
-                topLeft = Offset(x - apx / 2, y + arrowImg.height * apx + k * 6.dp.toPx()),
-                size = Size(apx, 6.dp.toPx())
+                color = (if (k % 2 == 0) ChatNeon.SculkGlow else Color.White).copy(alpha = 0.35f / k),
+                topLeft = Offset(x - apx / 2, y + arrowImg.height * apx + k * 9.dp.toPx()),
+                size = Size(apx, 9.dp.toPx()),
+                blendMode = BlendMode.Plus
             )
         }
+        drawLine(Color.White.copy(alpha = 0.25f), Offset(x - 8.dp.toPx(), y + 40.dp.toPx()), Offset(x - 8.dp.toPx(), y + 110.dp.toPx()), strokeWidth = 1.dp.toPx())
+        drawLine(Color.White.copy(alpha = 0.25f), Offset(x + 8.dp.toPx(), y + 30.dp.toPx()), Offset(x + 8.dp.toPx(), y + 90.dp.toPx()), strokeWidth = 1.dp.toPx())
         drawSprite(arrowImg, Offset(x - arrowImg.width * apx / 2f, y), apx)
     }
 }
@@ -458,22 +531,12 @@ private fun DrawScope.drawDragon(fx: MinecraftFxController, t: Long, dt: Float) 
     if (active) {
         val p = (t - fx.dragonStart).toFloat() / MinecraftFxController.DRAGON_NS
         val e = p * p * (3f - 2f * p) * 0.6f + p * 0.4f // ease in-out-ish glide
-        val px = 4.2.dp.toPx()
-        val frameUp = ((t - fx.dragonStart) / 230_000_000L) % 2L == 0L
-        val img = if (frameUp) PixelSprites.dragonUp else PixelSprites.dragonDown
-        val w = img.width * px
+        val px = 4.4.dp.toPx()
+        val r = fx.dragonRenderer
+        val w = r.width * px
+        drawDragonPass(p, r, (t - fx.dragonStart) / 1e9f, px, yFrac = 0.14f, roarAt = 0.32f)
         val x = -w + (size.width + 2 * w) * e
-        val y = size.height * (0.12f + 0.42f * e) + sin(p * 6f * PI).toFloat() * 10.dp.toPx()
-        // purple glow under the body
-        drawCircle(
-            brush = Brush.radialGradient(listOf(Color(0x66B04DFF), Color.Transparent), center = Offset(x + w * 0.55f, y + 6 * px), radius = w * 0.6f),
-            radius = w * 0.6f,
-            center = Offset(x + w * 0.55f, y + 6 * px)
-        )
-        // tilt slightly downward along the glide
-        withTransform({ rotate(degrees = 9f, pivot = Offset(x + w / 2, y + img.height * px / 2)) }) {
-            drawSprite(img, Offset(x, y), px)
-        }
+        val y = size.height * (0.14f + 0.3f * e)
         // trailing ender particles
         repeat(3) {
             fx.particles += Particle(
