@@ -61,7 +61,7 @@ fun ProactiveBriefingCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("proactive_briefing_card"),
-        shape = RoundedCornerShape(16.dp),
+        shape = nexusCutShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
@@ -152,7 +152,7 @@ fun ProactiveBriefingCard(
             if (topRecall != null) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = nexusCutShape(7.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
@@ -187,7 +187,7 @@ fun ProactiveBriefingCard(
                                 containerColor = YtRed,
                                 contentColor = Color.White
                             ),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = nexusCutShape(5.dp),
                             modifier = Modifier.testTag("start_focus_timer_briefing")
                         ) {
                             Icon(
@@ -213,7 +213,7 @@ private fun StatusPill(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(nexusCutShape(5.dp))
             .background(containerColor)
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {

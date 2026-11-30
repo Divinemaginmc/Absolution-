@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.components.nexusCutShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -210,7 +211,7 @@ fun DiscoverUsersScreen(
             if (isGuest) {
                 item {
                     GlassSurface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = nexusCutShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -244,7 +245,7 @@ fun DiscoverUsersScreen(
             } else if (filteredUsers.isEmpty()) {
                 item {
                     GlassSurface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = nexusCutShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -391,7 +392,7 @@ fun DiscoverUsersScreen(
                                             containerColor = YtEmerald,
                                             contentColor = Color.White
                                         ),
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = nexusCutShape(8.dp),
                                         modifier = Modifier.testTag("connect_user_${profile.userId}")
                                     ) {
                                         Icon(
@@ -424,7 +425,7 @@ fun DiscoverUsersScreen(
                                             val thumbUrl = YouTubeUtils.getThumbnailUrl(ytUrl)
 
                                             Surface(
-                                                shape = RoundedCornerShape(12.dp),
+                                                shape = nexusCutShape(7.dp),
                                                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
                                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                                 modifier = Modifier

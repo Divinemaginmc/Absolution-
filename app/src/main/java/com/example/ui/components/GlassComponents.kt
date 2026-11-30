@@ -116,9 +116,44 @@ fun AtmosphericBackdrop(
 
     val effectiveCardOpacity = if (hasMediaBackdrop) settings.cardOpacity.coerceIn(0.55f, 1.0f) else 1.0f
 
+    // Wallpaper sampling for dynamic text contrast (bundled art and custom photos).
+    val wallpaper = if (settings.backdropMode == BackdropMode.ICHIGO_ARTWORK) {
+        rememberPreparedWallpaper(resId = R.drawable.bg_nexus_pink, blurDp = settings.backdropBlurDp)
+    } else null
+    val artLuminance = rememberBitmapLuminance("res:${R.drawable.bg_nexus_pink}", wallpaper)
+    val photoUri = settings.customBackdropUri?.takeIf { settings.backdropMode == BackdropMode.CUSTOM_PHOTO }
+    val photoLuminance = rememberPhotoLuminance(photoUri)
+    val userDim = if (isLight) {
+        (settings.backdropDimAlpha + 0.28f).coerceIn(0.28f, 0.88f)
+    } else {
+        settings.backdropDimAlpha.coerceIn(0.10f, 0.85f)
+    }
+    val tone = remember(settings.backdropMode, artLuminance, photoLuminance, isLight, userDim, bgColor) {
+        when {
+            settings.backdropMode == BackdropMode.ICHIGO_ARTWORK -> WallpaperContrast.resolve(artLuminance, !isLight, userDim)
+            settings.backdropMode == BackdropMode.CUSTOM_PHOTO && photoUri != null -> WallpaperContrast.resolve(photoLuminance, !isLight, userDim)
+            else -> WallpaperContrast.resolve(bgColor.luminance(), !isLight, 0f)
+        }
+    }
+    val animatedScrim by animateFloatAsState(
+        targetValue = tone.scrimAlpha,
+        animationSpec = androidx.compose.animation.core.tween(360),
+        label = "wallpaper_scrim"
+    )
+    val wallpaperText by androidx.compose.animation.animateColorAsState(
+        targetValue = tone.text,
+        animationSpec = androidx.compose.animation.core.tween(360),
+        label = "wallpaper_text"
+    )
+    val baseScheme = MaterialTheme.colorScheme
+    val toneScheme = remember(baseScheme, wallpaperText, tone.textMuted, hasMediaBackdrop) {
+        if (hasMediaBackdrop) baseScheme.copy(onBackground = wallpaperText) else baseScheme
+    }
+
     CompositionLocalProvider(
         LocalCardOpacity provides effectiveCardOpacity,
-        LocalHasBackdropMedia provides hasMediaBackdrop
+        LocalHasBackdropMedia provides hasMediaBackdrop,
+        LocalWallpaperTone provides tone
     ) {
         Box(
             modifier = modifier
@@ -146,10 +181,6 @@ fun AtmosphericBackdrop(
                 }
 
                 BackdropMode.ICHIGO_ARTWORK -> {
-                    val wallpaper = rememberPreparedWallpaper(
-                        resId = R.drawable.bg_neon_anime,
-                        blurDp = settings.backdropBlurDp
-                    )
                     val wallpaperAlpha by animateFloatAsState(
                         targetValue = if (wallpaper != null) 1f else 0f,
                         animationSpec = androidx.compose.animation.core.tween(280),
@@ -160,53 +191,45 @@ fun AtmosphericBackdrop(
                             bitmap = wallpaper,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopCenter,
                             filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer { alpha = wallpaperAlpha }
                         )
                     }
-                    if (isLight) {
-                        val dimAlpha = (settings.backdropDimAlpha + 0.35f).coerceIn(0.35f, 0.90f)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.White.copy(alpha = dimAlpha))
-                        )
-                    } else {
-                        // Indigo night scrim: lighter at the top so the artwork shows, deeper toward the
-                        // bottom where cards and the nav bar sit, plus soft cyan / magenta neon glows.
-                        val dimAlpha = settings.backdropDimAlpha.coerceIn(0.10f, 0.85f)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            NeonIndigoCanvas.copy(alpha = (dimAlpha * 0.65f).coerceIn(0.05f, 0.8f)),
-                                            NeonIndigoCanvas.copy(alpha = dimAlpha),
-                                            NeonIndigoCanvas.copy(alpha = (dimAlpha + 0.18f).coerceIn(0.2f, 0.92f))
-                                        )
+                    // Contrast scrim: strength comes from the measured wallpaper (see WallpaperContrast),
+                    // deeper toward the bottom where cards and the nav sit, plus Nexus pink glows.
+                    val s = animatedScrim
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        tone.scrim.copy(alpha = s),
+                                        tone.scrim.copy(alpha = (s + 0.06f).coerceAtMost(0.92f)),
+                                        tone.scrim.copy(alpha = (s + 0.22f).coerceIn(0.2f, 0.94f))
                                     )
                                 )
-                                .drawBehind {
-                                    drawRect(
-                                        Brush.radialGradient(
-                                            colors = listOf(IchigoCyan.copy(alpha = 0.16f), Color.Transparent),
-                                            center = Offset(0f, size.height * 0.08f),
-                                            radius = size.maxDimension * 0.55f
-                                        )
+                            )
+                            .drawBehind {
+                                drawRect(
+                                    Brush.radialGradient(
+                                        colors = listOf(NeonMagenta.copy(alpha = 0.18f), Color.Transparent),
+                                        center = Offset(0f, size.height * 0.10f),
+                                        radius = size.maxDimension * 0.55f
                                     )
-                                    drawRect(
-                                        Brush.radialGradient(
-                                            colors = listOf(NeonMagenta.copy(alpha = 0.16f), Color.Transparent),
-                                            center = Offset(size.width, size.height * 0.92f),
-                                            radius = size.maxDimension * 0.55f
-                                        )
+                                )
+                                drawRect(
+                                    Brush.radialGradient(
+                                        colors = listOf(NeonViolet.copy(alpha = 0.14f), Color.Transparent),
+                                        center = Offset(size.width, size.height * 0.92f),
+                                        radius = size.maxDimension * 0.55f
                                     )
-                                }
-                        )
-                    }
+                                )
+                            }
+                    )
                 }
 
                 BackdropMode.CUSTOM_PHOTO -> {
@@ -227,16 +250,11 @@ fun AtmosphericBackdrop(
                                 .fillMaxSize()
                                 .then(blurModifier)
                         )
-                        val scrimColor = if (isLight) Color.White else Color.Black
-                        val dimAlpha = if (isLight) {
-                            (settings.backdropDimAlpha + 0.28f).coerceIn(0.28f, 0.88f)
-                        } else {
-                            settings.backdropDimAlpha.coerceIn(0.12f, 0.85f)
-                        }
+                        // Scrim colour and strength follow the photo's measured brightness.
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(scrimColor.copy(alpha = dimAlpha))
+                                .background(tone.scrim.copy(alpha = animatedScrim))
                         )
                     }
                 }
@@ -244,11 +262,7 @@ fun AtmosphericBackdrop(
 
             // Faint Watermark Layer ("ABSOLUTION" or user-customized in Settings)
             if (settings.watermarkEnabled && settings.watermarkText.isNotBlank()) {
-                val watermarkColor = if (isLight) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    IchigoCyan
-                }
+                val watermarkColor = if (tone.lightText) Color.White else MaterialTheme.colorScheme.primary
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -267,7 +281,13 @@ fun AtmosphericBackdrop(
                 }
             }
 
-            content()
+            MaterialTheme(colorScheme = toneScheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+                CompositionLocalProvider(
+                    androidx.compose.material3.LocalContentColor provides if (hasMediaBackdrop) wallpaperText else MaterialTheme.colorScheme.onBackground
+                ) {
+                    content()
+                }
+            }
         }
     }
 }
@@ -278,7 +298,7 @@ fun AtmosphericBackdrop(
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(16.dp),
+    shape: Shape = nexusCutShape(10.dp),
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLowest,
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
     shadowElevation: Dp = 0.dp,
@@ -567,7 +587,7 @@ fun <T> FloatingGlassNavBar(
                 label = "nav_select_${dest.testTag}"
             )
             val tintColor = androidx.compose.ui.graphics.lerp(Color.White.copy(alpha = 0.66f), Color.White, selectFraction)
-            val tileShape = RoundedCornerShape(18.dp)
+            val tileShape = nexusCutShape(11.dp)
 
             Box(
                 contentAlignment = Alignment.Center,
@@ -576,14 +596,15 @@ fun <T> FloatingGlassNavBar(
                     .let { mod ->
                         if (dest.guideTarget != null) mod.registerGuideTarget(dest.guideTarget) else mod
                     }
-                    .shadow(10.dp, tileShape, clip = false, ambientColor = Color.Black, spotColor = Color.Black)
+                    .shadow(10.dp, tileShape, clip = false, ambientColor = Color.Black, spotColor = NeonMagenta)
                     .clip(tileShape)
-                    .background(Color(0xF01A1622))
+                    // Nexus tiles: wine glass at rest, solid hot-pink "JOIN TO BETA" fill when selected.
+                    .background(Color(0xF0240818))
                     .background(
-                        Brush.verticalGradient(
+                        Brush.horizontalGradient(
                             listOf(
-                                NeonMagenta.copy(alpha = 0.20f * selectFraction),
-                                IchigoCyan.copy(alpha = 0.10f * selectFraction)
+                                NeonMagenta.copy(alpha = 0.95f * selectFraction),
+                                Color(0xFFFF4FB0).copy(alpha = 0.90f * selectFraction)
                             )
                         )
                     )
@@ -591,12 +612,22 @@ fun <T> FloatingGlassNavBar(
                         width = 1.dp,
                         brush = Brush.linearGradient(
                             listOf(
-                                IchigoCyan.copy(alpha = 0.10f + 0.70f * selectFraction),
-                                NeonMagenta.copy(alpha = 0.10f + 0.70f * selectFraction)
+                                Color.White.copy(alpha = 0.10f + 0.55f * selectFraction),
+                                NeonMagenta.copy(alpha = 0.35f + 0.45f * (1f - selectFraction))
                             )
                         ),
                         shape = tileShape
                     )
+                    .drawBehind {
+                        // White leading bar on the selected tile (from the Nexus CTA button).
+                        if (selectFraction > 0.01f) {
+                            drawRect(
+                                color = Color.White.copy(alpha = selectFraction),
+                                topLeft = Offset(0f, size.height * 0.22f),
+                                size = Size(3.dp.toPx(), size.height * 0.56f * selectFraction)
+                            )
+                        }
+                    }
                     .clickable(
                         indication = ripple(bounded = true),
                         interactionSource = remember { MutableInteractionSource() },
@@ -618,8 +649,8 @@ fun <T> FloatingGlassNavBar(
                         isShurikenAdd -> {
                             NarutoShurikenIcon(
                                 modifier = Modifier.size(22.dp),
-                                tint = if (selected) IchigoGold else Color(0xFFF59E0B),
-                                ringGleam = IchigoCyan,
+                                tint = if (selected) Color.White else NeonMagenta,
+                                ringGleam = if (selected) NeonMagenta else Color.White,
                                 rotationDegrees = shurikenRotation
                             )
                         }
@@ -639,9 +670,13 @@ fun <T> FloatingGlassNavBar(
                         }
                     }
                     Text(
-                        text = dest.label,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 11.sp),
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                        text = dest.label.uppercase(),
+                        fontFamily = com.example.ui.theme.ChakraPetchFontFamily,
+                        fontStyle = if (selected) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
+                        fontSize = 9.sp,
+                        lineHeight = 10.sp,
+                        letterSpacing = 0.8.sp,
+                        fontWeight = FontWeight.Bold,
                         color = tintColor,
                         maxLines = 1
                     )
@@ -667,7 +702,7 @@ fun MemorySkeletonList(
     ) {
         repeat(count) { index ->
             GlassSurface(
-                shape = RoundedCornerShape(16.dp),
+                shape = nexusCutShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -678,7 +713,7 @@ fun MemorySkeletonList(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(120.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(nexusCutShape(7.dp))
                             .background(placeholderColor)
                     )
                     Row(

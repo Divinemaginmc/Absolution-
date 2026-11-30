@@ -162,7 +162,7 @@ fun FloatingMiniPlayer(
     }
 
     Surface(
-        shape = if (pipMode) RectangleShape else RoundedCornerShape(16.dp),
+        shape = if (pipMode) RectangleShape else nexusCutShape(10.dp),
         color = if (pipMode) Color.Black else Color(0xF2100A1D),
         border = if (pipMode) null else BorderStroke(1.5.dp, Brush.linearGradient(listOf(IchigoCyan, NeonViolet, NeonMagenta))),
         shadowElevation = if (pipMode) 0.dp else 12.dp,

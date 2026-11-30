@@ -125,7 +125,7 @@ fun TaskTimerSheet(
                     Box(
                         modifier = Modifier
                             .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(nexusCutShape(6.dp))
                             .background(YtBlue.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -313,7 +313,7 @@ fun TaskTimerSheet(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp)),
+                    .clip(nexusCutShape(10.dp)),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
@@ -414,7 +414,7 @@ fun FloatingMiniTimerBar(
                 .padding(horizontal = 14.dp, vertical = 6.dp)
                 .clickable { onExpand() }
                 .testTag("floating_mini_timer"),
-            shape = RoundedCornerShape(14.dp),
+            shape = nexusCutShape(8.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             border = BorderStroke(1.dp, YtBlue.copy(alpha = 0.45f)),
             shadowElevation = 4.dp
@@ -488,7 +488,7 @@ fun AlarmRingingDialog(
         properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false)
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = nexusCutShape(14.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(2.dp, YtRed),
             shadowElevation = 16.dp,
@@ -546,7 +546,7 @@ fun AlarmRingingDialog(
                                 containerColor = YtEmerald,
                                 contentColor = Color.White
                             ),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = nexusCutShape(7.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("alarm_complete_task_button")
@@ -563,7 +563,7 @@ fun AlarmRingingDialog(
 
                     OutlinedButton(
                         onClick = onExtend5Mins,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = nexusCutShape(7.dp),
                         border = BorderStroke(1.dp, YtBlue),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -574,7 +574,7 @@ fun AlarmRingingDialog(
 
                     FilledTonalButton(
                         onClick = onDismissAlarm,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = nexusCutShape(7.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("alarm_stop_button")

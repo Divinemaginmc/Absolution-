@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -66,27 +67,34 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
- * Shared palette for the neon-anime surfaces (Magin AI, Settings, Profile), taken from the
- * reference mockups: near-black glass, soft magenta / violet / cyan / lime glows.
+ * Shared palette for the Nexus surfaces (Magin AI, Settings, Profile, HUD, nav), taken from the
+ * Dezmo "NEXUS" reference: deep wine glass, hot magenta, soft pink and crisp white.
+ * Legacy names (Cyan, Lime, Violet) are kept so call sites stay valid; they now map onto the
+ * pink/white Nexus range.
  */
 object NeonInk {
-    val Bg = Color(0xFF07050D)
-    val BgDeep = Color(0xFF040309)
-    val Panel = Color(0xFF14111D)
-    val PanelHigh = Color(0xFF1C1828)
-    val PanelGlass = Color(0xD9161220)
-    val Hairline = Color(0x22FFFFFF)
-    val Magenta = Color(0xFFFF3DA8)
-    val Violet = Color(0xFF9D5CFF)
-    val Cyan = Color(0xFF2BE4FF)
-    val Lime = Color(0xFF7DFFAF)
-    val Amber = Color(0xFFFFB84D)
-    val TextHigh = Color(0xFFF5F2FF)
-    val TextLow = Color(0xFFA7A1BC)
+    val Bg = Color(0xFF14040D)
+    val BgDeep = Color(0xFF0C0207)
+    val Wine = Color(0xFF5A0F33)
+    val Panel = Color(0xFF24081A)
+    val PanelHigh = Color(0xFF330C25)
+    val PanelGlass = Color(0xD12A0A1E)
+    val Hairline = Color(0x29FFFFFF)
+    val Magenta = Color(0xFFFF2E9A)
+    val Violet = Color(0xFFC04BFF)
+    val Cyan = Color(0xFFFF8AC8)
+    val Lime = Color(0xFFFFE3F1)
+    val Amber = Color(0xFFFFB347)
+    val TextHigh = Color(0xFFFFF2F8)
+    val TextLow = Color(0xFFE2AACB)
 
-    val AccentBrush: Brush get() = Brush.linearGradient(listOf(Magenta, Violet, Cyan))
-    val SendBrush: Brush get() = Brush.linearGradient(listOf(Magenta, Violet))
+    val AccentBrush: Brush get() = Brush.linearGradient(listOf(Magenta, Cyan, Color.White))
+    val SendBrush: Brush get() = Brush.linearGradient(listOf(Magenta, Color(0xFFFF5CB8)))
 }
+
+/** Angular Nexus panel: top-start and bottom-end corners chamfered, the others nearly square. */
+fun nexusCutShape(cut: Dp = 14.dp, soft: Dp = 2.dp): androidx.compose.foundation.shape.CornerBasedShape =
+    androidx.compose.foundation.shape.CutCornerShape(topStart = cut, topEnd = soft, bottomEnd = cut, bottomStart = soft)
 
 /**
  * Motion language: everything eases out like ink settling on paper. No overshoot or bouncy
@@ -202,16 +210,16 @@ fun NeonAnimeTheme(content: @Composable () -> Unit) {
     val base = MaterialTheme.colorScheme
     val scheme = remember(base) {
         darkColorScheme(
-            primary = NeonInk.Cyan,
-            onPrimary = Color(0xFF00141A),
-            primaryContainer = Color(0xFF2A1745),
+            primary = NeonInk.Magenta,
+            onPrimary = Color.White,
+            primaryContainer = Color(0xFF5C0F38),
             onPrimaryContainer = NeonInk.TextHigh,
-            secondary = NeonInk.Magenta,
-            onSecondary = Color.White,
-            secondaryContainer = Color(0xFF3A1230),
+            secondary = NeonInk.Cyan,
+            onSecondary = Color(0xFF3A0020),
+            secondaryContainer = Color(0xFF4A0D2E),
             onSecondaryContainer = NeonInk.TextHigh,
-            tertiary = NeonInk.Lime,
-            onTertiary = Color(0xFF00210F),
+            tertiary = NeonInk.Violet,
+            onTertiary = Color(0xFF1C0030),
             background = NeonInk.Bg,
             onBackground = NeonInk.TextHigh,
             surface = NeonInk.Panel,
@@ -219,14 +227,14 @@ fun NeonAnimeTheme(content: @Composable () -> Unit) {
             surfaceVariant = NeonInk.PanelHigh,
             onSurfaceVariant = NeonInk.TextLow,
             surfaceContainerLowest = NeonInk.BgDeep,
-            surfaceContainerLow = Color(0xFF110E19),
+            surfaceContainerLow = Color(0xFF1C0614),
             surfaceContainer = NeonInk.Panel,
             surfaceContainerHigh = NeonInk.PanelHigh,
-            surfaceContainerHighest = Color(0xFF242034),
+            surfaceContainerHighest = Color(0xFF3E1030),
             outline = Color(0x55FFFFFF),
             outlineVariant = NeonInk.Hairline,
             error = Color(0xFFFF6B8B),
-            errorContainer = Color(0xFF3B0E1C),
+            errorContainer = Color(0xFF42091A),
             onErrorContainer = Color(0xFFFFD9E0),
             inverseSurface = NeonInk.TextHigh,
             inverseOnSurface = NeonInk.Bg,
@@ -263,7 +271,7 @@ fun NeonAnimeBackdrop(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(NeonInk.Bg)
+            .background(Brush.verticalGradient(listOf(Color(0xFF2A0619), NeonInk.Bg, NeonInk.BgDeep)))
     ) {
         if (bannerRes != null) {
             Box(
@@ -306,9 +314,21 @@ fun NeonAnimeBackdrop(
             }
             val w = size.width
             val h = size.height
-            glow(NeonInk.Magenta.copy(alpha = 0.16f), w * (0.12f + 0.06f * sin(a)), h * (0.30f + 0.04f * sin(a * 2f)), w * 0.75f)
-            glow(NeonInk.Cyan.copy(alpha = 0.10f), w * (0.92f + 0.05f * sin(a + 2f)), h * (0.62f + 0.05f * sin(a + 1f)), w * 0.70f)
-            glow(NeonInk.Lime.copy(alpha = 0.06f), w * (0.40f + 0.08f * sin(a + 4f)), h * (0.96f + 0.02f * sin(a * 2f + 3f)), w * 0.65f)
+            glow(NeonInk.Magenta.copy(alpha = 0.22f), w * (0.12f + 0.06f * sin(a)), h * (0.30f + 0.04f * sin(a * 2f)), w * 0.80f)
+            glow(NeonInk.Violet.copy(alpha = 0.10f), w * (0.92f + 0.05f * sin(a + 2f)), h * (0.62f + 0.05f * sin(a + 1f)), w * 0.70f)
+            glow(NeonInk.Magenta.copy(alpha = 0.14f), w * (0.40f + 0.08f * sin(a + 4f)), h * (0.96f + 0.02f * sin(a * 2f + 3f)), w * 0.75f)
+            // Fine diagonal speed lines, like the Nexus poster.
+            val step = 46.dp.toPx()
+            var x = -h
+            while (x < w) {
+                drawLine(
+                    color = Color.White.copy(alpha = 0.025f),
+                    start = Offset(x, h),
+                    end = Offset(x + h * 0.55f, 0f),
+                    strokeWidth = 1f
+                )
+                x += step
+            }
         }
         content()
     }
@@ -319,12 +339,13 @@ fun NeonAnimeBackdrop(
 fun NeonGlassCard(
     modifier: Modifier = Modifier,
     accent: Color? = null,
-    corner: Dp = 22.dp,
+    corner: Dp = 16.dp,
     onClick: (() -> Unit)? = null,
     contentPadding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(corner)
+    val shape = nexusCutShape(corner.coerceAtMost(18.dp))
+    val markerColor = accent ?: NeonInk.Magenta
     val rim = if (accent != null) {
         Brush.linearGradient(listOf(accent.copy(alpha = 0.75f), Color.White.copy(alpha = 0.06f), accent.copy(alpha = 0.25f)))
     } else {
@@ -340,9 +361,33 @@ fun NeonGlassCard(
                 )
             )
             .border(BorderStroke(1.dp, rim), shape)
+            .nexusCornerMarkers(markerColor)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(contentPadding),
         content = content
+    )
+}
+
+/**
+ * Small Nexus HUD details drawn over a panel: a filled triangle tick in the top-start corner and
+ * a short bright bar along the bottom-end edge (as on the Dezmo info cards).
+ */
+fun Modifier.nexusCornerMarkers(color: Color = NeonInk.Magenta): Modifier = this.drawWithContent {
+    drawContent()
+    val t = 7.dp.toPx()
+    val inset = 5.dp.toPx()
+    val tri = Path().apply {
+        moveTo(inset + t * 1.6f, inset)
+        lineTo(inset + t * 2.6f, inset)
+        lineTo(inset + t * 1.6f, inset + t)
+        close()
+    }
+    drawPath(tri, color.copy(alpha = 0.95f))
+    val barW = size.width * 0.18f
+    drawRect(
+        color = Color.White.copy(alpha = 0.85f),
+        topLeft = Offset(size.width - barW - 18.dp.toPx(), size.height - 3.dp.toPx()),
+        size = Size(barW, 1.5.dp.toPx())
     )
 }
 
@@ -360,9 +405,9 @@ fun NeonIconOrb(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.34f))
-            .background(Brush.linearGradient(colors.map { it.copy(alpha = 0.22f) }))
-            .border(1.dp, Brush.linearGradient(colors.map { it.copy(alpha = 0.7f) }), RoundedCornerShape(size * 0.34f))
+            .clip(nexusCutShape(size * 0.26f, 2.dp))
+            .background(Brush.linearGradient(colors.map { it.copy(alpha = 0.24f) }))
+            .border(1.dp, Brush.linearGradient(colors.map { it.copy(alpha = 0.75f) }), nexusCutShape(size * 0.26f, 2.dp))
     ) {
         Icon(imageVector = icon, contentDescription = contentDescription, tint = colors.first(), modifier = Modifier.size(iconSize))
     }
@@ -375,21 +420,28 @@ fun NeonAccentTitle(
     accent: String,
     modifier: Modifier = Modifier,
     fontSize: androidx.compose.ui.unit.TextUnit = 26.sp,
-    accentBrush: Brush = Brush.linearGradient(listOf(NeonInk.Lime, NeonInk.Cyan))
+    accentBrush: Brush = Brush.linearGradient(listOf(Color.White, NeonInk.Cyan, NeonInk.Magenta))
 ) {
     Text(
         text = buildAnnotatedString {
             withStyle(SpanStyle(color = NeonInk.TextHigh)) { append(lead) }
             withStyle(SpanStyle(brush = accentBrush)) { append(accent) }
         },
-        style = TextStyle(fontSize = fontSize, fontWeight = FontWeight.ExtraBold, lineHeight = fontSize * 1.15f),
+        style = TextStyle(
+            fontFamily = com.example.ui.theme.ChakraPetchFontFamily,
+            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+            fontSize = fontSize,
+            fontWeight = FontWeight.Bold,
+            lineHeight = fontSize * 1.1f,
+            letterSpacing = (-0.3).sp
+        ),
         modifier = modifier
     )
 }
 
 /** Three ink drops that swell in sequence: a soft "thinking" indicator. */
 @Composable
-fun InkTypingDots(modifier: Modifier = Modifier, color: Color = NeonInk.Cyan) {
+fun InkTypingDots(modifier: Modifier = Modifier, color: Color = NeonInk.Magenta) {
     val tr = rememberInfiniteTransition(label = "ink_typing")
     val t by tr.animateFloat(
         initialValue = 0f,
@@ -422,11 +474,166 @@ fun InkTypingDots(modifier: Modifier = Modifier, color: Color = NeonInk.Cyan) {
 fun NeonChip(text: String, color: Color, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(color.copy(alpha = 0.14f))
-            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(50))
+            .clip(nexusCutShape(6.dp, 1.dp))
+            .background(color.copy(alpha = 0.16f))
+            .border(1.dp, color.copy(alpha = 0.55f), nexusCutShape(6.dp, 1.dp))
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
-        Text(text = text, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(
+            text = text.uppercase(),
+            color = color,
+            fontSize = 10.sp,
+            fontFamily = com.example.ui.theme.ChakraPetchFontFamily,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp,
+            maxLines = 1
+        )
+    }
+}
+
+// ─────────────────────────────── Nexus HUD pieces ───────────────────────────────
+
+/** Row of white angular chevrons ( ›››› ) used as decorative HUD accents. */
+@Composable
+fun NexusChevrons(
+    modifier: Modifier = Modifier,
+    count: Int = 4,
+    color: Color = Color.White,
+    pointRight: Boolean = true
+) {
+    Canvas(modifier = modifier.size(width = (count * 9 + 4).dp, height = 12.dp)) {
+        val h = size.height
+        val stepX = 9.dp.toPx()
+        val depth = 5.dp.toPx()
+        val thick = 2.6.dp.toPx()
+        for (i in 0 until count) {
+            val x0 = i * stepX
+            val alphaK = 0.35f + 0.65f * ((i + 1f) / count)
+            val p = Path().apply {
+                if (pointRight) {
+                    moveTo(x0, 0f); lineTo(x0 + thick, 0f); lineTo(x0 + thick + depth, h / 2f)
+                    lineTo(x0 + thick, h); lineTo(x0, h); lineTo(x0 + depth, h / 2f); close()
+                } else {
+                    val xr = size.width - x0
+                    moveTo(xr, 0f); lineTo(xr - thick, 0f); lineTo(xr - thick - depth, h / 2f)
+                    lineTo(xr - thick, h); lineTo(xr, h); lineTo(xr - depth, h / 2f); close()
+                }
+            }
+            drawPath(p, color.copy(alpha = color.alpha * alphaK))
+        }
+    }
+}
+
+/** "[ DANGER ]" style bracket tag with diagonal hazard stripes behind the label. */
+@Composable
+fun NexusDangerTag(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = NeonInk.Magenta
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
+        Text("[", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = com.example.ui.theme.ChakraPetchFontFamily)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .padding(horizontal = 4.dp)
+                .drawWithContent {
+                    val step = 7.dp.toPx()
+                    var x = -size.height
+                    while (x < size.width) {
+                        drawLine(
+                            color = color.copy(alpha = 0.55f),
+                            start = Offset(x, size.height),
+                            end = Offset(x + size.height, 0f),
+                            strokeWidth = 2.5.dp.toPx()
+                        )
+                        x += step
+                    }
+                    drawContent()
+                }
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = text.uppercase(),
+                color = Color.White,
+                fontSize = 11.sp,
+                fontFamily = com.example.ui.theme.ChakraPetchFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                letterSpacing = 1.6.sp
+            )
+        }
+        Text("]", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = com.example.ui.theme.ChakraPetchFontFamily)
+    }
+}
+
+/** Small uppercase HUD kicker ("LVL UP", "LVL-20") with a pink tick before it. */
+@Composable
+fun NexusKicker(text: String, modifier: Modifier = Modifier, color: Color = NeonInk.TextHigh) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
+        Box(
+            Modifier
+                .size(width = 3.dp, height = 12.dp)
+                .background(NeonInk.Magenta)
+        )
+        androidx.compose.foundation.layout.Spacer(Modifier.size(6.dp))
+        Text(
+            text = text.uppercase(),
+            color = color,
+            fontSize = 11.sp,
+            fontFamily = com.example.ui.theme.ChakraPetchFontFamily,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 2.sp
+        )
+    }
+}
+
+/** Solid hot-pink "JOIN TO BETA" style button: cut corners and a white bar on the leading edge. */
+@Composable
+fun NexusButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true
+) {
+    val shape = nexusCutShape(10.dp, 1.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(NeonInk.Magenta, Color(0xFFFF4FB0))))
+            .clickable(enabled = enabled, onClick = onClick)
+            .height(46.dp)
+    ) {
+        Box(
+            Modifier
+                .size(width = 6.dp, height = 46.dp)
+                .background(Color.White)
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 16.dp)
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+            }
+            Text(
+                text = text.uppercase(),
+                color = Color.White,
+                fontSize = 14.sp,
+                fontFamily = com.example.ui.theme.ChakraPetchFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                letterSpacing = 1.2.sp
+            )
+            androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
+            NexusChevrons(count = 3, color = Color.White)
+        }
     }
 }

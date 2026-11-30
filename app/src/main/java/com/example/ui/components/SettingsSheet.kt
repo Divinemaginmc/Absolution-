@@ -323,7 +323,7 @@ fun SettingsSheet(
     ) {
       NeonAnimeTheme {
         NeonAnimeBackdrop(
-            bannerRes = R.drawable.bg_neon_anime,
+            bannerRes = R.drawable.bg_nexus_pink,
             bannerHeight = 250.dp,
             bannerAlpha = 0.5f,
             modifier = Modifier.testTag("branch_settings_dialog")
@@ -549,7 +549,7 @@ fun SettingsSheet(
                                     Spacer(Modifier.height(6.dp))
                                     Surface(
                                         onClick = { showCodexHint = !showCodexHint },
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = nexusCutShape(8.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                                         modifier = Modifier
@@ -799,7 +799,7 @@ fun SettingsSheet(
                                             onDismiss()
                                             onReplayWalkthrough()
                                         },
-                                        shape = RoundedCornerShape(16.dp),
+                                        shape = nexusCutShape(10.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .testTag("settings_replay_walkthrough_btn")
@@ -818,7 +818,7 @@ fun SettingsSheet(
                                             onDismiss()
                                             viewModel.replayManifesto()
                                         },
-                                        shape = RoundedCornerShape(16.dp),
+                                        shape = nexusCutShape(10.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text("Replay Neon First-Launch Statement")
@@ -869,7 +869,7 @@ fun SettingsSheet(
                                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                                 )
                                             },
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = nexusCutShape(8.dp),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Text("Choose Custom Background Photo")
@@ -921,7 +921,7 @@ fun SettingsSheet(
 
                                     if (settings.watermarkEnabled) {
                                         Surface(
-                                            shape = RoundedCornerShape(18.dp),
+                                            shape = nexusCutShape(11.dp),
                                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
@@ -938,12 +938,12 @@ fun SettingsSheet(
                                                         onValueChange = { watermarkInput = it },
                                                         label = { Text("Watermark Text") },
                                                         singleLine = true,
-                                                        shape = RoundedCornerShape(12.dp),
+                                                        shape = nexusCutShape(7.dp),
                                                         modifier = Modifier.weight(1f)
                                                     )
                                                     Button(
                                                         onClick = { viewModel.setWatermarkText(watermarkInput) },
-                                                        shape = RoundedCornerShape(12.dp)
+                                                        shape = nexusCutShape(7.dp)
                                                     ) {
                                                         Text("Apply")
                                                     }
@@ -974,14 +974,14 @@ fun SettingsSheet(
                                             } else {
                                                 MaterialTheme.colorScheme.surfaceContainerHigh
                                             },
-                                            shape = RoundedCornerShape(18.dp),
+                                            shape = nexusCutShape(11.dp),
                                             border = BorderStroke(
                                                 width = if (selected) 1.5.dp else 1.dp,
                                                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                                             ),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(18.dp))
+                                                .clip(nexusCutShape(11.dp))
                                                 .clickable { viewModel.setYouTubeStarBehavior(behavior) }
                                                 .testTag("yt_star_behavior_${behavior.name}")
                                         ) {
@@ -1031,6 +1031,8 @@ fun SettingsSheet(
                                         icon = Icons.Rounded.AutoAwesome,
                                         subtitle = "Fine-tune offline intelligence, cycling ink suggestions, and default search providers."
                                     )
+
+                                    ProAiRoutingCard()
 
                                     BranchSwitchCard(
                                         icon = Icons.Rounded.AutoAwesome,
@@ -1089,7 +1091,7 @@ fun SettingsSheet(
 
                                     val displayTrack = if (currentMusicTrack != MusicTrack.OFF) currentMusicTrack else settings.selectedMusicTrack
                                     Surface(
-                                        shape = RoundedCornerShape(20.dp),
+                                        shape = nexusCutShape(12.dp),
                                         color = MaterialTheme.colorScheme.primaryContainer,
                                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                                         modifier = Modifier.fillMaxWidth()
@@ -1142,7 +1144,7 @@ fun SettingsSheet(
                                     )
 
                                     Surface(
-                                        shape = RoundedCornerShape(18.dp),
+                                        shape = nexusCutShape(11.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
@@ -1172,14 +1174,14 @@ fun SettingsSheet(
                                             } else {
                                                 MaterialTheme.colorScheme.surfaceContainerHigh
                                             },
-                                            shape = RoundedCornerShape(16.dp),
+                                            shape = nexusCutShape(10.dp),
                                             border = BorderStroke(
                                                 width = if (selected) 1.5.dp else 1.dp,
                                                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                                             ),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(16.dp))
+                                                .clip(nexusCutShape(10.dp))
                                                 .clickable { viewModel.setAppStartJingle(jingle) }
                                         ) {
                                             Row(
@@ -1222,14 +1224,14 @@ fun SettingsSheet(
                                             } else {
                                                 MaterialTheme.colorScheme.surfaceContainerHigh
                                             },
-                                            shape = RoundedCornerShape(16.dp),
+                                            shape = nexusCutShape(10.dp),
                                             border = BorderStroke(
                                                 width = if (selected) 1.5.dp else 1.dp,
                                                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                                             ),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(16.dp))
+                                                .clip(nexusCutShape(10.dp))
                                                 .clickable { viewModel.selectAndPlayMusicTrack(track) }
                                                 .testTag("music_track_${track.name}")
                                         ) {
@@ -1288,14 +1290,14 @@ fun SettingsSheet(
                                             } else {
                                                 MaterialTheme.colorScheme.surfaceContainerHigh
                                             },
-                                            shape = RoundedCornerShape(16.dp),
+                                            shape = nexusCutShape(10.dp),
                                             border = BorderStroke(
                                                 width = if (selected) 1.5.dp else 1.dp,
                                                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                                             ),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(16.dp))
+                                                .clip(nexusCutShape(10.dp))
                                                 .clickable {
                                                     viewModel.setAlarmSoundPreference(sound)
                                                     viewModel.previewAlarmSound(context, sound)
@@ -1331,7 +1333,7 @@ fun SettingsSheet(
                                     )
 
                                     Surface(
-                                        shape = RoundedCornerShape(18.dp),
+                                        shape = nexusCutShape(11.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
@@ -1408,12 +1410,12 @@ fun SettingsSheet(
                                                     onValueChange = { nameInput = it },
                                                     label = { Text("Display Name") },
                                                     singleLine = true,
-                                                    shape = RoundedCornerShape(12.dp),
+                                                    shape = nexusCutShape(7.dp),
                                                     modifier = Modifier.weight(1f)
                                                 )
                                                 Button(
                                                     onClick = { viewModel.updateDisplayName(nameInput) },
-                                                    shape = RoundedCornerShape(12.dp)
+                                                    shape = nexusCutShape(7.dp)
                                                 ) {
                                                     Text("Save")
                                                 }
@@ -1425,7 +1427,7 @@ fun SettingsSheet(
                                                         onDismiss()
                                                         onConnectGoogle()
                                                     },
-                                                    shape = RoundedCornerShape(12.dp),
+                                                    shape = nexusCutShape(7.dp),
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .testTag("settings_connect_google_btn")
@@ -1440,7 +1442,7 @@ fun SettingsSheet(
                                                         onDismiss()
                                                         onOpenCommunity()
                                                     },
-                                                    shape = RoundedCornerShape(12.dp),
+                                                    shape = nexusCutShape(7.dp),
                                                     modifier = Modifier.fillMaxWidth()
                                                 ) {
                                                     Icon(Icons.Rounded.Group, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1483,7 +1485,7 @@ fun SettingsSheet(
                                                         containerColor = IchigoCyan,
                                                         contentColor = Color(0xFF002026)
                                                     ),
-                                                    shape = RoundedCornerShape(12.dp),
+                                                    shape = nexusCutShape(7.dp),
                                                     modifier = Modifier
                                                         .weight(1f)
                                                         .height(48.dp)
@@ -1495,7 +1497,7 @@ fun SettingsSheet(
                                                 }
                                                 OutlinedButton(
                                                     onClick = { importCapsuleJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                                                    shape = RoundedCornerShape(12.dp),
+                                                    shape = nexusCutShape(7.dp),
                                                     modifier = Modifier
                                                         .weight(1f)
                                                         .height(48.dp)
@@ -1512,7 +1514,7 @@ fun SettingsSheet(
                                             ) {
                                                 Button(
                                                     onClick = { viewModel.exportVaultJsonAndShare(context) },
-                                                    shape = RoundedCornerShape(12.dp),
+                                                    shape = nexusCutShape(7.dp),
                                                     modifier = Modifier
                                                         .weight(1f)
                                                         .height(48.dp)
@@ -1524,7 +1526,7 @@ fun SettingsSheet(
                                                 }
                                                 OutlinedButton(
                                                     onClick = { showJsonRestoreDialog = true },
-                                                    shape = RoundedCornerShape(12.dp),
+                                                    shape = nexusCutShape(7.dp),
                                                     modifier = Modifier
                                                         .weight(1f)
                                                         .height(48.dp)
@@ -1545,7 +1547,7 @@ fun SettingsSheet(
                                                         clipboardManager.setText(AnnotatedString(json))
                                                         viewModel.showMessage("Copied JSON Vault to clipboard")
                                                     },
-                                                    shape = RoundedCornerShape(12.dp),
+                                                    shape = nexusCutShape(7.dp),
                                                     modifier = Modifier
                                                         .weight(1f)
                                                         .height(48.dp)
@@ -1557,7 +1559,7 @@ fun SettingsSheet(
                                                 }
                                                 OutlinedButton(
                                                     onClick = { viewModel.exportHtmlCapsuleAndShare(context) },
-                                                    shape = RoundedCornerShape(12.dp),
+                                                    shape = nexusCutShape(7.dp),
                                                     modifier = Modifier
                                                         .weight(1f)
                                                         .height(48.dp)
@@ -1572,7 +1574,7 @@ fun SettingsSheet(
                                     }
 
                                     Surface(
-                                        shape = RoundedCornerShape(16.dp),
+                                        shape = nexusCutShape(10.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                         modifier = Modifier.fillMaxWidth()
@@ -1599,7 +1601,7 @@ fun SettingsSheet(
                                             )
                                             OutlinedButton(
                                                 onClick = { showSetShadowPinDialog = true },
-                                                shape = RoundedCornerShape(12.dp),
+                                                shape = nexusCutShape(7.dp),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .height(48.dp)
@@ -1620,7 +1622,7 @@ fun SettingsSheet(
                                             onClick = { confirmClearVault = true },
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = nexusCutShape(8.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(48.dp)
@@ -1636,7 +1638,7 @@ fun SettingsSheet(
                                                 onSignOut()
                                             },
                                             colors = ButtonDefaults.buttonColors(containerColor = YtRed, contentColor = Color.White),
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = nexusCutShape(8.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(48.dp)
@@ -1652,7 +1654,7 @@ fun SettingsSheet(
                                 SettingsBranch.CODEX -> {
                                     // Stylized Literary Preface + Progressive Branching Chapters
                                     Surface(
-                                        shape = RoundedCornerShape(22.dp),
+                                        shape = nexusCutShape(13.dp),
                                         color = Color(0xFF101423),
                                         border = BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.35f)),
                                         modifier = Modifier.fillMaxWidth()
@@ -1678,7 +1680,7 @@ fun SettingsSheet(
                                     AbsoluteMaginCodex.chapters.forEach { chapter ->
                                         val isChapOpen = expandedChapterId == chapter.id
                                         Surface(
-                                            shape = RoundedCornerShape(20.dp),
+                                            shape = nexusCutShape(12.dp),
                                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                                             border = BorderStroke(
                                                 1.dp,
@@ -1687,7 +1689,7 @@ fun SettingsSheet(
                                             ),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(20.dp))
+                                                .clip(nexusCutShape(12.dp))
                                                 .clickable {
                                                     expandedChapterId = if (isChapOpen) null else chapter.id
                                                 }
@@ -1705,7 +1707,7 @@ fun SettingsSheet(
                                                     ) {
                                                         Surface(
                                                             color = MaterialTheme.colorScheme.primaryContainer,
-                                                            shape = RoundedCornerShape(10.dp)
+                                                            shape = nexusCutShape(6.dp)
                                                         ) {
                                                             Text(
                                                                 text = chapter.roman,
@@ -1746,12 +1748,12 @@ fun SettingsSheet(
                                                         chapter.subsections.forEach { sub ->
                                                             val isSubOpen = expandedSubsectionId == sub.id
                                                             Surface(
-                                                                shape = RoundedCornerShape(14.dp),
+                                                                shape = nexusCutShape(8.dp),
                                                                 color = MaterialTheme.colorScheme.surface,
                                                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                                                 modifier = Modifier
                                                                     .fillMaxWidth()
-                                                                    .clip(RoundedCornerShape(14.dp))
+                                                                    .clip(nexusCutShape(8.dp))
                                                                     .clickable {
                                                                         expandedSubsectionId = if (isSubOpen) null else sub.id
                                                                     }
@@ -2140,5 +2142,76 @@ private fun SettingsSliderRow(
             valueRange = range,
             modifier = Modifier.fillMaxWidth()
         )
+    }
+}
+
+
+/**
+ * Smart AI routing explainer + optional Pro AI (NVIDIA NIM) key. Simple questions use the normal
+ * AI (instant local answers / Gemini); only complicated tasks spend the keyed model.
+ */
+@Composable
+private fun ProAiRoutingCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val buildKeyPresent = remember { com.example.ai.NvidiaNimClient().hasConfiguredKey() }
+    var saved by remember { mutableStateOf(com.example.ai.AiKeyStore.runtimeNvidiaKey) }
+    var draft by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf(false) }
+    val status = when {
+        saved.isNotBlank() -> "Pro AI key set on this device (${com.example.ai.AiKeyStore.maskedPreview(saved)})"
+        buildKeyPresent -> "Pro AI key built into this app"
+        else -> "No Pro AI key — everything runs on the normal AI"
+    }
+    NeonGlassCard(accent = NeonInk.Magenta, modifier = Modifier.fillMaxWidth()) {
+        NexusKicker("Smart AI routing")
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Greetings, quick questions, time/date and maths are answered instantly on-device or by the normal AI (Gemini). " +
+                "Only complicated work — code, long or multi-part prompts, analysis, planning, writing and image questions — uses the Pro AI key.",
+            style = MaterialTheme.typography.bodySmall,
+            color = NeonInk.TextLow
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(status, style = MaterialTheme.typography.labelLarge, color = NeonInk.TextHigh)
+        Spacer(Modifier.height(10.dp))
+        if (editing) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                singleLine = true,
+                label = { Text("NVIDIA API key (nvapi-…)") },
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                NexusButton(
+                    text = "Save key",
+                    onClick = {
+                        com.example.ai.AiKeyStore.setNvidiaKey(context, draft)
+                        saved = com.example.ai.AiKeyStore.runtimeNvidiaKey
+                        draft = ""
+                        editing = false
+                    },
+                    enabled = draft.isNotBlank(),
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { editing = false; draft = "" }) { Text("Cancel") }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                NexusButton(
+                    text = if (saved.isBlank()) "Add Pro AI key" else "Replace key",
+                    onClick = { editing = true },
+                    modifier = Modifier.weight(1f)
+                )
+                if (saved.isNotBlank()) {
+                    TextButton(onClick = {
+                        com.example.ai.AiKeyStore.setNvidiaKey(context, "")
+                        saved = ""
+                    }) { Text("Remove") }
+                }
+            }
+        }
     }
 }

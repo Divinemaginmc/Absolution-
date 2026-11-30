@@ -1,7 +1,7 @@
 package com.example.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -79,29 +79,30 @@ private val YouTubeDarkColorScheme = darkColorScheme(
     onErrorContainer = OnErrorContainerDark
 )
 
+/** NEXUS pink cyber scheme (Dezmo reference): hot magenta + white on deep wine glass. */
 private val IchigoNeonColorScheme = darkColorScheme(
-    primary = IchigoCyan,
-    onPrimary = Color(0xFF002026),
-    primaryContainer = IchigoCyanContainer,
-    onPrimaryContainer = Color(0xFFBDF7FF),
-    secondary = NeonMagenta,
-    onSecondary = Color(0xFF2A0022),
+    primary = NexusHotPink,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF5C0F38),
+    onPrimaryContainer = Color(0xFFFFD9EC),
+    secondary = NexusPinkSoft,
+    onSecondary = Color(0xFF3A0020),
     secondaryContainer = NeonMagentaContainer,
-    onSecondaryContainer = Color(0xFFFFD7F3),
+    onSecondaryContainer = Color(0xFFFFD7EB),
     tertiary = NeonViolet,
-    onTertiary = Color(0xFF14002E),
+    onTertiary = Color(0xFF1C0030),
     tertiaryContainer = NeonVioletContainer,
-    onTertiaryContainer = Color(0xFFE9DDFF),
+    onTertiaryContainer = Color(0xFFF1DBFF),
     background = ObsidianCanvas,
     onBackground = ObsidianPrimaryText,
     surface = ObsidianCardSurface,
     onSurface = ObsidianPrimaryText,
-    surfaceVariant = Color(0xFF1E1838),
+    surfaceVariant = Color(0xFF3A0F2A),
     onSurfaceVariant = ObsidianMutedText,
     surfaceContainerLowest = ObsidianCardSurface,
     surfaceContainerLow = IchigoSurfaceElevated,
-    surfaceContainer = Color(0xFF1F1840),
-    surfaceContainerHigh = Color(0xFF2A2152),
+    surfaceContainer = Color(0xFF320C24),
+    surfaceContainerHigh = Color(0xFF41112F),
     outline = NeonOutline,
     outlineVariant = NeonOutlineSoft,
     error = ObsidianYouTubeRed,
@@ -118,12 +119,23 @@ private val AmoledDarkColorScheme = YouTubeDarkColorScheme.copy(
     surfaceContainer = Color(0xFF222222)
 )
 
+/**
+ * Nexus angular panels: the top-start and bottom-end corners are chamfered (cut) like the
+ * Dezmo info cards, the other two corners stay almost square.
+ */
+private fun nexusCut(cut: Int, soft: Int = 2) = CutCornerShape(
+    topStart = cut.dp,
+    topEnd = soft.dp,
+    bottomEnd = cut.dp,
+    bottomStart = soft.dp
+)
+
 val RecallShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    extraSmall = nexusCut(5, 1),
+    small = nexusCut(8),
+    medium = nexusCut(12),
+    large = nexusCut(16, 3),
+    extraLarge = nexusCut(20, 4)
 )
 
 private fun TextUnit.scaled(factor: Float): TextUnit =
@@ -156,7 +168,7 @@ private fun scaledTypography(base: Typography, factor: Float): Typography {
 @Composable
 fun RecallTheme(
     themeMode: AppThemeMode = AppThemeMode.ICHIGO_NEON,
-    accentPalette: AccentPalette = AccentPalette.NEON_CYAN,
+    accentPalette: AccentPalette = AccentPalette.NEXUS_PINK,
     fontScalePreset: FontScalePreset = FontScalePreset.STANDARD,
     darkTheme: Boolean? = null,
     content: @Composable () -> Unit
@@ -179,6 +191,11 @@ fun RecallTheme(
 
     val colorScheme = remember(baseScheme, accentPalette, useDark) {
         when (accentPalette) {
+            AccentPalette.NEXUS_PINK -> baseScheme.copy(
+                primary = if (useDark) NexusHotPink else Color(0xFFD6177A),
+                onPrimary = Color.White,
+                primaryContainer = if (useDark) Color(0xFF5C0F38) else Color(0xFFFFE0F0)
+            )
             AccentPalette.SKY_BLUE -> baseScheme.copy(
                 primary = if (useDark) YtBlue else CapCutPrimaryBlue,
                 primaryContainer = if (useDark) YtBlueContainer else CapCutPrimaryBlueContainer

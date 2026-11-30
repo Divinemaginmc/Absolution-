@@ -127,7 +127,7 @@ fun NeonInkWelcomeOverlay(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer { alpha = alphaAnim.value }
-            .background(Color(0xFF090510))
+            .background(Color(0xFF14040D))
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() }

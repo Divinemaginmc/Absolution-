@@ -148,7 +148,7 @@ fun ProfileIdentitySheet(
         BackHandler(onBack = onDismiss)
 
       NeonAnimeTheme {
-      NeonAnimeBackdrop(bannerRes = com.example.R.drawable.bg_neon_anime, bannerHeight = 300.dp, bannerAlpha = 0.6f) {
+      NeonAnimeBackdrop(bannerRes = com.example.R.drawable.bg_nexus_pink, bannerHeight = 300.dp, bannerAlpha = 0.6f) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -199,7 +199,7 @@ fun ProfileIdentitySheet(
                 ) {
                     // Hero Avatar & Handle Card
                     Surface(
-                        shape = RoundedCornerShape(26.dp),
+                        shape = nexusCutShape(16.dp),
                         color = NeonInk.PanelGlass,
                         border = BorderStroke(
                             1.dp,
@@ -329,7 +329,7 @@ fun ProfileIdentitySheet(
 
                     // Edit Shinobi Handle
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = nexusCutShape(12.dp),
                         color = Color(0xFF121826),
                         border = BorderStroke(1.dp, ProfileChromeBorder),
                         modifier = Modifier.fillMaxWidth()
@@ -368,7 +368,7 @@ fun ProfileIdentitySheet(
                                         onUpdateShinobiHandle(handleInput)
                                         emitToast("Updated Shinobi Handle")
                                     },
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = nexusCutShape(7.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = IchigoCyan,
                                         contentColor = Color.Black
@@ -391,7 +391,7 @@ fun ProfileIdentitySheet(
                             clipboard.setText(AnnotatedString(directInvite))
                             emitToast("Copied chat invite link!")
                         },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = nexusCutShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = IchigoCyan,
                             contentColor = Color.Black
@@ -412,7 +412,7 @@ fun ProfileIdentitySheet(
                             onDismiss()
                             onOpenMessages()
                         },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = nexusCutShape(10.dp),
                         border = BorderStroke(1.dp, ProfileChromeBorder),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -447,7 +447,7 @@ private fun ProfileStatBox(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = nexusCutShape(8.dp),
         color = Color(0xFF110B1E),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
         modifier = modifier

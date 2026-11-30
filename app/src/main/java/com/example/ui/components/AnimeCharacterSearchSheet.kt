@@ -347,7 +347,7 @@ fun AnimeCharacterSearchSheet(
                         },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { runSearch(query) }),
-                        shape = RoundedCornerShape(24.dp),
+                        shape = nexusCutShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("anime_character_search_input")
@@ -355,7 +355,7 @@ fun AnimeCharacterSearchSheet(
 
                     Button(
                         onClick = { runSearch(query) },
-                        shape = RoundedCornerShape(22.dp),
+                        shape = nexusCutShape(13.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                         modifier = Modifier.testTag("anime_character_search_submit_btn")
                     ) {
@@ -533,7 +533,7 @@ private fun AnimeArtworkTile(
     }
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = nexusCutShape(11.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(
             width = if (isSaved) 2.dp else 0.75.dp,
@@ -545,7 +545,7 @@ private fun AnimeArtworkTile(
                 scaleX = popScale.value
                 scaleY = popScale.value
             }
-            .clip(RoundedCornerShape(18.dp))
+            .clip(nexusCutShape(11.dp))
             .clickable(onClick = onTapSave)
             .testTag("anime_art_tile_$index")
     ) {

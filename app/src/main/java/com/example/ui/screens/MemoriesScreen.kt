@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.components.nexusCutShape
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -304,7 +305,7 @@ fun MemoriesScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(nexusCutShape(8.dp))
                                 .combinedClickable(
                                     onClick = {
                                         triggerHapticPulse(context, 10L)
@@ -715,7 +716,7 @@ fun MemoriesScreen(
                                     }
                                 }
                             },
-                            shape = RoundedCornerShape(24.dp),
+                            shape = nexusCutShape(14.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("memories_search_input")
@@ -725,7 +726,7 @@ fun MemoriesScreen(
                             onClick = onToggleLayout,
                             modifier = Modifier
                                 .size(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(nexusCutShape(8.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                                 .testTag("toggle_memories_layout_btn")
                         ) {
@@ -747,7 +748,7 @@ fun MemoriesScreen(
                         ) {
                             OutlinedButton(
                                 onClick = { WebSearchUtils.openGoogleImages(context, filters.searchQuery) },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = nexusCutShape(7.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                             ) {
                                 Icon(Icons.Rounded.ImageSearch, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -756,7 +757,7 @@ fun MemoriesScreen(
                             }
                             OutlinedButton(
                                 onClick = { WebSearchUtils.openFactCheck(context, filters.searchQuery, settings.searchEngine) },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = nexusCutShape(7.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                             ) {
                                 Icon(Icons.AutoMirrored.Rounded.FactCheck, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -816,7 +817,7 @@ fun MemoriesScreen(
                 is UiState.Error -> {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = nexusCutShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(16.dp)
@@ -1251,7 +1252,7 @@ private fun PinterestUnderlineTab(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(nexusCutShape(6.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 2.dp, vertical = 8.dp)
     ) {
@@ -1401,7 +1402,7 @@ private fun PinterestMasonryTile(
             .testTag("pinterest_tile_${item.id}")
     ) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = nexusCutShape(10.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             border = BorderStroke(
                 width = if (isSelected) 2.dp else 1.dp,
@@ -1409,7 +1410,7 @@ private fun PinterestMasonryTile(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(nexusCutShape(10.dp))
                 .combinedClickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -1869,7 +1870,7 @@ private fun VisualBoardCollageCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(126.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(nexusCutShape(7.dp))
             ) {
                 Box(
                     contentAlignment = Alignment.Center,

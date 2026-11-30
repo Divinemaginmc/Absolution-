@@ -1,5 +1,6 @@
 package com.example.auth
 
+import com.example.ui.components.nexusCutShape
 import android.app.Activity
 import android.content.Context
 import android.util.Log
@@ -276,7 +277,7 @@ fun GoogleSignInButton(
         },
         enabled = !isLoading,
         interactionSource = interactionSource,
-        shape = RoundedCornerShape(16.dp),
+        shape = nexusCutShape(10.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = Color.White
@@ -384,7 +385,7 @@ fun AuthScreen(
 
                 // Personalize Name & Photo Card
                 GlassSurface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = nexusCutShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -438,7 +439,7 @@ fun AuthScreen(
                             label = { Text("What should we call you?") },
                             placeholder = { Text("Enter your name…") },
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = nexusCutShape(8.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("onboarding_name_input")
@@ -447,7 +448,7 @@ fun AuthScreen(
                 }
 
                 GlassSurface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = nexusCutShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -475,7 +476,7 @@ fun AuthScreen(
                 errorMessage?.let { msg ->
                     GlassSurface(
                         containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.9f),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = nexusCutShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
@@ -504,7 +505,7 @@ fun AuthScreen(
                             val chosenName = nameInput.trim().ifBlank { "Creator" }
                             onContinueAsGuest(chosenName, pickedAvatarUri)
                         },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = nexusCutShape(10.dp),
                         border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -553,7 +554,7 @@ fun NeonManifestoScreen(
     ) {
         // Ichigo Artwork Background + Neon Scrim
         Image(
-            painter = painterResource(id = R.drawable.bg_neon_anime),
+            painter = painterResource(id = R.drawable.bg_nexus_pink),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
@@ -653,7 +654,7 @@ fun NeonManifestoScreen(
                 // Neon Framed Manifesto Card
                 Surface(
                     color = Color(0xCC130C21),
-                    shape = RoundedCornerShape(22.dp),
+                    shape = nexusCutShape(13.dp),
                     border = BorderStroke(
                         width = 1.5.dp,
                         brush = Brush.linearGradient(
@@ -700,7 +701,7 @@ fun NeonManifestoScreen(
                         containerColor = IchigoCyan,
                         contentColor = Color(0xFF100A1B)
                     ),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = nexusCutShape(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)
@@ -746,7 +747,7 @@ fun LaunchWelcomeOverlay(
     ) {
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(24.dp),
+            shape = nexusCutShape(14.dp),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             shadowElevation = 12.dp,
             modifier = Modifier
@@ -827,7 +828,7 @@ fun LaunchWelcomeOverlay(
 
                 Button(
                     onClick = onContinue,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = nexusCutShape(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -852,7 +853,7 @@ private fun AuthFeatureRow(
     ) {
         Surface(
             color = MaterialTheme.colorScheme.primaryContainer,
-            shape = RoundedCornerShape(12.dp),
+            shape = nexusCutShape(7.dp),
             modifier = Modifier.size(38.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {

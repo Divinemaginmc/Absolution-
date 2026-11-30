@@ -38,7 +38,7 @@ fun DailyConsistencyCard(
     val progressColor = IchigoCyan
 
     GlassSurface(
-        shape = RoundedCornerShape(20.dp),
+        shape = nexusCutShape(12.dp),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(

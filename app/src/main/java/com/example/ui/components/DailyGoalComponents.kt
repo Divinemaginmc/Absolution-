@@ -163,7 +163,7 @@ fun DailyTaskProgressCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = nexusCutShape(11.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(
             width = 1.dp,
@@ -178,7 +178,7 @@ fun DailyTaskProgressCard(
             .then(
                 if (stats.isAchieved) {
                     Modifier
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(nexusCutShape(11.dp))
                         .clickable(onClick = onCelebrateClick)
                 } else {
                     Modifier
@@ -471,7 +471,7 @@ fun DailyGoalAchievedModal(
             }
 
             Surface(
-                shape = RoundedCornerShape(28.dp),
+                shape = nexusCutShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 border = BorderStroke(
                     width = 1.5.dp,
@@ -587,7 +587,7 @@ fun DailyGoalAchievedModal(
 
                     Button(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = nexusCutShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = IchigoCyan,
                             contentColor = Color(0xFF110B1E)

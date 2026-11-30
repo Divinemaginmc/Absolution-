@@ -228,7 +228,7 @@ fun MemoryDetailContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 10f)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(nexusCutShape(10.dp))
             )
         }
 
@@ -238,7 +238,7 @@ fun MemoryDetailContent(
         if (avatarCandidate != null && onSetAsProfileAvatar != null) {
             OutlinedButton(
                 onClick = { onSetAsProfileAvatar(avatarCandidate) },
-                shape = RoundedCornerShape(12.dp),
+                shape = nexusCutShape(7.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -257,7 +257,7 @@ fun MemoryDetailContent(
         if (!item.videoUri.isNullOrBlank()) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(12.dp),
+                shape = nexusCutShape(7.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -293,7 +293,7 @@ fun MemoryDetailContent(
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = YtRed, contentColor = Color.White),
-                shape = RoundedCornerShape(12.dp),
+                shape = nexusCutShape(7.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Rounded.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -310,7 +310,7 @@ fun MemoryDetailContent(
         if (!item.aiNote.isNullOrBlank()) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(14.dp),
+                shape = nexusCutShape(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -340,7 +340,7 @@ fun MemoryDetailContent(
         ) {
             OutlinedButton(
                 onClick = { WebSearchUtils.openGoogleImages(context, title.ifBlank { content }) },
-                shape = RoundedCornerShape(12.dp),
+                shape = nexusCutShape(7.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Rounded.ImageSearch, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -349,7 +349,7 @@ fun MemoryDetailContent(
             }
             OutlinedButton(
                 onClick = { WebSearchUtils.openFactCheck(context, title.ifBlank { content }, searchEngine) },
-                shape = RoundedCornerShape(12.dp),
+                shape = nexusCutShape(7.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.AutoMirrored.Rounded.FactCheck, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -364,7 +364,7 @@ fun MemoryDetailContent(
             label = { Text("Title") },
             enabled = isOwner,
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            shape = nexusCutShape(8.dp),
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -375,7 +375,7 @@ fun MemoryDetailContent(
             enabled = isOwner,
             minLines = 3,
             maxLines = 7,
-            shape = RoundedCornerShape(14.dp),
+            shape = nexusCutShape(8.dp),
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -452,7 +452,7 @@ fun MemoryDetailContent(
                 onValueChange = { tagsText = it },
                 label = { Text("Tags (comma separated)") },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = nexusCutShape(8.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -484,7 +484,7 @@ fun MemoryDetailContent(
         if (isGuest) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(12.dp),
+                shape = nexusCutShape(7.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
@@ -505,7 +505,7 @@ fun MemoryDetailContent(
                 item.memberUids.forEach { uid ->
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = nexusCutShape(6.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -549,7 +549,7 @@ fun MemoryDetailContent(
                             onValueChange = { collaboratorInput = it },
                             placeholder = { Text("Paste friend's User ID to share…") },
                             singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = nexusCutShape(7.dp),
                             modifier = Modifier.weight(1f)
                         )
                         FilledTonalButton(
@@ -594,7 +594,7 @@ fun MemoryDetailContent(
                 )
                 onDismiss?.invoke()
             },
-            shape = RoundedCornerShape(14.dp),
+            shape = nexusCutShape(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp)

@@ -108,7 +108,7 @@ fun QuickCaptureBar(
     )
 
     GlassSurface(
-        shape = RoundedCornerShape(24.dp),
+        shape = nexusCutShape(14.dp),
         shadowElevation = 10.dp,
         modifier = modifier.fillMaxWidth()
     ) {
@@ -119,7 +119,7 @@ fun QuickCaptureBar(
             // Attached Photo Preview Tag
             if (!pendingPhotoUri.isNullOrBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = nexusCutShape(7.dp),
                     color = ObsidianSurface,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -138,7 +138,7 @@ fun QuickCaptureBar(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(nexusCutShape(5.dp))
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
@@ -200,7 +200,7 @@ fun QuickCaptureBar(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f),
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f)
                     ),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = nexusCutShape(11.dp),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("quick_capture_input")
@@ -263,7 +263,7 @@ fun QuickCaptureBar(
                             modifier = Modifier.size(16.dp)
                         )
                     },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = nexusCutShape(8.dp),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = CyanGlowPrimary.copy(alpha = 0.25f),
                         selectedLabelColor = CyanGlowPrimary,
@@ -286,7 +286,7 @@ fun QuickCaptureBar(
                             modifier = Modifier.size(16.dp)
                         )
                     },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = nexusCutShape(8.dp),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = IndigoAiTertiary.copy(alpha = 0.2f),
                         selectedLabelColor = IndigoAiTertiary,
@@ -308,7 +308,7 @@ fun QuickCaptureBar(
                                 modifier = Modifier.size(16.dp)
                             )
                         },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = nexusCutShape(8.dp),
                         modifier = Modifier.testTag("capture_space_chip")
                     )
                     DropdownMenu(
@@ -358,7 +358,7 @@ fun QuickCaptureBar(
                                 modifier = Modifier.size(15.dp)
                             )
                         },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = nexusCutShape(8.dp),
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
@@ -381,7 +381,7 @@ fun QuickCaptureBar(
                                     modifier = Modifier.size(15.dp)
                                 )
                             },
-                            shape = RoundedCornerShape(14.dp)
+                            shape = nexusCutShape(8.dp)
                         )
                     }
                     FilterChip(
@@ -395,7 +395,7 @@ fun QuickCaptureBar(
                                 modifier = Modifier.size(15.dp)
                             )
                         },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = nexusCutShape(8.dp),
                         modifier = Modifier.testTag("custom_reminder_picker_chip")
                     )
                 }

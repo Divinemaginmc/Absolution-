@@ -45,7 +45,7 @@ data class NvidiaChatResult(
  */
 class NvidiaNimClient(
     private val baseUrl: String = DEFAULT_NVIDIA_BASE_URL,
-    private val apiKeyProvider: () -> String = { BuildConfig.NVIDIA_API_KEY }
+    private val apiKeyProvider: () -> String = { AiKeyStore.effectiveNvidiaKey(BuildConfig.NVIDIA_API_KEY) }
 ) {
     @Volatile
     var activeModelId: String? = null

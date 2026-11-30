@@ -223,7 +223,7 @@ fun AccountProfileSheet(
 
             // YouTube Channel Section
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = nexusCutShape(10.dp),
                 color = ObsidianSurface,
                 border = BorderStroke(1.dp, Color(0xFF3F4147)),
                 modifier = Modifier.fillMaxWidth()
@@ -276,7 +276,7 @@ fun AccountProfileSheet(
                                     val url = if (handle.startsWith("http")) handle else "https://youtube.com/$handle"
                                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                                 },
-                                shape = RoundedCornerShape(8.dp),
+                                shape = nexusCutShape(5.dp),
                                 modifier = Modifier.testTag("view_youtube_channel_button")
                             ) {
                                 Icon(
@@ -298,7 +298,7 @@ fun AccountProfileSheet(
                                 containerColor = YouTubeRed,
                                 contentColor = Color.White
                             ),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = nexusCutShape(5.dp),
                             modifier = Modifier.testTag("save_youtube_channel_button")
                         ) {
                             Text("Save", fontWeight = FontWeight.Bold)
@@ -311,7 +311,7 @@ fun AccountProfileSheet(
 
             // Featured Videos Showcase Section
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = nexusCutShape(10.dp),
                 color = ObsidianSurface,
                 border = BorderStroke(1.dp, Color(0xFF3F4147)),
                 modifier = Modifier.fillMaxWidth()
@@ -359,7 +359,7 @@ fun AccountProfileSheet(
                                 containerColor = CyanGlowPrimary,
                                 contentColor = Color.White
                             ),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = nexusCutShape(5.dp),
                             modifier = Modifier.testTag("add_video_button")
                         ) {
                             Icon(imageVector = Icons.Rounded.Add, contentDescription = "Add Video")
@@ -372,7 +372,7 @@ fun AccountProfileSheet(
                         savedVideos.forEach { videoUrl ->
                             val thumb = YouTubeUtils.getThumbnailUrl(videoUrl)
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = nexusCutShape(6.dp),
                                 color = ObsidianGlassElevated,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -458,7 +458,7 @@ fun AccountProfileSheet(
                     contentColor = MaterialTheme.colorScheme.error
                 ),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
-                shape = RoundedCornerShape(12.dp),
+                shape = nexusCutShape(7.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("sign_out_button")

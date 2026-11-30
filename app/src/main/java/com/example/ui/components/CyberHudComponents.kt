@@ -303,7 +303,7 @@ fun MiniMusicStudioEqualizerCard(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(nexusCutShape(6.dp))
                     .background(IchigoCyan.copy(alpha = 0.12f))
                     .clickable(onClick = onOpenStudio)
             ) {
@@ -534,7 +534,7 @@ fun GachaRecallModal(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(16f / 9f)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(nexusCutShape(7.dp))
                             )
                         }
 
@@ -713,7 +713,7 @@ fun ShadowVaultPinDialog(
                                         }
                                     }
                                 },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = nexusCutShape(7.dp),
                                 color = Color(0xFF1A1C26),
                                 border = BorderStroke(1.dp, ObsidianHairlineBorder),
                                 modifier = Modifier

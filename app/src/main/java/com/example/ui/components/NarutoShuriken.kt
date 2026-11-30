@@ -288,7 +288,7 @@ fun NarutoCinematicSaveOverlay(
                 .scale(textAlpha.value.coerceAtLeast(0.1f))
         ) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = nexusCutShape(7.dp),
                 color = Color(0xCC110B1E),
                 border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF22D3EE).copy(alpha = 0.85f)),
                 shadowElevation = 12.dp
