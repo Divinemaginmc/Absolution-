@@ -63,6 +63,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -202,6 +203,33 @@ fun AiAssistantContent(
     }
 
     val showHero = messages.isEmpty() && assistantState is AssistantUiState.Idle
+    var showMemoryCore by remember { mutableStateOf(false) }
+    var showCoreSettings by remember { mutableStateOf(false) }
+    var openedMaginImage by remember { mutableStateOf<String?>(null) }
+    val lastCore by com.example.ai.magin.MaginX.lastCore.collectAsState()
+    val isOnline by com.example.ai.magin.MaginConnectivity.online.collectAsState()
+    MaginAutoPreload()
+
+    // MAGIN-X THINKING pulse sound + Minecraft typing ticks while the reply streams in.
+    LaunchedEffect(assistantState is AssistantUiState.Loading) {
+        if (assistantState is AssistantUiState.Loading) maginSfx(context, com.example.ui.chat.Sfx.AI_PULSE, 0.7f)
+    }
+    var lastTickLen by remember { mutableStateOf(0) }
+    var lastTickAt by remember { mutableStateOf(0L) }
+    LaunchedEffect(assistantState) {
+        val st = assistantState
+        if (st is AssistantUiState.Streaming) {
+            val now = System.currentTimeMillis()
+            if (st.text.length - lastTickLen >= 12 && now - lastTickAt > 90L) {
+                lastTickLen = st.text.length
+                lastTickAt = now
+                maginSfx(context, com.example.ui.chat.Sfx.TYPE_TICK, 0.35f)
+            }
+        } else {
+            if (lastTickLen > 0 && st is AssistantUiState.Idle) maginSfx(context, com.example.ui.chat.Sfx.XP_ORB, 0.5f)
+            lastTickLen = 0
+        }
+    }
     LaunchedEffect(messages.size, assistantState) {
         val total = (if (showHero) 1 else 0) + messages.size + if (assistantState !is AssistantUiState.Idle) 1 else 0
         if (total > 0) listState.animateScrollToItem(total - 1)
@@ -218,7 +246,8 @@ fun AiAssistantContent(
         }
     }
 
-    Column(modifier = modifier) {
+    Box(modifier = modifier) {
+    Column(modifier = Modifier.fillMaxSize()) {
         // ---------------------------------------------------------------- Header
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -239,8 +268,8 @@ fun AiAssistantContent(
             MaginAvatarOrb(size = 44.dp, busy = isBusy)
             Column(modifier = Modifier.weight(1f)) {
                 NeonAccentTitle(
-                    lead = "Magin ",
-                    accent = "AI",
+                    lead = "MAGIN-",
+                    accent = "X",
                     fontSize = 21.sp,
                     accentBrush = Brush.linearGradient(listOf(NeonInk.Magenta, NeonInk.Cyan))
                 )
@@ -249,10 +278,10 @@ fun AiAssistantContent(
                         modifier = Modifier
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(if (isBusy) NeonInk.Amber else NeonInk.Lime)
+                            .background(if (isBusy) NeonInk.Amber else if (isOnline) Color(0xFF22E5FF) else Color(0xFFFFB347))
                     )
                     Text(
-                        text = if (isBusy) "Thinking…" else activeModelLabel,
+                        text = if (isBusy) "MAGIN-X thinking…" else (lastCore?.tag ?: if (isOnline) "⚡ ONLINE CORE" else "📴 LOCAL CORE") + " · " + activeModelLabel.substringAfter(" • ", activeModelLabel),
                         color = NeonInk.TextLow,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -260,10 +289,17 @@ fun AiAssistantContent(
                     )
                 }
             }
+            GlassCircleButton(onClick = { showMemoryCore = true }, modifier = Modifier.testTag("magin_memory_core_btn")) {
+                Text("🧠", fontSize = 18.sp)
+            }
+            GlassCircleButton(onClick = { showCoreSettings = true }, modifier = Modifier.testTag("magin_core_settings_btn")) {
+                Text("⚙️", fontSize = 16.sp)
+            }
             GlassCircleButton(onClick = onResetChat) {
                 Icon(Icons.Rounded.Refresh, contentDescription = "New conversation", tint = NeonInk.Cyan)
             }
         }
+        MaginCoreLoadingBar()
 
         // ---------------------------------------------------------------- Conversation
         LazyColumn(
@@ -282,6 +318,7 @@ fun AiAssistantContent(
 
             items(messages, key = { it.id }) { msg ->
                 InkRiseIn(key = msg.id) {
+                  Column {
                     AssistantBubble(
                         text = msg.text,
                         isUser = msg.isUser,
@@ -300,6 +337,19 @@ fun AiAssistantContent(
                         },
                         onSaveIdea = { onSaveIdeaAsMemory(msg.text) }
                     )
+                    if (!msg.isUser) {
+                        MaginReplyExtras(
+                            coreTag = msg.coreTag,
+                            engineLabel = msg.engineLabel,
+                            actionChips = msg.actionChips,
+                            imageQuery = msg.maginImageQuery,
+                            imageUrl = msg.maginImageUrl,
+                            imageLoading = msg.maginImageLoading,
+                            onOpenImage = { openedMaginImage = it },
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                  }
                 }
             }
 
@@ -308,12 +358,7 @@ fun AiAssistantContent(
                     InkRiseIn(key = "loading") {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             MaginAvatarOrb(size = 30.dp, busy = true)
-                            NeonGlassCard(corner = 20.dp, contentPadding = 14.dp, accent = NeonInk.Cyan) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    InkTypingDots()
-                                    Text("Magin is thinking…", color = NeonInk.TextLow, fontSize = 13.sp)
-                                }
-                            }
+                            com.example.ui.chat.MaginThinkingPulse()
                         }
                     }
                 }
@@ -363,7 +408,7 @@ fun AiAssistantContent(
                                 .clip(nexusCutShape(7.dp))
                         )
                         Text(
-                            text = "Photo ready for Gemini Vision",
+                            text = "Photo ready for MAGIN-X vision",
                             color = NeonInk.TextHigh,
                             fontSize = 13.sp,
                             modifier = Modifier.weight(1f)
@@ -403,7 +448,7 @@ fun AiAssistantContent(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AddPhotoAlternate,
-                        contentDescription = "Attach photo for Gemini Vision",
+                        contentDescription = "Attach photo for MAGIN-X vision",
                         tint = if (isBusy) NeonInk.TextLow else NeonInk.Cyan
                     )
                 }
@@ -411,7 +456,7 @@ fun AiAssistantContent(
                 TextField(
                     value = promptInput,
                     onValueChange = { promptInput = it },
-                    placeholder = { Text("Ask Magin anything…", color = NeonInk.TextLow, maxLines = 1) },
+                    placeholder = { Text("Ask MAGIN-X anything…", color = NeonInk.TextLow, maxLines = 1) },
                     maxLines = 4,
                     enabled = !isBusy,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = NeonInk.TextHigh),
@@ -458,6 +503,42 @@ fun AiAssistantContent(
                             tint = if (canSend) Color.White else NeonInk.TextLow,
                             modifier = Modifier.size(20.dp)
                         )
+                    }
+                }
+            }
+        }
+    }
+    MaginDragonHost()
+    }
+
+    if (showMemoryCore) MaginMemoryCoreSheet(onDismiss = { showMemoryCore = false })
+    if (showCoreSettings) MaginCoreSettingsSheet(onDismiss = { showCoreSettings = false })
+    openedMaginImage?.let { url ->
+        EdgeToEdgeDialog(onDismissRequest = { openedMaginImage = null }) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.94f))
+                    .clickable { openedMaginImage = null }
+            ) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(url).crossfade(true).build(),
+                    contentDescription = "MAGIN exclusive image",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(16.dp)
+                ) {
+                    com.example.ui.chat.MaginExclusiveBadge()
+                    SheetButton("Save to Memories", Color(0xFF22E5FF)) {
+                        onSaveImageToMemory(url, "MAGIN exclusive")
+                        openedMaginImage = null
                     }
                 }
             }

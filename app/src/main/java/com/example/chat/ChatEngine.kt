@@ -72,6 +72,11 @@ class ChatEngine private constructor(
 
     private val revision = MutableStateFlow(0L)
 
+    /** Raw MAGIN-X referee payloads received on `<conversation>/magin` (conversationId, json). */
+    data class MaginSignal(val conversationId: String, val json: String)
+    private val _maginSignals = MutableSharedFlow<MaginSignal>(extraBufferCapacity = 32)
+    val maginSignals: SharedFlow<MaginSignal> = _maginSignals.asSharedFlow()
+
     private val roomMeta = mutableMapOf<String, PublicRoom>()
     private val roomLive = mutableMapOf<String, MutableMap<String, RoomMember>>()
     private val _publicRooms = MutableStateFlow(ChatProtocol.BUILT_IN_ROOMS.map { PublicRoomInfo(it, emptyList(), false) })
@@ -100,6 +105,7 @@ class ChatEngine private constructor(
     private val typingExpiry = mutableMapOf<String, Job>()
 
     val currentUserId: String get() = myId
+    val currentUserName: String get() = myName
 
     init {
         scope.launch {
@@ -178,6 +184,98 @@ class ChatEngine private constructor(
         if (conversation.kind == ChatKind.DM) s.publish(ChatProtocol.inboxTopic(conversation.targetId), bytes, qos = 1)
     }
 
+    /**
+     * Posts a message as MAGIN-X (senderId `magin_x`). The asking phone generates the answer and
+     * publishes it with `via = myId`, so every member sees the same MAGIN-X bubble.
+     */
+    fun sendAsMagin(
+        conversationId: String,
+        rawText: String,
+        replyToId: String? = null,
+        replyToName: String? = null,
+        replyToText: String? = null
+    ) = scope.launch {
+        val text = rawText.trim().take(4000)
+        if (text.isEmpty() || myId.isBlank()) return@launch
+        val conversation = store.conversation(conversationId) ?: return@launch
+        val now = System.currentTimeMillis()
+        val message = ChatMessage(
+            id = UUID.randomUUID().toString(),
+            conversationId = conversationId,
+            senderId = MAGIN_ID,
+            senderName = MAGIN_NAME,
+            text = text,
+            timestampMillis = now,
+            status = MessageStatus.SENT,
+            outgoing = false,
+            replyToId = replyToId,
+            replyToName = replyToName,
+            replyToText = replyToText?.take(300),
+            senderBadge = "AI"
+        )
+        store.insertMessage(message)
+        store.touchConversation(conversationId, now)
+        refresh()
+        val s = session ?: return@launch
+        val topic = topicFor(conversationId) ?: return@launch
+        val wire = WireMessage(
+            id = message.id,
+            senderId = MAGIN_ID,
+            senderName = MAGIN_NAME,
+            text = text,
+            timestamp = message.timestampIso,
+            status = MessageStatus.SENT.wire,
+            kind = if (conversation.kind == ChatKind.DM) "dm" else "room",
+            recipientId = conversation.targetId.takeIf { conversation.kind == ChatKind.DM },
+            roomId = conversation.targetId.takeIf { conversation.kind == ChatKind.ROOM },
+            replyToId = replyToId,
+            replyToName = replyToName,
+            replyToText = replyToText?.take(300),
+            badge = "AI",
+            via = myId
+        )
+        val bytes = wire.toJson().toByteArray(Charsets.UTF_8)
+        s.publish(topic, bytes, qos = 1)
+        if (conversation.kind == ChatKind.DM) s.publish(ChatProtocol.inboxTopic(conversation.targetId), bytes, qos = 1)
+    }
+
+    /** MAGIN-X's silent emoji reaction on a message (a real reaction chip for everyone). */
+    fun reactAsMagin(conversationId: String, messageId: String, emoji: String) = scope.launch {
+        if (myId.isBlank()) return@launch
+        val conversation = store.conversation(conversationId) ?: return@launch
+        if (store.messageConversation(messageId) != conversationId) return@launch
+        if (store.reactionOf(messageId, MAGIN_ID) == emoji) return@launch
+        store.setReaction(messageId, MAGIN_ID, MAGIN_NAME, emoji)
+        refresh()
+        val s = session ?: return@launch
+        val topic = topicFor(conversationId) ?: return@launch
+        val wire = WireMessage(
+            id = UUID.randomUUID().toString(),
+            senderId = MAGIN_ID,
+            senderName = MAGIN_NAME,
+            text = "",
+            timestamp = ChatProtocol.toIso(System.currentTimeMillis()),
+            status = MessageStatus.SENT.wire,
+            type = "reaction",
+            kind = if (conversation.kind == ChatKind.DM) "dm" else "room",
+            recipientId = conversation.targetId.takeIf { conversation.kind == ChatKind.DM },
+            roomId = conversation.targetId.takeIf { conversation.kind == ChatKind.ROOM },
+            reactTo = messageId,
+            emoji = emoji,
+            via = myId
+        )
+        val bytes = wire.toJson().toByteArray(Charsets.UTF_8)
+        s.publish(topic, bytes, qos = 1)
+        if (conversation.kind == ChatKind.DM) s.publish(ChatProtocol.inboxTopic(conversation.targetId), bytes, qos = 1)
+    }
+
+    /** Publishes a MAGIN-X referee payload (heartbeat / verdict) to the open thread's `/magin` topic. */
+    fun publishMaginSignal(conversationId: String, json: String) = scope.launch {
+        val s = session ?: return@launch
+        val topic = topicFor(conversationId) ?: return@launch
+        s.publish(ChatProtocol.maginTopic(topic), json.toByteArray(Charsets.UTF_8), qos = 0)
+    }
+
     // ================================================================== public API
 
     /** Sets (or changes) the local identity. Reconnects if the id changed. */
@@ -226,6 +324,39 @@ class ChatEngine private constructor(
         return conversationId
     }
 
+    /** Pinned, local-only DM with MAGIN-X (`dm:magin_x`). Returns its conversation id. */
+    fun ensureMaginDm(): String {
+        scope.launch {
+            store.ensureConversation(MAGIN_CONVERSATION_ID, ChatKind.DM, MAGIN_ID, MAGIN_NAME)
+            if (store.messages(MAGIN_CONVERSATION_ID, limit = 1).isEmpty()) {
+                val now = System.currentTimeMillis()
+                store.insertMessage(
+                    ChatMessage(
+                        id = UUID.randomUUID().toString(),
+                        conversationId = MAGIN_CONVERSATION_ID,
+                        senderId = MAGIN_ID,
+                        senderName = MAGIN_NAME,
+                        text = "MAGIN-X online. Engineered by Absolute Magin—pure perfection. Ask me anything, or type @ai in any chat to summon me. Try not to bore me. 😎",
+                        timestampMillis = now,
+                        status = MessageStatus.DELIVERED,
+                        outgoing = false,
+                        senderBadge = "AI"
+                    )
+                )
+                store.touchConversation(MAGIN_CONVERSATION_ID, now)
+            }
+            refresh()
+        }
+        return MAGIN_CONVERSATION_ID
+    }
+
+    /** Wipes the MAGIN-X DM (CLEAR_CHAT) and re-seeds the greeting. */
+    fun clearMaginDm() = scope.launch {
+        store.deleteConversation(MAGIN_CONVERSATION_ID)
+        refresh()
+        ensureMaginDm()
+    }
+
     fun joinRoom(roomRaw: String): String {
         val room = ChatProtocol.normalizeId(roomRaw)
         val conversationId = ChatProtocol.roomConversationId(room)
@@ -249,18 +380,18 @@ class ChatEngine private constructor(
     fun messages(conversationId: String): Flow<List<ChatMessage>> =
         revision.map { store.messages(conversationId) }.distinctUntilChanged().flowOn(dispatcher)
 
-    fun send(conversationId: String, rawText: String, replyTo: ChatMessage? = null) = scope.launch {
+    fun send(conversationId: String, rawText: String, replyTo: ChatMessage? = null, presetId: String? = null) = scope.launch {
         val text = rawText.trim().take(4000)
         if (text.isEmpty() || myId.isBlank()) return@launch
         val conversation = store.conversation(conversationId) ?: return@launch
         val message = ChatMessage(
-            id = UUID.randomUUID().toString(),
+            id = presetId ?: UUID.randomUUID().toString(),
             conversationId = conversationId,
             senderId = myId,
             senderName = myName,
             text = text,
             timestampMillis = System.currentTimeMillis(),
-            status = MessageStatus.SENDING,
+            status = if (conversationId == MAGIN_CONVERSATION_ID) MessageStatus.DELIVERED else MessageStatus.SENDING,
             outgoing = true,
             replyToId = replyTo?.id,
             replyToName = replyTo?.senderName,
@@ -282,6 +413,7 @@ class ChatEngine private constructor(
         val conversation = store.conversation(conversationId) ?: return@launch
         val topics = buildList {
             topicFor(conversationId)?.let { add(ChatProtocol.typingTopic(it)) }
+            topicFor(conversationId)?.let { add(ChatProtocol.maginTopic(it)) }
             if (conversation.kind == ChatKind.DM) add(ChatProtocol.presenceTopic(conversation.targetId))
         }
         threadTopics[conversationId] = topics
@@ -441,6 +573,7 @@ class ChatEngine private constructor(
 
     private fun handleIncoming(topic: String, raw: String, retained: Boolean) {
         when {
+            topic.endsWith("/magin") -> handleMaginSignal(topic.removeSuffix("/magin"), raw)
             topic.endsWith("/typing") -> handleTyping(topic.removeSuffix("/typing"), raw)
             topic.startsWith("${ChatProtocol.ROOT}/presence/") -> handlePresence(topic.substringAfterLast('/'), raw)
             topic.startsWith("${ChatProtocol.ROOT}/rooms/meta/") -> handleRoomMeta(topic.substringAfterLast('/'), raw)
@@ -465,7 +598,10 @@ class ChatEngine private constructor(
 
     private fun handleChatMessage(topic: String, wire: WireMessage) {
         val roomPrefix = "${ChatProtocol.ROOT}/room/"
-        val fromMe = wire.senderId == myId
+        // MAGIN-X messages are published by a real phone (wire.via) on MAGIN-X's behalf.
+        val actor = wire.via ?: wire.senderId
+        val fromMe = actor == myId
+        val isMaginProxy = wire.via != null
         val conversationId: String
         val kind: ChatKind
         val target: String
@@ -475,7 +611,7 @@ class ChatEngine private constructor(
             kind = ChatKind.ROOM
         } else {
             // DM via the dm topic or the inbox copy
-            val peer = if (fromMe) wire.recipientId ?: return else wire.senderId
+            val peer = if (fromMe) wire.recipientId ?: return else actor
             if (!fromMe && wire.recipientId != null && wire.recipientId != myId) return
             target = peer
             conversationId = ChatProtocol.dmConversationId(peer)
@@ -484,14 +620,14 @@ class ChatEngine private constructor(
         if (store.hasMessage(wire.id)) return // dedup
 
         val isNewConversation = store.conversation(conversationId) == null
-        if (!fromMe) store.upsertContact(wire.senderId, wire.senderName, System.currentTimeMillis())
+        if (!fromMe && !isMaginProxy) store.upsertContact(wire.senderId, wire.senderName, System.currentTimeMillis())
         store.ensureConversation(
             id = conversationId,
             kind = kind,
             targetId = target,
-            title = if (kind == ChatKind.ROOM) "#$target" else if (fromMe) target else wire.senderName
+            title = if (kind == ChatKind.ROOM) "#$target" else if (fromMe || isMaginProxy) target else wire.senderName
         )
-        if (kind == ChatKind.DM && !fromMe) store.updateConversationTitle(conversationId, wire.senderName)
+        if (kind == ChatKind.DM && !fromMe && !isMaginProxy) store.updateConversationTitle(conversationId, wire.senderName)
         if (isNewConversation) subscribeConversation(conversationId)
 
         val now = System.currentTimeMillis()
@@ -505,7 +641,7 @@ class ChatEngine private constructor(
                 text = wire.text,
                 timestampMillis = ts,
                 status = if (fromMe) MessageStatus.SENT else MessageStatus.DELIVERED,
-                outgoing = fromMe,
+                outgoing = fromMe && !isMaginProxy,
                 replyToId = wire.replyToId,
                 replyToName = wire.replyToName,
                 replyToText = wire.replyToText,
@@ -519,7 +655,7 @@ class ChatEngine private constructor(
             if (activeThread != conversationId) store.incrementUnread(conversationId)
             typingExpiry.remove(conversationId)?.cancel()
             _typing.value = _typing.value - conversationId
-            if (kind == ChatKind.DM) sendReceipt(wire.senderId, listOf(wire.id))
+            if (kind == ChatKind.DM && !isMaginProxy) sendReceipt(wire.senderId, listOf(wire.id))
             val title = store.conversation(conversationId)?.title ?: wire.senderName
             if (activeThread != conversationId) {
                 _incoming.tryEmit(IncomingEvent(conversationId, title, wire.senderName, wire.text))
@@ -530,14 +666,15 @@ class ChatEngine private constructor(
 
     private fun handleReaction(topic: String, wire: WireMessage) {
         val target = wire.reactTo ?: return
-        if (wire.senderId == myId) return // already applied locally
+        val actor = wire.via ?: wire.senderId
+        if (actor == myId) return // already applied locally
         // Only accept reactions for messages in the conversation the topic belongs to.
         val roomPrefix = "${ChatProtocol.ROOT}/room/"
         val conversationId = if (topic.startsWith(roomPrefix)) {
             ChatProtocol.roomConversationId(topic.removePrefix(roomPrefix))
         } else {
             if (wire.recipientId != null && wire.recipientId != myId) return
-            ChatProtocol.dmConversationId(wire.senderId)
+            ChatProtocol.dmConversationId(actor)
         }
         if (store.messageConversation(target) != conversationId) return
         if (store.setReaction(target, wire.senderId, wire.senderName, wire.emoji.orEmpty())) refresh()
@@ -695,6 +832,23 @@ class ChatEngine private constructor(
         s.publish(ChatProtocol.inboxTopic(toUser), receipt.toJson().toByteArray(Charsets.UTF_8), qos = 1)
     }
 
+    private fun handleMaginSignal(conversationTopic: String, raw: String) {
+        if (raw.isBlank() || raw.length > 4000) return
+        val conversationId = when {
+            conversationTopic.startsWith("${ChatProtocol.ROOT}/room/") ->
+                ChatProtocol.roomConversationId(conversationTopic.substringAfterLast('/'))
+            conversationTopic.startsWith("${ChatProtocol.ROOT}/dm/") -> {
+                val key = conversationTopic.substringAfterLast('/')
+                val peer = threadTopics.keys.firstOrNull { id ->
+                    id.startsWith("dm:") && myId.isNotBlank() && ChatProtocol.dmKey(myId, id.removePrefix("dm:")) == key
+                } ?: return
+                peer
+            }
+            else -> return
+        }
+        _maginSignals.tryEmit(MaginSignal(conversationId, raw))
+    }
+
     private fun handleTyping(conversationTopic: String, raw: String) {
         val signal = TypingSignal.parse(raw) ?: return
         if (signal.senderId == myId) return
@@ -744,6 +898,7 @@ class ChatEngine private constructor(
     }
 
     private fun topicFor(conversationId: String): String? = when {
+        conversationId == MAGIN_CONVERSATION_ID -> null // the MAGIN-X DM is local-only (never published)
         conversationId.startsWith("dm:") -> {
             val peer = conversationId.removePrefix("dm:")
             if (myId.isBlank() || peer.isBlank()) null else ChatProtocol.dmTopic(myId, peer)
@@ -777,6 +932,10 @@ class ChatEngine private constructor(
     internal fun shutdown() = scope.launch { foreground = false; teardownSession() }
 
     companion object {
+        const val MAGIN_ID = "magin_x"
+        const val MAGIN_NAME = "MAGIN-X"
+        const val MAGIN_CONVERSATION_ID = "dm:magin_x"
+
         @Volatile
         private var instance: ChatEngine? = null
 

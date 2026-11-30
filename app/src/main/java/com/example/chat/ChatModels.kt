@@ -28,6 +28,8 @@ object ChatProtocol {
     fun inboxTopic(userId: String): String = "$ROOT/inbox/${normalizeId(userId)}"
     fun presenceTopic(userId: String): String = "$ROOT/presence/${normalizeId(userId)}"
     fun typingTopic(conversationTopic: String): String = "$conversationTopic/typing"
+    /** MAGIN-X live-referee signals (referee heartbeats + verdict FX), QoS 0, only while a thread is open. */
+    fun maginTopic(conversationTopic: String): String = "$conversationTopic/magin"
 
     /** Public room directory: retained room cards (name, topic, creator). */
     fun roomMetaTopic(roomId: String): String = "$ROOT/rooms/meta/${normalizeId(roomId)}"
@@ -172,7 +174,9 @@ data class WireMessage(
     val badge: String? = null,
     /** For type="reaction": the message being reacted to, and the emoji ("" removes). */
     val reactTo: String? = null,
-    val emoji: String? = null
+    val emoji: String? = null,
+    /** Set when a phone publishes on behalf of MAGIN-X (senderId = magin_x): the real publisher's id. */
+    val via: String? = null
 ) {
     fun toJson(): String = JSONObject().apply {
         put("id", id)
@@ -192,6 +196,7 @@ data class WireMessage(
         badge?.let { put("badge", it) }
         reactTo?.let { put("reactTo", it) }
         emoji?.let { put("emoji", it) }
+        via?.let { put("via", it) }
     }.toString()
 
     companion object {
@@ -219,7 +224,8 @@ data class WireMessage(
                 replyToText = o.optString("replyToText").takeIf { it.isNotBlank() }?.take(300),
                 badge = o.optString("badge").takeIf { it.isNotBlank() }?.take(16),
                 reactTo = o.optString("reactTo").takeIf { it.isNotBlank() }?.take(64),
-                emoji = if (o.has("emoji")) o.optString("emoji").take(16) else null
+                emoji = if (o.has("emoji")) o.optString("emoji").take(16) else null,
+                via = o.optString("via").takeIf { it.isNotBlank() }?.let(ChatProtocol::normalizeId)
             )
         }.getOrNull()
     }
