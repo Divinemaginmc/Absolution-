@@ -17,3 +17,7 @@
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
+
+# YouTube auto sign-in: silent Google web-login token (called reflectively)
+-keep class com.google.android.gms.auth.GoogleAuthUtil { public static *** getToken(...); }
+-dontwarn com.google.android.gms.auth.GoogleAuthUtil
