@@ -225,8 +225,8 @@ fun DrawScope.drawSprite(img: ImageBitmap, topLeft: Offset, pixel: Float, alpha:
 
 // ============================================================================ controller
 
-private class Particle(var x: Float, var y: Float, val vx: Float, val vy: Float, val born: Long, val life: Float, val size: Float, val color: Color)
-private class Wave(val start: Long, val origin: Offset)
+internal class Particle(var x: Float, var y: Float, val vx: Float, val vy: Float, val born: Long, val life: Float, val size: Float, val color: Color)
+internal class Wave(val start: Long, val origin: Offset)
 
 /**
  * State + frame clock for the chat's Minecraft mode. Events ([shoot], [vibrate], [dragon]) are
