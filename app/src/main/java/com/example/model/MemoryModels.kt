@@ -152,13 +152,14 @@ enum class AppThemeMode(val displayName: String) {
 }
 
 enum class BackdropMode(val displayName: String) {
+    CAPCUT_SKY("CapCut Sky"),
     CLEAN_SURFACE("Clean Studio"),
     ICHIGO_ARTWORK("Nexus Wallpaper"),
     CUSTOM_PHOTO("Custom Photo");
 
     companion object {
         fun fromRaw(raw: String?): BackdropMode {
-            return entries.firstOrNull { it.name == raw } ?: ICHIGO_ARTWORK
+            return entries.firstOrNull { it.name == raw } ?: CAPCUT_SKY
         }
     }
 }
@@ -327,7 +328,7 @@ data class TrendingSuggestion(
 data class AppSettings(
     val themeMode: AppThemeMode = AppThemeMode.ICHIGO_NEON,
     val accentPalette: AccentPalette = AccentPalette.NEXUS_PINK,
-    val backdropMode: BackdropMode = BackdropMode.ICHIGO_ARTWORK,
+    val backdropMode: BackdropMode = BackdropMode.CAPCUT_SKY,
     val customBackdropUri: String? = null,
     val backdropBlurDp: Float = 0f,
     val backdropDimAlpha: Float = 0.28f,

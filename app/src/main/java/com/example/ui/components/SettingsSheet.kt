@@ -876,7 +876,7 @@ fun SettingsSheet(
                                         }
                                     }
 
-                                    if (settings.backdropMode != BackdropMode.CLEAN_SURFACE) {
+                                    if (settings.backdropMode != BackdropMode.CLEAN_SURFACE && settings.backdropMode != BackdropMode.CAPCUT_SKY) {
                                         ExpandableBranchCard(
                                             id = "backdrop_tuning",
                                             title = "Glass Blur & Opacity",

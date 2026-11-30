@@ -130,6 +130,7 @@ fun AiAssistantSheet(
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
+    SystemBarIconsEffect(darkIcons = false)
 
     NeonAnimeTheme {
         Box(

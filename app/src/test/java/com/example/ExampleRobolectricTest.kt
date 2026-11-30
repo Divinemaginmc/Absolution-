@@ -139,7 +139,7 @@ class ExampleRobolectricTest {
     val defaults = AppSettings()
     assertEquals(AppThemeMode.ICHIGO_NEON, defaults.themeMode)
     assertEquals(AccentPalette.NEXUS_PINK, defaults.accentPalette)
-    assertEquals(BackdropMode.ICHIGO_ARTWORK, defaults.backdropMode)
+    assertEquals(BackdropMode.CAPCUT_SKY, defaults.backdropMode)
     assertEquals(MemoriesLayoutMode.GRID, defaults.memoriesLayout)
     assertTrue(defaults.watermarkEnabled)
     assertEquals("ABSOLUTION", defaults.watermarkText)
