@@ -437,6 +437,8 @@
   function px(g, x, y, c, w, h) { g.fillStyle = c; g.fillRect(x, y, w || 1, h || 1); }
 
   function makeTex(w, h, fn, seed) {
+    // sub-pixel faces (bow string, fletching) still need a ≥1×1 texture or WebGL rejects the upload
+    w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
     var c = document.createElement('canvas'); c.width = w; c.height = h;
     var g = c.getContext('2d');
     var e = null, ec = null, used = false;
@@ -1408,6 +1410,274 @@
     return d;
   };
 
+  // ------------------------------------------------------------------ residents: the cast that LIVES in the chat
+  // Separate instances from the reaction cast, so a big reaction never fights over a mob. While a chat
+  // is open the Skeleton patrols the top edge of the input bar and the cyber-wolf sits at its left end;
+  // cameos (Warden, Allay, Villager) wander through now and then. They react to every message: my
+  // messages get an arrow (bubble recoils), incoming ones send a sculk vibration to the wolf.
+  // During a big reaction they pop out of the way, then pop straight back.
+  var Res = { on: false, built: false, header: 90, input: 0, duck: 0, sk: null, wolf: null, arrow: null, cams: null, cam: null, nextCameo: 0, lastShot: -1e9 };
+  var RS = { sk: 0.68, wolf: 0.62, warden: 0.52, allay: 0.8, villager: 0.6 };
+  function approach(a, b, k) { return a + (b - a) * Math.min(1, Math.max(0, k)); }
+  function resFloor() {
+    var f = Res.input > 0 ? Res.input : H - 76;
+    return clamp(f, (Res.header || 80) + 140, H - 4) - 1;
+  }
+  function resBuild() {
+    if (Res.built) return;
+    Res.built = true;
+    var fy = resFloor();
+    Res.sk = { m: buildSkeleton(), k: RS.sk, x: W * 0.58, y: fy, dir: -1, state: 'pause', until: 0, tx: W * 0.58, look: 0, phase: 0, shoot: null, born: 0 };
+    Res.wolf = { m: buildWolf(), k: RS.wolf, x: 36, y: fy, perkAt: -1e9, lookAt: 0, trickAt: 0, trick: null, born: 0 };
+    Res.wolf.m.body.rotation.set(0.12, 0.55, 0);
+    Res.arrow = buildArrow();
+    Res.cams = { warden: buildWarden(), allay: buildAllay(), villager: buildVillager() };
+  }
+  function resAll() {
+    var a = [];
+    if (!Res.built) return a;
+    a.push(Res.sk.m.root, Res.wolf.m.root, Res.arrow);
+    for (var k in Res.cams) a.push(Res.cams[k].root);
+    return a;
+  }
+  function setResidents(on) {
+    if (on === Res.on) return;
+    if (on) {
+      resBuild();
+      Res.on = true;
+      var t = now(), fy = resFloor();
+      Res.sk.born = t + 160; Res.wolf.born = t;
+      Res.sk.y = fy; Res.wolf.y = fy;
+      Res.sk.x = clamp(rand(W * 0.4, W * 0.75), 100, W - 56); Res.sk.state = 'pause'; Res.sk.until = t + rand(900, 2200); Res.sk.shoot = null;
+      Res.sk.m.reset(); Res.sk.m.body.rotation.y = 0.35;
+      Res.sk.m.root.visible = true; Res.wolf.m.root.visible = true;
+      Res.wolf.trickAt = t + rand(9000, 16000);
+      Res.nextCameo = t + rand(7000, 12000);
+      Res.duck = 0;
+      once(0, function () { burstPixels(Res.wolf.x, fy - 4, 8, ['#2ef2ff', '#ff2e9a', '#1c1527'], 110, 70); });
+      once(160, function () { burstPixels(Res.sk.x, fy - 4, 8, ['#e6e6e6', '#bdbdbd', '#6b6b6b'], 110, 70); });
+    } else {
+      Res.on = false;
+      Res.cam = null;
+      if (Res.sk) Res.sk.shoot = null;
+      resAll().forEach(function (o) { o.visible = false; });
+    }
+    kick();
+  }
+  function popScale(born, t) { return t < born ? 0.001 : clamp(E.spring(clamp((t - born) / 520, 0, 1)), 0.001, 1.4); }
+
+  function stepSkeleton(s, t, dt, fy) {
+    var m = s.m, P = m.parts, b = m.body;
+    var minX = 100, maxX = W - 56;
+    m.idle(t);
+    if (s.shoot) { stepShot(s, t, dt); }
+    else if (s.state === 'walk') {
+      var d = s.tx - s.x, stepPx = 34 * dt;
+      if (Math.abs(d) <= stepPx) { s.x = s.tx; s.state = 'pause'; s.until = t + rand(1500, 4600); s.look = pick([-0.7, -0.35, 0, 0.35, 0.7]); }
+      else { s.x += (d > 0 ? 1 : -1) * stepPx; s.dir = d > 0 ? 1 : -1; }
+      s.phase += dt * 8;
+      var c = Math.sin(s.phase);
+      P.legR.rotation.x = c * 0.6; P.legL.rotation.x = -c * 0.6;
+      P.armR.rotation.x = -c * 0.45; P.armL.rotation.x = c * 0.45;
+      b.position.y = Math.abs(Math.cos(s.phase)) * 0.7;
+      b.rotation.y = approach(b.rotation.y, s.dir * 1.35, dt * 9);
+      P.head.rotation.y = approach(P.head.rotation.y, 0, dt * 6);
+    } else {
+      [P.legR, P.legL, P.armR, P.armL].forEach(function (o) { o.rotation.x = approach(o.rotation.x, 0, dt * 10); o.rotation.z = approach(o.rotation.z, 0, dt * 10); });
+      b.position.y = approach(b.position.y, 0, dt * 10);
+      b.rotation.y = approach(b.rotation.y, s.look, dt * 5);
+      P.head.rotation.y = Math.sin(t / 780) * 0.4;
+      P.head.rotation.x = Math.sin(t / 1300) * 0.08;
+      if (t > s.until) {
+        var tx = clamp(s.x + rand(-1, 1) * W * 0.45, minX, maxX);
+        if (Math.abs(tx - s.x) < 40) tx = s.x > (minX + maxX) / 2 ? minX + rand(0, 40) : maxX - rand(0, 40);
+        s.tx = tx; s.state = 'walk';
+      }
+    }
+    s.x = clamp(s.x, minX - 10, maxX + 10);
+    s.y = approach(s.y, fy, dt * 16);
+  }
+
+  /** The resident Skeleton turns, draws and lands an arrow on a fresh bubble. */
+  function stepShot(s, t, dt) {
+    var m = s.m, P = m.parts, b = m.body, sh = s.shoot, e = t - sh.start, A = Res.arrow;
+    var dir = sh.tx > s.x ? 1 : -1;
+    if (e < 260) {
+      b.rotation.y = approach(b.rotation.y, dir * 1.25, dt * 14);
+      [P.legR, P.legL].forEach(function (o) { o.rotation.x = approach(o.rotation.x, 0, dt * 14); });
+      b.position.y = approach(b.position.y, 0, dt * 14);
+    } else if (e < 760) {
+      var p = E.outCubic((e - 260) / 500);
+      P.armL.rotation.x = -1.57 * p - 0.45 * p; P.armR.rotation.x = -1.57 * p - 0.45 * p; P.armR.rotation.z = 0.25 * p;
+      P.setDraw(p); P.head.rotation.x = -0.3 * p; P.head.rotation.y = approach(P.head.rotation.y, 0, dt * 10);
+      b.rotation.y = dir * 1.25; b.rotation.z = -dir * 0.03 * Math.sin(e / 18) * p;
+      if (!sh.creak) { sh.creak = true; Audio.creak(0, 0.45); }
+    } else if (!sh.fired) {
+      sh.fired = true;
+      m.root.updateMatrixWorld(true);
+      var bp = screenOf(P.bow); sh.x0 = bp.x; sh.y0 = bp.y;
+      P.setDraw(0); Audio.twang(0); Audio.whoosh(0.02, 0.28);
+      A.visible = true; A.scale.setScalar(2.1);
+      b.rotation.z = 0;
+    } else if (e < 1080) {
+      var q = (e - 760) / 320;
+      var x = lerp(sh.x0, sh.tx, q), y = lerp(sh.y0, sh.ty, q) - Math.sin(q * PI) * 40;
+      var q2 = Math.min(1, q + 0.03), nx = lerp(sh.x0, sh.tx, q2), ny = lerp(sh.y0, sh.ty, q2) - Math.sin(q2 * PI) * 40;
+      A.position.copy(world(x, y, 40)); A.rotation.set(0, 0, Math.atan2(-(ny - y), nx - x));
+      if (t - (sh.trail || 0) > 14) { sh.trail = t; addPart({ k: 'trail', x: x, y: y, vx: 0, vy: 0, g: 0, life: 320, s: 4, c: '#8ff7ff', drag: 1 }); }
+      P.armR.rotation.x = -2.02 + 0.4 * E.bump(Math.min(1, (e - 760) / 140));
+    } else if (!sh.hit) {
+      sh.hit = true;
+      A.position.copy(world(sh.tx, sh.ty, 40));
+      cue(sh.tx < s.x ? 'hitL' : 'hitR', sh.id); Audio.thud(0);
+      burstPixels(sh.tx, sh.ty, 12, ['#ffffff', '#d8d8d8', '#8ff7ff'], 150, 40);
+      sh.rest = A.rotation.z;
+    } else if (e < 1900) {
+      var w = (e - 1080) / 820;
+      A.rotation.z = sh.rest + Math.sin(w * 40) * 0.16 * (1 - w);
+      P.armL.rotation.x = lerp(-2.02, 0, E.outCubic(Math.min(1, w * 1.6))); P.armR.rotation.x = lerp(-2.02, 0, E.outCubic(Math.min(1, w * 1.6))); P.armR.rotation.z = 0;
+      P.head.rotation.x = lerp(-0.3, 0, w); P.head.rotation.z = Math.sin(w * TAU) * 0.15;
+    } else if (e < 2200) {
+      A.scale.setScalar(2.1 * Math.max(0.001, 1 - E.inBack((e - 1900) / 300)));
+    } else {
+      A.visible = false; s.shoot = null; s.state = 'pause'; s.until = t + rand(1200, 3000); s.look = dir * 0.4;
+      P.head.rotation.z = 0;
+    }
+  }
+
+  function stepWolf(w, t, dt, fy) {
+    var m = w.m, P = m.parts, b = m.body;
+    m.idle(t);
+    var perk = clamp(1 - (t - w.perkAt) / 900, 0, 1);
+    var look = clamp(w.lookAt, -1, 1);
+    P.head.rotation.y = approach(P.head.rotation.y, perk > 0 ? look * 0.7 : Math.sin(t / 2100) * 0.35, dt * 8);
+    P.head.rotation.x = approach(P.head.rotation.x, perk > 0 ? -0.35 * E.bump(Math.min(1, (t - w.perkAt) / 600)) : 0, dt * 10);
+    b.position.y = perk > 0 ? Math.abs(Math.sin(clamp((t - w.perkAt) / 380, 0, 1) * PI)) * 3 : approach(b.position.y, 0, dt * 10);
+    if (perk > 0) P.tail.rotation.z = Math.sin(t / 55) * 0.8;
+    // little tricks so it never feels frozen: head tilt, happy spin
+    if (!w.trick && t > w.trickAt && !(Res.sk && Res.sk.shoot)) { w.trick = { k: pick(['tilt', 'spin', 'tilt']), s: t }; }
+    if (w.trick) {
+      var q = (t - w.trick.s) / (w.trick.k === 'spin' ? 900 : 1400);
+      if (q >= 1) { w.trick = null; w.trickAt = t + rand(12000, 24000); b.rotation.y = 0.55; P.head.rotation.z = 0; }
+      else if (w.trick.k === 'tilt') { P.head.rotation.z = Math.sin(q * PI) * 0.4 * (q < 0.5 ? 1 : -1); }
+      else { b.rotation.y = 0.55 + E.inOut(q) * TAU; b.position.y = Math.sin(q * PI) * 5; }
+    }
+    w.y = approach(w.y, fy, dt * 16);
+  }
+
+  function startCameo(kind, t, reason) {
+    if (!Res.on || Res.cam || t < busyUntil) return false;
+    var m = Res.cams[kind]; if (!m) return false;
+    var fromRight = kind === 'warden' ? true : Math.random() < 0.5;
+    m.reset(); m.root.visible = true;
+    var c = { kind: kind, m: m, s: t, fromRight: fromRight, reason: reason || '' };
+    if (kind === 'warden') c.dur = 6200; else if (kind === 'allay') c.dur = 6000; else c.dur = 8200;
+    Res.cam = c;
+    if (kind === 'warden') Audio.creak(0.1, 0.6);
+    return true;
+  }
+
+  function stepCameo(c, t, dt, fy) {
+    var m = c.m, P = m.parts, b = m.body, e = t - c.s, q = e / c.dur, k = RS[c.kind], fr = c.fromRight;
+    if (q >= 1) { m.root.visible = false; Res.cam = null; return; }
+    m.idle(t);
+    var off = fr ? W + 60 : -60;
+    if (c.kind === 'warden') {
+      // heavy walk in from the edge, sniff the chat with the soul-core pulsing, walk back out
+      var stand = W - 64, x;
+      if (e < 1700) { var p = E.outCubic(e / 1700); x = lerp(off, stand, p); var cy = Math.sin(e / 1700 * PI * 3); P.legR.rotation.x = cy * 0.45; P.legL.rotation.x = -cy * 0.45; P.armR.rotation.x = -cy * 0.25; P.armL.rotation.x = cy * 0.25; b.rotation.y = -1.0; }
+      else if (e < c.dur - 1700) {
+        x = stand; [P.legR, P.legL, P.armR, P.armL].forEach(function (o) { o.rotation.x = approach(o.rotation.x, 0, dt * 8); });
+        b.rotation.y = approach(b.rotation.y, -0.35, dt * 4);
+        var se = e - 1700;
+        P.head.rotation.x = -0.12 + Math.sin(se / 260) * 0.08; P.head.rotation.y = Math.sin(se / 700) * 0.4;
+        var beat = Math.pow(Math.max(0, Math.sin(se / 1000 * PI * 1.3)), 10);
+        P.glowBoost = 1 + beat * 2.4; P.tL.scale.setScalar(1 + beat * 0.25); P.tR.scale.set(-(1 + beat * 0.25), 1 + beat * 0.25, 1);
+        if (!c.beat && se > 500) { c.beat = true; Audio.heartbeat(0); if (c.reason === 'mention') { var hp = screenOf(P.chest); addFx({ k: 'ring', x: hp.x, y: hp.y, maxR: 90, w: 3, c: '#2ef2ff', life: 900 }); } }
+      } else { var p2 = E.inCubic((e - (c.dur - 1700)) / 1700); x = lerp(stand, off, p2); var cy2 = Math.sin(p2 * PI * 3); P.legR.rotation.x = cy2 * 0.45; P.legL.rotation.x = -cy2 * 0.45; b.rotation.y = approach(b.rotation.y, 1.2, dt * 6); P.glowBoost = 1; }
+      place(m, x, fy, -30);
+    } else if (c.kind === 'allay') {
+      var ax = lerp(fr ? W + 40 : -40, fr ? -40 : W + 40, q);
+      var top = (Res.header || 90) + 40, low = fy - 110;
+      var ay = lerp(top, Math.max(top + 10, low), 0.55 + Math.sin(q * TAU * 1.5) * 0.35);
+      place(m, ax, ay, 60);
+      b.rotation.y = (fr ? -1 : 1) * 0.7 + Math.sin(e / 400) * 0.3; b.rotation.z = Math.sin(e / 300) * 0.15;
+      if (t - (c.note || 0) > 420) { c.note = t; addPart({ k: 'glyph', ch: pick(['♪', '♫']), x: ax, y: ay - 10, vx: rand(-12, 12), vy: rand(-40, -24), g: 0, life: 900, s: rand(13, 17), c: pick(['#86e0ff', '#ffffff', '#ff7ac1']), drag: 1 }); }
+      if (!c.chime && q > 0.35) { c.chime = true; Audio.chime(0, 1318.5); }
+    } else {
+      // villager strolls across the floor, stops mid-way: "Hrmm", shakes its head at the chat
+      var mid = W * (fr ? 0.62 : 0.38), vx;
+      var walkIn = c.dur * 0.38, pauseEnd = c.dur * 0.62;
+      if (e < walkIn) { vx = lerp(off, mid, e / walkIn); b.rotation.y = fr ? -1.3 : 1.3; b.position.y = Math.abs(Math.sin(e / 160)) * 0.8; b.rotation.z = Math.sin(e / 160) * 0.05; }
+      else if (e < pauseEnd) {
+        vx = mid; b.position.y = 0; b.rotation.z = 0; b.rotation.y = approach(b.rotation.y, 0, dt * 5);
+        var pe = (e - walkIn) / (pauseEnd - walkIn);
+        P.head.rotation.y = Math.sin(pe * PI * 3) * 0.35; P.lids.scale.y = 0.6 * E.bump(pe); P.brow.position.y = 6.6 - 0.6 * E.bump(pe);
+        if (!c.hrmm && pe > 0.15) { c.hrmm = true; Audio.hrmm(0); var hp2 = screenOf(P.head); addPart({ k: 'glyph', ch: '?', x: hp2.x, y: hp2.y - 18, vx: 0, vy: -40, g: 0, life: 1000, s: 18, c: '#ffe36b', drag: 1 }); }
+      } else { var p3 = (e - pauseEnd) / (c.dur - pauseEnd); vx = lerp(mid, fr ? -60 : W + 60, p3); b.rotation.y = fr ? -1.3 : 1.3; b.position.y = Math.abs(Math.sin(e / 160)) * 0.8; P.head.rotation.y = 0; }
+      place(m, vx, fy, -12);
+    }
+    var pop = clamp(Math.min(1, e / 260) * Math.min(1, (c.dur - e) / 260), 0.001, 1);
+    if (c.kind === 'allay') m.root.scale.setScalar(m.S * k * Math.max(0.001, pop * (1 - Res.duck)));
+    else m.root.scale.setScalar(m.S * k * Math.max(0.001, 1 - Res.duck));
+  }
+
+  function stepResidents(t, dt) {
+    if (!Res.on || !Res.built) return false;
+    var fy = resFloor();
+    var reacting = t < busyUntil;
+    Res.duck = approach(Res.duck, reacting ? 1 : 0, dt * (reacting ? 12 : 7));
+    if (reacting && Res.cam) { Res.cam.m.root.visible = false; Res.cam = null; }
+    if (reacting && Res.sk.shoot) { Res.arrow.visible = false; Res.sk.shoot = null; }
+    stepSkeleton(Res.sk, t, dt, fy);
+    stepWolf(Res.wolf, t, dt, fy);
+    var sk = Res.sk, wf = Res.wolf, hide = Res.duck > 0.98;
+    sk.m.root.visible = !hide; wf.m.root.visible = !hide;
+    place(sk.m, sk.x, sk.y, 20); place(wf.m, wf.x, wf.y, 30);
+    sk.m.root.scale.setScalar(sk.m.S * sk.k * popScale(sk.born, t) * Math.max(0.001, 1 - Res.duck));
+    wf.m.root.scale.setScalar(wf.m.S * wf.k * popScale(wf.born, t) * Math.max(0.001, 1 - Res.duck));
+    if (Res.cam) stepCameo(Res.cam, t, dt, fy);
+    else if (t > Res.nextCameo) {
+      var r = Math.random(), kind = r < 0.4 ? 'allay' : (r < 0.7 ? 'villager' : 'warden');
+      if (startCameo(kind, t, 'idle')) Res.nextCameo = t + rand(32000, 70000);
+      else Res.nextCameo = t + 4000;
+    }
+    return true;
+  }
+
+  /** A message landed: mine → arrow at the bubble; theirs → sculk vibration to the wolf (+ Warden on @mention). */
+  function residentPing(o) {
+    if (!Res.on || !Res.built) return;
+    var t = now();
+    if (t < busyUntil) return;
+    var r = o.rect && o.rect.r > o.rect.l && o.rect.b > o.rect.t ? o.rect : null;
+    var fy = resFloor();
+    if (o.k === 'mine') {
+      if (!r || Res.sk.shoot || t - Res.lastShot < 4500 || Res.duck > 0.05) return;
+      if (r.b > fy - 8 || r.t < (Res.header || 0)) return;
+      Res.lastShot = t;
+      var tx = clamp(r.l + Math.min(18, (r.r - r.l) * 0.2), 8, W - 8), ty = clamp(r.b - Math.min(14, (r.b - r.t) * 0.35), 0, fy - 30);
+      Res.sk.shoot = { start: t, id: o.id || '', tx: tx, ty: ty, fired: false, hit: false };
+      Res.sk.state = 'shoot';
+    } else {
+      var w = Res.wolf;
+      w.perkAt = t;
+      var src = r ? { x: Math.min(r.r, (r.l + r.r) / 2), y: (r.t + r.b) / 2 } : { x: W * 0.3, y: fy - 120 };
+      w.lookAt = clamp((src.x - w.x) / (W * 0.5), -1, 1);
+      // sculk vibration: a cyan pulse rides from the bubble down to the wolf
+      var wx = w.x, wy = fy - 22, n = 7;
+      for (var i = 0; i < n; i++) {
+        var f = i / (n - 1);
+        addPart({ k: 'trail', x: src.x, y: src.y, vx: (wx - src.x) * 2.2, vy: (wy - src.y) * 2.2, g: 0, life: 440 - i * 18, s: 5 - i * 0.4, c: i % 2 ? '#7ffbff' : '#2ef2ff', drag: 1 });
+      }
+      addFx({ k: 'ring', x: src.x, y: src.y, maxR: 34, w: 2, c: '#2ef2ff', life: 520 });
+      addFx({ k: 'ring', x: wx, y: wy, maxR: 44, w: 3, c: '#2ef2ff', life: 620, delay: 430 });
+      if (o.k === 'mention') startCameo('warden', t, 'mention');
+      else if (!Res.cam && Math.random() < 0.12) startCameo(Math.random() < 0.5 ? 'warden' : 'allay', t, 'msg');
+    }
+    kick();
+  }
+
   // ------------------------------------------------------------------ loop
   var running = false, lastT = 0, idleSince = 0, idleTold = true;
   function kick() { if (!running) { running = true; lastT = now(); idleTold = false; requestAnimationFrame(frame); } }
@@ -1423,9 +1693,11 @@
     }
     for (var j = tasks.length - 1; j >= 0; j--) if (tasks[j].done) tasks.splice(j, 1);
     active.forEach(function (m) { if (m.idle && (m.root ? m.root.visible : m.visible)) { try { m.idle(tn); } catch (e) {} } });
+    var resLive = false;
+    try { resLive = stepResidents(tn, dt); } catch (e) { log('residents: ' + (e && e.stack || e)); }
     stepFx(tn); stepParts(tn, dt); stepShake(tn);
     if (ok3d) renderer.render(scene, camera);
-    var busy = tasks.length || parts.length || fxs.length || shakes.length || active.size;
+    var busy = tasks.length || parts.length || fxs.length || shakes.length || active.size || resLive;
     if (busy) { idleSince = tn; requestAnimationFrame(frame); return; }
     if (tn - idleSince < 250) { requestAnimationFrame(frame); return; }
     running = false;
@@ -1459,6 +1731,7 @@
       var i = 0;
       (function next() {
         if (i >= names.length) {
+          try { resBuild(); } catch (e) { log('resBuild: ' + e); }
           if (ok3d) {
             // compile every shader once, off-screen, so the first reaction has zero hitch
             names.forEach(function (n) { var m = M[n]; if (m) { var o = m.root || m; o.visible = true; o.position.set(0, -H * 4, 0); } });
@@ -1474,6 +1747,22 @@
       })();
     },
     unlockAudio: function () { Audio.unlock(); },
+    /** Chat layout + resident switch: {w,h,header,input,sound,residents}. Safe to call every frame. */
+    layout: function (json) {
+      var o = typeof json === 'string' ? JSON.parse(json) : json;
+      if (o.w && o.h) { if (Math.abs(o.w - W) > 2 || Math.abs(o.h - H) > 2) { W = o.w; H = o.h; resize(); } }
+      if (o.header > 0) Res.header = o.header;
+      if (o.input > 0) Res.input = o.input;
+      if ('sound' in o) Audio.setOn(o.sound !== false);
+      if ('residents' in o) setResidents(!!o.residents);
+      kick();
+    },
+    /** A message landed: {k:'mine'|'theirs'|'mention', id, rect}. */
+    ping: function (json) {
+      var o = typeof json === 'string' ? JSON.parse(json) : json;
+      try { residentPing(o); } catch (e) { log('ping: ' + e); }
+    },
+    cameo: function (kind) { return startCameo(kind || 'allay', now(), 'manual'); },
     clear: function () { clearAll(); kick(); },
     events: function () { return Object.keys(Events).join(','); }
   };
