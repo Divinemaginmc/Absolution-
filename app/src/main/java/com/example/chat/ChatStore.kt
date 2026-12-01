@@ -247,6 +247,15 @@ class ChatStore(context: Context, dbName: String = DB_NAME) :
         return row != -1L
     }
 
+    /** Removes one message (and its reactions) when it belongs to [conversationId]. */
+    @Synchronized
+    fun deleteMessage(conversationId: String, id: String): Boolean {
+        val db = writableDatabase
+        val n = db.delete("messages", "id = ? AND conversation_id = ?", arrayOf(id, conversationId))
+        if (n > 0) db.delete("reactions", "message_id = ?", arrayOf(id))
+        return n > 0
+    }
+
     @Synchronized
     fun hasMessage(id: String): Boolean =
         readableDatabase.rawQuery("SELECT 1 FROM messages WHERE id = ? LIMIT 1", arrayOf(id)).use { it.moveToFirst() }

@@ -126,5 +126,27 @@ object VaultStore {
         }
     }
 
+    /** An item from the account's mesh graph (another phone saved it). */
+    fun mergeRemote(context: Context, item: VaultItem) {
+        init(context)
+        synchronized(this) {
+            if (_items.value.any { it.id == item.id || (it.content == item.content && it.type == item.type) }) return
+            val next = (_items.value + item).sortedByDescending { it.savedAt }.take(MAX_ITEMS)
+            _items.value = next
+            persist(context, next)
+        }
+    }
+
+    /** Deleted on another phone. */
+    fun removeRemote(context: Context, id: String) {
+        init(context)
+        synchronized(this) {
+            if (_items.value.none { it.id == id }) return
+            val next = _items.value.filterNot { it.id == id }
+            _items.value = next
+            persist(context, next)
+        }
+    }
+
     fun contains(content: String): Boolean = _items.value.any { it.content == content.trim() }
 }
