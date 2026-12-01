@@ -1,0 +1,25 @@
+name: Publish Film Video
+on:
+  push:
+    branches: [ 'arena/**' ]
+    paths: [ 'trailer_video/upload/**', '.github/workflows/publish-film.yml' ]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reassemble and create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cat trailer_video/upload/film1080.part* > ABSOLUTION_Film_1080p.mp4
+          sha256sum ABSOLUTION_Film_1080p.mp4
+          gh release delete absolution-film-v1 --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
+          gh release create absolution-film-v1 \
+            ABSOLUTION_Film_1080p.mp4 \
+            trailer_video/upload/ABSOLUTION_Film_720p.mp4 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "🎬 ABSOLUTION — The Animated Film (MP4)" \
+            --notes "5-minute 3D animated Minecraft-style film — 1080p (best quality) and 720p (WhatsApp/sharing). Original score + SFX."
