@@ -384,6 +384,7 @@ class ChatEngine private constructor(
         val text = rawText.trim().take(4000)
         if (text.isEmpty() || myId.isBlank()) return@launch
         val conversation = store.conversation(conversationId) ?: return@launch
+        com.example.core.telemetry.Telemetry.event("message_sent", mapOf("kind" to conversation.kind.name.lowercase()))
         val message = ChatMessage(
             id = presetId ?: UUID.randomUUID().toString(),
             conversationId = conversationId,

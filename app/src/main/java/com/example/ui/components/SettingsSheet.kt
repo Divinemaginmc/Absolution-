@@ -615,6 +615,10 @@ fun SettingsSheet(
                                             }
                                         }
                                     }
+
+                                    // Privacy disclosure + toggle, version, hidden Owner Console entry.
+                                    Spacer(Modifier.height(4.dp))
+                                    MonitoringFooter()
                                 }
 
                                 SettingsBranch.APPEARANCE -> {

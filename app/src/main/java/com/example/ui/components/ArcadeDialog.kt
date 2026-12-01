@@ -322,6 +322,7 @@ fun ArcadeDialog(
                                 game = game,
                                 onClick = {
                                     triggerHapticPulse(context, 14L)
+                                    com.example.core.telemetry.Telemetry.event("game_open", mapOf("game" to game.title))
                                     activeGame = game
                                 }
                             )

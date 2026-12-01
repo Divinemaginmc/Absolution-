@@ -237,6 +237,7 @@ fun RecallHomeScreen(
     }
 
     var currentTab by rememberSaveable { mutableStateOf(RecallTab.ADD) }
+    androidx.compose.runtime.LaunchedEffect(currentTab) { com.example.core.telemetry.Telemetry.screen(currentTab.name.lowercase()) }
     // MAGIN-X admin actions that need the app shell (tabs, music, reminders, sign-out).
     LaunchedEffect(Unit) {
         com.example.ai.magin.MaginX.uiEvents.collect { action ->
