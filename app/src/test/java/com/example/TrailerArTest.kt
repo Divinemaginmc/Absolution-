@@ -25,6 +25,16 @@ class TrailerArTest {
         assertTrue(Trailer.url(Trailer.Mode.REPLAY).endsWith("?mode=replay"))
     }
 
+    @Test fun filmHapticCuesParseSortAndSeek() {
+        val cues = Trailer.parseHapticCues("# cues\n1500 boom\n\n  200 tap \nbad line\n900\n")
+        assertEquals(listOf(200L to "tap", 900L to "hit", 1500L to "boom"), cues)
+        assertEquals(0, Trailer.firstCueAtOrAfter(cues, 0))
+        assertEquals(1, Trailer.firstCueAtOrAfter(cues, 201))
+        assertEquals(1, Trailer.firstCueAtOrAfter(cues, 900))
+        assertEquals(3, Trailer.firstCueAtOrAfter(cues, 99_000))
+        assertEquals("absolution_film", Trailer.FILM_RES)
+    }
+
     @Test fun bridgeHapticsMapToPalette() {
         assertEquals(ChatImpact.Haptic.BOOM, Trailer.hapticFor("boom"))
         assertEquals(ChatImpact.Haptic.SONIC, Trailer.hapticFor("SONIC"))

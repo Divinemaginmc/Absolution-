@@ -196,6 +196,20 @@ jobs:
             app/src/main/java/com/example/ui/screens/SettingsScreen.kt \
             app/src/main/java/com/example/ui/screens/SpacesScreen.kt
 
+      - name: Bundle the ABSOLUTION film (9:16 / 60 fps) into res/raw
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # The film is too big to live in git; it is published as a release asset and bundled at
+          # build time. Without it the app falls back to the real-time WebGL trailer.
+          mkdir -p app/src/main/res/raw
+          if gh release download absolution-film-v2 --repo "$GITHUB_REPOSITORY" \
+               --pattern absolution_film_916.mp4 --output app/src/main/res/raw/absolution_film.mp4 --clobber; then
+            ls -la app/src/main/res/raw/absolution_film.mp4
+          else
+            echo "::warning::absolution-film-v2 release asset not found - APK will use the real-time trailer."
+          fi
+
       - name: Run unit tests and build APK
         env:
           VERSION_CODE: ${{ github.run_number }}
