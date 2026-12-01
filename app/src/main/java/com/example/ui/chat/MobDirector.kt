@@ -108,11 +108,83 @@ fun MobRefereeDirector(
             side = if (isOutgoing(v.targetMessageId)) "right" else "left",
             headerPx = headerBottomPx + rootTop,
             inputPx = inputTopPx + rootTop,
-            sign = signFor(v.event, v.badgeText),
+            sign = null, // no more stamped "COOL / HOT" signs: the scanner decides, the mobs act it out
             aura = auraFor(v.event),
             savage = savage,
             sound = latestSound
         )
+    }
+    GtaBeatDirector(controller, latestBounds, rootTop, headerBottomPx, inputTopPx, latestSound)
+}
+
+/** Stages the scanner's GTA beats: lowrider (1–2★), pursuit (3–4★), WASTED → MISSION PASSED (5★). */
+@Composable
+private fun GtaBeatDirector(
+    controller: MaginRefereeController,
+    bubbleBounds: Map<String, Rect>,
+    rootTop: Float,
+    headerBottomPx: Float,
+    inputTopPx: Float,
+    soundOn: Boolean
+) {
+    val bounds by rememberUpdatedState(bubbleBounds)
+    val sound by rememberUpdatedState(soundOn)
+    val top by rememberUpdatedState(rootTop)
+    val header by rememberUpdatedState(headerBottomPx)
+    val input by rememberUpdatedState(inputTopPx)
+    val nonce = controller.beatNonce
+    LaunchedEffect(nonce) {
+        if (nonce == 0) return@LaunchedEffect
+        val b = controller.lastBeat ?: return@LaunchedEffect
+        fun rootRect(id: String?): Rect? = id?.let { bounds[it] }?.let { Rect(it.left, it.top + top, it.right, it.bottom + top) }
+        val h = header + top
+        val i = input + top
+        val visible = bounds.values.map { Rect(it.left, it.top + top, it.right, it.bottom + top) }
+            .filter { it.bottom > h && it.top < i }
+            .sortedBy { it.bottom }
+            .takeLast(6)
+        val peak = b.peak
+        when (b.tier) {
+            VibeScanner.Tier.CRUISING -> MobStage.play(
+                event = "LOWRIDER",
+                side = if (Math.random() < 0.5) "left" else "right",
+                headerPx = h, inputPx = i, sound = sound,
+                // MAGIN-X only drops the occasional dry remark while cruising.
+                cheer = Math.random() < 0.45
+            )
+            VibeScanner.Tier.PURSUIT -> MobStage.play(
+                event = "GTA_PURSUIT",
+                messageId = peak?.targetId,
+                rectPx = rootRect(peak?.targetId),
+                rectsPx = visible,
+                headerPx = h, inputPx = i, sound = sound
+            )
+            VibeScanner.Tier.FIVE_STAR -> {
+                val p = peak ?: return@LaunchedEffect
+                val extra = org.json.JSONObject()
+                    .put("loserId", p.loserMsgId.orEmpty())
+                    .put("winnerId", p.winnerMsgId.orEmpty())
+                rootRect(p.loserMsgId)?.let { extra.put("loserRect", it) }
+                rootRect(p.winnerMsgId)?.let { extra.put("winnerRect", it) }
+                MobStage.play(
+                    event = "GTA_FINISHER",
+                    messageId = p.winnerMsgId,
+                    rectPx = rootRect(p.winnerMsgId),
+                    headerPx = h, inputPx = i, sound = sound,
+                    aura = p.auraDelta, extra = extra
+                )
+                // Kotlin overlays fire even if the 3D layer is unavailable on this phone.
+                GtaHud.showWasted(p.loserMsgId.orEmpty())
+                kotlinx.coroutines.delay(2_150L)
+                GtaHud.showPassed(p.winnerMsgId.orEmpty(), p.auraDelta)
+            }
+            null -> if (peak?.kind == VibeScanner.PeakKind.BETRAYAL) MobStage.play(
+                event = "CREEPER_HISS",
+                messageId = peak.targetId,
+                rectPx = rootRect(peak.targetId),
+                headerPx = h, inputPx = i, sound = sound
+            )
+        }
     }
 }
 
@@ -230,98 +302,6 @@ private fun MeterLine(icon: String, value: Float, from: Color, to: Color) {
         Spacer(Modifier.width(4.dp))
         Box(Modifier.width(110.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.08f))) {
             Box(Modifier.fillMaxWidth(v.coerceAtLeast(0.02f)).height(5.dp).background(Brush.horizontalGradient(listOf(from, to))))
-        }
-    }
-}
-
-// ============================================================================ ⚡ FX Test dock
-
-private data class FxTest(val label: String, val event: String, val savage: Boolean = false, val sign: String? = null)
-
-private val FX_TESTS = listOf(
-    FxTest("😎 Cool", "COOL_VIBE"),
-    FxTest("🔥 Roast", "ROAST_WIN"),
-    FxTest("💀 Savage", "ROAST_WIN", savage = true),
-    FxTest("🏹 Skeleton", "SKELETON_FIX"),
-    FxTest("🐉 Topic", "TOPIC_SHIFT"),
-    FxTest("🧢 Cap", "CAP_DETECTED"),
-    FxTest("🌹 Respect", "RESPECT"),
-    FxTest("😂 Laugh", "HYPE_LAUGH"),
-    FxTest("💙 Support", "EMOTIONAL_SUPPORT"),
-    FxTest("⚔️ Argue", "ARGUMENT"),
-    FxTest("🐲 Dragon", "DRAGON_FLYBY"),
-    FxTest("🎁 Chest", "CHEST_DROP"),
-    FxTest("🟢 XP", "XP_BURST"),
-    FxTest("🏆 Victory", "VICTORY")
-)
-
-/**
- * Collapsible "⚡ FX" pill: fires every mob animation + Web Audio sound on demand, aimed at the
- * newest bubble on screen (so you see exactly what a real reaction looks like).
- */
-@Composable
-fun FxTestDock(
-    targetMessageId: String?,
-    bubbleBounds: Map<String, Rect>,
-    rootTop: Float,
-    headerBottomPx: Float,
-    inputTopPx: Float,
-    isOutgoing: (String) -> Boolean,
-    soundOn: Boolean,
-    modifier: Modifier = Modifier
-) {
-    var open by remember { mutableStateOf(false) }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
-        Text(
-            text = if (open) "⚡ ✕" else "⚡ FX",
-            color = if (open) ChatNeon.Cyan else ChatNeon.TextMid,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(ChatNeon.Glass)
-                .border(0.8.dp, if (open) ChatNeon.Cyan.copy(alpha = 0.7f) else ChatNeon.GlassBorder, RoundedCornerShape(50))
-                .clickable { open = !open }
-                .padding(horizontal = 9.dp, vertical = 4.dp)
-                .testTag("chat_fx_test_pill")
-        )
-        AnimatedVisibility(visible = open, enter = expandHorizontally(spring(dampingRatio = 0.8f)) + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(horizontal = 6.dp),
-                modifier = Modifier.testTag("chat_fx_test_dock")
-            ) {
-                items(FX_TESTS, key = { it.label }) { t ->
-                    Text(
-                        text = t.label,
-                        color = ChatNeon.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Brush.linearGradient(listOf(ChatNeon.Pink.copy(alpha = 0.28f), ChatNeon.Cyan.copy(alpha = 0.22f))))
-                            .border(0.8.dp, ChatNeon.PinkSoft.copy(alpha = 0.5f), RoundedCornerShape(50))
-                            .clickable {
-                                val id = targetMessageId
-                                val r = id?.let { bubbleBounds[it] }?.let { Rect(it.left, it.top + rootTop, it.right, it.bottom + rootTop) }
-                                val ev = runCatching { RefereeEvent.valueOf(t.event) }.getOrNull()
-                                MobStage.play(
-                                    event = t.event,
-                                    messageId = id,
-                                    rectPx = r,
-                                    side = if (id != null && isOutgoing(id)) "right" else "left",
-                                    headerPx = headerBottomPx + rootTop,
-                                    inputPx = inputTopPx + rootTop,
-                                    sign = ev?.let { signFor(it, null) },
-                                    aura = ev?.let { auraFor(it) } ?: 0,
-                                    savage = t.savage,
-                                    sound = soundOn
-                                )
-                            }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
-            }
         }
     }
 }

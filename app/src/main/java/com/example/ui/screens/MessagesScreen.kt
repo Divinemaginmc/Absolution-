@@ -107,6 +107,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -165,7 +166,13 @@ import com.example.ui.chat.MobStage
 import com.example.ui.chat.MobRefereeDirector
 import com.example.ui.chat.MobDragonListener
 import com.example.ui.chat.MaginEmotionMeter
-import com.example.ui.chat.FxTestDock
+import com.example.ui.chat.WorldDirector
+import com.example.ui.chat.WorldDirectorPill
+import com.example.ui.chat.GtaHud
+import com.example.ui.chat.GtaWantedHud
+import com.example.ui.chat.GtaMomentOverlay
+import com.example.ui.chat.gtaWastedGrade
+import com.example.ui.chat.MaginCheerBanner
 import com.example.ui.chat.AuraBoardPill
 import com.example.ui.chat.findActivity
 import com.example.ui.chat.mobKick
@@ -1284,7 +1291,7 @@ private fun ChatThread(
             .onGloballyPositioned { rootTop = it.boundsInRoot().top }
             .testTag("chat_thread_$conversationId")
     ) {
-        Column(modifier = Modifier.fillMaxSize().chatImpactCamera().imePadding()) {
+        Column(modifier = Modifier.fillMaxSize().chatImpactCamera().gtaWastedGrade().imePadding()) {
             // Header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1396,15 +1403,8 @@ private fun ChatThread(
                     Spacer(Modifier.width(6.dp))
                     AuraBoardPill(conversationId = conversationId)
                     Spacer(Modifier.weight(1f))
-                    FxTestDock(
-                        targetMessageId = messages.lastOrNull { it.text.isNotBlank() }?.id,
-                        bubbleBounds = bubbleBounds,
-                        rootTop = rootTop,
-                        headerBottomPx = fx.headerBottomPx,
-                        inputTopPx = fx.inputTopPx,
-                        isOutgoing = { id -> messages.firstOrNull { it.id == id }?.outgoing == true },
-                        soundOn = soundOn
-                    )
+                    // ⚡ World & Emotion Director (replaces the old FX test dock).
+                    WorldDirectorPill()
                 }
                 // Banners removed: MAGIN-X never clouds the chat (opinions arrive as one short reply instead).
             }
@@ -1556,6 +1556,77 @@ private fun ChatThread(
                 }
             }
 
+            // 📋 Smart Clipboard Image Auto-Catch: copy an image / GIF / video link (or "Copy image"
+            // anywhere) and it's offered right above the input the moment you come back.
+            var clipOffer by remember(conversationId) { mutableStateOf<com.example.ui.chat.MediaSanitizer.ClipImage?>(null) }
+            var clipCheck by remember { mutableStateOf(0) }
+            var clipUploading by remember { mutableStateOf(false) }
+            val clipLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            DisposableEffect(clipLifecycle) {
+                val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+                    if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) clipCheck++
+                }
+                clipLifecycle.lifecycle.addObserver(obs)
+                onDispose { clipLifecycle.lifecycle.removeObserver(obs) }
+            }
+            LaunchedEffect(clipCheck, conversationId) {
+                delay(450) // Android 10+ only lets the focused window read the clipboard
+                com.example.ui.chat.MediaSanitizer.peekClipboardImage(threadContext)?.let { c ->
+                    com.example.ui.chat.MediaSanitizer.markOffered(c)
+                    clipOffer = c
+                }
+            }
+            val offer = clipOffer
+            if (offer != null && myChatId.isNotBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ChatNeon.PlumDeep.copy(alpha = 0.94f))
+                        .padding(start = 12.dp, end = 4.dp, top = 6.dp)
+                        .testTag("chat_clipboard_catch")
+                ) {
+                    AsyncImage(
+                        model = offer.uri ?: offer.url,
+                        imageLoader = remember(threadContext) { ChatImages.loader(threadContext) },
+                        contentDescription = "Copied image",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, ChatNeon.Cyan.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        if (clipUploading) "Uploading copied image…" else "📋 Send the image you copied?",
+                        color = ChatNeon.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "Send",
+                        color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(ChatNeon.Cyan)
+                            .clickable(enabled = !clipUploading) {
+                                val url = offer.url
+                                val uri = offer.uri
+                                if (url != null) {
+                                    send(url)
+                                    clipOffer = null
+                                } else if (uri != null) {
+                                    clipUploading = true
+                                    scope.launch {
+                                        val up = com.example.ui.chat.MediaSanitizer.upload(threadContext, uri, offer.mime)
+                                        clipUploading = false
+                                        if (up != null) { send(up); clipOffer = null } else onShowToast("Couldn't upload the image — check your connection")
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                            .testTag("chat_clipboard_send")
+                    )
+                    IconButton(onClick = { clipOffer = null }) { Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = ChatNeon.TextMid) }
+                }
+            }
+
             // Input bar
             Row(
                 verticalAlignment = Alignment.Bottom,
@@ -1621,6 +1692,7 @@ private fun ChatThread(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
+                        .onFocusChanged { if (it.isFocused) clipCheck++ }
                         .testTag("chat_input_field")
                 )
                 Spacer(Modifier.width(8.dp))
@@ -1688,6 +1760,57 @@ private fun ChatThread(
             MobStage.ping(kind, m.id, b)
         }
         ChatImpactHost()
+
+        // 🚨 GTA HUD (top-right), MAGIN-X cheer toast, WASTED / MISSION PASSED moments.
+        val hudDensity = LocalDensity.current
+        val directorOpen by WorldDirector.open.collectAsStateWithLifecycle()
+        val hudOn = remember(directorOpen) { GtaHud.hudOn(threadContext) }
+        val headerDp = with(hudDensity) { fx.headerBottomPx.coerceAtLeast(0f).toDp() }
+        if (referee != null && referee.enabled && hudOn) {
+            GtaWantedHud(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = headerDp + 4.dp, end = 10.dp)
+            )
+        }
+        MaginCheerBanner(
+            Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = headerDp + 40.dp, start = 14.dp, end = 14.dp)
+        )
+        GtaMomentOverlay()
+        // Director triggers aim at the newest bubble on screen (the one before it is the "loser").
+        val directorMessages by rememberUpdatedState(messages)
+        val directorTop by rememberUpdatedState(rootTop)
+        val directorHeader by rememberUpdatedState(fx.headerBottomPx)
+        val directorInput by rememberUpdatedState(fx.inputTopPx)
+        val directorSound by rememberUpdatedState(soundOn)
+        DisposableEffect(conversationId) {
+            WorldDirector.chatTarget = {
+                val top = directorTop
+                fun rr(id: String?) = id?.let { bubbleBounds[it] }?.let { Rect(it.left, it.top + top, it.right, it.bottom + top) }
+                val shown = directorMessages.filter { it.text.isNotBlank() && bubbleBounds.containsKey(it.id) }
+                val last = shown.lastOrNull() ?: directorMessages.lastOrNull()
+                val other = shown.lastOrNull { it.id != last?.id && it.senderId != last?.senderId } ?: shown.dropLast(1).lastOrNull()
+                val h = directorHeader + top
+                val i = directorInput + top
+                WorldDirector.Target(
+                    messageId = last?.id,
+                    rect = rr(last?.id),
+                    outgoing = last?.outgoing == true,
+                    otherId = other?.id,
+                    otherRect = rr(other?.id),
+                    visibleRects = shown.takeLast(6).mapNotNull { rr(it.id) }.filter { it.bottom > h && it.top < i },
+                    headerPx = h,
+                    inputPx = i,
+                    sound = directorSound
+                )
+            }
+            onDispose {
+                WorldDirector.chatTarget = null
+                WorldDirector.hide()
+            }
+        }
 
         // 👑 Arcade / roast-battle victory: banner + chord, COOL wolf for my win, Warden boom otherwise.
         com.example.ui.components.ArcadeVictoryBanner(conversationId) { v ->
@@ -2140,19 +2263,46 @@ private fun ReplyQuote(name: String, text: String, outgoing: Boolean, minecraftM
 private fun ChatImage(url: String) {
     val context = LocalContext.current
     val loader = remember(context) { ChatImages.loader(context) }
+    // Strict sanitizer: &amp; decoded, .gifv → .gif, no Referer, mp4 → inline muted looping video.
+    val src = remember(url) { com.example.ui.chat.MediaSanitizer.clean(url) }
+    val video = remember(src) { com.example.ui.chat.MediaSanitizer.isVideo(src) }
     var loaded by remember(url) { mutableStateOf(false) }
     var failed by remember(url) { mutableStateOf(false) }
+    if (failed) {
+        // Failed media hides itself; a small imgflip fallback chip takes its place.
+        val fallback = remember(url) { com.example.ui.chat.MediaSanitizer.fallbackFor(url) }
+        Text(
+            "🖼️ Media unavailable · open imgflip",
+            color = ChatNeon.Cyan,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(fallback)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .testTag("chat_media_fallback")
+        )
+        return
+    }
     Box(
         modifier = Modifier
             .widthIn(max = 260.dp)
             .heightIn(min = if (loaded) 0.dp else 160.dp)
             .clip(RoundedCornerShape(12.dp))
     ) {
-        if (!failed) {
+        if (video) {
+            com.example.ui.chat.InlineLoopVideo(
+                url = src,
+                onError = { failed = true },
+                onReady = { loaded = true },
+                modifier = Modifier.heightIn(max = 340.dp)
+            )
+        } else {
             AsyncImage(
-                model = remember(url) {
-                    val src = if (url.substringBefore('?').lowercase().endsWith(".gifv")) url.substringBefore('?').dropLast(5) + ".mp4" else url
-                    ImageRequest.Builder(context).data(src).crossfade(120).build()
+                model = remember(src) {
+                    ImageRequest.Builder(context).data(src).crossfade(120).apply {
+                        com.example.ui.chat.MediaSanitizer.HEADERS.forEach { (k, v) -> setHeader(k, v) }
+                    }.build()
                 },
                 imageLoader = loader,
                 contentDescription = "Meme",
@@ -2162,21 +2312,7 @@ private fun ChatImage(url: String) {
                 modifier = Modifier.width(240.dp).heightIn(max = 340.dp)
             )
         }
-        if (!loaded && !failed) ShimmerBlock(Modifier.width(240.dp).height(160.dp))
-        if (loaded && com.example.ui.chat.isVideoLink(url)) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(52.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .border(2.dp, ChatNeon.Cyan, CircleShape)
-            ) { Text("▶", color = ChatNeon.White, fontSize = 22.sp) }
-        }
-        if (failed) {
-            Text(url, color = ChatNeon.Cyan, fontSize = 12.sp, modifier = Modifier.width(240.dp).padding(8.dp))
-        }
+        if (!loaded) ShimmerBlock(Modifier.width(240.dp).height(160.dp))
     }
 }
 

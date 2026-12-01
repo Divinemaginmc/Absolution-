@@ -88,6 +88,11 @@ class MainActivity : ComponentActivity() {
     private val incomingShareFlow = MutableStateFlow<IncomingSharePayload?>(null)
     private val incomingChatPeerFlow = MutableStateFlow<String?>(null)
 
+    /** Native consent sheet for the YouTube scope (one tap after the Google sign-in). */
+    private val youTubeConsent = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
+    ) { res -> com.example.auth.YouTubeAuth.onConsentResult(this, res.data) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -121,6 +126,18 @@ class MainActivity : ComponentActivity() {
         )
         applyImmersiveFullscreen()
 
+        runCatching {
+            com.example.ui.chat.MaginCheer.attach(this)
+            com.example.ui.chat.GtaHud.attach(this)
+            com.example.auth.YouTubeAuth.consentLauncher = { sender ->
+                youTubeConsent.launch(androidx.activity.result.IntentSenderRequest.Builder(sender).build())
+            }
+            com.example.auth.YouTubeAuth.init(this)
+            // Already signed in: refresh the YouTube token silently (no UI) so playlists stay fresh.
+            if (runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser != null }.getOrDefault(false)) {
+                com.example.auth.YouTubeAuth.connectAfterSignIn(this, allowUi = false)
+            }
+        }
         setContent {
             val pendingShare by incomingShareFlow.collectAsStateWithLifecycle()
             val pendingChatPeer by incomingChatPeerFlow.collectAsStateWithLifecycle()
@@ -135,6 +152,10 @@ class MainActivity : ComponentActivity() {
                 com.example.core.telemetry.AnnouncementOverlay()
                 // ⚔️ Battle Arcade: a started match opens full-screen from anywhere in the app.
                 com.example.ui.components.ArcadeHost()
+                // ⚡ World & Emotion Director drawer (chat header + Settings open it).
+                com.example.ui.chat.WorldDirectorHost()
+                // Google OAuth WebView fallback (only when no browser can take the deep link).
+                com.example.auth.YouTubeAuthFallbackHost()
             }
         }
         // Hidden WebView host for MAGIN-X's offline Transformers.js core.
@@ -254,7 +275,10 @@ class MainActivity : ComponentActivity() {
             }
             Intent.ACTION_VIEW -> {
                 val data = intent.data ?: return
-                if (data.scheme == "absolution" && data.host == "share") {
+                if (com.example.auth.YouTubeAuth.isCallback(data)) {
+                    // com.absolution.app://login-callback#access_token=…&provider_token=…
+                    com.example.auth.YouTubeAuth.handleCallback(this, data)
+                } else if (data.scheme == "absolution" && data.host == "share") {
                     val title = data.getQueryParameter("title")
                     val text = listOfNotNull(
                         data.getQueryParameter("text"),

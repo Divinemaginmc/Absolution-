@@ -205,6 +205,9 @@ fun HangoutLoungeBar(modifier: Modifier = Modifier, onToast: (String) -> Unit = 
                     }
                 }
 
+                // ── your YouTube playlists (one Google sign-in → loaded automatically)
+                YouTubePlaylistsRow()
+
                 // ── paste a URL
                 PasteToPlay(onToast)
 
@@ -238,11 +241,13 @@ private fun Equalizer(modifier: Modifier) {
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun LoungeYouTube(np: Lounge.NowPlaying, modifier: Modifier) {
-    val id = remember(np.src) { np.src.replace(Regex("[^A-Za-z0-9_-]"), "") }
+    val isList = np.src.startsWith("list:")
+    val id = remember(np.src) { np.src.removePrefix("list:").replace(Regex("[^A-Za-z0-9_-]"), "") }
     // Everyone seeks to the same moment: seconds since the lounge started this video.
     val start = remember(np.src, np.startedAt) { ((System.currentTimeMillis() - np.startedAt) / 1000L).coerceAtLeast(0L) }
     val html = remember(id, start) {
-        val embed = "https://www.youtube-nocookie.com/embed/$id?autoplay=1&playsinline=1&controls=1&modestbranding=1&rel=0&iv_load_policy=3&enablejsapi=1&start=$start"
+        val embed = if (isList) "https://www.youtube-nocookie.com/embed/videoseries?list=$id&autoplay=1&playsinline=1&controls=1&modestbranding=1&rel=0&iv_load_policy=3&enablejsapi=1"
+            else "https://www.youtube-nocookie.com/embed/$id?autoplay=1&playsinline=1&controls=1&modestbranding=1&rel=0&iv_load_policy=3&enablejsapi=1&start=$start"
         """
         <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
         <style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style>
@@ -481,6 +486,71 @@ private fun VoiceNoteList() {
                 }
                 Spacer(Modifier.width(6.dp))
                 Text("${(vn.ms / 1000).coerceAtLeast(1)}s" + if (vn.bass) " 🟦" else "", color = ChatNeon.TextMid, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+/** 📺 The signed-in user's own YouTube playlists (Liked videos first). Tap = play for the lounge. */
+@Composable
+private fun YouTubePlaylistsRow() {
+    val context = LocalContext.current
+    val lists by com.example.auth.YouTubeAuth.playlists.collectAsState()
+    val status by com.example.auth.YouTubeAuth.status.collectAsState()
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("📺 Your YouTube playlists", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(
+                if (lists.isEmpty()) "Connect" else "↻",
+                color = ChatNeon.Cyan,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable {
+                        val act = context as? android.app.Activity
+                        if (com.example.auth.YouTubeAuth.isConnected(context)) com.example.auth.YouTubeAuth.refreshPlaylists(context)
+                        else if (act != null) com.example.auth.YouTubeAuth.connectAfterSignIn(act, allowUi = true)
+                        else com.example.auth.YouTubeAuth.startSupabaseOAuth(context)
+                    }
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .testTag("lounge_youtube_connect")
+            )
+        }
+        if (status.isNotBlank()) Text(status, color = ChatNeon.TextLow, fontSize = 10.sp)
+        if (lists.isNotEmpty()) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(lists, key = { "pl_" + it.id }) { pl ->
+                    Column(
+                        Modifier
+                            .width(132.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0x12FFFFFF))
+                            .border(BorderStroke(1.dp, Color(0x22FFFFFF)), RoundedCornerShape(12.dp))
+                            .clickable {
+                                Lounge.play(context, "yt", "list:" + pl.id, pl.title)
+                                MinecraftSounds.play(context, Sfx.AMETHYST_CHIME, 0.5f)
+                            }
+                            .padding(6.dp)
+                    ) {
+                        if (pl.thumb != null) {
+                            coil.compose.AsyncImage(
+                                model = pl.thumb,
+                                contentDescription = null,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
+                            )
+                        } else {
+                            Box(
+                                Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
+                                    .background(Brush.linearGradient(listOf(ChatNeon.Pink, ChatNeon.Violet))),
+                                contentAlignment = Alignment.Center
+                            ) { Text("▶", color = Color.White, fontSize = 18.sp) }
+                        }
+                        Text(pl.title, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 13.sp)
+                        if (pl.count > 0) Text("${pl.count} videos", color = ChatNeon.TextLow, fontSize = 10.sp)
+                    }
+                }
             }
         }
     }
