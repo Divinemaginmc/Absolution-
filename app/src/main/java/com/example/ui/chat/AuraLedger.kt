@@ -86,6 +86,17 @@ object AuraLedger {
     }
 
     fun lifetime(context: Context, userId: String): Int = prefs(context).getInt("total_$userId", 0)
+
+    /** Account restore from the mesh: keeps the larger lifetime total. */
+    @Synchronized
+    fun restoreLifetimeAtLeast(context: Context, userId: String, value: Int) {
+        if (userId.isBlank() || value <= 0) return
+        val p = prefs(context)
+        if (value > p.getInt("total_$userId", 0)) {
+            p.edit().putInt("total_$userId", value).apply()
+            _version.value++
+        }
+    }
 }
 
 /** "🏆 Name +150" pill; tap → the chat's Aura leaderboard. */

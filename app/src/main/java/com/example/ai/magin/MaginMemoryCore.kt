@@ -56,6 +56,31 @@ object MaginMemoryCore {
 
     fun wipe() = save(emptyList())
 
+    /** Facts as a JSON array (mesh sync). */
+    fun exportJson(): JSONArray = JSONArray(encode(_facts.value))
+
+    /**
+     * Facts from the user's account graph. [replace] = the account is the source of truth (this
+     * phone was linked before); otherwise both sides are merged (first link of a phone).
+     */
+    fun mergeRemote(arr: JSONArray, replace: Boolean) {
+        val remote = decode(arr.toString())
+        if (replace) {
+            if (remote.map { it.id } != _facts.value.map { it.id }) save(remote.takeLast(MAX_FACTS))
+            return
+        }
+        val current = _facts.value
+        val ids = current.map { it.id }.toMutableSet()
+        val texts = current.map { it.text.lowercase(Locale.ROOT) }.toMutableSet()
+        val merged = current.toMutableList()
+        remote.forEach { f ->
+            if (f.id !in ids && f.text.lowercase(Locale.ROOT) !in texts) {
+                merged.add(f); ids.add(f.id); texts.add(f.text.lowercase(Locale.ROOT))
+            }
+        }
+        if (merged.size != current.size) save(merged.sortedBy { it.createdAt }.takeLast(MAX_FACTS))
+    }
+
     /** The `[USER MEMORY]` block body. */
     fun promptBlock(limit: Int = 40): String =
         _facts.value.takeLast(limit).joinToString("\n") { "- ${it.text}" }

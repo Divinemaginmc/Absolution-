@@ -2,7 +2,6 @@ package com.example.social
 
 import android.content.Context
 import androidx.compose.ui.graphics.Color
-import com.example.core.telemetry.SupabaseRpc
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -100,50 +99,25 @@ object XpLedger {
         if (delta > 0) add((delta / 2).coerceAtLeast(1), "aura")
     }
 
-    // ---------------------------------------------------------------- cloud sync (Discover list bars)
-    @Volatile private var pushQueued = false
-
-    private fun pushSoon() {
-        if (pushQueued) return
-        pushQueued = true
-        scope.launch {
-            kotlinx.coroutines.delay(4_000)
-            pushQueued = false
-            push()
-        }
-    }
-
-    /** Publishes my XP + lifetime Aura so other people see my level bar. */
-    fun push() {
+    /** A phone restoring the account from the mesh: never lose XP, never double it. */
+    fun restoreAtLeast(value: Int) {
         val c = app ?: return
-        val uid = Identity.accountUid() ?: return
-        val body = JSONObject()
-            .put("p_uid", uid)
-            .put("p_chat_id", Identity.chatId(c))
-            .put("p_name", Identity.displayName(c))
-            .put("p_xp", _xp.value)
-            .put("p_aura", Identity.lifetimeAura(c))
-        scope.launch { runCatching { SupabaseRpc.rpc("progress_sync", body) } }
-    }
-
-    /** Levels for a batch of account uids (Discover list). */
-    suspend fun fetch(uids: List<String>): Map<String, Pair<Int, Int>> {
-        if (uids.isEmpty()) return emptyMap()
-        val arr = JSONArray()
-        uids.distinct().take(200).forEach { arr.put(it) }
-        val raw = kotlinx.coroutines.withContext(Dispatchers.IO) {
-            runCatching { SupabaseRpc.rpc("progress_get", JSONObject().put("p_uids", arr)) }.getOrNull()
-        } ?: return emptyMap()
-        val out = HashMap<String, Pair<Int, Int>>()
-        runCatching {
-            val a = JSONArray(raw)
-            for (i in 0 until a.length()) {
-                val o = a.optJSONObject(i) ?: continue
-                out[o.optString("uid")] = o.optInt("xp") to o.optInt("aura")
+        if (value <= 0) return
+        synchronized(this) {
+            val p = prefs(c)
+            if (value > p.getInt("xp", 0)) {
+                p.edit().putInt("xp", value.coerceAtMost(10_000_000)).apply()
+                _xp.value = value.coerceAtMost(10_000_000)
             }
         }
-        return out
     }
+
+    // XP is published to the account's Gun.js graph by mesh.MeshSync (it watches [xp]).
+    private fun pushSoon() = Unit
+
+    /** XP + lifetime Aura for a batch of account uids (Discover list) — read from the Gun mesh. */
+    suspend fun fetch(uids: List<String>): Map<String, Pair<Int, Int>> =
+        runCatching { com.example.mesh.MeshSync.levels(uids) }.getOrDefault(emptyMap())
 }
 
 /** Who am I, across Firebase (account uid) and chat (abs_… id). */

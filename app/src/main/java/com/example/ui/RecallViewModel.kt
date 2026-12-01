@@ -494,6 +494,27 @@ class RecallViewModel(
                 _absUid.value = settingsRepository.getOrCreateAbsUid()
             }
         }
+        if (!isGuestMode) {
+            // Signing in on a new phone: the Gun mesh account brings back the same abs_ id + handle.
+            viewModelScope.launch {
+                com.example.mesh.MeshSync.restoredAbsId.collect { restored ->
+                    val id = restored?.trim().orEmpty()
+                    if (id.isNotBlank() && id != _absUid.value) {
+                        settingsRepository.setAbsUid(id)
+                        _absUid.value = id
+                    }
+                }
+            }
+            viewModelScope.launch {
+                com.example.mesh.MeshSync.restoredName.collect { name ->
+                    val n = name?.trim().orEmpty()
+                    if (n.isNotBlank()) {
+                        val current = settingsRepository.settingsFlow.first().shinobiHandle
+                        if (current.isBlank() || current == "Shadow_01") settingsRepository.setShinobiHandle(n)
+                    }
+                }
+            }
+        }
         chatEngine?.let { engine ->
             viewModelScope.launch {
                 combine(_absUid, settings.map { it.shinobiHandle }) { uid, handle -> uid to handle }

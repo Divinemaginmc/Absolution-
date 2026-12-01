@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -122,6 +123,124 @@ class ChatEngine private constructor(
     /** Side-channel subscriptions that live outside an open thread (🎧 Hangout Lounge bar). */
     private val sideWatches = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
 
+    /**
+     * Account-bound cloud mirror (Gun.js mesh, see `mesh/MeshSync`). MQTT stays the instant
+     * transport; the sink stores every message / reaction in the user's mesh graph so a new phone
+     * restores the whole history.
+     */
+    interface CloudSink {
+        fun onSent(message: ChatMessage, conversation: Conversation)
+        fun onReact(conversation: Conversation, messageId: String, actorId: String, actorName: String, emoji: String)
+        fun onMaginCleared() {}
+    }
+
+    @Volatile var cloudSink: CloudSink? = null
+
+    private fun sinkSent(message: ChatMessage, conversation: Conversation) {
+        val sink = cloudSink ?: return
+        runCatching { sink.onSent(message, conversation) }
+    }
+
+    private fun sinkReact(conversation: Conversation, messageId: String, actorId: String, actorName: String, emoji: String) {
+        val sink = cloudSink ?: return
+        runCatching { sink.onReact(conversation, messageId, actorId, actorName, emoji) }
+    }
+
+    /** A message that arrived from the mesh (history restore or live). */
+    data class MeshMessage(
+        val id: String,
+        val senderId: String,
+        val senderName: String,
+        val text: String,
+        val timestampMillis: Long,
+        val badge: String? = null,
+        val replyToId: String? = null,
+        val replyToName: String? = null,
+        val replyToText: String? = null,
+        val via: String? = null,
+        val outgoingHint: Boolean? = null
+    )
+
+    @Volatile private var refreshQueued = false
+
+    /** Coalesces many mesh imports into one UI refresh. */
+    private fun refreshSoon() {
+        if (refreshQueued) return
+        refreshQueued = true
+        scope.launch {
+            delay(120)
+            refreshQueued = false
+            refresh()
+        }
+    }
+
+    fun importMesh(conversationId: String, kind: ChatKind, target: String, m: MeshMessage, live: Boolean) = scope.launch {
+        if (m.id.isBlank() || m.text.isBlank() || store.hasMessage(m.id)) return@launch
+        val isMaginDm = conversationId == MAGIN_CONVERSATION_ID
+        val actor = m.via ?: m.senderId
+        val fromMe = m.outgoingHint ?: (actor == myId)
+        val isMaginProxy = m.via != null || (isMaginDm && m.senderId == MAGIN_ID)
+        val now = System.currentTimeMillis()
+        val ts = m.timestampMillis.takeIf { it > 0 }?.coerceAtMost(now + 60_000L) ?: now
+        val isNew = store.conversation(conversationId) == null
+        if (kind == ChatKind.DM && !isMaginDm && !fromMe && !isMaginProxy) store.upsertContact(m.senderId, m.senderName, null)
+        store.ensureConversation(
+            id = conversationId,
+            kind = kind,
+            targetId = target,
+            title = when {
+                isMaginDm -> MAGIN_NAME
+                kind == ChatKind.ROOM -> "#$target"
+                !fromMe && !isMaginProxy -> m.senderName
+                else -> store.contactName(target) ?: target
+            },
+            now = ts
+        )
+        if (isNew && !isMaginDm) subscribeConversation(conversationId)
+        val inserted = store.insertMessage(
+            ChatMessage(
+                id = m.id,
+                conversationId = conversationId,
+                senderId = m.senderId,
+                senderName = m.senderName,
+                text = m.text.take(4000),
+                timestampMillis = ts,
+                status = if (fromMe) MessageStatus.SENT else MessageStatus.DELIVERED,
+                outgoing = fromMe && !(m.via != null) && !(isMaginDm && m.senderId == MAGIN_ID),
+                replyToId = m.replyToId,
+                replyToName = m.replyToName,
+                replyToText = m.replyToText,
+                senderBadge = m.badge
+            )
+        )
+        if (!inserted) return@launch
+        store.touchConversation(conversationId, ts)
+        if (live && !fromMe && !isMaginDm) {
+            if (activeThread != conversationId) {
+                store.incrementUnread(conversationId)
+                val title = store.conversation(conversationId)?.title ?: m.senderName
+                _incoming.tryEmit(IncomingEvent(conversationId, title, m.senderName, m.text))
+            }
+            typingExpiry.remove(conversationId)?.cancel()
+            _typing.value = _typing.value - conversationId
+        }
+        refreshSoon()
+    }
+
+    fun applyMeshReaction(conversationId: String, messageId: String, userId: String, userName: String, emoji: String) = scope.launch {
+        if (userId.isBlank() || store.messageConversation(messageId) != conversationId) return@launch
+        if ((store.reactionOf(messageId, userId) ?: "") == emoji) return@launch
+        if (store.setReaction(messageId, userId, userName.ifBlank { store.contactName(userId) ?: userId }, emoji)) refreshSoon()
+    }
+
+    fun deleteMeshMessage(conversationId: String, messageId: String) = scope.launch {
+        if (store.deleteMessage(conversationId, messageId)) refreshSoon()
+    }
+
+    /** Recent messages of a conversation (mesh history upload). */
+    suspend fun recentMessages(conversationId: String, limit: Int): List<ChatMessage> =
+        withContext(dispatcher) { store.messages(conversationId, limit) }
+
     private val pendingAcks = mutableMapOf<Int, String>() // packetId → message id
     private val lastTypingSentAt = mutableMapOf<String, Long>()
     private val typingExpiry = mutableMapOf<String, Job>()
@@ -185,6 +304,7 @@ class ChatEngine private constructor(
         val next = if (current == emoji) "" else emoji
         store.setReaction(messageId, myId, myName, next)
         refresh()
+        sinkReact(conversation, messageId, myId, myName, next)
         val s = session ?: return@launch
         val topic = topicFor(conversationId) ?: return@launch
         val wire = WireMessage(
@@ -238,6 +358,7 @@ class ChatEngine private constructor(
         store.insertMessage(message)
         store.touchConversation(conversationId, now)
         refresh()
+        sinkSent(message, conversation)
         val s = session ?: return@launch
         val topic = topicFor(conversationId) ?: return@launch
         val wire = WireMessage(
@@ -269,6 +390,7 @@ class ChatEngine private constructor(
         if (store.reactionOf(messageId, MAGIN_ID) == emoji) return@launch
         store.setReaction(messageId, MAGIN_ID, MAGIN_NAME, emoji)
         refresh()
+        sinkReact(conversation, messageId, MAGIN_ID, MAGIN_NAME, emoji)
         val s = session ?: return@launch
         val topic = topicFor(conversationId) ?: return@launch
         val wire = WireMessage(
@@ -389,6 +511,7 @@ class ChatEngine private constructor(
 
     /** Wipes the MAGIN-X DM (CLEAR_CHAT) and re-seeds the greeting. */
     fun clearMaginDm() = scope.launch {
+        runCatching { cloudSink?.onMaginCleared() }
         store.deleteConversation(MAGIN_CONVERSATION_ID)
         refresh()
         ensureMaginDm()
@@ -439,6 +562,7 @@ class ChatEngine private constructor(
         store.insertMessage(message)
         store.touchConversation(conversationId, message.timestampMillis)
         refresh()
+        sinkSent(message, conversation)
         sendTypingNow(conversation, typing = false)
         publishMessage(message, conversation)
     }

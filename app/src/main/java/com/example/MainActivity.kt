@@ -105,6 +105,8 @@ class MainActivity : ComponentActivity() {
             com.example.ui.chat.ChatImpact.attach(this)
             com.example.social.ArcadeHub.start(this)
         }
+        // Gun.js mesh: account-bound sync of chats, profile, Aura, XP, Vault + MAGIN-X memory.
+        runCatching { com.example.mesh.MeshSync.start(this) }
         com.example.util.NotificationHelper.createNotificationChannels(this)
         try {
             CookieManager.getInstance().setAcceptCookie(true)

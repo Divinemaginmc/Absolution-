@@ -1460,6 +1460,7 @@ fun SettingsSheet(
                                                     Text("Sign in with Google & Sync Vault", fontWeight = FontWeight.Bold)
                                                 }
                                             } else {
+                                                com.example.mesh.MeshStatusLine()
                                                 OutlinedButton(
                                                     onClick = {
                                                         onDismiss()
