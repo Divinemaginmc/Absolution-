@@ -478,6 +478,8 @@ private fun ChatInbox(
                     letterSpacing = 3.sp,
                     modifier = Modifier.weight(1f)
                 )
+                // 🎬 Replay the 5-minute ABSOLUTION anime trailer any time.
+                com.example.ui.cinema.WatchTrailerBadge(modifier = Modifier.padding(end = 8.dp))
                 NeonConnectionPill(state = connectionState, onRetry = onRetry)
             }
 
@@ -1108,6 +1110,13 @@ private fun ChatThread(
     val badgeOf = remember(directory) { directory.associate { it.id to it.badge } }
     val isOnline: (String) -> Boolean = { id -> id in activeIds || presence[id]?.online == true }
     val mentionTokens = remember(myChatId) { listOf("@$myChatId", "@everyone", "@here").filter { it.length > 1 } }
+    // 📸 AR Mob Battle (rear camera): snaps post straight into this chat.
+    com.example.ui.chat.ArBattleHost(
+        conversationId = conversationId,
+        myId = myChatId,
+        onPost = { text -> if (myChatId.isNotBlank()) onSend(conversationId, text, null) },
+        onShowToast = onShowToast
+    )
 
     // ── MAGIN-X: AI DM, live referee, @ai and ✨ AI Reply
     val threadContext = LocalContext.current
@@ -1226,6 +1235,7 @@ private fun ChatThread(
         val lower = clean.lowercase()
         if (lower == "/arcade" || lower == "/games") { showArcade = true; return }
         if (lower == "/vault") { showVault = true; return }
+        if (lower == "/ar" || lower == "/battle" || lower == "/arbattle") { com.example.ui.chat.ArBattle.open(conversationId); return }
         if (lower == "/trivia" || lower.startsWith("/trivia ")) {
             if (com.example.social.ChatGames.busy(conversationId)) { onShowToast("A chat game is already running here"); return }
             com.example.social.ChatGames.startTrivia(threadContext, conversationId)
@@ -1367,6 +1377,23 @@ private fun ChatThread(
                         )
                         }
                     }
+                }
+                // 📸 AR Mob Battle: Warden, Skeleton, Dragon + Creeper fight whatever the rear camera sees.
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .padding(end = 2.dp)
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(ChatNeon.Pink.copy(alpha = 0.3f), ChatNeon.Cyan.copy(alpha = 0.3f))))
+                        .border(1.dp, ChatNeon.Cyan.copy(alpha = 0.55f), CircleShape)
+                        .clickable {
+                            sfx(Sfx.AI_PULSE, 0.6f)
+                            com.example.ui.chat.ArBattle.open(conversationId)
+                        }
+                        .testTag("chat_ar_battle_btn")
+                ) {
+                    Text("📸", fontSize = 16.sp)
                 }
                 IconButton(onClick = onToggleSound, modifier = Modifier.size(40.dp).testTag("chat_sound_toggle")) {
                     Icon(

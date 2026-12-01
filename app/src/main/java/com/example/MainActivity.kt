@@ -156,6 +156,8 @@ class MainActivity : ComponentActivity() {
                 com.example.ui.chat.WorldDirectorHost()
                 // Google OAuth WebView fallback (only when no browser can take the deep link).
                 com.example.auth.YouTubeAuthFallbackHost()
+                // 🎬 ABSOLUTION trailer: auto-plays on first launch, replayable from the Messages header.
+                com.example.ui.cinema.TrailerHost()
             }
         }
         // Hidden WebView host for MAGIN-X's offline Transformers.js core.
