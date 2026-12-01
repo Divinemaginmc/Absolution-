@@ -189,12 +189,14 @@ object MobStage {
         val h = wv.height / d
         val header = layoutHeaderPx / d
         val input = layoutInputPx / d
-        val key = "${active}|${w.toInt()}|${h.toInt()}|${header.toInt()}|${input.toInt()}|$layoutSound|${runCatching { com.example.social.Skins.arrowHex() }.getOrDefault("")}"
+        val chaos = appContext?.let { ChatFxPrefs.mobChaos(it) } ?: 1
+        val key = "${active}|${w.toInt()}|${h.toInt()}|${header.toInt()}|${input.toInt()}|$layoutSound|$chaos|${runCatching { com.example.social.Skins.arrowHex() }.getOrDefault("")}"
         if (!force && key == pushedKey) return
         pushedKey = key
         val o = JSONObject()
             .put("residents", active)
             .put("sound", layoutSound)
+            .put("chaos", chaos)
             .put("arrow", runCatching { com.example.social.Skins.arrowHex() }.getOrDefault("#8ff7ff"))
         if (w > 1f && h > 1f) o.put("w", w.toDouble()).put("h", h.toDouble())
         if (header > 0f) o.put("header", header.toDouble())
@@ -202,15 +204,80 @@ object MobStage {
         eval("window.Mobs && window.Mobs.layout && window.Mobs.layout(${JSONObject.quote(o.toString())})")
     }
 
+    /** Settings → "Mob Chaos Level" changed (0 Chill · 1 Alive · 2 Full GTA Madness). */
+    fun setChaos(level: Int) {
+        eval("window.Mobs && window.Mobs.chaos && window.Mobs.chaos(${level.coerceIn(0, 2)})")
+        pushedKey = ""
+    }
+
+    private var lastTypingLen = -1
+
+    /** Composer length changed: mobs watch you type, forge at the anvil, HRMMM at heavy backspacing. */
+    fun typing(len: Int) {
+        if (!active || !ready || len == lastTypingLen) return
+        lastTypingLen = len
+        eval("window.Mobs && window.Mobs.typing && window.Mobs.typing({len:$len})")
+    }
+
+    private var lastFocusAt = 0L
+
+    /** Any finger on the chat (root px → css px done by the caller): mobs glance at it. */
+    internal fun focus(xCss: Float, yCss: Float) {
+        if (!active || !ready) return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastFocusAt < 120) return
+        lastFocusAt = now
+        eval("window.Mobs && window.Mobs.focus && window.Mobs.focus({x:${xCss.toInt()},y:${yCss.toInt()}})")
+    }
+
+    private var bubbleKey = ""
+    @Volatile private var visibleBubbles: List<String> = emptyList()
+
+    /**
+     * Visible bubble rects (root px) so mobs can stand on, sit on, jump between and mine bubbles.
+     * Only real changes cross the bridge.
+     */
+    fun bubbles(rects: List<Pair<String, Rect>>) {
+        val wv = webView ?: return
+        if (!active || !ready) return
+        val d = wv.resources.displayMetrics.density.coerceAtLeast(0.5f)
+        val arr = org.json.JSONArray()
+        val sb = StringBuilder()
+        rects.take(16).forEach { (id, r) ->
+            if (!(r.width > 1f && r.height > 1f && r.left.isFinite() && r.top.isFinite())) return@forEach
+            val l = (r.left / d).toInt(); val t = (r.top / d).toInt(); val rr = (r.right / d).toInt(); val b = (r.bottom / d).toInt()
+            sb.append(id).append(':').append(l).append(',').append(t).append(',').append(rr).append(',').append(b).append('|')
+            arr.put(JSONObject().put("id", id).put("l", l).put("t", t).put("r", rr).put("b", b))
+        }
+        val key = sb.toString()
+        if (key == bubbleKey) return
+        bubbleKey = key
+        visibleBubbles = rects.take(16).map { it.first }
+        eval("window.Mobs && window.Mobs.layout && window.Mobs.layout(${JSONObject.quote(JSONObject().put("bubbles", arr).toString())})")
+    }
+
+    /** Lounge / radio music playing → the Allay dances. */
+    fun music(on: Boolean) {
+        eval("window.Mobs && window.Mobs.music && window.Mobs.music($on)")
+    }
+
+    /** Run one living-mob skit now (sleep, foam, coop, anvil, xp, selfie, gossip, tnt, dragonCircle, dragonPeek, ender, hrmm, kneel, orbit, boom, sniff, creeperHype, dance). */
+    fun skit(name: String) {
+        if (!Regex("^[A-Za-z]{2,20}$").matches(name)) return
+        eval("window.Mobs && window.Mobs.skit && window.Mobs.skit(${JSONObject.quote(name)})")
+    }
+
     /**
      * A message just landed in the open chat. [kind] = "mine" | "theirs" | "mention".
-     * The resident Skeleton shoots my fresh bubble; incoming ones send a sculk pulse to the wolf.
+     * [why] is the [MobContext] hint (typo, weak, sad, laugh, link, hype, meme, argument, vault…).
+     * Ordinary messages never get an arrow; incoming ones send a sculk pulse to the wolf.
      */
-    fun ping(kind: String, messageId: String, rectPx: Rect?) {
+    fun ping(kind: String, messageId: String, rectPx: Rect?, why: String? = null) {
         val wv = webView ?: return
         if (!active || !ready) return
         val d = wv.resources.displayMetrics.density.coerceAtLeast(0.5f)
         val o = JSONObject().put("k", kind).put("id", messageId)
+        if (!why.isNullOrBlank()) o.put("why", why)
         rectPx?.let { r ->
             if (r.width > 1f && r.height > 1f && r.left.isFinite() && r.top.isFinite()) {
                 o.put("rect", JSONObject().put("l", (r.left / d).toDouble()).put("t", (r.top / d).toDouble()).put("r", (r.right / d).toDouble()).put("b", (r.bottom / d).toDouble()))
@@ -359,6 +426,17 @@ object MobStage {
                 GtaHud.showWasted(id)
             }
             "passed" -> GtaHud.showPassed(id)
+            // Living mobs: one small buzz at most (Warden stays at a single PULSE).
+            "haptic" -> if (haptics) ChatImpact.haptic(if (id == "tap") ChatImpact.Haptic.TAP else ChatImpact.Haptic.PULSE)
+            "sonic" -> {
+                ChatImpact.shake(0.8f, 700)
+                ChatImpact.flash(Color(0xFF2EF2E2), 0.16f, 420)
+                visibleBubbles.forEachIndexed { i, b -> kicks[b] = BubbleKick(if (i % 2 == 0) BubbleKickKind.RECOIL_LEFT else BubbleKickKind.RECOIL_RIGHT, now + i) }
+            }
+            "pound" -> {
+                ChatImpact.shake(0.3f, 200)
+                visibleBubbles.takeLast(2).forEach { b -> kicks[b] = BubbleKick(BubbleKickKind.BOUNCE, now) }
+            }
             "siren" -> GtaHud.sirenPulse()
             else -> Unit
         }
@@ -421,7 +499,7 @@ class MobWebView(context: Context) : WebView(context) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 captured = MobStage.hitTest(x, y)
-                if (!captured) return false
+                if (!captured) { MobStage.focus(x, y); return false }
                 parent?.requestDisallowInterceptTouchEvent(true)
                 MobStage.touch("down", x, y)
                 return true

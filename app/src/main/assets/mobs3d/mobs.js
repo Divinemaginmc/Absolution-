@@ -251,7 +251,40 @@
       woof: function (at) {
         tone({ at: at, type: 'sawtooth', f0: 320, f1: 180, dur: 0.14, gain: 0.12, lp: 1400 });
         noise({ at: at, type: 'bandpass', f0: 900, dur: 0.1, gain: 0.12, q: 2 });
-      }
+      },
+      // ---- living-mob micro sounds
+      vwoop: function (at) { // Enderman teleport: a pitch sweep through a resonant band + airy noise
+        tone({ at: at, type: 'sawtooth', f0: 1400, f1: 110, glide: 0.42, dur: 0.5, gain: 0.12, bp: 900, q: 5, vib: 26, vibDepth: 40, a: 0.01 });
+        tone({ at: at, type: 'sine', f0: 700, f1: 60, glide: 0.4, dur: 0.48, gain: 0.25, a: 0.004 });
+        noise({ at: at, type: 'bandpass', f0: 3200, f1: 400, dur: 0.45, gain: 0.16, q: 3 });
+      },
+      hrmmQ: function (at) { // Villager "HRMMM?!": formant pair, rising at the end like a question
+        tone({ at: at, type: 'sawtooth', f0: 128, f1: 118, dur: 0.42, gain: 0.2, bp: 700, q: 5, vib: 5, vibDepth: 4, a: 0.03 });
+        tone({ at: at, type: 'sawtooth', f0: 128, f1: 118, dur: 0.42, gain: 0.11, bp: 1150, q: 6, a: 0.03 });
+        tone({ at: at + 0.46, type: 'sawtooth', f0: 140, f1: 230, glide: 0.34, dur: 0.4, gain: 0.22, bp: 760, q: 5, vib: 7, vibDepth: 6, a: 0.02 });
+        tone({ at: at + 0.46, type: 'sawtooth', f0: 140, f1: 230, glide: 0.34, dur: 0.4, gain: 0.12, bp: 1300, q: 6, a: 0.02 });
+      },
+      boing: function (at) { tone({ at: at, type: 'triangle', f0: 260, f1: 780, glide: 0.12, dur: 0.42, gain: 0.2, vib: 18, vibDepth: 60, a: 0.002 }); },
+      snore: function (at) { noise({ at: at, type: 'lowpass', f0: 260, f1: 520, dur: 1.1, gain: 0.12, q: 4, a: 0.5 }); tone({ at: at, type: 'sawtooth', f0: 70, f1: 82, dur: 1.0, gain: 0.05, lp: 300, vib: 22, vibDepth: 6, a: 0.45 }); },
+      yawn: function (at) { tone({ at: at, type: 'sawtooth', f0: 210, f1: 120, dur: 1.2, gain: 0.12, lp: 900, lp1: 300, vib: 5, vibDepth: 6, a: 0.25 }); noise({ at: at, type: 'bandpass', f0: 600, f1: 300, dur: 1.1, gain: 0.08, q: 1.5, a: 0.3 }); },
+      shutter: function (at) { noise({ at: at, type: 'highpass', f0: 2500, dur: 0.03, gain: 0.3 }); noise({ at: at + 0.07, type: 'bandpass', f0: 1800, dur: 0.05, gain: 0.25, q: 2 }); },
+      sniff: function (at) { for (var i = 0; i < 3; i++) noise({ at: at + i * 0.14, type: 'bandpass', f0: 2600, f1: 4200, dur: 0.09, gain: 0.14, q: 2, a: 0.02 }); },
+      scream: function (at) { // Enderman unhinged-jaw scream
+        tone({ at: at, type: 'sawtooth', f0: 520, f1: 1500, glide: 0.25, dur: 0.75, gain: 0.1, bp: 1600, q: 3, vib: 31, vibDepth: 120, a: 0.01, dirty: true });
+        noise({ at: at, type: 'bandpass', f0: 2400, f1: 1200, dur: 0.6, gain: 0.12, q: 2 });
+      },
+      crunch: function (at) { for (var i = 0; i < 4; i++) noise({ at: at + i * 0.06 + Math.random() * 0.02, type: 'bandpass', f0: rand(1500, 3000), dur: 0.04, gain: 0.16, q: 1.5 }); },
+      firework: function (at) { S.pop(at); S.crackle(at + 0.12, 0.7); S.sparkle(at + 0.05); },
+      sonic: function (at) { // Warden sonic boom
+        S.charge(at, 0.9);
+        tone({ at: at + 0.9, type: 'sine', f0: 180, f1: 34, dur: 1.2, gain: 1.0, a: 0.002, dirty: true });
+        tone({ at: at + 0.9, type: 'square', f0: 330, f1: 90, dur: 0.5, gain: 0.18, lp: 1800, dirty: true });
+        noise({ at: at + 0.9, type: 'bandpass', f0: 1800, f1: 220, dur: 0.9, gain: 0.4, q: 1.2, dirty: true });
+      },
+      snoreWake: function (at) { tone({ at: at, type: 'square', f0: 600, f1: 1400, glide: 0.08, dur: 0.12, gain: 0.07, lp: 2600 }); },
+      pound: function (at) { tone({ at: at, type: 'sine', f0: 90, f1: 38, dur: 0.3, gain: 0.85, a: 0.001, dirty: true }); noise({ at: at, type: 'lowpass', f0: 700, dur: 0.12, gain: 0.4 }); },
+      buttons: function (at, n) { for (var i = 0; i < (n || 6); i++) tone({ at: at + i * 0.09 + Math.random() * 0.03, type: 'square', f0: rand(900, 1500), dur: 0.03, gain: 0.04, lp: 3000 }); },
+      clap: function (at) { noise({ at: at, type: 'bandpass', f0: 1500, dur: 0.06, gain: 0.35, q: 1.2 }); noise({ at: at + 0.012, type: 'highpass', f0: 3000, dur: 0.04, gain: 0.2 }); }
     };
     return S;
   })();
@@ -730,6 +763,17 @@
     }, { glow: 1.6 });
     P.chest = joint(0, 13, 0, chest, 10.5); b.add(P.chest);
     P.chestMat = chest.material[4];
+    // ribcage: two rib doors over the soul core; P.ribs(k) swings them open (0..1)
+    var coreMat = new THREE.MeshBasicMaterial({ color: 0x5ff6ff });
+    P.core = new THREE.Mesh(new THREE.BoxGeometry(5, 5, 1.6), coreMat); P.core.position.set(0, 13, 5.1); P.chest.add(P.core);
+    var ribFn = function (g, w, h, r) { noiseFill(g, w, h, TEAL, r); for (var y = 1; y < h; y += 3) px(g, 0, y, PALE[y % 4], w, 1); };
+    function ribDoor(flip) {
+      var j = new THREE.Group(); j.position.set(flip * 7, 13, 6.0);
+      var d = box(7, 12, 1, { all: ribFn }, { key: 'wardenRib' }); d.position.x = -flip * 3.5; j.add(d);
+      P.chest.add(j); return j;
+    }
+    P.ribL = ribDoor(-1); P.ribR = ribDoor(1); P.ribK = 0;
+    P.ribs = function (k) { P.ribK = k; P.ribL.rotation.y = -1.35 * k; P.ribR.rotation.y = 1.35 * k; };
     function arm(flip) {
       return box(8, 28, 8, {
         all: function (g, w, h, r) { noiseFill(g, w, h, TEAL, r); px(g, 1, 2, PALE[0], 6, 3); px(g, 2, 18, PALE[2], 4, 2); px(g, 0, h - 3, TEAL_D[0], w, 3); }
@@ -746,10 +790,11 @@
       P.chestMat.emissiveIntensity = (P.glowBoost || 1) * (1.2 + beat * 1.6);
       P.tL.rotation.y = 1.2 + Math.sin(t / 420) * 0.12; P.tR.rotation.y = -1.2 - Math.sin(t / 420) * 0.12;
       P.armR.rotation.z = Math.sin(t / 900) * 0.03; P.armL.rotation.z = -Math.sin(t / 900) * 0.03;
+      P.core.scale.setScalar(1 + beat * 0.35 + P.ribK * 0.2); coreMat.color.setHSL(0.5, 1, 0.55 + beat * 0.3);
     };
     m.reset = function () {
       [P.head, P.armR, P.armL, P.legR, P.legL, P.chest].forEach(function (o) { o.rotation.set(0, 0, 0); });
-      b.rotation.set(0.16, 0, 0); b.position.set(0, 0, 0); P.glowBoost = 1;
+      b.rotation.set(0.16, 0, 0); b.position.set(0, 0, 0); P.glowBoost = 1; P.ribs(0);
     };
     return m;
   }
@@ -914,15 +959,17 @@
     var brow = box(6, 1, 0.6, { all: solid(['#3a281b', '#2f2016']) }, { key: 'brow' });
     P.brow = brow; brow.position.set(0, 6.6, 4.2); P.head.add(brow);
     var lids = box(6, 1, 0.5, { all: solid(SKIN) }, { key: 'lids' }); lids.position.set(0, 5.6, 4.15); lids.scale.y = 0.01; P.lids = lids; P.head.add(lids);
-    var nose = box(2, 4, 2, { all: solid(['#a87b60', '#9c7158']) }, { key: 'vnose' }); nose.position.set(0, 2.5, 5); P.head.add(nose);
+    var nose = box(2, 4, 2, { all: solid(['#a87b60', '#9c7158']) }, { key: 'vnose' }); nose.position.set(0, 2.5, 5); P.head.add(nose); P.nose = nose;
+    var emer = box(2, 3, 1, { all: function (g, w, h, r, e) { noiseFill(g, w, h, ['#17d65a', '#0fb34a', '#4dff8c'], r); e.px(0, 0, '#2bff7a', w, h); } }, { glow: 1.4, key: 'emerald' });
+    emer.position.set(0, 1.5, 3.2); emer.visible = false; P.emerald = emer;
     var robe = box(8, 12, 6, { all: function (g, w, h, r) { noiseFill(g, w, h, ROBE, r); px(g, 0, h - 1, '#4a311f', w, 1); } }, { key: 'robe' });
     P.torso = joint(0, 24, 0, robe, -6); b.add(P.torso);
     var robeLow = box(8, 6, 6, { all: solid(ROBE) }, { key: 'robeLow' }); robeLow.position.set(0, 3, 0); b.add(robeLow);
     var arms = box(8, 4, 4, { all: function (g, w, h, r) { noiseFill(g, w, h, ROBE, r); px(g, 2, 0, SKIN[0], 4, h); } }, { key: 'varms' });
-    P.arms = joint(0, 19, 3, arms, -1); P.arms.rotation.x = -0.6; b.add(P.arms);
+    P.arms = joint(0, 19, 3, arms, -1); P.arms.rotation.x = -0.6; b.add(P.arms); P.arms.add(emer);
     m.root.add(blobShadow(14));
     m.idle = function (t) { P.head.rotation.y = Math.sin(t / 1300) * 0.12; };
-    m.reset = function () { P.head.rotation.set(0, 0, 0); P.brow.position.y = 6.6; P.brow.rotation.z = 0; P.lids.scale.y = 0.01; b.rotation.set(0.16, 0, 0); };
+    m.reset = function () { P.head.rotation.set(0, 0, 0); P.brow.position.y = 6.6; P.brow.rotation.z = 0; P.lids.scale.y = 0.01; b.rotation.set(0.16, 0, 0); b.position.set(0, 0, 0); P.arms.rotation.set(-0.6, 0, 0); P.emerald.visible = false; P.nose.position.y = 2.5; };
     return m;
   }
 
@@ -1159,6 +1206,54 @@
     return c;
   }
 
+  // ---- Enderman: tall, purple eyes, unhinging jaw, carries an Ender Chest
+  var ENDER = ['#0f0f12', '#141418', '#0b0b0e', '#18181d', '#101014'];
+  function buildEnderman() {
+    var m = mobRoot(2.25), b = m.body, P = m.parts, skin = solid(ENDER);
+    var head = box(8, 6, 8, {
+      front: function (g, w, h, r, e) {
+        noiseFill(g, w, h, ENDER, r);
+        px(g, 0, 4, '#c25ef0', 3, 1); px(g, 5, 4, '#c25ef0', 3, 1); px(g, 1, 4, '#f6dcff'); px(g, 6, 4, '#f6dcff');
+        e.px(0, 4, '#e079fa', 3, 1); e.px(5, 4, '#e079fa', 3, 1);
+      },
+      all: skin
+    }, { glow: 2.6, key: 'ehead' });
+    P.head = joint(0, 42, 0, head, 5); b.add(P.head);
+    var jaw = box(8, 2, 8, { all: skin, top: solid(['#3a0a4a', '#2a0636']) }, { key: 'ejaw' });
+    P.jaw = joint(0, 2, -4, jaw, -1, 4); P.head.add(P.jaw);
+    var torso = box(8, 12, 4, { all: skin }, { key: 'etorso' });
+    P.torso = joint(0, 42, 0, torso, -6); b.add(P.torso);
+    function limb() { return box(2, 30, 2, { all: skin }, { key: 'elimb' }); }
+    P.armR = joint(-5, 41.5, 0, limb(), -14); b.add(P.armR);
+    P.armL = joint(5, 41.5, 0, limb(), -14); b.add(P.armL);
+    P.legR = joint(-2, 30, 0, limb(), -15); b.add(P.legR);
+    P.legL = joint(2, 30, 0, limb(), -15); b.add(P.legL);
+    // Ender Chest held in front (Vault shares / ID copies)
+    var obs = function (g, w, h, r, e) { noiseFill(g, w, h, OBS, r); for (var i = 0; i < 6; i++) { var x = (r() * w) | 0, y = (r() * h) | 0; px(g, x, y, '#2a7a6a'); e.px(x, y, '#2fe0b4'); } };
+    var ec = new THREE.Group();
+    var ecb = box(10, 7, 10, { all: obs }, { glow: 1.3, key: 'echestB' }); ecb.position.y = 3.5; ec.add(ecb);
+    var lid = box(10, 3, 10, { all: obs }, { glow: 1.3, key: 'echestL' });
+    P.ecLid = joint(0, 7, -5, lid, 1.5, 5); ec.add(P.ecLid);
+    var eye = box(2, 2, 0.6, { all: function (g, w, h, r, e) { noiseFill(g, w, h, ['#3cffd2', '#1ec9a4'], r); e.px(0, 0, '#3cffd2', w, h); } }, { glow: 2, key: 'echestEye' });
+    eye.position.set(0, -0.5, 5.2); P.ecLid.add(eye);
+    ec.position.set(0, 20, 9); ec.visible = false; b.add(ec); P.echest = ec;
+    m.root.add(blobShadow(16));
+    m.idle = function (t) {
+      P.armR.rotation.z = Math.sin(t / 1100) * 0.04; P.armL.rotation.z = -Math.sin(t / 1100) * 0.04;
+      if (m.root.visible && t - (P.lastP || 0) > 170) {
+        P.lastP = t;
+        var sx = m.root.position.x + W / 2 + rand(-18, 18), sy = H / 2 - m.root.position.y - rand(10, 110) * m.root.scale.y / 2.25;
+        addPart({ k: 'px', x: sx, y: sy, vx: rand(-10, 10), vy: rand(-30, -10), g: -20, life: 900, s: 3, c: pick(['#c25ef0', '#7a2bd8', '#e079fa']) });
+      }
+    };
+    m.carry = function (on) { P.echest.visible = !!on; P.armL.rotation.x = on ? -0.95 : 0; P.armR.rotation.x = on ? -0.95 : 0; };
+    m.reset = function () {
+      [P.head, P.armR, P.armL, P.legR, P.legL, P.jaw, P.ecLid].forEach(function (o) { o.rotation.set(0, 0, 0); });
+      b.rotation.set(0.12, 0, 0); b.position.set(0, 0, 0); P.echest.visible = false;
+    };
+    return m;
+  }
+
   // lazy, cached instances
   var M = {};
   function mob(name) {
@@ -1179,7 +1274,9 @@
       case 'cart': M[name] = buildCart(); break;
       case 'heli': M[name] = buildHeli(); break;
       case 'cone': M[name] = buildCone(); break;
+      case 'enderman': M[name] = buildEnderman(); break;
     }
+    rigLife(name, M[name]);
     log('built ' + name + ' in ' + Math.round(now() - t0) + 'ms');
     return M[name];
   }
@@ -1761,7 +1858,7 @@
   // messages get an arrow (bubble recoils), incoming ones send a sculk vibration to the wolf.
   // During a big reaction they pop out of the way, then pop straight back.
   var Res = { on: false, built: false, header: 90, input: 0, duck: 0, sk: null, wolf: null, arrow: null, cams: null, cam: null, nextCameo: 0, lastShot: -1e9 };
-  var RS = { sk: 0.68, wolf: 0.62, warden: 0.52, allay: 0.8, villager: 0.6 };
+  var RS = { sk: 0.68, wolf: 0.62, warden: 0.52, allay: 0.8, villager: 0.6, golem: 0.5, creeper: 0.62, enderman: 0.6, dragon: 0.34 };
   function approach(a, b, k) { return a + (b - a) * Math.min(1, Math.max(0, k)); }
   function resFloor() {
     var f = Res.input > 0 ? Res.input : H - 76;
@@ -1771,11 +1868,11 @@
     if (Res.built) return;
     Res.built = true;
     var fy = resFloor();
-    Res.sk = { m: buildSkeleton(), k: RS.sk, x: W * 0.58, y: fy, dir: -1, state: 'pause', until: 0, tx: W * 0.58, look: 0, phase: 0, shoot: null, born: 0 };
-    Res.wolf = { m: buildWolf(), k: RS.wolf, x: 36, y: fy, perkAt: -1e9, lookAt: 0, trickAt: 0, trick: null, born: 0 };
+    Res.sk = { m: rigLife('skeleton', buildSkeleton()), k: RS.sk, x: W * 0.58, y: fy, dir: -1, state: 'pause', until: 0, tx: W * 0.58, look: 0, phase: 0, shoot: null, born: 0 };
+    Res.wolf = { m: rigLife('wolf', buildWolf()), k: RS.wolf, x: 36, y: fy, perkAt: -1e9, lookAt: 0, trickAt: 0, trick: null, born: 0 };
     Res.wolf.m.body.rotation.set(0.12, 0.55, 0);
     Res.arrow = buildArrow();
-    Res.cams = { warden: buildWarden(), allay: buildAllay(), villager: buildVillager() };
+    Res.cams = { warden: rigLife('warden', buildWarden()), allay: rigLife('allay', buildAllay()), villager: rigLife('villager', buildVillager()) };
     Res.shades = buildShades();
   }
   function resAll() {
@@ -1798,12 +1895,15 @@
       Res.sk.m.root.visible = true; Res.wolf.m.root.visible = true;
       Res.wolf.trickAt = t + rand(9000, 16000);
       Res.nextCameo = t + rand(7000, 12000);
+      SkitNext = t + chaosPick(40000, 14000, 6000); Quiet.at = t; Quiet.slept = false;
+      Res.sk.perch = null; Res.sk.jump = null; Res.sk.gag = null; Res.sk.skit = null;
       Res.duck = 0;
       once(0, function () { burstPixels(Res.wolf.x, fy - 4, 8, ['#2ef2ff', '#ff2e9a', '#1c1527'], 110, 70); });
       once(160, function () { burstPixels(Res.sk.x, fy - 4, 8, ['#e6e6e6', '#bdbdbd', '#6b6b6b'], 110, 70); });
     } else {
       Res.on = false;
       Res.cam = null;
+      endSkit(true);
       intReset();
       if (Res.sk) Res.sk.shoot = null;
       resAll().forEach(function (o) { o.visible = false; });
@@ -1816,6 +1916,9 @@
     var m = s.m, P = m.parts, b = m.body;
     var minX = 100, maxX = W - 56;
     m.idle(t);
+    if (s.jump) { stepJump(s, t, dt); return; }
+    if (stepPerch(s, t, dt, fy)) return;
+    var hot = typingHot(t);
     if (s.shoot) { stepShot(s, t, dt); }
     else if (s.state === 'walk') {
       var d = s.tx - s.x, stepPx = 34 * dt;
@@ -1834,12 +1937,22 @@
       b.rotation.y = approach(b.rotation.y, s.look, dt * 5);
       P.head.rotation.y = Math.sin(t / 780) * 0.4;
       P.head.rotation.x = Math.sin(t / 1300) * 0.08;
-      if (t > s.until) {
-        var tx = clamp(s.x + rand(-1, 1) * W * 0.45, minX, maxX);
-        if (Math.abs(tx - s.x) < 40) tx = s.x > (minX + maxX) / 2 ? minX + rand(0, 40) : maxX - rand(0, 40);
-        s.tx = tx; s.state = 'walk';
+      if (hot) {
+        // lean over the keyboard, watching you type
+        var kx = clamp(Typing.x, minX, maxX);
+        if (Math.abs(kx - s.x) > 70) { s.tx = clamp(kx + (s.x > kx ? 34 : -34), minX, maxX); s.state = 'walk'; }
+        else { b.rotation.x = approach(b.rotation.x, 0.5, dt * 6); b.rotation.y = approach(b.rotation.y, s.x > kx ? -0.45 : 0.45, dt * 5); P.armL.rotation.x = approach(P.armL.rotation.x, 0.4, dt * 6); P.armR.rotation.x = approach(P.armR.rotation.x, 0.4, dt * 6); }
+      } else if (t > s.until) {
+        var plat = pickPlat(s.x, fy, null, 300);
+        if (plat && Math.random() < chaosPick(0.2, 0.45, 0.65)) startJump(s, t, clamp(s.x, plat.l + 24, plat.r - 24), plat.t, plat.id, Chaos.lv === 2 && Math.random() < 0.35);
+        else {
+          var tx = clamp(s.x + rand(-1, 1) * W * 0.45, minX, maxX);
+          if (Math.abs(tx - s.x) < 40) tx = s.x > (minX + maxX) / 2 ? minX + rand(0, 40) : maxX - rand(0, 40);
+          s.tx = tx; s.state = 'walk';
+        }
       }
     }
+    if (!hot && !s.shoot && b.rotation.x > 0.17) b.rotation.x = approach(b.rotation.x, 0.16, dt * 6);
     s.x = clamp(s.x, minX - 10, maxX + 10);
     s.y = approach(s.y, fy, dt * 16);
   }
@@ -1847,7 +1960,13 @@
   /** The resident Skeleton turns, draws and lands an arrow on a fresh bubble. */
   function stepShot(s, t, dt) {
     var m = s.m, P = m.parts, b = m.body, sh = s.shoot, e = t - sh.start, A = Res.arrow;
-    var dir = sh.tx > s.x ? 1 : -1;
+    var dir = sh.tx > s.x ? 1 : -1, T0 = sh.trick ? 520 : 0;
+    if (e < T0) {
+      var q0 = e / T0; b.rotation.y = dir * 1.25 + E.inOut(q0) * TAU; b.position.y = E.bump(q0) * 9;
+      if (!sh.sp) { sh.sp = true; Audio.whoosh(0, 0.35); pop(m, 0.6); feel(m, 'smug', 3600); }
+      return;
+    }
+    e -= T0;
     if (e < 260) {
       b.rotation.y = approach(b.rotation.y, dir * 1.25, dt * 14);
       [P.legR, P.legL].forEach(function (o) { o.rotation.x = approach(o.rotation.x, 0, dt * 14); });
@@ -1877,14 +1996,17 @@
       A.position.copy(world(sh.tx, sh.ty, 40));
       cue(sh.tx < s.x ? 'hitL' : 'hitR', sh.id); Audio.thud(0);
       burstPixels(sh.tx, sh.ty, 12, ['#ffffff', '#d8d8d8', '#8ff7ff'], 150, 40);
+      if (sh.label) shout(sh.label, sh.tx + 10, sh.ty - 22, '#ffd84d');
       sh.rest = A.rotation.z;
-    } else if (e < 1900) {
-      var w = (e - 1080) / 820;
-      A.rotation.z = sh.rest + Math.sin(w * 40) * 0.16 * (1 - w);
-      P.armL.rotation.x = lerp(-2.02, 0, E.outCubic(Math.min(1, w * 1.6))); P.armR.rotation.x = lerp(-2.02, 0, E.outCubic(Math.min(1, w * 1.6))); P.armR.rotation.z = 0;
-      P.head.rotation.x = lerp(-0.3, 0, w); P.head.rotation.z = Math.sin(w * TAU) * 0.15;
-    } else if (e < 2200) {
-      A.scale.setScalar(2.1 * Math.max(0.001, 1 - E.inBack((e - 1900) / 300)));
+    } else if (e < 4080) {
+      // the arrow sticks in the bubble and wobbles for 3 s
+      var w = (e - 1080) / 3000, wa = Math.min(1, (e - 1080) / 520);
+      A.rotation.z = sh.rest + Math.sin((e - 1080) / 1000 * TAU * 5) * 0.16 * (1 - w);
+      P.armL.rotation.x = lerp(-2.02, 0, E.outCubic(wa)); P.armR.rotation.x = lerp(-2.02, 0, E.outCubic(wa)); P.armR.rotation.z = 0;
+      P.head.rotation.x = lerp(-0.3, 0, wa); P.head.rotation.z = Math.sin(wa * TAU) * 0.15;
+      if (sh.trick && !sh.lol && e > 1300) { sh.lol = true; feel(m, 'laugh', 1200); Audio.giggle(0); }
+    } else if (e < 4380) {
+      A.scale.setScalar(2.1 * Math.max(0.001, 1 - E.inBack((e - 4080) / 300)));
     } else {
       A.visible = false; s.shoot = null; s.state = 'pause'; s.until = t + rand(1200, 3000); s.look = dir * 0.4;
       P.head.rotation.z = 0;
@@ -1912,7 +2034,7 @@
   }
 
   function startCameo(kind, t, reason) {
-    if (!Res.on || Res.cam || t < busyUntil) return false;
+    if (!Res.on || Res.cam || Skit || t < busyUntil) return false;
     var m = Res.cams[kind]; if (!m) return false;
     var fromRight = kind === 'warden' ? true : Math.random() < 0.5;
     m.reset(); m.root.visible = true;
@@ -1976,9 +2098,12 @@
     if (reacting && Res.cam) { Res.cam.m.root.visible = false; Res.cam = null; }
     if (reacting && Res.sk.shoot) { Res.arrow.visible = false; Res.sk.shoot = null; }
     if (reacting && (Int.held || Res.sk.pose || Res.wolf.pose)) intReset();
-    if (!interact(Res.sk, t, dt, fy)) stepSkeleton(Res.sk, t, dt, fy);
+    if (reacting && Skit) endSkit(true);
+    if (!interact(Res.sk, t, dt, fy) && !Res.sk.skit) { stepSkeleton(Res.sk, t, dt, fy); stepGag(Res.sk, t); }
     if (Int.held !== Res.wolf && !Res.wolf.ph && !Res.wolf.pose && Math.abs(Res.wolf.x - 36) > 2) Res.wolf.x = approach(Res.wolf.x, 36, dt * 1.6);
     if (!interact(Res.wolf, t, dt, fy)) stepWolf(Res.wolf, t, dt, fy);
+    stepSkit(t, dt, fy);
+    dizzy(Res.sk, t); dizzy(Res.wolf, t);
     var sk = Res.sk, wf = Res.wolf, hide = Res.duck > 0.98;
     sk.m.root.visible = !hide; wf.m.root.visible = !hide;
     place(sk.m, sk.x, sk.y - hopOf(sk, t), 20); place(wf.m, wf.x, wf.y - hopOf(wf, t), 30);
@@ -1987,11 +2112,7 @@
     squash(sk, t); squash(wf, t);
     pushHits(t);
     if (Res.cam) stepCameo(Res.cam, t, dt, fy);
-    else if (t > Res.nextCameo) {
-      var r = Math.random(), kind = r < 0.4 ? 'allay' : (r < 0.7 ? 'villager' : 'warden');
-      if (startCameo(kind, t, 'idle')) Res.nextCameo = t + rand(32000, 70000);
-      else Res.nextCameo = t + 4000;
-    }
+    else if (!reacting) directorTick(t, fy);
     return true;
   }
 
@@ -1999,7 +2120,14 @@
   var Int = { held: null, target: null, dragging: false, downX: 0, downY: 0, samples: [], lastTapAt: 0, lastTapMob: null, lastBoxesAt: 0, boxKey: '' };
   var DROPS = { skeleton: ['🦴', '🏹'], wolf: ['🦴', '💎'], warden: ['💀', '🔊'], allay: ['💎', '🎵'], villager: ['💎', '🍞'] };
   var _bb = new THREE.Box3(), _bc = new THREE.Vector3();
-  function intMobs() { var a = []; if (Res.on && Res.built && Res.duck < 0.05) { a.push(Res.sk, Res.wolf); if (Res.cam) a.push(Res.cam); } return a; }
+  function intMobs() {
+    var a = [];
+    if (Res.on && Res.built && Res.duck < 0.05) {
+      a.push(Res.sk, Res.wolf); if (Res.cam) a.push(Res.cam);
+      if (Skit) Skit.list.forEach(function (x) { if (x.m.root.visible && x.sc > 0.5) a.push(x); });
+    }
+    return a;
+  }
   function kindOf(s) { return s === Res.sk ? 'skeleton' : (s === Res.wolf ? 'wolf' : (s.kind || 'allay')); }
   function screenBox(root) {
     _bb.setFromObject(root); if (_bb.isEmpty()) return null;
@@ -2060,18 +2188,30 @@
       return true;
     }
     if (s.ph) {
-      var P = s.ph;
+      var P = s.ph, y0 = s.y;
       P.vy += 2300 * dt; s.x += P.vx * dt; s.y += P.vy * dt; b.rotation.z -= P.spin * dt;
+      if (Math.abs(P.vx) + Math.abs(P.vy) > 1500) P.wild = true;
+      var pl = s === Res.sk && P.vy > 0 ? platUnder(s.x, y0, s.y) : null;
+      if (pl) {
+        s.y = pl.t; pop(m, 1); Audio.thud(0); burstPixels(s.x, pl.t, 8, ['#ffffff', '#cfcfcf', '#ff2e9a'], 110, 40);
+        if (Math.abs(P.vy) > 420) { P.vy = -Math.abs(P.vy) * 0.42; P.vx *= 0.7; }
+        else {
+          s.ph = null; b.rotation.z = 0; s.perch = { id: pl.id, until: t + rand(3500, 6500), dx: s.x - pl.l, tx: s.x - pl.l };
+          if (P.wild) { s.dizzy = t + 1800; feel(m, 'shocked', 900); }
+        }
+        return true;
+      }
       if (s.x < 16) { s.x = 16; P.vx = Math.abs(P.vx) * 0.6; Audio.thud(0); shake(1.2, 120); }
       if (s.x > W - 16) { s.x = W - 16; P.vx = -Math.abs(P.vx) * 0.6; Audio.thud(0); shake(1.2, 120); }
       var top = (Res.header || 80) + 30; if (s.y < top) { s.y = top; P.vy = Math.abs(P.vy) * 0.4; }
       if (s.y >= fy) {
         s.y = fy;
         if (Math.abs(P.vy) > 260) {
-          P.vy = -Math.abs(P.vy) * 0.52; P.vx *= 0.78; P.spin *= 0.6; s.squash = t;
+          P.vy = -Math.abs(P.vy) * 0.52; P.vx *= 0.78; P.spin *= 0.6; pop(m, 1);
           burstPixels(s.x, fy, 6, ['#ffffff', '#cfcfcf', '#2ef2ff'], 120, 50); Audio.thud(0);
         } else {
-          s.ph = null; s.squash = t;
+          s.ph = null; pop(m, 0.8);
+          if (P.wild) { s.dizzy = t + 1800; feel(m, 'shocked', 900); }
           b.rotation.z = 0; if (s === Res.wolf) b.rotation.set(0.12, 0.55, 0);
           if (s === Res.sk) { s.state = 'pause'; s.until = t + 900; }
         }
@@ -2100,7 +2240,11 @@
   }
   function poke(s, t, x, y) {
     var kind = kindOf(s), r = Math.random();
-    s.hop = t; Audio.squeak(0); cue('poke', kind);
+    activity(t); Focus.x = x; Focus.y = y; Focus.t = t;
+    if (s.onPoke && s.onPoke(t)) { s.hop = t; pop(s.m, 0.8); return; }
+    s.hop = t; Audio.squeak(0); cue('poke', kind); pop(s.m, 1);
+    feel(s.m, 'shocked', 420);
+    once(420, function () { feel(s.m, r < 0.5 ? 'angry' : 'smug', 1500); });
     burstStars(x, y, 5, ['#ffffff', '#ffd84d', '#2ef2ff'], 140);
     if (kind === 'skeleton' && r < 0.4 && !s.shoot && !s.pose) { s.hop = 0; s.pose = { k: 'shoot', s: t, x: x, y: y }; return; }
     var bb = s.box || { l: x - 20, r: x + 20, t: y - 40, b: y };
@@ -2177,6 +2321,7 @@
   function onTouch(o) {
     var t = now(), x = +o.x, y = +o.y;
     if (o.t === 'down') {
+      Focus.x = x; Focus.y = y; Focus.t = t; activity(t);
       Int.target = hitMob(x, y); Int.downX = x; Int.downY = y; Int.dragging = false; Int.samples = [{ x: x, y: y, t: t }];
       kick();
       return !!Int.target;
@@ -2184,13 +2329,13 @@
     var s = Int.target; if (!s) return false;
     if (o.t === 'move') {
       Int.samples.push({ x: x, y: y, t: t }); if (Int.samples.length > 6) Int.samples.shift();
-      if (!Int.dragging && (s === Res.sk || s === Res.wolf) && Math.hypot(x - Int.downX, y - Int.downY) > 12) {
+      if (!Int.dragging && (s === Res.sk || s === Res.wolf) && !s.skit && Math.hypot(x - Int.downX, y - Int.downY) > 12) {
         Int.dragging = true; Int.held = s; s.ph = null; s.pose = null; s.offY = s.y - y;
-        if (s === Res.sk) { s.shoot = null; Res.arrow.visible = false; }
+        if (s === Res.sk) { s.shoot = null; s.perch = null; s.jump = null; s.gag = null; s.m.parts.head.position.y = 24; Res.arrow.visible = false; }
         if (Res.shades.parent && Res.shades.parent !== scene) { Res.shades.parent.remove(Res.shades); scene.add(Res.shades); Res.shades.visible = false; }
-        Audio.squeak(0); cue('grab', kindOf(s));
+        Audio.squeak(0); cue('grab', kindOf(s)); feel(s.m, 'shocked', 2500);
       }
-      if (Int.dragging) { s.x = clamp(x, 16, W - 16); s.y = clamp(y + s.offY, (Res.header || 80) + 40, H - 4); }
+      if (Int.dragging) { s.x = clamp(x, 16, W - 16); s.y = clamp(y + s.offY, (Res.header || 80) + 40, H - 4); Focus.x = x; Focus.y = y; Focus.t = t; }
       kick();
       return true;
     }
@@ -2211,20 +2356,23 @@
     return true;
   }
 
-  /** A message landed: mine → arrow at the bubble; theirs → sculk vibration to the wolf (+ Warden on @mention). */
+  /**
+   * A message landed. The Skeleton never auto-shoots ordinary messages any more (user request): shots
+   * are context-only (typo / weak roast, Alive or Madness). Incoming ones send a sculk pulse to the wolf;
+   * an @mention summons the Warden; classifier hints (why) drive the signature skits.
+   */
   function residentPing(o) {
     if (!Res.on || !Res.built) return;
     var t = now();
+    activity(t);
     if (t < busyUntil) return;
     var r = o.rect && o.rect.r > o.rect.l && o.rect.b > o.rect.t ? o.rect : null;
     var fy = resFloor();
+    if (r) { Focus.x = (r.l + r.r) / 2; Focus.y = (r.t + r.b) / 2; Focus.t = t - 1200; }
+    if (contextReact(o, t, r)) { kick(); return; }
     if (o.k === 'mine') {
-      if (!r || Res.sk.shoot || t - Res.lastShot < 4500 || Res.duck > 0.05) return;
-      if (r.b > fy - 8 || r.t < (Res.header || 0)) return;
-      Res.lastShot = t;
-      var tx = clamp(r.l + Math.min(18, (r.r - r.l) * 0.2), 8, W - 8), ty = clamp(r.b - Math.min(14, (r.b - r.t) * 0.35), 0, fy - 30);
-      Res.sk.shoot = { start: t, id: o.id || '', tx: tx, ty: ty, fired: false, hit: false };
-      Res.sk.state = 'shoot';
+      var sk = Res.sk;
+      if (!sk.shoot && !sk.skit && !sk.jump && Math.random() < 0.35) { feel(sk.m, pick(['smug', 'laugh', 'shocked']), 900); if (!sk.perch) sk.hop = t; }
     } else {
       var w = Res.wolf;
       w.perkAt = t;
@@ -2233,15 +2381,1024 @@
       // sculk vibration: a cyan pulse rides from the bubble down to the wolf
       var wx = w.x, wy = fy - 22, n = 7;
       for (var i = 0; i < n; i++) {
-        var f = i / (n - 1);
         addPart({ k: 'trail', x: src.x, y: src.y, vx: (wx - src.x) * 2.2, vy: (wy - src.y) * 2.2, g: 0, life: 440 - i * 18, s: 5 - i * 0.4, c: i % 2 ? '#7ffbff' : '#2ef2ff', drag: 1 });
       }
       addFx({ k: 'ring', x: src.x, y: src.y, maxR: 34, w: 2, c: '#2ef2ff', life: 520 });
       addFx({ k: 'ring', x: wx, y: wy, maxR: 44, w: 3, c: '#2ef2ff', life: 620, delay: 430 });
       if (o.k === 'mention') startCameo('warden', t, 'mention');
-      else if (!Res.cam && Math.random() < 0.12) startCameo(Math.random() < 0.5 ? 'warden' : 'allay', t, 'msg');
+      else if (!Skit && !Res.cam && cooled('sniff', t) && Math.random() < chaosPick(0.06, 0.18, 0.35)) startSkit('sniff', { rect: r });
     }
     kick();
+  }
+
+  // ================================================================== LIVING MOBS
+  // One shared per-frame "life" layer for every mob (residents, cameos, skit actors and the reaction
+  // cast): breathing (0.4 Hz), weight shift, arm sway, blinking every 2–5 s, ear/tendril twitches,
+  // head + pupil look-at (touch → typing → skit focus → idle wander), a squash-stretch spring
+  // (1.22, 0.78, 1.22 → 1 with overshoot) and blended facial expressions. Every offset it applies is
+  // additive and removed again at the start of the next frame, so it never fights the choreography.
+  var Chaos = { lv: 1 };
+  var Focus = { x: 0, y: 0, t: -1e9 };
+  var Typing = { len: 0, at: -1e9, start: 0, back: 0, backAt: 0, x: 0 };
+  var Plat = { list: [] };
+  var Quiet = { at: 0, slept: false };
+  var Lives = [];
+  var CAM = { cam: true };
+  var MATC = {};
+  function bMat(hex) { var k = 'b' + hex; if (!MATC[k]) { MATC[k] = new THREE.MeshBasicMaterial({ color: hex }); MATC[k].userData.cached = true; } return MATC[k]; }
+  function lMat(hex) { var k = 'l' + hex; if (!MATC[k]) { MATC[k] = new THREE.MeshLambertMaterial({ color: hex }); MATC[k].userData.cached = true; } return MATC[k]; }
+  function haptic(k) { cue('haptic', k || 'tap'); }
+  function activity(t) { Quiet.at = t || now(); Quiet.slept = false; if (Skit && Skit.name === 'sleep' && !Skit.d.wake) Skit.d.wake = Quiet.at; }
+  function typingHot(t) { return t - Typing.at < 1600 && Typing.len > 0; }
+  function chaosPick(a, b, c) { return Chaos.lv === 0 ? a : (Chaos.lv === 1 ? b : c); }
+
+  var EXPR = {
+    neutral: { bz: 0, by: 0, lid: 0, eye: 1, jaw: 0, hx: 0, hz: 0, ear: 0, one: 0, shades: 0, laugh: 0 },
+    angry: { bz: 0.5, by: -0.45, lid: 0.35, eye: 0.9, jaw: 0.06, hx: 0.1, hz: 0, ear: -0.4, one: 0, shades: 0, laugh: 0 },
+    shocked: { bz: -0.15, by: 1.0, lid: 0, eye: 1.4, jaw: 1, hx: -0.14, hz: 0, ear: 0.7, one: 0, shades: 0, laugh: 0 },
+    smug: { bz: 0, by: 0, lid: 0.5, eye: 1, jaw: 0, hx: -0.08, hz: 0.12, ear: 0, one: 1, shades: 1, laugh: 0 },
+    sad: { bz: -0.4, by: 0.2, lid: 0.42, eye: 0.95, jaw: 0, hx: 0.34, hz: 0.14, ear: -0.5, one: 0, shades: 0, laugh: 0 },
+    laugh: { bz: -0.1, by: 0.4, lid: 0.65, eye: 1, jaw: 0.45, hx: -0.28, hz: 0, ear: 0.25, one: 0, shades: 0, laugh: 1 },
+    sus: { bz: 0.25, by: -0.2, lid: 0.55, eye: 1, jaw: 0, hx: 0.04, hz: -0.08, ear: 0.2, one: 0.6, shades: 0, laugh: 0 },
+    sleep: { bz: -0.1, by: 0, lid: 1, eye: 1, jaw: 0.12, hx: 0.12, hz: 0.1, ear: -0.3, one: 0, shades: 0, laugh: 0 },
+    yawn: { bz: -0.2, by: 0.5, lid: 0.8, eye: 1, jaw: 1, hx: -0.32, hz: 0, ear: 0.4, one: 0, shades: 0, laugh: 0 }
+  };
+  // Face layout in texture pixels of the head's front face: eyes [x, y, w, h], jaw plate, colours.
+  var FACES = {
+    skeleton: { w: 8, h: 8, d: 8, oy: 4, eyes: [[1, 3, 2, 2], [5, 3, 2, 2]], skin: 0xd9d9d9, brow: 0x7a7a7a, pupil: 0xffffff, pw: 0.7, jaw: { px: 1, py: 6, pw: 6, ph: 2, teeth: true, col: 0xcfcfcf, inner: 0x0c0c0c, drop: 1.8 } },
+    villager: { w: 8, h: 10, d: 8, oy: 5, eyes: [[1, 4, 2, 1], [5, 4, 2, 1]], skin: 0xb98d71, brow: null, pupil: 0x2f7a3a, pw: 0.9, unibrow: true, jaw: { px: 2, py: 8, pw: 4, ph: 1.4, col: 0x8d6248, inner: 0x2a120a, drop: 1.4 } },
+    golem: { w: 8, h: 10, d: 8, oy: 5, eyes: [[1, 4, 2, 1], [5, 4, 2, 1]], skin: 0xcfc7ba, brow: 0x7a7266, pupil: 0xff3a2a, pw: 0.8, jaw: { px: 1.5, py: 7.6, pw: 5, ph: 1.8, col: 0xc4bbac, inner: 0x2a2620, drop: 1.6 } },
+    creeper: { w: 8, h: 8, d: 8, oy: 4, eyes: [[1, 2, 2, 2], [5, 2, 2, 2]], skin: 0x4ca33b, brow: 0x25561c, pupil: 0x9bff8a, pw: 0.6, cyan: true, jaw: { px: 2, py: 5.2, pw: 4, ph: 2.6, col: 0x0b0b0b, inner: 0x1f6b16, drop: 1.4 } },
+    allay: { w: 5, h: 5, d: 5, oy: 2.5, eyes: [[1, 2, 1, 1], [3, 2, 1, 1]], skin: 0x63d3ff, brow: null, pupil: 0xffffff, pw: 0.5 },
+    enderman: { w: 8, h: 6, d: 8, oy: 5, eyes: [[0, 4, 3, 1], [5, 4, 3, 1]], skin: 0x111114, brow: null, pupil: null, hinge: 0.95 },
+    warden: { w: 16, h: 16, d: 10, oy: 8, eyes: [], eyeY: 7, tendrils: true, jaw: { px: 2, py: 12, pw: 12, ph: 4, col: 0x0b3a41, inner: 0x2ef2e2, drop: 2.6 } },
+    dragon: { w: 16, h: 14, d: 16, oy: 0, eyes: [], hinge: 0.5, noShades: true },
+    wolf: null
+  };
+
+  function faceRig(m, o) {
+    var P = m.parts, Hd = P.head, F = { eyes: [], ears: [], faceW: o.w, faceZ: o.d / 2 + 0.05, eyeY: 0, cyan: !!o.cyan, noShades: !!o.noShades };
+    m.face = F;
+    if (!Hd) return;
+    var z = F.faceZ;
+    function fx(v) { return v - o.w / 2; }
+    function fy(v) { return o.oy + o.h / 2 - v; }
+    F.eyeY = o.eyeY != null ? fy(o.eyeY) : fy(o.h * 0.4);
+    var ys = 0;
+    (o.eyes || []).forEach(function (e) {
+      var cx = fx(e[0] + e[2] / 2), cy = fy(e[1] + e[3] / 2), ey = { cx: cx, cy: cy, w: e[2], h: e[3], side: cx < 0 ? -1 : 1 };
+      ys += cy;
+      if (o.pupil != null) {
+        var pw = o.pw || 0.7;
+        ey.pupil = new THREE.Mesh(new THREE.BoxGeometry(pw, Math.min(pw, e[3] * 0.9), 0.1), bMat(o.pupil));
+        ey.pupil.position.set(cx, cy, z + 0.02); Hd.add(ey.pupil);
+      }
+      var lg = new THREE.BoxGeometry(e[2] + 0.24, e[3] + 0.24, 0.12); lg.translate(0, -(e[3] + 0.24) / 2, 0);
+      ey.lid = new THREE.Mesh(lg, lMat(o.skin)); ey.lid.position.set(cx, cy + (e[3] + 0.24) / 2, z + 0.06); ey.lid.scale.y = 0.001; ey.lid.visible = false; Hd.add(ey.lid);
+      if (o.brow != null) {
+        ey.brow = new THREE.Mesh(new THREE.BoxGeometry(e[2] + 0.8, 0.6, 0.25), lMat(o.brow));
+        ey.by = cy + e[3] / 2 + 0.75; ey.brow.position.set(cx, ey.by, z + 0.1); Hd.add(ey.brow);
+      }
+      F.eyes.push(ey);
+    });
+    if (F.eyes.length) F.eyeY = ys / F.eyes.length;
+    if (o.jaw) {
+      var j = o.jaw, jx = fx(j.px + j.pw / 2), jy = fy(j.py + j.ph / 2);
+      var inner = new THREE.Mesh(new THREE.BoxGeometry(j.pw * 0.92, j.ph * 0.92, 0.08), bMat(j.inner)); inner.position.set(jx, jy, z + 0.01); Hd.add(inner);
+      var plate;
+      if (j.teeth) plate = box(6, 2, 1, { front: function (g, w, h, r) { noiseFill(g, w, h, BONE, r); for (var x = 0; x < w; x++) px(g, x, 0, x % 2 ? '#3a3a3a' : '#d0d0d0'); px(g, 0, h - 1, '#9a9a9a', w, 1); }, all: solid(BONE) }, { key: 'skjaw' });
+      else plate = new THREE.Mesh(new THREE.BoxGeometry(j.pw, j.ph, 0.5), lMat(j.col));
+      plate.position.set(jx, jy, z + 0.25); Hd.add(plate);
+      F.jaw = plate; F.jawMode = 'drop'; F.jawY = jy; F.jawDrop = j.drop || 1.5;
+    } else if (o.hinge && P.jaw) { F.jaw = P.jaw; F.jawMode = 'hinge'; F.jawAmp = o.hinge; }
+    if (o.unibrow && P.brow) F.unibrow = P.brow;
+    if (o.tendrils && P.tL) F.ears.push({ o: P.tL, ax: 'y', side: 1, amp: 0.5 }, { o: P.tR, ax: 'y', side: -1, amp: 0.5 });
+  }
+
+  function rigLife(kind, m) {
+    if (!m || m.life || !m.parts || !m.body) return m;
+    var t = now();
+    var L = m.life = {
+      kind: kind, seed: Math.random() * 10, sq: 0, sv: 0, blinkAt: t + rand(800, 3000), blinkS: -1e9, twAt: t + rand(2000, 6000), twS: -1e9,
+      expr: 'neutral', exprUntil: 0, e: Object.assign({}, EXPR.neutral), hy: 0, hx: 0, pdx: 0, pdy: 0, ap: null, hot: false,
+      look: kind !== 'dragon', breathe: kind !== 'dragon' && kind !== 'allay', focus: null, focusUntil: 0, talkUntil: 0,
+      w: { x: W / 2, y: H / 2 }, wAt: 0, tf: { x: 0, y: 0 }, shK: 0
+    };
+    var spec = FACES[kind];
+    if (spec) faceRig(m, spec); else m.face = { eyes: [], ears: [], faceW: 8, faceZ: 4, eyeY: 4, noShades: true };
+    var r0 = m.reset;
+    m.reset = function () { L.ap = null; L.sq = 0; L.sv = 0; L.expr = 'neutral'; L.focus = null; m.body.scale.set(1, 1, 1); if (r0) r0.apply(m, arguments); };
+    Lives.push(m);
+    return m;
+  }
+  function pop(m, amt) { if (m && m.life) { m.life.sq = amt == null ? 1 : amt; m.life.sv = 0; } }
+  function feel(m, ex, ms) { if (m && m.life && EXPR[ex]) { m.life.expr = ex; m.life.exprUntil = now() + (ms || 1600); } }
+  function talk(m, ms) { if (m && m.life) m.life.talkUntil = now() + (ms || 800); }
+  function lookAt(m, x, y, ms) { if (m && m.life) { m.life.focus = x === CAM ? CAM : { x: x, y: y }; m.life.focusUntil = now() + (ms || 1500); } }
+
+  function lifeTarget(L, t) {
+    if (L.focus && t < L.focusUntil) { L.hot = true; return L.focus; }
+    if (t - Focus.t < 3200) { L.hot = true; return Focus; }
+    if (typingHot(t)) { L.hot = true; L.tf.x = Typing.x || W * 0.45; L.tf.y = (Res.input || H - 60) + 26; return L.tf; }
+    L.hot = false;
+    if (t > L.wAt) {
+      L.wAt = t + rand(2200, 5500);
+      if (Math.random() < 0.35) L.w = CAM; else L.w = { x: rand(W * 0.1, W * 0.9), y: rand(H * 0.2, H * 0.85) };
+    }
+    return L.w;
+  }
+
+  function lifeUndo() {
+    for (var i = 0; i < Lives.length; i++) {
+      var m = Lives[i], a = m.life.ap; if (!a) continue; m.life.ap = null;
+      var P = m.parts, F = m.face;
+      if (P.head) { P.head.rotation.x -= a.hx; P.head.rotation.y -= a.hy; P.head.rotation.z -= a.hz; }
+      m.body.rotation.z -= a.bz;
+      if (a.arm && P.armL && P.armR) { P.armL.rotation.z -= a.arm; P.armR.rotation.z += a.arm; }
+      if (a.jr && F.jaw) F.jaw.rotation.x -= a.jr;
+      for (var k = 0; k < a.ear.length; k++) F.ears[k].o.rotation[F.ears[k].ax] -= a.ear[k];
+      if (a.ub && F.unibrow) F.unibrow.position.y -= a.ub;
+    }
+  }
+  function lifeApply(t, dt) {
+    for (var i = 0; i < Lives.length; i++) {
+      var m = Lives[i];
+      if (!m.root.visible || !m.root.parent) continue;
+      try { lifeStep(m, t, dt); } catch (e) { log('life ' + m.life.kind + ': ' + e); }
+    }
+  }
+  function ensureShades(m) {
+    var F = m.face; if (F.shades || !m.parts.head || F.noShades) return F.shades;
+    var sh = buildShades(); scene.remove(sh); sh.visible = true;
+    var s = F.faceW * 0.06, piv = new THREE.Group();
+    sh.scale.setScalar(s); sh.position.y = -2 * s; piv.add(sh);
+    piv.position.set(0, F.eyeY + 2 * s, F.faceZ + 0.35); piv.visible = false; m.parts.head.add(piv);
+    if (F.cyan) sh.userData.glint.material.color.set(0x2ef2ff);
+    F.shades = piv; F.shGlint = sh.userData.glint;
+    return piv;
+  }
+  function lifeStep(m, t, dt) {
+    var L = m.life, P = m.parts, F = m.face, b = m.body;
+    var a = { hx: 0, hy: 0, hz: 0, bz: 0, arm: 0, jr: 0, ear: [], ub: 0 };
+    if (L.expr !== 'neutral' && t > L.exprUntil) L.expr = 'neutral';
+    var X = EXPR[L.expr] || EXPR.neutral, e = L.e, k = Math.min(1, dt * 9);
+    for (var key in e) e[key] += (X[key] - e[key]) * k;
+    // squash-stretch spring: underdamped, so it overshoots into a stretch before settling
+    L.sv += (-170 * L.sq - 10 * L.sv) * dt; L.sq += L.sv * dt;
+    if (Math.abs(L.sq) < 0.0005 && Math.abs(L.sv) < 0.01) { L.sq = 0; L.sv = 0; }
+    var br = L.breathe ? Math.sin(t / 1000 * TAU * 0.4 + L.seed) : 0, s = clamp(L.sq, -0.6, 1.2);
+    b.scale.set(1 + 0.22 * s + br * 0.008, Math.max(0.3, 1 - 0.22 * s + br * 0.022), 1 + 0.22 * s + br * 0.008);
+    if (L.breathe) {
+      a.bz = Math.sin(t / 1000 * TAU * 0.12 + L.seed) * 0.022; b.rotation.z += a.bz;
+      if (P.armL && P.armR) { a.arm = Math.sin(t / 1000 * TAU * 0.4 + L.seed + 1) * 0.045; P.armL.rotation.z += a.arm; P.armR.rotation.z -= a.arm; }
+    }
+    if (P.head) {
+      if (L.look) {
+        var f = lifeTarget(L, t), wy = 0, wx = 0;
+        if (f === CAM) { L.pdx = approach(L.pdx, 0, dt * 6); L.pdy = approach(L.pdy, 0, dt * 6); }
+        else {
+          var sx = m.root.position.x + W / 2, sy = H / 2 - m.root.position.y - P.head.position.y * m.root.scale.y;
+          var dx = f.x - sx, dy = f.y - sy;
+          wy = Math.atan2(dx, 420); wx = clamp(Math.atan2(dy, 520), -0.45, 0.55);
+          L.pdx = approach(L.pdx, clamp(dx / 300, -1, 1), dt * 8); L.pdy = approach(L.pdy, clamp(dy / 300, -1, 1), dt * 8);
+        }
+        var wgt = L.hot ? 0.9 : 0.5;
+        var oy = clamp(wy - b.rotation.y - P.head.rotation.y, -0.85, 0.85) * wgt, ox = clamp(wx - P.head.rotation.x, -0.5, 0.5) * wgt * 0.7;
+        L.hy = approach(L.hy, oy, dt * 5); L.hx = approach(L.hx, ox, dt * 5);
+        a.hy += L.hy; a.hx += L.hx;
+      }
+      a.hx += e.hx + e.laugh * Math.sin(t / 70) * 0.12; a.hz += e.hz;
+      P.head.rotation.x += a.hx; P.head.rotation.y += a.hy; P.head.rotation.z += a.hz;
+    }
+    // blink every 2–5 s (15 % double blinks)
+    if (t > L.blinkAt) { L.blinkS = t; L.blinkAt = t + (Math.random() < 0.15 ? 260 : rand(2000, 5000)); }
+    var bl = t - L.blinkS < 150 ? E.bump((t - L.blinkS) / 150) : 0, lid = Math.max(bl, e.lid);
+    for (var i = 0; i < F.eyes.length; i++) {
+      var ey = F.eyes[i];
+      ey.lid.visible = lid > 0.02; ey.lid.scale.y = Math.max(0.001, lid);
+      if (ey.pupil) {
+        ey.pupil.position.x = ey.cx + L.pdx * ey.w * 0.26; ey.pupil.position.y = ey.cy - L.pdy * ey.h * 0.22;
+        ey.pupil.scale.setScalar(e.eye); ey.pupil.visible = lid < 0.75;
+      }
+      if (ey.brow) {
+        var one = ey.side > 0 ? e.one : 0;
+        ey.brow.position.y = ey.by + e.by * 0.9 + one * 0.9; ey.brow.rotation.z = ey.side * e.bz - one * 0.25;
+      }
+    }
+    if (F.unibrow) { a.ub = e.by * 0.6 - Math.max(0, e.bz) * 0.5; F.unibrow.position.y += a.ub; }
+    var talkJ = t < L.talkUntil ? Math.abs(Math.sin(t / 55)) * 0.55 : 0;
+    var open = clamp(e.jaw + e.laugh * Math.abs(Math.sin(t / 45)) * 0.5 + talkJ, 0, 1.2);
+    if (F.jaw) {
+      if (F.jawMode === 'drop') F.jaw.position.y = F.jawY - open * F.jawDrop;
+      else { a.jr = open * F.jawAmp; F.jaw.rotation.x += a.jr; }
+    }
+    if (F.ears.length) {
+      if (t > L.twAt) { L.twS = t; L.twAt = t + rand(2500, 7000); }
+      var tq = (t - L.twS) / 260, tw = tq < 1 ? Math.sin(tq * PI * 3) * (1 - tq) : 0;
+      for (var q = 0; q < F.ears.length; q++) {
+        var ear = F.ears[q], v = ear.side * (e.ear * ear.amp + tw * ear.amp * 0.6 + Math.sin(t / 1000 * TAU * 0.4 + q) * 0.04);
+        ear.o.rotation[ear.ax] += v; a.ear.push(v);
+      }
+    }
+    if (e.shades > 0.02 || F.shades) {
+      var sh = ensureShades(m);
+      if (sh) {
+        L.shK = approach(L.shK, X.shades, dt * 7);
+        sh.visible = L.shK > 0.02; sh.rotation.x = -(1 - E.outBack(clamp(L.shK, 0, 1))) * 1.5;
+        if (F.shGlint) { var gq = (t / 1400) % 1; F.shGlint.material.opacity = L.shK > 0.9 ? E.bump(clamp(gq * 3, 0, 1)) * 0.9 : 0; F.shGlint.position.x = lerp(-8, 8, clamp(gq * 3, 0, 1)); }
+      }
+    }
+    L.ap = a;
+  }
+
+  // ------------------------------------------------------------------ bubble platforms + skeleton parkour
+  function platById(id) { for (var i = 0; i < Plat.list.length; i++) if (Plat.list[i].id === id) return Plat.list[i]; return null; }
+  function platOk(p, fy) { return !!p && p.t > (Res.header || 80) + 46 && p.t < fy - 36 && p.r - p.l > 56 && p.l > -20 && p.r < W + 20; }
+  function pickPlat(x, fy, exclude, maxRise) {
+    var best = null, bd = 1e9;
+    for (var i = 0; i < Plat.list.length; i++) {
+      var p = Plat.list[i]; if (!platOk(p, fy) || p.id === exclude) continue;
+      if (fy - p.t > (maxRise || 330)) continue;
+      var cx = clamp(x, p.l + 24, p.r - 24), d = Math.abs(cx - x) + Math.abs(fy - p.t) * 0.3 + rand(0, 90);
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  }
+  function platUnder(x, y0, y1) {
+    for (var i = 0; i < Plat.list.length; i++) {
+      var p = Plat.list[i];
+      if (x > p.l + 6 && x < p.r - 6 && p.t >= y0 - 2 && p.t <= y1 + 2 && platOk(p, resFloor())) return p;
+    }
+    return null;
+  }
+  function startJump(s, t, x1, y1, platId, flip) {
+    s.jump = { s: t, x0: s.x, y0: s.y, x1: x1, y1: y1, plat: platId || null, flip: !!flip, h: 26 + Math.abs(s.y - y1) * 0.25 + Math.max(0, s.y - y1) * 0.55 };
+    s.perch = null; pop(s.m, 0.7);
+  }
+  function stepJump(s, t, dt) {
+    var j = s.jump, e = t - j.s, m = s.m, P = m.parts, b = m.body;
+    var dir = j.x1 >= j.x0 ? 1 : -1;
+    b.rotation.y = approach(b.rotation.y, dir * 1.2, dt * 12);
+    if (e < 140) return;
+    var q = clamp((e - 140) / 540, 0, 1), bq = E.bump(q);
+    s.x = lerp(j.x0, j.x1, q); s.y = lerp(j.y0, j.y1, q) - Math.sin(q * PI) * j.h;
+    if (P.armL) { P.armL.rotation.x = -2.4 * bq; P.armR.rotation.x = -2.4 * bq; }
+    if (P.legR) { P.legR.rotation.x = 0.5 * bq; P.legL.rotation.x = -0.5 * bq; }
+    if (j.flip) b.rotation.x = 0.16 - E.inOut(q) * TAU;
+    if (!j.wh) { j.wh = true; Audio.whoosh(0, 0.3); }
+    if (q >= 1) {
+      s.jump = null; b.rotation.x = 0.16; pop(m, 0.9); Audio.thud(0);
+      burstPixels(s.x, s.y, 7, ['#cfcfcf', '#9a9a9a', '#ffffff'], 90, 40);
+      if (P.armL) { P.armL.rotation.x = 0; P.armR.rotation.x = 0; }
+      if (P.legR) { P.legR.rotation.x = 0; P.legL.rotation.x = 0; }
+      if (j.plat) { var p = platById(j.plat); if (p) s.perch = { id: j.plat, until: t + rand(3500, 7500), dx: s.x - p.l, tx: s.x - p.l }; }
+      s.state = 'pause'; s.until = t + rand(600, 1400);
+    }
+  }
+  /** Skeleton standing / sitting on a bubble. Returns true while perched. */
+  function stepPerch(s, t, dt, fy) {
+    var pr = s.perch; if (!pr) return false;
+    var p = platById(pr.id), m = s.m, P = m.parts, b = m.body;
+    if (!platOk(p, fy)) { s.perch = null; s.ph = { vx: rand(-60, 60), vy: -80, spin: rand(-3, 3) }; feel(m, 'shocked', 900); Audio.squeak(0); return true; }
+    var wdt = p.r - p.l;
+    if (Math.abs(pr.tx - pr.dx) > 1) {
+      var st = 30 * dt; pr.dx += clamp(pr.tx - pr.dx, -st, st); s.phase += dt * 8;
+      var c = Math.sin(s.phase); P.legR.rotation.x = c * 0.6; P.legL.rotation.x = -c * 0.6; b.rotation.y = approach(b.rotation.y, (pr.tx > pr.dx ? 1 : -1) * 1.3, dt * 9);
+      b.position.y = approach(b.position.y, 0, dt * 10);
+    } else {
+      var edge = pr.dx < 26 || pr.dx > wdt - 26;
+      if (edge) {
+        // sit on the edge, legs dangling, peering over
+        b.position.y = approach(b.position.y, -10.5, dt * 8);
+        P.legR.rotation.x = -1.45 + Math.sin(t / 260) * 0.28; P.legL.rotation.x = -1.45 - Math.sin(t / 260) * 0.28;
+        b.rotation.y = approach(b.rotation.y, (pr.dx < 26 ? -0.5 : 0.5), dt * 4);
+        if (!pr.peek) { pr.peek = true; lookAt(m, s.x + (pr.dx < 26 ? -60 : 60), p.b + 80, 1800); }
+      } else {
+        b.position.y = approach(b.position.y, 0, dt * 10);
+        P.legR.rotation.x = approach(P.legR.rotation.x, 0, dt * 10); P.legL.rotation.x = approach(P.legL.rotation.x, 0, dt * 10);
+        b.rotation.y = approach(b.rotation.y, 0.2, dt * 4);
+      }
+      if (t > s.until && !edge && Math.random() < 0.5) { pr.tx = Math.random() < 0.5 ? 12 : wdt - 12; s.until = t + rand(2000, 3500); }
+    }
+    s.x = p.l + pr.dx; s.y = p.t;
+    if (t > pr.until) {
+      b.position.y = 0;
+      var nxt = Chaos.lv > 0 && Math.random() < 0.4 ? pickPlat(s.x, fy, p.id, 200) : null;
+      if (nxt) startJump(s, t, clamp(s.x, nxt.l + 24, nxt.r - 24), nxt.t, nxt.id, Chaos.lv === 2 && Math.random() < 0.4);
+      else startJump(s, t, clamp(s.x + rand(-60, 60), 110, W - 60), fy, null, Chaos.lv === 2 && Math.random() < 0.3);
+    }
+    return true;
+  }
+  /** Laughing so hard the skull pops off, spins, and gets caught. */
+  function stepGag(s, t) {
+    var g = s.gag; if (!g) return;
+    var e = t - g.s, P = s.m.parts, h = P.head;
+    feel(s.m, 'laugh', 300);
+    if (e > 1800) { h.position.y = 24; h.rotation.x = 0; s.gag = null; return; }
+    if (e > 380 && e < 1380) {
+      var q = (e - 380) / 1000; h.position.y = 24 + Math.sin(q * PI) * 28; h.rotation.x = q * TAU * 2;
+      if (!g.up) { g.up = true; Audio.boing(0); var hp = screenOf(h); burstPixels(hp.x, hp.y, 6, ['#ffffff', '#d9d9d9'], 100, 60); }
+      P.armL.rotation.x = -2.6 * E.bump(clamp((q - 0.5) * 2, 0, 1)); P.armR.rotation.x = P.armL.rotation.x;
+    } else if (e >= 1380) {
+      h.position.y = 24; h.rotation.x = 0;
+      if (!g.down) { g.down = true; Audio.thud(0); pop(s.m, 0.6); Audio.giggle(0.05); }
+      P.armL.rotation.x = approach(P.armL.rotation.x, 0, 0.2); P.armR.rotation.x = P.armL.rotation.x;
+    } else { s.m.body.rotation.z = Math.sin(e / 40) * 0.05; if (!g.gg) { g.gg = true; Audio.giggle(0); } }
+  }
+  function dizzy(s, t) {
+    if (!s.dizzy) return;
+    if (t > s.dizzy) { s.dizzy = 0; if (s.m.parts.head) s.m.parts.head.rotation.z = 0; return; }
+    if (t - (s.dzAt || 0) > 140) {
+      s.dzAt = t; var hp = screenOf(s.m.parts.head || s.m.root), a = t / 160;
+      addPart({ k: 'star', x: hp.x + Math.cos(a) * 16, y: hp.y - 14 + Math.sin(a) * 5, vx: -Math.sin(a) * 50, vy: Math.cos(a) * 12, g: 0, life: 420, s: 5, c: pick(['#ffd84d', '#ffffff']), rot: 0, vr: 4, drag: 1 });
+    }
+    s.m.parts.head && (s.m.parts.head.rotation.z = Math.sin(t / 90) * 0.18);
+  }
+
+  // ------------------------------------------------------------------ skits: autonomous mob-to-mob scenes
+  var Skit = null, SkitNext = 0, Cool = {};
+  function castM(kind) {
+    if (!Res.cams[kind]) {
+      var fn = { golem: buildGolem, creeper: buildCreeper, enderman: buildEnderman, dragon: buildDragon, warden: buildWarden, allay: buildAllay, villager: buildVillager }[kind];
+      Res.cams[kind] = rigLife(kind, fn());
+    }
+    return Res.cams[kind];
+  }
+  function actor(c, kind, x, y, z) {
+    if (kind === 'skeleton') {
+      var sk = Res.sk; sk.skit = c.name; sk.shoot = null; sk.jump = null; sk.perch = null; sk.pose = null; sk.gag = null; Res.arrow.visible = false;
+      sk.m.body.position.y = 0; sk.m.body.rotation.x = 0.16; c.a.skeleton = sk; return sk;
+    }
+    var m = castM(kind);
+    m.reset(); m.root.visible = true;
+    var a = { kind: kind, m: m, x: x, y: y, z: z || 0, k: RS[kind] || 0.6, sc: 0.001, show: 1, lift: 0, hop: 0, box: null, gp: 0 };
+    c.a[kind] = a; c.list.push(a); pop(m, 0.8);
+    return a;
+  }
+  function prop(c, obj, scale) { scene.add(obj); obj.scale.setScalar(scale || 1); obj.visible = true; c.temps.push(obj); return obj; }
+  function gait(m, ph, amt) {
+    var P = m.parts;
+    if (m.walk) { m.walk(ph, amt); return; }
+    var c = Math.sin(ph) * amt;
+    if (P.legR) { P.legR.rotation.x = c; P.legL.rotation.x = -c; }
+    if (P.armR && P.armL) { P.armR.rotation.x = -c * 0.7; P.armL.rotation.x = c * 0.7; }
+    m.body.position.y = Math.abs(Math.cos(ph)) * 0.6 * Math.min(1, amt * 2);
+  }
+  function stride(a, tx, dt, speed) {
+    var d = tx - a.x, st = (speed || 60) * dt, m = a.m;
+    if (Math.abs(d) <= st) { a.x = tx; gait(m, 0, 0); return true; }
+    a.x += d > 0 ? st : -st; a.gp = (a.gp || 0) + dt * Math.max(6, (speed || 60) / 7); gait(m, a.gp, 0.6);
+    m.body.rotation.y = approach(m.body.rotation.y, (d > 0 ? 1 : -1) * 1.3, dt * 10);
+    return false;
+  }
+  function turnTo(a, yaw, dt) { a.m.body.rotation.y = approach(a.m.body.rotation.y, yaw, dt * 7); }
+  function headPt(a) { a.m.root.updateMatrixWorld(true); return screenOf(a.m.parts.head || a.m.root); }
+  function glyph(ch, x, y, c, s, vy) { addPart({ k: 'glyph', ch: ch, x: x, y: y, vx: rand(-8, 8), vy: vy == null ? -38 : vy, g: 0, life: 1100, s: s || 16, c: c || '#ffffff', drag: 1 }); }
+  function shout(text, x, y, c) { addPart({ k: 'aura', x: x, y: y, vx: 0, vy: 0, g: 0, life: 1600, ch: text, c: c || '#ffe36b', drag: 1 }); }
+  function teleportFx(x, y) {
+    for (var i = 0; i < 26; i++) addPart({ k: 'px', x: x + rand(-22, 22), y: y - rand(0, 110), vx: rand(-90, 90), vy: rand(-120, 40), g: 60, life: rand(500, 900), s: rand(3, 6), c: pick(['#c25ef0', '#7a2bd8', '#e079fa', '#2a0636']) });
+    addFx({ k: 'ring', x: x, y: y - 50, maxR: 60, w: 3, c: '#c25ef0', life: 520 });
+    Audio.vwoop(0);
+  }
+  function startSkit(name, opt) {
+    var t = now(); opt = opt || {};
+    if (!Res.on || !Res.built || t < busyUntil || Res.duck > 0.05) return false;
+    var def = SK[name]; if (!def) return false;
+    if (def.min != null && Chaos.lv < def.min && !opt.force) return false;
+    if (Skit) { if (!opt.force || Skit.name === name) return false; endSkit(); }
+    if (Res.cam) { if (!opt.force) return false; Res.cam.m.root.visible = false; Res.cam = null; }
+    if (Int.held || Res.sk.ph || Res.sk.pose) return false;
+    var c = { name: name, s: t, a: {}, list: [], temps: [], o: opt, d: {} };
+    Skit = c;
+    var ok = true;
+    try { ok = def.start(c, t, resFloor()) !== false; } catch (e) { log('skit start ' + name + ': ' + (e && e.stack || e)); ok = false; }
+    if (!ok) { endSkit(true); return false; }
+    Cool[name] = t;
+    kick();
+    return true;
+  }
+  function endSkit(silent) {
+    var c = Skit; if (!c) return; Skit = null;
+    var def = SK[c.name];
+    if (!silent) { try { if (def && def.end) def.end(c); } catch (e) { log('skit end: ' + e); } }
+    c.list.forEach(function (a) { a.m.root.visible = false; if (a.m.reset) a.m.reset(); });
+    c.temps.forEach(function (o) { if (o.parent) o.parent.remove(o); disposeTree(o); });
+    if (c.a.skeleton) {
+      var sk = Res.sk; sk.skit = null; sk.m.reset(); sk.m.parts.head.position.y = 24;
+      sk.state = 'pause'; sk.until = now() + rand(800, 2000); sk.m.body.rotation.y = 0.35; sk.x = clamp(sk.x, 100, W - 56);
+    }
+    SkitNext = Math.max(SkitNext, now() + 4000);
+  }
+  var SkitLog = [];
+  function stepSkit(t, dt, fy) {
+    var c = Skit; if (!c) return;
+    var sk = Res.sk;
+    if (c.a.skeleton && (Int.held === sk || sk.ph || sk.pose)) { endSkit(true); return; }
+    var e = t - c.s, def = SK[c.name], done = false;
+    try { done = def.step(c, t, dt, e, fy) === true; if (!done && e > (def.max || 20000)) { done = true; SkitLog.push(c.name + ':timeout'); } } catch (err) { log('skit ' + c.name + ': ' + (err && err.stack || err)); done = true; }
+    for (var i = 0; i < c.list.length; i++) {
+      var a = c.list[i], m = a.m;
+      if (m.idle) m.idle(t);
+      a.sc = a.snap ? (a.show ? 1 : 0) : approach(a.sc, a.show ? 1 : 0, dt * (a.show ? 9 : 12));
+      m.root.visible = a.sc > 0.01;
+      place(m, a.x, a.y - a.lift - hopOf(a, t), a.z);
+      m.root.scale.setScalar(m.S * a.k * Math.max(0.001, a.sc) * Math.max(0.001, 1 - Res.duck));
+      dizzy(a, t);
+    }
+    if (done && Skit === c) endSkit();
+  }
+
+  // little props
+  function propBed() {
+    var g = new THREE.Group();
+    var frame = box(26, 3, 10, { all: solid(OAK) }, { key: 'bedFrame' }); frame.position.y = 3; g.add(frame);
+    var blanket = box(19, 2.4, 10.4, { all: function (gg, w, h, r) { noiseFill(gg, w, h, ['#c8262c', '#b01f25', '#d8343a'], r); px(gg, 0, 0, '#e8e0d0', w, 1); } }, { key: 'bedBlanket' }); blanket.position.set(-3.5, 5.6, 0); g.add(blanket);
+    var pillow = box(6, 2.4, 10.4, { all: solid(['#f2f2f2', '#e6e6e6']) }, { key: 'bedPillow' }); pillow.position.set(10, 5.6, 0); g.add(pillow);
+    [-12, 12].forEach(function (x) { var l = box(2, 2, 10, { all: solid(['#7a5a34', '#6b4e2c']) }, { key: 'bedLeg' }); l.position.set(x, 1, 0); g.add(l); });
+    return g;
+  }
+  function propAnvil() {
+    var g = new THREE.Group(), iron = solid(['#3d3d42', '#47474d', '#333338', '#525258']);
+    var a1 = box(10, 3, 8, { all: iron }, { key: 'anvB' }); a1.position.y = 1.5; g.add(a1);
+    var a2 = box(5, 4, 4, { all: iron }, { key: 'anvW' }); a2.position.y = 5; g.add(a2);
+    var a3 = box(15, 4, 8, { all: iron, top: solid(['#5b5b62', '#66666e']) }, { key: 'anvT' }); a3.position.y = 9; g.add(a3);
+    var sw = box(1.4, 9, 1, { all: function (gg, w, h, r, e) { noiseFill(gg, w, h, ['#4ff2ff', '#2ad8e8', '#9ffcff'], r); e.px(0, 0, '#4ff2ff', w, h); } }, { glow: 1.6, key: 'dsword' });
+    sw.rotation.z = PI / 2; sw.position.set(0, 11.6, 0); g.add(sw); g.userData.sword = sw;
+    return g;
+  }
+  function propTnt() {
+    var g = new THREE.Group();
+    var t = box(8, 8, 8, {
+      side: function (gg, w, h, r) { noiseFill(gg, w, h, ['#d8261c', '#c41e15', '#e8392b'], r); px(gg, 0, 3, '#f2f2f2', w, 2); px(gg, 1, 3, '#111'); px(gg, 3, 3, '#111'); px(gg, 5, 3, '#111'); },
+      top: solid(['#9a9a9a', '#b0b0b0']), all: function (gg, w, h, r) { noiseFill(gg, w, h, ['#d8261c', '#c41e15', '#e8392b'], r); px(gg, 0, 3, '#f2f2f2', w, 2); px(gg, 2, 3, '#111', 4, 1); }
+    }, { key: 'tnt' });
+    t.position.y = 4; g.add(t);
+    var flashMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false });
+    var f = new THREE.Mesh(new THREE.BoxGeometry(8.4, 8.4, 8.4), flashMat); f.position.y = 4; g.add(f); g.userData.flash = flashMat;
+    return g;
+  }
+  function propPad() { var p = box(4, 1.6, 2, { all: solid(['#1b1b22', '#26262e']), top: function (g, w, h, r) { noiseFill(g, w, h, ['#1b1b22'], r); px(g, 0, 0, '#ff2e9a'); px(g, 3, 0, '#2ef2ff'); } }, { key: 'pad' }); return p; }
+  function propPhone() { var p = box(3, 5, 0.6, { all: solid(['#111116']), back: function (g, w, h, r) { noiseFill(g, w, h, ['#ff2e9a', '#ff7ac1'], r); px(g, 0, 0, '#111', 2, 2); } }, { key: 'phone' }); return p; }
+  function propPick() {
+    var g = new THREE.Group();
+    var h = box(1, 10, 1, { all: solid(['#7a4f25', '#8a5a2b']) }, { key: 'pickH' }); h.position.y = -5; g.add(h);
+    var hd = box(8, 1.6, 1, { all: function (gg, w, hh, r, e) { noiseFill(gg, w, hh, ['#4ff2ff', '#2ad8e8'], r); e.px(0, 0, '#2ad8e8', w, hh); } }, { glow: 1.2, key: 'pickHead' }); hd.position.y = -10; g.add(hd);
+    return g;
+  }
+  function propFoam() {
+    var g = new THREE.Group();
+    var shaft = box(14, 1, 1, { all: solid(['#ff9a3d', '#ffb15c']) }, { key: 'foamShaft' }); g.add(shaft);
+    var cup = box(1.6, 3.2, 3.2, { all: solid(['#e8392b', '#ff4d3a']) }, { key: 'foamCup' }); cup.position.x = 7.6; g.add(cup);
+    var fl = box(4, 3, 0.4, { all: solid(['#2ef2ff', '#7ffbff']) }, { key: 'foamFl' }); fl.position.x = -6; g.add(fl);
+    return g;
+  }
+  function torusRing(c) {
+    var m = new THREE.Mesh(new THREE.TorusGeometry(10, 1.8, 6, 28), new THREE.MeshBasicMaterial({ color: 0x5ff6ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
+    m.visible = false; scene.add(m); c.temps.push(m); return m;
+  }
+
+  var SK = {};
+  // 😴 8 s of silence: the Skeleton tucks into a red bed (Zzz); the Warden yawns cyan smoke rings.
+  SK.sleep = {
+    max: 120000,
+    start: function (c, t, fy) {
+      var sk = actor(c, 'skeleton');
+      c.d.bx = clamp(sk.x, 140, W - 90);
+      c.d.bed = prop(c, propBed(), sk.m.S * sk.k * 0.001); c.d.bed.position.copy(world(c.d.bx, fy, -6));
+      c.d.wardenAt = Chaos.lv > 0 && Math.random() < 0.6 ? t + rand(2500, 4500) : 0;
+    },
+    step: function (c, t, dt, e, fy) {
+      var sk = c.a.skeleton, m = sk.m, P = m.parts, b = m.body, d = c.d, S = m.S * sk.k;
+      d.bedK = approach(d.bedK || 0, d.wake && t - d.wake > 500 ? 0 : 1, dt * 8);
+      d.bed.scale.setScalar(S * Math.max(0.001, E.outBack(clamp(d.bedK, 0, 1)))); d.bed.position.copy(world(d.bx, fy, -6));
+      if (d.wake) {
+        var we = t - d.wake;
+        if (!d.woke) { d.woke = true; feel(m, 'shocked', 900); pop(m, 1); Audio.snoreWake(0); b.rotation.z = 0; b.position.y = 0; sk.y = fy; sk.hop = t; var hp = headPt(sk); glyph('!', hp.x, hp.y - 20, '#ffd84d', 22); }
+        if (d.w) { d.w.show = 0; }
+        return we > 800;
+      }
+      if (!d.inBed) {
+        if (stride(sk, d.bx - 17 * S, dt, 46)) {
+          d.inBed = t; Audio.thud(0); pop(m, 0.6);
+        }
+        sk.y = fy; return false;
+      }
+      var q = clamp((t - d.inBed) / 500, 0, 1);
+      b.rotation.y = approach(b.rotation.y, 0, dt * 8); b.rotation.z = -PI / 2 * E.outCubic(q); b.position.y = 6.5 * E.outCubic(q);
+      sk.x = d.bx - 17 * S; sk.y = fy;
+      P.armL.rotation.x = 0; P.armR.rotation.x = 0;
+      feel(m, 'sleep', 600); lookAt(m, CAM, 0, 600);
+      if (t - (d.z || 0) > 1300 && q >= 1) { d.z = t; var hp2 = headPt(sk); glyph(pick(['Z', 'z', 'Z']), hp2.x + 6, hp2.y - 10, '#9fd8ff', rand(14, 20), -30); }
+      if (t - (d.sn || 0) > 2800 && q >= 1) { d.sn = t; Audio.snore(0); }
+      if (d.wardenAt && t > d.wardenAt) {
+        if (!d.w) { d.w = actor(c, 'warden', W + 70, fy, -30); }
+        var w = d.w, we2 = t - d.wardenAt;
+        if (we2 < 2400) stride(w, W - 70, dt, 50);
+        else {
+          turnTo(w, -0.3, dt);
+          if (!d.yawn && we2 > 2800) { d.yawn = t; feel(w.m, 'yawn', 1800); Audio.yawn(0); }
+          if (d.yawn && t - d.yawn > 600 && (d.rings || 0) < 3 && t - (d.ringAt || 0) > 420) {
+            d.rings = (d.rings || 0) + 1; d.ringAt = t; var hp3 = headPt(w);
+            addFx({ k: 'ring', x: hp3.x - 4, y: hp3.y + 4 - d.rings * 18, maxR: 16 + d.rings * 6, w: 3, c: '#7ffbff', life: 1400 });
+          }
+          if (d.yawn && t - d.yawn > 2200) feel(w.m, 'sleep', 800);
+        }
+      }
+      return false;
+    }
+  };
+  // 🎯 Foam arrow bonks the Warden — then the chase is on.
+  SK.foam = {
+    min: 1, max: 15000,
+    start: function (c, t, fy) {
+      var sk = actor(c, 'skeleton'); c.a.skeleton.x = clamp(sk.x, 120, W * 0.55);
+      c.d.w = actor(c, 'warden', W + 70, fy, -30); c.d.arrow = prop(c, propFoam(), 1); c.d.arrow.visible = false;
+    },
+    step: function (c, t, dt, e, fy) {
+      var sk = c.a.skeleton, w = c.d.w, d = c.d, P = sk.m.parts, A = d.arrow;
+      sk.y = fy;
+      if (e < 1900) { stride(w, W - 80, dt, 52); turnTo(sk, 1.2, dt); return; }
+      if (e < 2700) {
+        turnTo(w, -0.6, dt); var q = E.outCubic((e - 1900) / 800);
+        P.armL.rotation.x = -1.57 * q; P.armR.rotation.x = -1.57 * q; P.setDraw(q); feel(sk.m, 'smug', 1200);
+        if (!d.cr) { d.cr = true; Audio.creak(0, 0.5); }
+        return;
+      }
+      if (!d.fired) { d.fired = true; P.setDraw(0); Audio.twang(0); sk.m.root.updateMatrixWorld(true); var bp = screenOf(P.bow); d.x0 = bp.x; d.y0 = bp.y; A.visible = true; A.scale.setScalar(2.0); }
+      if (e < 3000) {
+        var hp = headPt(w), f = (e - 2700) / 300;
+        A.position.copy(world(lerp(d.x0, hp.x, f), lerp(d.y0, hp.y, f) - Math.sin(f * PI) * 30, 40)); A.rotation.set(0, 0, Math.atan2(-(hp.y - d.y0), hp.x - d.x0));
+        return;
+      }
+      if (!d.stuck) {
+        d.stuck = t; scene.remove(A); w.m.parts.head.add(A); A.position.set(-2, 12, 13); A.rotation.set(0, PI / 2, 0); A.scale.setScalar(0.55);
+        Audio.boing(0); haptic('tap'); feel(w.m, 'shocked', 500); pop(w.m, 0.8); P.armL.rotation.x = 0; P.armR.rotation.x = 0;
+      }
+      A.rotation.x = Math.sin((t - d.stuck) / 40) * 0.3 * Math.max(0, 1 - (t - d.stuck) / 1500);
+      if (e < 3900) { if (e > 3400) { feel(w.m, 'angry', 6000); if (!d.roar) { d.roar = true; Audio.roar(0, 0.9); shake(1.5, 300); var hp4 = headPt(w); shout('😤', hp4.x, hp4.y - 30, '#ff4d4d'); } } feel(sk.m, 'laugh', 600); return; }
+      if (e < 6200) {
+        feel(sk.m, 'shocked', 800);
+        stride(sk, 70, dt, 175); stride(w, 170, dt, 115);
+        if (t - (d.dust || 0) > 120) { d.dust = t; burstPixels(w.x, fy - 2, 2, ['#6b6b6b', '#9a9a9a'], 50, 20); }
+        if (t - (d.hb || 0) > 700) { d.hb = t; Audio.heartbeat(0); }
+        return;
+      }
+      if (!d.leap) { d.leap = true; startJump(sk, t, Math.min(W - 80, 330), fy, null, true); }
+      if (sk.jump) { stepJump(sk, t, dt); turnTo(w, 0, dt); feel(w.m, 'shocked', 600); return; }
+      if (!d.lol) { d.lol = t; feel(sk.m, 'laugh', 1800); Audio.giggle(0); }
+      turnTo(sk, -0.8, dt);
+      if (t - d.lol > 600) { feel(w.m, 'angry', 1500); if (stride(w, W + 90, dt, 85)) return true; }
+      return false;
+    },
+    end: function (c) { var A = c.d.arrow; if (A && A.parent) A.parent.remove(A); }
+  };
+  // 🎮 Couch co-op on the input bar, ending in a high-five.
+  SK.coop = {
+    min: 1, max: 17000,
+    start: function (c, t, fy) {
+      var sk = actor(c, 'skeleton'); c.d.sx = clamp(W * 0.55, 160, W - 120);
+      c.d.v = actor(c, 'villager', -60, fy, 10);
+      c.d.padS = prop(c, propPad(), 1); c.d.padV = prop(c, propPad(), 1);
+      sk.m.parts.armR.add(c.d.padS); c.d.padS.position.set(0, -11, 1); c.d.padS.scale.setScalar(1);
+      c.d.v.m.parts.arms.add(c.d.padV); c.d.padV.position.set(0, -1, 3); c.d.padV.scale.setScalar(1);
+    },
+    step: function (c, t, dt, e, fy) {
+      var sk = c.a.skeleton, v = c.d.v, d = c.d, P = sk.m.parts, b = sk.m.body;
+      sk.y = fy;
+      if (!d.sat) { var a1 = stride(sk, d.sx, dt, 60), a2 = stride(v, d.sx - 70, dt, 60); if (!(a1 && a2) && e < 4200) return; }
+      if (!d.sat) { d.sat = t; pop(sk.m, 0.6); pop(v.m, 0.6); Audio.thud(0); popEmoji('🎮', (sk.x + v.x) / 2, fy - 90, 0, 34); }
+      var se = t - d.sat;
+      if (se < 5200) {
+        b.rotation.y = approach(b.rotation.y, 0, dt * 6); v.m.body.rotation.y = approach(v.m.body.rotation.y, 0, dt * 6);
+        b.position.y = approach(b.position.y, -10.5, dt * 8); v.m.body.position.y = approach(v.m.body.position.y, -4, dt * 8);
+        P.legR.rotation.x = -1.45 + Math.sin(t / 300) * 0.2; P.legL.rotation.x = -1.45 - Math.sin(t / 300) * 0.2;
+        P.armR.rotation.x = -1.0 + Math.sin(t / 38) * 0.08; P.armL.rotation.x = -1.0 + Math.cos(t / 41) * 0.08;
+        v.m.parts.arms.rotation.x = -0.9 + Math.sin(t / 45) * 0.06;
+        lookAt(sk.m, (sk.x + v.x) / 2, fy + 120, 400); lookAt(v.m, (sk.x + v.x) / 2, fy + 120, 400);
+        if (t - (d.btn || 0) > 700) { d.btn = t; Audio.buttons(0, 5); }
+        if (se > 2600 && !d.v1) { d.v1 = true; feel(sk.m, 'smug', 2200); feel(v.m, 'angry', 2200); talk(v.m, 700); Audio.hrmm(0); }
+        return;
+      }
+      if (!d.five) { d.five = t; b.position.y = 0; v.m.body.position.y = 0; P.legR.rotation.x = 0; P.legL.rotation.x = 0; }
+      var fe = t - d.five;
+      turnTo(sk, -1.1, dt); turnTo(v, 1.1, dt);
+      var up = E.bump(clamp(fe / 900, 0, 1));
+      P.armL.rotation.x = -2.8 * up; v.m.parts.arms.rotation.x = -0.6 - 2.2 * up;
+      if (!d.clap && fe > 450) { d.clap = true; Audio.clap(0); haptic('tap'); burstStars((sk.x + v.x) / 2, fy - 70, 10, ['#ffd84d', '#2ef2ff', '#ff2e9a'], 220); feel(sk.m, 'laugh', 1400); feel(v.m, 'laugh', 1400); sk.hop = t; v.hop = t; }
+      if (fe > 1600) { if (stride(v, -70, dt, 70)) return true; }
+      return false;
+    }
+  };
+  // ⚒️ Villager + Golem at the anvil while you type a long message.
+  SK.anvil = {
+    min: 1, max: 16000,
+    start: function (c, t, fy) {
+      c.d.ax = clamp(W * 0.3, 110, W - 140);
+      c.d.g = actor(c, 'golem', -70, fy, -10); c.d.v = actor(c, 'villager', W + 60, fy, -10);
+      c.d.anv = prop(c, propAnvil(), 0.001); c.d.S = c.d.g.m.S * c.d.g.k; c.d.anv.position.copy(world(c.d.ax, fy, 0));
+    },
+    step: function (c, t, dt, e, fy) {
+      var d = c.d, g = d.g, v = d.v, S = d.S;
+      d.ak = approach(d.ak || 0, d.out ? 0 : 1, dt * 7); d.anv.scale.setScalar(S * 1.3 * Math.max(0.001, E.outBack(clamp(d.ak, 0, 1)))); d.anv.position.copy(world(d.ax, fy, 0));
+      if (d.out) { g.show = 0; v.show = 0; return t - d.out > 700; }
+      var ga = stride(g, d.ax - 24 * S, dt, 60), va = stride(v, d.ax + 24 * S, dt, 60);
+      if (!(ga && va)) return false;
+      turnTo(g, 1.0, dt); turnTo(v, -0.9, dt);
+      lookAt(v.m, d.ax, fy - 22, 400); lookAt(g.m, d.ax, fy - 22, 400);
+      var P = g.m.parts, cyc = (t % 560) / 560;
+      P.armR.rotation.x = cyc < 0.6 ? lerp(-0.4, -2.5, E.outCubic(cyc / 0.6)) : lerp(-2.5, -0.4, E.inCubic((cyc - 0.6) / 0.4));
+      if (cyc > 0.92 && t - (d.hit || 0) > 400) {
+        d.hit = t; d.hits = (d.hits || 0) + 1; Audio.clank(0); pop(g.m, 0.25);
+        for (var i = 0; i < 9; i++) addPart({ k: 'spark', x: d.ax + rand(-8, 8), y: fy - 15 * S * 1.3, vx: rand(-160, 160), vy: rand(-220, -60), g: 600, life: rand(300, 600), s: rand(2, 3.5), c: pick(['#ffd84d', '#ff9a3d', '#ffffff', '#4ff2ff']) });
+        v.m.parts.nose.position.y = 2.5 + 0.6; talk(v.m, 300);
+        if (d.hits % 4 === 0) { Audio.hrmm(0); feel(v.m, 'sus', 1200); }
+      }
+      v.m.parts.nose.position.y = approach(v.m.parts.nose.position.y, 2.5, dt * 6);
+      if ((!typingHot(t) && e > 3500) || e > 14000) {
+        d.out = t; popEmoji('⚔️', d.ax, fy - 70, 0, 40); Audio.xp(0); Audio.chime(0.1, 1568);
+        burstStars(d.ax, fy - 40, 10, ['#4ff2ff', '#ffffff', '#7DFF3A'], 200);
+      }
+      return false;
+    }
+  };
+  // ⛏️ Skeleton mines a bubble corner — XP orbs pop out.
+  SK.xp = {
+    min: 1, max: 11000,
+    start: function (c, t, fy) {
+      var sk = actor(c, 'skeleton');
+      var p = pickPlat(sk.x, fy, null, 260);
+      c.d.p = p ? p.id : null;
+      c.d.tx = p ? clamp(p.r - 14, p.l + 14, W - 30) : clamp(W - 70, 120, W - 40);
+      c.d.ty = p ? p.t : fy;
+      c.d.pick = prop(c, propPick(), 1); sk.m.parts.armR.add(c.d.pick); c.d.pick.position.set(0, -11, 0); c.d.pick.rotation.set(0, PI / 2, 0);
+      if (p) startJump(sk, t, c.d.tx, c.d.ty, null, false);
+    },
+    step: function (c, t, dt, e, fy) {
+      var sk = c.a.skeleton, d = c.d, P = sk.m.parts;
+      if (sk.jump) { stepJump(sk, t, dt); return false; }
+      if (d.p) { var p = platById(d.p); if (!platOk(p, fy)) { d.p = null; startJump(sk, t, clamp(sk.x, 110, W - 60), fy, null); return false; } sk.y = p.t; sk.x = clamp(p.r - 14, p.l + 14, W - 30); }
+      else sk.y = fy;
+      if (!d.mine) { d.mine = t; turnTo(sk, 0.9, 1); }
+      var me = t - d.mine;
+      if (me < 3300) {
+        var cyc = (me % 820) / 820;
+        P.armR.rotation.x = cyc < 0.55 ? lerp(-0.2, -2.7, E.outCubic(cyc / 0.55)) : lerp(-2.7, -0.2, E.inCubic((cyc - 0.55) / 0.45));
+        if (cyc > 0.9 && t - (d.hit || 0) > 500) {
+          d.hit = t; Audio.clank(0); pop(sk.m, 0.2);
+          var cx = sk.x + 18, cy = sk.y - 4;
+          burstPixels(cx, cy, 6, ['#2b1a4a', '#ff2e9a', '#ffffff'], 120, 60);
+          for (var i = 0; i < 3; i++) addPart({ k: 'orb', x: cx, y: cy, vx: rand(-90, 90), vy: rand(-260, -160), g: 520, life: 1100, s: rand(4, 6) });
+          Audio.xp(0.05);
+        }
+        return false;
+      }
+      P.armR.rotation.x = 0; feel(sk.m, 'smug', 1500);
+      if (!d.down) { d.down = true; if (d.p) startJump(sk, t, clamp(sk.x - 40, 110, W - 60), fy, null, Chaos.lv === 2); }
+      return !sk.jump && me > 3900;
+    },
+    end: function (c) { if (c.d.pick && c.d.pick.parent) c.d.pick.parent.remove(c.d.pick); }
+  };
+  // 📸 Creeper (flip-down shades) + Allay selfie.
+  SK.selfie = {
+    min: 1, max: 10000,
+    start: function (c, t, fy) {
+      c.d.cx = clamp(W * 0.38, 110, W - 150);
+      c.d.c = actor(c, 'creeper', -60, fy, 0); c.d.al = actor(c, 'allay', W + 40, fy - 140, 60);
+      c.d.ph = prop(c, propPhone(), 1); c.d.al.m.parts.ar.add(c.d.ph); c.d.ph.position.set(0, -4, 0.8);
+    },
+    step: function (c, t, dt, e, fy) {
+      var d = c.d, cr = d.c, al = d.al;
+      var ca = stride(cr, d.cx, dt, 55);
+      var tx = d.cx + 46, ty = fy - 64;
+      al.x = approach(al.x, d.out ? W + 60 : tx, dt * 2.2); al.y = approach(al.y, d.out ? fy - 200 : ty, dt * 2.2);
+      al.m.body.rotation.y = approach(al.m.body.rotation.y, d.out ? 1 : -0.5, dt * 4);
+      if (d.out) { cr.show = t - d.out > 900 ? 0 : 1; if (t - d.out > 300) stride(cr, -80, dt, 70); return t - d.out > 1800; }
+      if (!ca || Math.abs(al.x - tx) > 8) return false;
+      if (!d.pose) { d.pose = t; feel(cr.m, 'smug', 4200); feel(al.m, 'laugh', 4200); Audio.hydraulic(0); turnTo(cr, 0.25, 1); }
+      var pe = t - d.pose;
+      al.m.parts.ar.rotation.x = -2.2; lookAt(cr.m, CAM, 0, 400); lookAt(al.m, CAM, 0, 400);
+      [3, 2, 1].forEach(function (n, i) { if (pe > 700 + i * 450 && !d['n' + n]) { d['n' + n] = true; glyph(String(n), al.x + 8, al.y - 30, '#ffffff', 20, -20); Audio.squeak(0); } });
+      if (pe > 2150 && !d.snap) { d.snap = true; addFx({ k: 'flash', c: '#ffffff', a: 0.55, life: 260 }); Audio.shutter(0); haptic('tap'); popEmoji('📸', (cr.x + al.x) / 2, fy - 120, 120, 40); pop(cr.m, 0.5); }
+      if (pe > 3600) d.out = t;
+      return false;
+    }
+  };
+  // 🤫 Villager whispers gossip to the Warden — then both slowly turn and stare at you.
+  SK.gossip = {
+    min: 1, max: 17000,
+    start: function (c, t, fy) { c.d.w = actor(c, 'warden', W + 70, fy, -30); c.d.v = actor(c, 'villager', -60, fy, -10); },
+    step: function (c, t, dt, e, fy) {
+      var d = c.d, w = d.w, v = d.v;
+      if (d.out) { feel(w.m, 'sus', 600); var o1 = stride(v, -70, dt, 80), o2 = stride(w, W + 90, dt, 60); return o1 && o2; }
+      if (!d.wh) { var wa = stride(w, W - 80, dt, 48), va = stride(v, W - 80 - 62, dt, 56); if (!(wa && va)) return false; }
+      if (!d.wh) { d.wh = t; }
+      var ge = t - d.wh;
+      if (ge < 2600) {
+        turnTo(v, 1.2, dt); turnTo(w, -1.0, dt); v.m.body.rotation.z = -0.12; talk(v.m, 300);
+        lookAt(w.m, v.x, fy - 40, 400);
+        if (t - (d.dot || 0) > 520) { d.dot = t; var hp = headPt(v); glyph(pick(['…', 'psst', '🤫']), hp.x + 16, hp.y - 12, '#ffe36b', 14, -24); }
+        if (ge > 1400 && !d.perk) { d.perk = true; feel(w.m, 'shocked', 600); Audio.heartbeat(0); }
+        return false;
+      }
+      v.m.body.rotation.z = 0;
+      if (ge < 5600) {
+        turnTo(v, 0, dt * 0.35); turnTo(w, 0, dt * 0.35);
+        lookAt(v.m, CAM, 0, 400); lookAt(w.m, CAM, 0, 400); feel(v.m, 'sus', 600); feel(w.m, 'sus', 600);
+        if (!d.hm && ge > 3400) { d.hm = true; Audio.hrmmQ(0); var hp2 = headPt(v); shout('HRMMM…', hp2.x, hp2.y - 26); }
+        return false;
+      }
+      d.out = t; return false;
+    }
+  };
+  // 🧨 TNT behind a bubble pops into neon confetti (Full GTA Madness).
+  SK.tnt = {
+    min: 2, max: 5000,
+    start: function (c, t, fy) {
+      var p = pickPlat(W / 2, fy, null, 600);
+      c.d.x = p ? clamp(p.r - 6, 30, W - 30) : rand(W * 0.2, W * 0.8); c.d.y = p ? p.t + 4 : fy;
+      c.d.tnt = prop(c, propTnt(), 0.001); c.d.tnt.position.copy(world(c.d.x, c.d.y, -20)); Audio.hiss(0, 1.6);
+    },
+    step: function (c, t, dt, e, fy) {
+      var d = c.d, T = d.tnt;
+      if (e < 1700) {
+        T.scale.setScalar(2.2 * E.outBack(clamp(e / 300, 0, 1)) * (1 + 0.08 * Math.sin(e / 50) * (e / 1700)));
+        T.userData.flash.opacity = Math.floor(e / 160) % 2 ? 0.75 : 0; T.rotation.y = Math.sin(e / 300) * 0.3;
+        if (t - (d.sp || 0) > 70) { d.sp = t; addPart({ k: 'spark', x: d.x, y: d.y - 20, vx: rand(-40, 40), vy: rand(-90, -40), g: 200, life: 300, s: 2.5, c: pick(['#ffd84d', '#ff9a3d']) }); }
+        return false;
+      }
+      if (!d.boom) {
+        d.boom = true; T.visible = false; Audio.firework(0); shake(3, 280); haptic('pulse');
+        burstPixels(d.x, d.y - 16, 46, ['#ff2e9a', '#2ef2ff', '#7DFF3A', '#ffd84d', '#b04dff'], 340, 160);
+        burstStars(d.x, d.y - 16, 14, ['#ff2e9a', '#2ef2ff', '#ffd84d'], 300);
+        addFx({ k: 'ring', x: d.x, y: d.y - 16, maxR: 90, w: 4, c: '#ff2e9a', life: 600 });
+      }
+      return e > 2600;
+    }
+  };
+  // 🐉 Ender Dragon circling far in the background.
+  SK.dragonCircle = {
+    min: 0, max: 11000,
+    start: function (c, t, fy) { var a = actor(c, 'dragon', W / 2, 120, -520); a.k = 0.42; a.m.parts.flapSound = false; c.d.r = Math.random() < 0.5 ? 1 : -1; },
+    step: function (c, t, dt, e, fy) {
+      var a = c.a.dragon, q = e / 10000, top = (Res.header || 90);
+      var ang = q * TAU * c.d.r;
+      a.x = W / 2 + Math.cos(ang) * W * 0.62; a.y = top + 110 + Math.sin(ang) * 46;
+      var vx = -Math.sin(ang) * c.d.r;
+      a.m.body.rotation.y = approach(a.m.body.rotation.y, vx > 0 ? PI / 2 : -PI / 2, dt * 2); a.m.body.rotation.z = Math.cos(ang) * 0.25;
+      a.show = q < 0.94 ? 1 : 0;
+      return e > 10200;
+    }
+  };
+  // 👀 Dragon peeks down from the header (drama).
+  SK.dragonPeek = {
+    min: 1, max: 7000,
+    start: function (c, t, fy) { var a = actor(c, 'dragon', rand(W * 0.3, W * 0.7), 0, 20); a.k = 0.5; a.m.parts.flapSound = false; a.snap = true; c.d.x = a.x; },
+    step: function (c, t, dt, e, fy) {
+      var a = c.a.dragon, S = a.m.S * a.k, top = (Res.header || 90), P = a.m.parts;
+      a.m.body.rotation.x = PI / 2; a.m.body.rotation.y = 0;
+      var reach = 108 * S, inQ = E.outBack(clamp(e / 700, 0, 1)), outQ = e > 4300 ? E.inBack(clamp((e - 4300) / 600, 0, 1)) : 0;
+      a.x = c.d.x; a.y = top + 46 - reach - 160 * (1 - inQ) - 200 * outQ;
+      P.head.rotation.x = -1.2; P.head.rotation.y = Math.sin(e / 600) * 0.5;
+      if (!c.d.snort && e > 900) { c.d.snort = true; Audio.roar(0, 0.6); feel(a.m, 'shocked', 400); }
+      if (e > 1400 && e < 3800 && t - (c.d.sm || 0) > 260) { c.d.sm = t; var hp = headPt(a); addPart({ k: 'trail', x: hp.x + rand(-6, 6), y: hp.y + 10, vx: rand(-20, 20), vy: rand(20, 50), g: 0, life: 700, s: 5, c: '#b04dff', drag: 1 }); }
+      if (e > 2000 && e < 2600) talk(a.m, 200);
+      return e > 5000;
+    }
+  };
+  // 🟣 Enderman teleports in (purple cube burst + vwoop), stares, maybe carries an Ender Chest.
+  SK.ender = {
+    min: 0, max: 9000,
+    start: function (c, t, fy) {
+      var x = c.o.x || rand(W * 0.25, W * 0.75);
+      var a = actor(c, 'enderman', clamp(x, 60, W - 60), fy, -10); a.snap = true; a.sc = 1;
+      teleportFx(a.x, fy); if (c.o.vault) { a.m.carry(true); }
+      a.onPoke = function (tt) { if (!c.d.scream) c.d.scream = tt; return true; };
+    },
+    step: function (c, t, dt, e, fy) {
+      var a = c.a.enderman, d = c.d, m = a.m;
+      if (d.gone) { return t - d.gone > 600; }
+      if (d.scream) {
+        var se = t - d.scream;
+        if (!d.scr) { d.scr = true; feel(m, 'shocked', 1200); Audio.scream(0); shake(2, 400); haptic('pulse'); }
+        a.x += Math.sin(t / 25) * 1.2;
+        if (se > 900 && !d.hid) {
+          d.hid = true; teleportFx(a.x, a.y);
+          var p = pickPlat(W / 2, fy, null, 700);
+          a.x = p ? clamp(p.l + 10, 40, W - 40) : rand(60, W - 60); a.y = p ? p.b + 30 : fy; a.z = -60;
+          teleportFx(a.x, a.y); lookAt(m, CAM, 0, 3000); feel(m, 'sus', 1600);
+        }
+        if (se > 2400) { teleportFx(a.x, a.y); a.show = 0; d.gone = t; }
+        return false;
+      }
+      lookAt(m, CAM, 0, 400);
+      if (c.o.vault && e > 600 && e < 3200) {
+        m.parts.ecLid.rotation.x = -1.1 * E.bump(clamp((e - 600) / 2600, 0, 1));
+        if (!d.ch) { d.ch = true; Audio.chest(0); var hp = headPt(a); popEmoji('🔐', hp.x, hp.y + 30, 200, 34); }
+      }
+      if (e > 900 && e < 1100) talk(m, 120);
+      if (e > 4200) { teleportFx(a.x, a.y); a.show = 0; d.gone = t; }
+      return false;
+    }
+  };
+  // 🤨 Villager pops up: "HRMMM?!" (heavy backspacing / bluffs / suspicious links).
+  SK.hrmm = {
+    min: 0, max: 5000,
+    start: function (c, t, fy) {
+      var x = c.o.x || W * 0.72; var v = actor(c, 'villager', clamp(x, 60, W - 60), fy, 30);
+      v.m.parts.emerald.visible = c.o.why !== 'backspace';
+    },
+    step: function (c, t, dt, e, fy) {
+      var v = c.a.villager, m = v.m, P = m.parts;
+      v.lift = -40 * (1 - E.outBack(clamp(e / 380, 0, 1)));
+      feel(m, 'sus', 600); lookAt(m, CAM, 0, 400);
+      P.head.rotation.y = Math.sin(e / 140) * 0.3 * (e > 400 && e < 2400 ? 1 : 0);
+      P.nose.position.y = 2.5 + Math.sin(e / 60) * 0.5 * Math.max(0, 1 - e / 1500);
+      if (!c.d.say && e > 250) {
+        c.d.say = true; Audio.hrmmQ(0); talk(m, 900); pop(m, 0.6);
+        var hp = headPt(v); shout(c.o.why === 'link' ? 'HRMMM?! 🔗' : (c.o.why === 'bluff' ? 'HRMMM?! 🧢' : 'HRMMM?!'), hp.x, hp.y - 28);
+        glyph('?', hp.x - 14, hp.y - 10, '#ffe36b', 20); glyph('!', hp.x + 14, hp.y - 10, '#ff4d6d', 20);
+      }
+      if (e > 2900) v.show = 0;
+      return e > 3500;
+    }
+  };
+  // 🌹 Iron Golem kneels by a sad message with a poppy + healing particles; Allay brings a cookie.
+  SK.kneel = {
+    min: 0, max: 15000,
+    start: function (c, t, fy) {
+      var r = c.o.rect, tx = r ? clamp(r.l > W / 2 ? r.l - 30 : r.r + 30, 70, W - 70) : W * 0.6;
+      c.d.tx = tx; c.d.ty = r ? clamp((r.t + r.b) / 2, (Res.header || 90) + 40, fy - 20) : fy - 140;
+      c.d.side = r && r.l > W / 2 ? 1 : -1;
+      c.d.g = actor(c, 'golem', tx > W / 2 ? W + 70 : -70, fy, -10);
+      if (Chaos.lv > 0) c.d.al = actor(c, 'allay', tx > W / 2 ? -40 : W + 40, fy - 220, 60);
+    },
+    step: function (c, t, dt, e, fy) {
+      var d = c.d, g = d.g, P = g.m.parts, b = g.m.body;
+      if (d.out) { P.poppy.visible = false; b.position.y = approach(b.position.y, 0, dt * 6); P.legR.rotation.x = approach(P.legR.rotation.x, 0, dt * 6); if (d.al) { d.al.x = approach(d.al.x, W + 80, dt * 1.6); d.al.y = approach(d.al.y, fy - 260, dt * 1.6); } return stride(g, g.x > W / 2 ? W + 90 : -90, dt, 55); }
+      if (!stride(g, d.tx, dt, 55)) return false;
+      if (!d.k) { d.k = t; Audio.thud(0); pop(g.m, 0.5); haptic('tap'); }
+      var ke = t - d.k, q = E.outCubic(clamp(ke / 600, 0, 1));
+      turnTo(g, d.side * 0.7, dt);
+      b.position.y = -7 * q; P.legR.rotation.x = -1.5 * q; P.legL.rotation.x = 0.6 * q;
+      P.poppy.visible = true; P.armR.rotation.x = -1.25 * q;
+      feel(g.m, 'sad', 600); lookAt(g.m, d.tx + d.side * 40, d.ty, 500);
+      if (t - (d.heal || 0) > 180) {
+        d.heal = t;
+        addPart({ k: 'glyph', ch: pick(['+', '♥', '✚']), x: d.tx + d.side * rand(10, 70), y: d.ty + rand(-14, 14), vx: rand(-10, 10), vy: rand(-46, -26), g: 0, life: 1200, s: rand(12, 17), c: pick(['#7DFF3A', '#ff7ac1', '#b6ff3b']), drag: 1 });
+      }
+      if (!d.ch && ke > 600) { d.ch = true; Audio.chime(0, 1046.5); Audio.chime(0.25, 1318.5); }
+      if (d.al) {
+        var al = d.al; al.x = approach(al.x, d.tx + d.side * 50, dt * 2); al.y = approach(al.y, d.ty - 50, dt * 2);
+        if (!d.cookie && ke > 1800) { d.cookie = true; dropItem('🍪', al.x, al.y, fy - 6); Audio.crunch(0.5); feel(al.m, 'laugh', 1500); }
+      }
+      if (ke > 5600) d.out = t;
+      return false;
+    }
+  };
+  // 🎵 Allay orbits a funny message leaving music notes + a star trail.
+  SK.orbit = {
+    min: 0, max: 7000,
+    start: function (c, t, fy) {
+      var r = c.o.rect;
+      if (!r) { var p = pickPlat(W / 2, fy, null, 700); r = p ? { l: p.l, t: p.t, r: p.r, b: p.b } : { l: W * 0.25, r: W * 0.75, t: fy - 200, b: fy - 150 }; }
+      c.d.r = r; c.d.al = actor(c, 'allay', r.r + 30, (r.t + r.b) / 2, 60);
+    },
+    step: function (c, t, dt, e, fy) {
+      var r = c.d.r, al = c.d.al, q = e / 4600, a = q * TAU * 2;
+      var cx = (r.l + r.r) / 2, cy = (r.t + r.b) / 2, rx = (r.r - r.l) / 2 + 26, ry = (r.b - r.t) / 2 + 24;
+      al.x = cx + Math.cos(a) * rx; al.y = cy + Math.sin(a) * ry + 10; al.z = Math.sin(a) > 0 ? 60 : -40;
+      al.m.body.rotation.y = Math.atan2(-Math.sin(a), 0.4); feel(al.m, 'laugh', 400);
+      if (t - (c.d.n || 0) > 240) { c.d.n = t; glyph(pick(['♪', '♫']), al.x, al.y - 10, pick(['#86e0ff', '#ffffff', '#ff7ac1']), rand(13, 17), rand(-40, -24)); addPart({ k: 'star', x: al.x, y: al.y, vx: 0, vy: 0, g: 0, life: 500, s: 4, c: '#ffd84d', rot: 0, vr: 3, drag: 1 }); }
+      if (t - (c.d.ch || 0) > 600) { c.d.ch = t; Audio.chime(0, pick([1046.5, 1174.7, 1318.5, 1568])); }
+      if (q > 0.92) al.show = 0;
+      return q >= 1;
+    }
+  };
+  // 🫀 Warden pounds the input bar, opens its ribcage and fires a Sonic Boom (torus shockwaves).
+  SK.boom = {
+    min: 0, max: 13000,
+    start: function (c, t, fy) { c.d.w = actor(c, 'warden', W + 70, fy, 20); c.d.tx = clamp(W * 0.62, 120, W - 80); c.d.rings = [torusRing(c), torusRing(c), torusRing(c)]; },
+    step: function (c, t, dt, e, fy) {
+      var d = c.d, w = d.w, P = w.m.parts;
+      if (d.out) { P.ribs(Math.max(0, P.ribK - dt * 2)); return stride(w, W + 90, dt, 70); }
+      if (!stride(w, d.tx, dt, 70)) return false;
+      if (!d.at) d.at = t;
+      var be = t - d.at;
+      turnTo(w, 0, dt); feel(w.m, 'angry', 600);
+      if (be < 1500) {
+        var cyc = (be % 500) / 500, up = cyc < 0.65 ? E.outCubic(cyc / 0.65) : 1 - E.inCubic((cyc - 0.65) / 0.35);
+        P.armL.rotation.x = -2.6 * up; P.armR.rotation.x = -2.6 * up;
+        if (cyc > 0.95 && t - (d.pd || 0) > 300) { d.pd = t; Audio.pound(0); shake(2, 180); cue('pound', ''); burstPixels(w.x - 30, fy, 5, ['#0b3a41', '#2ef2e2'], 100, 50); burstPixels(w.x + 30, fy, 5, ['#0b3a41', '#2ef2e2'], 100, 50); pop(w.m, 0.3); }
+        return false;
+      }
+      P.armL.rotation.x = approach(P.armL.rotation.x, 0.3, dt * 6); P.armR.rotation.x = P.armL.rotation.x;
+      if (!d.ch) { d.ch = true; Audio.sonic(0); Audio.heartbeat(0); }
+      if (be < 2400) { P.ribs(Math.min(1, P.ribK + dt * 2.2)); P.glowBoost = 1 + (be - 1500) / 300; feel(w.m, 'shocked', 400); return false; }
+      if (!d.fire) { d.fire = t; cue('sonic', ''); haptic('pulse'); shake(5, 600, 30); addFx({ k: 'flash', c: '#2ef2e2', a: 0.18, life: 300 }); var hp = headPt(w); d.hx = hp.x; d.hy = hp.y + 10; addFx({ k: 'ring', x: hp.x, y: hp.y, maxR: Math.max(W, H) * 0.6, w: 6, c: '#5ff6ff', life: 700 }); }
+      var fe = t - d.fire, zc = camera.position.z;
+      d.rings.forEach(function (R, i) {
+        var q = clamp((fe - i * 140) / 700, 0, 1); R.visible = q > 0 && q < 1;
+        R.position.copy(world(d.hx, d.hy, lerp(30, zc * 0.55, q))); R.scale.setScalar(lerp(1.2, 9, q)); R.material.opacity = 0.85 * (1 - q);
+      });
+      if (fe > 1300) { P.glowBoost = 1; d.out = t; }
+      return false;
+    }
+  };
+  // 👃 Warden peeks in from the edge and sniffs a fresh incoming message.
+  SK.sniff = {
+    min: 0, max: 5000,
+    start: function (c, t, fy) { c.d.w = actor(c, 'warden', W + 80, fy, -30); var r = c.o.rect; c.d.src = r ? { x: (r.l + r.r) / 2, y: (r.t + r.b) / 2 } : { x: W * 0.35, y: fy - 160 }; },
+    step: function (c, t, dt, e, fy) {
+      var d = c.d, w = d.w, P = w.m.parts;
+      if (e < 3000) { w.x = approach(w.x, W - 34, dt * 4); turnTo(w, -0.9, dt); }
+      else { w.x = approach(w.x, W + 90, dt * 3); }
+      lookAt(w.m, d.src.x, d.src.y, 400);
+      if (e > 700 && e < 2800) {
+        P.head.rotation.x = Math.sin(e / 70) * 0.06; feel(w.m, 'sus', 400);
+        if (!d.sn) { d.sn = true; Audio.sniff(0); Audio.heartbeat(0.4); }
+        if (t - (d.p || 0) > 60) {
+          d.p = t; var hp = headPt(w), f = rand(0, 1);
+          addPart({ k: 'trail', x: lerp(d.src.x, hp.x, f * 0.3), y: lerp(d.src.y, hp.y, f * 0.3), vx: (hp.x - d.src.x) * 1.6, vy: (hp.y - d.src.y) * 1.6, g: 0, life: 520, s: 3.5, c: pick(['#2ef2ff', '#7ffbff']), drag: 1 });
+        }
+      }
+      return e > 4300;
+    }
+  };
+  // 🎆 Creeper hype: swells, flashes, pops into fireworks (harmless), then poofs back smug.
+  SK.creeperHype = {
+    min: 1, max: 14000,
+    start: function (c, t, fy) { c.d.c = actor(c, 'creeper', -60, fy, 0); c.d.tx = clamp(W * 0.45, 100, W - 100); },
+    step: function (c, t, dt, e, fy) {
+      var d = c.d, cr = d.c, P = cr.m.parts;
+      if (!d.at) { if (!stride(cr, d.tx, dt, 70)) return false; d.at = t; Audio.hiss(0, 1.4); turnTo(cr, 0, 1); }
+      var he = t - d.at;
+      if (he < 1500) { var q = he / 1500; cr.k = RS.creeper * (1 + 0.35 * q); P.flash(Math.floor(he / Math.max(60, 200 - q * 140)) % 2 ? 0.9 : 0); feel(cr.m, 'shocked', 400); cr.x += Math.sin(t / 20) * q; return false; }
+      if (!d.pop) { d.pop = t; cr.show = 0; cr.snap = true; P.flash(0); Audio.firework(0); haptic('pulse'); shake(2.5, 300); var hp = { x: cr.x, y: fy - 50 }; burstStars(hp.x, hp.y, 18, ['#7DFF3A', '#ff2e9a', '#2ef2ff', '#ffd84d'], 320); burstPixels(hp.x, hp.y, 30, ['#7DFF3A', '#ff2e9a', '#2ef2ff', '#ffd84d'], 300, 120); }
+      if (t - d.pop > 1100 && !d.back) { d.back = true; cr.k = RS.creeper; cr.show = 1; cr.snap = false; cr.sc = 0.001; feel(cr.m, 'smug', 2400); burstPixels(cr.x, fy - 30, 10, ['#ffffff', '#cfcfcf'], 120, 60); Audio.pop(0); }
+      if (d.back && t - d.pop > 3200) { return stride(cr, W + 80, dt, 80); }
+      return false;
+    }
+  };
+  // 🕺 Allay dances to the Lounge / radio music.
+  SK.dance = {
+    min: 0, max: 12000,
+    start: function (c, t, fy) { c.d.al = actor(c, 'allay', W * 0.5, (Res.header || 90) + 90, 60); },
+    step: function (c, t, dt, e, fy) {
+      var al = c.d.al, beat = (e % 470) / 470;
+      al.y = (Res.header || 90) + 90 - E.bump(beat) * 16; al.x = W * 0.5 + Math.sin(e / 940 * PI) * 50;
+      al.m.body.rotation.y = Math.floor(e / 1880) % 2 ? e / 160 : Math.sin(e / 235) * 0.6; feel(al.m, 'laugh', 400);
+      if (t - (c.d.n || 0) > 470) { c.d.n = t; glyph(pick(['♪', '♫', '♬']), al.x + rand(-20, 20), al.y - 16, pick(['#86e0ff', '#ff7ac1', '#ffd84d']), rand(14, 19)); pop(al.m, 0.25); }
+      if (e > 9500) al.show = 0;
+      return e > 10200 || (!Music.on && !c.o.force);
+    }
+  };
+  var Music = { on: false };
+
+  // ------------------------------------------------------------------ the autonomous director
+  var SKIT_COOL = { foam: 60000, coop: 45000, anvil: 30000, xp: 30000, selfie: 50000, gossip: 50000, tnt: 25000, dragonCircle: 40000, dragonPeek: 45000, ender: 40000, hrmm: 18000, kneel: 25000, orbit: 15000, boom: 30000, sniff: 14000, creeperHype: 35000, dance: 20000, sleep: 0 };
+  function cooled(name, t) { return t - (Cool[name] || -1e9) > (SKIT_COOL[name] || 20000); }
+  function directorTick(t, fy) {
+    if (Skit || Res.cam || t < busyUntil || Int.held) return;
+    if (!Quiet.slept && t - Quiet.at > 8000 && !typingHot(t)) { Quiet.slept = true; if (startSkit('sleep')) return; }
+    if (typingHot(t) && Typing.len >= 60 && t - Typing.start > 1800 && cooled('anvil', t) && Chaos.lv > 0) { if (startSkit('anvil')) return; }
+    if (Music.on && cooled('dance', t)) { if (startSkit('dance')) return; }
+    if (t < SkitNext) return;
+    SkitNext = t + chaosPick(rand(55000, 95000), rand(18000, 34000), rand(7000, 13000));
+    var pool = chaosPick(['cameo', 'cameo', 'dragonCircle', 'ender'],
+      ['cameo', 'foam', 'coop', 'xp', 'selfie', 'gossip', 'dragonCircle', 'ender', 'cameo'],
+      ['foam', 'coop', 'xp', 'selfie', 'gossip', 'dragonCircle', 'dragonPeek', 'ender', 'tnt', 'tnt', 'boom', 'creeperHype', 'cameo']);
+    for (var tries = 0; tries < 4; tries++) {
+      var n = pick(pool);
+      if (n === 'cameo') { var r = Math.random(); if (startCameo(r < 0.4 ? 'allay' : (r < 0.7 ? 'villager' : 'warden'), t, 'idle')) return; continue; }
+      if (cooled(n, t) && startSkit(n)) return;
+    }
+  }
+  /** Context reactions from Kotlin's message classifier (why = typo | weak | sad | laugh | link | hype | meme | argument | vault | bluff). */
+  function contextReact(o, t, r) {
+    var why = o.why || '';
+    if (!why) return false;
+    if (Skit && Skit.name === 'sleep') endSkit();
+    switch (why) {
+      case 'typo': case 'weak':
+        if (o.k !== 'mine' || Chaos.lv === 0 || !r || Skit || Res.sk.shoot || Res.sk.perch || Res.sk.jump) return false;
+        if (t - Res.lastShot < 15000 || Math.random() > chaosPick(0, 0.55, 0.9)) return false;
+        var fy = resFloor(); if (r.b > fy - 8 || r.t < (Res.header || 0)) return false;
+        Res.lastShot = t;
+        Res.sk.shoot = { start: t, id: o.id || '', tx: clamp(r.l + Math.min(18, (r.r - r.l) * 0.2), 8, W - 8), ty: clamp(r.b - Math.min(14, (r.b - r.t) * 0.35), 0, fy - 30), fired: false, hit: false, trick: true, label: why === 'typo' ? 'TYPO 🎯' : 'WEAK 🥱' };
+        Res.sk.state = 'shoot';
+        return true;
+      case 'sad': return cooled('kneel', t) && startSkit('kneel', { rect: r, force: true });
+      case 'laugh':
+        if (!Skit && !Res.sk.shoot && !Res.sk.jump && !Res.sk.perch && Math.random() < 0.5) { Res.sk.gag = { s: t }; return true; }
+        return cooled('orbit', t) && startSkit('orbit', { rect: r });
+      case 'link': case 'bluff': return cooled('hrmm', t) && startSkit('hrmm', { why: why, force: true });
+      case 'hype': return Chaos.lv > 0 && cooled('creeperHype', t) && startSkit('creeperHype');
+      case 'meme': return Chaos.lv > 0 && cooled('coop', t) && startSkit('coop');
+      case 'argument': return Chaos.lv === 2 ? (cooled('boom', t) && startSkit('boom', { force: true })) : (cooled('sniff', t) && startSkit('sniff', { rect: r }));
+      case 'vault': return startSkit('ender', { vault: true, force: true });
+      case 'drama': return Chaos.lv > 0 && cooled('dragonPeek', t) && startSkit('dragonPeek');
+    }
+    return false;
   }
 
   // ------------------------------------------------------------------ loop
@@ -2250,6 +3407,7 @@
   function frame(t) {
     var dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
     var tn = now();
+    lifeUndo();
     for (var i = 0; i < tasks.length; i++) {
       var k = tasks[i];
       if (tn < k.s) continue;
@@ -2261,6 +3419,7 @@
     active.forEach(function (m) { if (m.idle && (m.root ? m.root.visible : m.visible)) { try { m.idle(tn); } catch (e) {} } });
     var resLive = false;
     try { resLive = stepResidents(tn, dt); } catch (e) { log('residents: ' + (e && e.stack || e)); }
+    try { lifeApply(tn, dt); } catch (e) { log('life: ' + e); }
     stepFx(tn); stepParts(tn, dt); stepShake(tn);
     if (ok3d) renderer.render(scene, camera);
     var busy = tasks.length || parts.length || fxs.length || shakes.length || active.size || resLive;
@@ -2293,7 +3452,7 @@
       return d;
     },
     prewarm: function () {
-      var names = ['wolf', 'shades', 'warden', 'skeleton', 'arrow', 'dragon', 'villager', 'golem', 'allay', 'chest', 'creeper', 'cart', 'heli', 'cone'];
+      var names = ['wolf', 'shades', 'warden', 'skeleton', 'arrow', 'dragon', 'villager', 'golem', 'allay', 'chest', 'creeper', 'cart', 'heli', 'cone', 'enderman'];
       var i = 0;
       (function next() {
         if (i >= names.length) {
@@ -2320,6 +3479,11 @@
       if (o.header > 0) Res.header = o.header;
       if (o.input > 0) Res.input = o.input;
       if ('sound' in o) Audio.setOn(o.sound !== false);
+      if ('chaos' in o) Chaos.lv = clamp(o.chaos | 0, 0, 2);
+      if (o.bubbles && o.bubbles.length != null) {
+        Plat.list = [];
+        for (var bi = 0; bi < o.bubbles.length && bi < 24; bi++) { var q = o.bubbles[bi]; if (q && q.r > q.l && q.b > q.t) Plat.list.push({ id: String(q.id), l: +q.l, t: +q.t, r: +q.r, b: +q.b }); }
+      }
       if ('residents' in o) setResidents(!!o.residents);
       if (o.arrow && /^#[0-9a-fA-F]{6}$/.test(o.arrow)) { ArrowGlow.hex = o.arrow; if (ArrowGlow.m) ArrowGlow.m.color.set(o.arrow); }
       kick();
@@ -2329,13 +3493,38 @@
       var o = typeof json === 'string' ? JSON.parse(json) : json;
       try { residentPing(o); } catch (e) { log('ping: ' + e); }
     },
-    cameo: function (kind) { return startCameo(kind || 'allay', now(), 'manual'); },
+    cameo: function (kind) { if (SK[kind]) return startSkit(kind, { force: true }); return startCameo(kind || 'allay', now(), 'manual'); },
+    /** Run a living-mob skit right now: sleep, foam, coop, anvil, xp, selfie, gossip, tnt, dragonCircle, dragonPeek, ender, hrmm, kneel, orbit, boom, sniff, creeperHype, dance. */
+    skit: function (name, json) { var o = json ? (typeof json === 'string' ? JSON.parse(json) : json) : {}; o.force = true; try { return startSkit(name, o); } catch (e) { log('skit: ' + e); return false; } },
+    skits: function () { return Object.keys(SK).join(','); },
+    /** Composer state: {len}. Drives keyboard-watching, the anvil scene and the heavy-backspace HRMMM. */
+    typing: function (json) {
+      var o = typeof json === 'string' ? JSON.parse(json) : json, t = now(), len = Math.max(0, o.len | 0), drop = Typing.len - len;
+      if (drop > 0 && drop <= 3) {
+        if (t - Typing.backAt > 2500) Typing.back = 0;
+        Typing.back += drop; Typing.backAt = t;
+        if (Typing.back >= 14) { Typing.back = 0; if (cooled('hrmm', t)) startSkit('hrmm', { why: 'backspace', force: true }); }
+      }
+      if (len > 0 && (Typing.len === 0 || t - Typing.at > 2500)) Typing.start = t;
+      Typing.len = len; Typing.at = len > 0 ? t : -1e9;
+      Typing.x = clamp(W * 0.12 + (len % 34) * W * 0.022, 40, W * 0.82);
+      activity(t); kick();
+    },
+    /** Any finger on the chat (not only on mobs): mobs glance at it. */
+    focus: function (json) { var o = typeof json === 'string' ? JSON.parse(json) : json; Focus.x = +o.x; Focus.y = +o.y; Focus.t = now(); activity(Focus.t); kick(); },
+    music: function (on) { Music.on = !!on; if (on) kick(); },
+    chaos: function (lv) { Chaos.lv = clamp(lv | 0, 0, 2); },
     /** Finger on the stage (Kotlin forwards only gestures that start on a mob): {t, x, y} in CSS px. */
     touch: function (json) {
       var o = typeof json === 'string' ? JSON.parse(json) : json;
       try { return onTouch(o); } catch (e) { log('touch: ' + (e && e.stack || e)); return false; }
     },
-    clear: function () { clearAll(); kick(); },
+    clear: function () { clearAll(); endSkit(true); kick(); },
+    /** Debug snapshot for tests. */
+    state: function () {
+      var bad = 0;
+      Lives.forEach(function (m) { var r = m.root; if (!r.visible) return; [r.position.x, r.position.y, r.position.z, r.scale.x, m.body.scale.y, m.body.rotation.z, m.parts.head ? m.parts.head.rotation.y : 0].forEach(function (v) { if (!isFinite(v)) bad++; }); });
+      return { bad: bad, timeouts: SkitLog.slice(), skit: Skit ? Skit.name : null, chaos: Chaos.lv, plats: Plat.list.length, lives: Lives.length, perch: !!(Res.sk && Res.sk.perch), shoot: !!(Res.sk && Res.sk.shoot), cam: Res.cam ? Res.cam.kind : null }; },
     events: function () { return Object.keys(Events).join(','); }
   };
 

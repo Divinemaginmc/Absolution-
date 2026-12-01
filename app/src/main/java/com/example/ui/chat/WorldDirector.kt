@@ -159,7 +159,26 @@ object WorldDirector {
         Trigger("victory", "🏆 Victory", Kind.ACTIVITY, "VICTORY"),
         Trigger("warden", "🫀 Warden Walk", Kind.ACTIVITY, "CAMEO", cameo = "warden"),
         Trigger("allay", "💙 Allay Visit", Kind.ACTIVITY, "CAMEO", cameo = "allay"),
-        Trigger("villager", "🟫 Villager", Kind.ACTIVITY, "CAMEO", cameo = "villager")
+        Trigger("villager", "🟫 Villager", Kind.ACTIVITY, "CAMEO", cameo = "villager"),
+        // 🧬 Living mobs: autonomous scenes (MobStage.cameo → Mobs.skit for these names)
+        Trigger("sk_boom", "🫀 Sonic Boom", Kind.ACTIVITY, "CAMEO", cameo = "boom"),
+        Trigger("sk_foam", "🎯 Foam Arrow Chase", Kind.ACTIVITY, "CAMEO", cameo = "foam"),
+        Trigger("sk_ender", "🟣 Enderman Vault", Kind.ACTIVITY, "CAMEO", cameo = "ender"),
+        Trigger("sk_hrmm", "🤨 HRMMM?!", Kind.ACTIVITY, "CAMEO", cameo = "hrmm"),
+        Trigger("sk_gossip", "🤫 Gossip", Kind.ACTIVITY, "CAMEO", cameo = "gossip"),
+        Trigger("sk_kneel", "🌹 Golem Poppy", Kind.ACTIVITY, "CAMEO", cameo = "kneel"),
+        Trigger("sk_orbit", "🎵 Allay Orbit", Kind.ACTIVITY, "CAMEO", cameo = "orbit"),
+        Trigger("sk_coop", "🎮 Couch Co-op", Kind.ACTIVITY, "CAMEO", cameo = "coop"),
+        Trigger("sk_anvil", "⚒️ Anvil Craft", Kind.ACTIVITY, "CAMEO", cameo = "anvil"),
+        Trigger("sk_xp", "⛏️ XP Mining", Kind.ACTIVITY, "CAMEO", cameo = "xp"),
+        Trigger("sk_selfie", "📸 Creeper Selfie", Kind.ACTIVITY, "CAMEO", cameo = "selfie"),
+        Trigger("sk_tnt", "🧨 TNT Confetti", Kind.ACTIVITY, "CAMEO", cameo = "tnt"),
+        Trigger("sk_hype", "🎆 Creeper Hype", Kind.ACTIVITY, "CAMEO", cameo = "creeperHype"),
+        Trigger("sk_circle", "🐉 Dragon Circle", Kind.ACTIVITY, "CAMEO", cameo = "dragonCircle"),
+        Trigger("sk_peek", "👀 Dragon Peek", Kind.ACTIVITY, "CAMEO", cameo = "dragonPeek"),
+        Trigger("sk_sniff", "👃 Warden Sniff", Kind.ACTIVITY, "CAMEO", cameo = "sniff"),
+        Trigger("sk_sleep", "😴 Sleepy Time", Kind.ACTIVITY, "CAMEO", cameo = "sleep"),
+        Trigger("sk_dance", "🕺 Allay Dance", Kind.ACTIVITY, "CAMEO", cameo = "dance")
     )
 
     val EMOTION_TRIGGERS: List<Trigger> = EMOTIONS.map { Trigger("emo_${it.name}", "${it.emoji} ${it.name}", Kind.EMOTION, "EMOTE", emote = it) }
