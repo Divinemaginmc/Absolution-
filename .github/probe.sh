@@ -42,23 +42,38 @@ probe3() { # name url model auth imageurl [headers]
   local short=$(echo "$out" | tr '\n' ' ' | grep -o '"content": *"[^"]\{0,200\}' | head -1)
   echo "$name|$model|${img:0:40}|len=${#img} :: ${short:-$(echo "$out" | tr '\n' ' ' | head -c 200)} $(echo "$out" | grep -o '__HTTP.*')" >> /tmp/results.txt
 }
-python3 -c "
-from PIL import Image
-im=Image.open('/tmp/img.jpg').convert('RGB'); print(im.size)
-im.save('/tmp/full.png'); im.thumbnail((512,512)); im.save('/tmp/m512.jpg',quality=80); im.save('/tmp/m512.png')"
-J512="data:image/jpeg;base64,$(base64 -w0 /tmp/m512.jpg)"; P512="data:image/png;base64,$(base64 -w0 /tmp/m512.png)"; JS="data:image/jpeg;base64,$SB64"; JB="data:image/jpeg;base64,$B64"
+probe4() { # name url model auth imageurl extraJson stream [headers]
+  local name="$1" url="$2" model="$3" auth="$4" img="$5" extra="$6" stream="$7"; shift 7
+  printf '{"model":"%s","max_tokens":200,"stream":%s%s,"messages":[{"role":"system","content":"%s"},{"role":"user","content":[{"type":"text","text":"Roast this meme in one sentence."},{"type":"image_url","image_url":{"url":"%s"}}]}]}' "$model" "$stream" "$extra" "${SYS:-You are MAGIN-X, a witty AI.}" "$img" > /tmp/body.json
+  local out
+  out=$(curl -s -m 30 -w ' __HTTP %{http_code} TTFB %{time_starttransfer}s TOTAL %{time_total}s' -X POST "$url" -H 'Content-Type: application/json' ${auth:+-H "Authorization: $auth"} "$@" --data @/tmp/body.json 2>&1)
+  local first=$(echo "$out" | grep -n '"content":"[^"]' | head -1 | cut -c1-12)
+  local short=$(echo "$out" | tr '\n' ' ' | grep -o '"content": *"[^"]\{1,160\}' | head -4 | tr '\n' ' ')
+  local nrs=$(echo "$out" | grep -c reasoning)
+  echo "$name|$model|$extra|s=$stream reasoningLines=$nrs firstContentLine=$first :: ${short:-$(echo "$out" | tr '\n' ' ' | head -c 300)} $(echo "$out" | grep -o '__HTTP.*')" >> /tmp/results.txt
+}
+JB="data:image/jpeg;base64,$B64"
 N=https://integrate.api.nvidia.com/v1/chat/completions
 K=https://api.kilo.ai/api/openrouter/chat/completions
 H1='HTTP-Referer: https://kilocode.ai'; H2='X-Title: Kilo Code'
+NT=',"chat_template_kwargs":{"enable_thinking":false}'
 for m in nvidia/nemotron-3.5-super-vl-120b-a12b nvidia/nemotron-3-nano-omni-30b-a3b-reasoning; do
-  probe3 nv $N $m "Bearer $NVKEY" "$IMG_URL"; probe3 nv $N $m "Bearer $NVKEY" "$J512"; probe3 nv $N $m "Bearer $NVKEY" "$P512"; probe3 nv $N $m "Bearer $NVKEY" "$JB"
+  probe4 nv $N $m "Bearer $NVKEY" "$JB" "$NT" false
+  probe4 nv $N $m "Bearer $NVKEY" "$JB" "$NT" true
+  probe4 nv $N $m "Bearer $NVKEY" "$JB" ',"reasoning_effort":"none"' false
+  SYS="/no_think You are MAGIN-X, a witty AI." probe4 nv-nothink $N $m "Bearer $NVKEY" "$JB" "" false
 done
 flush NV
-for m in openrouter/free nvidia/nemotron-3.5-super-vl:free nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free; do
-  probe3 kilo $K $m "" "$IMG_URL" -H "$H1" -H "$H2"; probe3 kilo $K $m "" "$J512" -H "$H1" -H "$H2"; probe3 kilo $K $m "" "$P512" -H "$H1" -H "$H2"
-done
+probe4 kilo $K openrouter/free "" "$JB" "" false -H "$H1" -H "$H2"
+probe4 kilo $K openrouter/free "" "$JB" "" true -H "$H1" -H "$H2"
+probe4 kilo $K nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free "" "$JB" ',"reasoning":{"enabled":false}' false -H "$H1" -H "$H2"
+probe4 kilo $K nvidia/nemotron-3.5-super-vl:free "" "$JB" ',"reasoning":{"enabled":false}' false -H "$H1" -H "$H2"
 flush K
-probe3 kilo $K openrouter/free "" "https://i.redd.it/abc.jpg" -H "$H1" -H "$H2"
-probe3 llm7 https://api.llm7.io/v1/chat/completions default "Bearer unused" "$IMG_URL"
-probe3 llm7 https://api.llm7.io/v1/chat/completions default "Bearer unused" "$J512"
-flush Z
+probe nvtext $N nvidia/nemotron-3.5-lightning-30b-a3b "Bearer $NVKEY" 0 true
+printf '{"model":"nvidia/nemotron-3.5-lightning-30b-a3b","max_tokens":60,"stream":false,"chat_template_kwargs":{"enable_thinking":false},"messages":[{"role":"user","content":"Say hi in 5 words."}]}' > /tmp/body.json
+echo "lightning-nothink :: $(curl -s -m 30 -w ' __HTTP %{http_code} TTFB %{time_starttransfer}s' $N -H 'Content-Type: application/json' -H "Authorization: Bearer $NVKEY" --data @/tmp/body.json | tr '\n' ' ' | grep -o '"content":"[^"]*\|__HTTP.*' | tr '\n' ' ')" >> /tmp/results.txt
+printf '{"model":"nvidia/nemotron-3.5-bolt-e4b","max_tokens":200,"stream":false,"messages":[{"role":"system","content":"You are MAGIN-X, savage witty AI."},{"role":"user","content":"bro what is 17*23 and roast me"}]}' > /tmp/body.json
+echo "bolt :: $(curl -s -m 30 -w ' __HTTP %{http_code} TTFB %{time_starttransfer}s' $N -H 'Content-Type: application/json' -H "Authorization: Bearer $NVKEY" --data @/tmp/body.json | tr '\n' ' ' | grep -o '"content":"[^"]*\|__HTTP.*' | tr '\n' ' ')" >> /tmp/results.txt
+sed -i 's/nemotron-3.5-bolt-e4b/nemotron-3-ultra-550b-a55b/' /tmp/body.json
+echo "ultra :: $(curl -s -m 30 -w ' __HTTP %{http_code} TTFB %{time_starttransfer}s' $N -H 'Content-Type: application/json' -H "Authorization: Bearer $NVKEY" --data @/tmp/body.json | tr '\n' ' ' | grep -o '"content":"[^"]*\|__HTTP.*' | tr '\n' ' ')" >> /tmp/results.txt
+flush T
