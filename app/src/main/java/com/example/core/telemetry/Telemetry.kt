@@ -396,6 +396,7 @@ object Telemetry {
 
     internal fun sanitizeEventName(raw: String): String {
         val cleaned = raw.trim().lowercase(Locale.US).replace(Regex("[^a-z0-9_]"), "_").trim('_')
+        if (cleaned.isEmpty()) return "event"
         val start = if (cleaned.firstOrNull()?.isLetter() == true) cleaned else "e_$cleaned"
         return start.take(40).ifBlank { "event" }
     }
