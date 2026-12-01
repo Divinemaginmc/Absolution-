@@ -19,6 +19,7 @@ import com.example.chat.ChatEngine
 import com.example.chat.ChatMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -189,6 +190,11 @@ class MaginRefereeController internal constructor(
     }
 
     internal suspend fun run() = coroutineScope {
+        // ⚔️ Siege: room-synced battle state for this thread (latecomers ask the director for it).
+        runCatching { com.example.siege.SiegeEngine.open(context, conversationId) { c, j -> engine.publishMaginSignal(c, j) } }
+        launch {
+            try { awaitCancellation() } finally { runCatching { com.example.siege.SiegeEngine.close(conversationId) } }
+        }
         launch {
             engine.maginSignals.collect { sig ->
                 if (sig.conversationId == conversationId) handleSignal(sig.json)
@@ -200,6 +206,7 @@ class MaginRefereeController internal constructor(
                 recomputeElection()
                 sweepExpired()
                 delay(15_000L)
+                runCatching { com.example.siege.SiegeEngine.tick(conversationId, isElected) }
                 // ⭐ wanted level cools down slowly while the chat is chill.
                 if (scanner.tick()) pushHud()
             }
@@ -234,6 +241,7 @@ class MaginRefereeController internal constructor(
             // Old builds broadcast a verdict for every message ("fx"). Those per-message popups are
             // gone: every phone runs the same multi-message scanner, so legacy signals are ignored.
             "fx" -> Unit
+            "siege" -> runCatching { com.example.siege.SiegeEngine.onSignal(conversationId, o, isElected) }
         }
     }
 
@@ -244,6 +252,7 @@ class MaginRefereeController internal constructor(
             knownIds = messages.mapTo(HashSet()) { it.id }
             primed = true
             scanner.prime(messages) // opening a chat never replays old peaks
+            runCatching { com.example.siege.SiegeEngine.onBeat(conversationId, null, messages, false) }
             return
         }
         val fresh = messages.filter { it.id !in knownIds }
@@ -254,8 +263,15 @@ class MaginRefereeController internal constructor(
         newSinceTrigger += humanMsgs.size
         // Emotional contagion: MAGIN-X feels the room (weaker than messages aimed at it).
         humanMsgs.takeLast(3).forEach { runCatching { com.example.ai.magin.MaginEmotion.appraise(it.text, aboutMagin = false) } }
-        if (!enabled) { scanner.prime(fresh); return }
-        val beat = runCatching { scanner.feed(messages) }.getOrNull() ?: return
+        if (!enabled) {
+            scanner.prime(fresh)
+            runCatching { com.example.siege.SiegeEngine.onBeat(conversationId, null, messages, false) }
+            return
+        }
+        val rawBeat = runCatching { scanner.feed(messages) }.getOrNull()
+        // ⚔️ The siege director sees every update (it grades each human message silently).
+        runCatching { com.example.siege.SiegeEngine.onBeat(conversationId, rawBeat, messages, isElected) }
+        val beat = rawBeat ?: return
         pushHud()
         mood = when {
             beat.reading.tension >= 0.45f -> ChatMood.MENACE

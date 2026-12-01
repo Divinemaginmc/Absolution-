@@ -1053,6 +1053,9 @@ fun SettingsSheet(
 
                                     MobHapticsCard()
 
+                                    // 🎙️ Neural voices + ⚔️ Siege intensity + 🧍 Player Twin + 🧠 Brains.
+                                    SiegeVoiceCard()
+
                                     // ⚡ World & Emotion Director: fire any GTA stunt, activity or emotion.
                                     OutlinedButton(
                                         onClick = {

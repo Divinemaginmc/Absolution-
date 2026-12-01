@@ -1,0 +1,143 @@
+package com.example.voice
+
+import android.content.Context
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.util.Log
+import android.util.LruCache
+import com.example.ai.magin.MaginConnectivity
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Locale
+
+/**
+ * 🎙️ MAGIN Neural Voice — the engine that replaced the robotic Android TTS.
+ *
+ * Fetch chain per line (all keyless, all on the phone, zero server):
+ *   1. in-memory cache (same character + same words = instant replay)
+ *   2. Microsoft Edge neural voice over a native WebSocket ([EdgeTts])
+ *   3. Kokoro-82M offline pack, if the user downloaded it ([KokoroVoiceCore])
+ *   4. StreamElements / Amazon Polly ([StreamElementsTts])
+ *   → null: the queue falls back to Android TextToSpeech as the very last resort.
+ * Studio mastering + jaw sync happen in the WebView (`assets/mobs3d/voice.js`).
+ */
+object NeuralVoice {
+    private const val TAG = "NeuralVoice"
+    private const val PREFS = "absolution_voice"
+
+    class Clip(val bytes: ByteArray, val mime: String, val source: String)
+
+    @Volatile private var app: Context? = null
+    /** Voices only start after the user's first tap in the app (autoplay etiquette). */
+    @Volatile var unlocked: Boolean = false
+        private set
+
+    private val _enabled = MutableStateFlow(true)
+    val enabledFlow: StateFlow<Boolean> = _enabled.asStateFlow()
+
+    /** characterId → engine that voiced its last line ("Edge neural", "Kokoro offline"…), for the Brains drawer. */
+    private val _engines = MutableStateFlow<Map<String, String>>(emptyMap())
+    val engines: StateFlow<Map<String, String>> = _engines.asStateFlow()
+
+    private val cache = object : LruCache<String, Clip>(10 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Clip): Int = value.bytes.size
+    }
+
+    fun attach(context: Context) {
+        val c = context.applicationContext
+        app = c
+        _enabled.value = enabled(c)
+        KokoroVoiceCore.init(c)
+    }
+
+    fun enabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("voices_on", true) // ON by default
+
+    fun setEnabled(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("voices_on", on).apply()
+        _enabled.value = on
+        if (!on) VoiceQueueManager.stopAll()
+    }
+
+    fun toggle(context: Context): Boolean { val n = !enabled(context); setEnabled(context, n); return n }
+
+    fun unlock() { unlocked = true }
+
+    val isOn: Boolean get() = _enabled.value
+
+    /** Renders [clean] (already passed through [VoiceText.clean]) in [ch]'s voice. */
+    suspend fun render(ch: VoiceCharacter, clean: String): Clip? {
+        if (clean.isBlank()) return null
+        val key = ch.id + "|" + clean
+        cache.get(key)?.let { return it }
+        val online = MaginConnectivity.isOnline
+        var clip: Clip? = null
+        if (online) {
+            clip = runCatching { EdgeTts.synthesize(clean, ch.edgeVoice, ch.rate, ch.pitch) }.getOrNull()
+                ?.let { Clip(it, "audio/mpeg", "Edge neural · ${ch.edgeVoice.removePrefix("en-").substringBefore("Neural")}") }
+        }
+        if (clip == null && app?.let { KokoroVoiceCore.installed(it) } == true) {
+            clip = runCatching { KokoroVoiceCore.synthesize(clean, ch.kokoroVoice, ch.kokoroSpeed) }.getOrNull()
+                ?.let { Clip(it, "audio/wav", "Kokoro offline · ${ch.kokoroVoice}") }
+        }
+        if (clip == null && online) {
+            clip = runCatching { StreamElementsTts.synthesize(clean, ch.pollyVoice) }.getOrNull()
+                ?.let { Clip(it, "audio/mpeg", "Polly · ${ch.pollyVoice}") }
+        }
+        if (clip != null) {
+            cache.put(key, clip)
+            _engines.value = _engines.value + (ch.id to clip.source)
+        } else {
+            _engines.value = _engines.value + (ch.id to "Android TTS (fallback)")
+        }
+        return clip
+    }
+}
+
+/** Android TextToSpeech — the LAST resort only, with per-character pitch/rate. */
+internal object AndroidTtsFallback {
+    private var tts: TextToSpeech? = null
+    @Volatile private var ready = false
+    private var warming: CompletableDeferred<Boolean>? = null
+    private val done = HashMap<String, CompletableDeferred<Unit>>()
+
+    private suspend fun ensure(context: Context): Boolean {
+        if (ready && tts != null) return true
+        val w = warming ?: CompletableDeferred<Boolean>().also { d ->
+            warming = d
+            runCatching {
+                tts = TextToSpeech(context.applicationContext) { status ->
+                    ready = status == TextToSpeech.SUCCESS
+                    if (ready) runCatching {
+                        tts?.language = Locale.US
+                        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) {}
+                            override fun onDone(utteranceId: String?) { synchronized(done) { done.remove(utteranceId)?.complete(Unit) } }
+                            @Deprecated("Deprecated in Java")
+                            override fun onError(utteranceId: String?) { synchronized(done) { done.remove(utteranceId)?.complete(Unit) } }
+                        })
+                    }
+                    d.complete(ready)
+                }
+            }.onFailure { Log.d("AndroidTtsFallback", "tts unavailable: ${it.message}"); d.complete(false) }
+        }
+        return withTimeoutOrNull(4_000L) { w.await() } ?: false
+    }
+
+    suspend fun speak(context: Context, ch: VoiceCharacter, text: String, id: String) {
+        if (!ensure(context)) return
+        val d = CompletableDeferred<Unit>()
+        synchronized(done) { done[id] = d }
+        runCatching {
+            tts?.setPitch(ch.ttsPitch)
+            tts?.setSpeechRate(ch.ttsRate)
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
+        }
+        withTimeoutOrNull(text.length * 110L + 2_500L) { d.await() }
+    }
+
+    fun stop() { runCatching { tts?.stop() } }
+}

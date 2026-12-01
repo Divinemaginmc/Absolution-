@@ -117,6 +117,22 @@
     }
   }
 
+  /**
+   * Hinged jaw for talking rigs (AudioJawSyncEngine drives a.jaw.rotation.x 0 → 0.55 rad).
+   * The pivot sits mid-head so a positive rotation swings the chin DOWN; a dark mouth plate behind it
+   * only shows while the jaw is open.
+   */
+  function addJaw(a, s, color, opt) {
+    opt = opt || {};
+    var w = (opt.w || 0.3) * s, y = (opt.y || 0.1) * s, z = (opt.z || 0.231) * s;
+    a.head.add(VK.box(w * 0.86, 0.075 * s, 0.012 * s, VK.mat(opt.inner || 0x14060c), 0, y - 0.005 * s, z + 0.002 * s, true));
+    a.jaw = new T.Group(); a.jaw.position.set(0, y + 0.03 * s, 0); a.head.add(a.jaw);
+    a.jawPlate = VK.box(w, 0.075 * s, 0.03 * s, VK.mat(color), 0, -0.065 * s, z + 0.012 * s, true);
+    a.jaw.add(a.jawPlate);
+    return a.jaw;
+  }
+  VK.addJaw = addJaw;
+
   /** Generic blocky humanoid (1.95 tall at s=1). Front = +Z. */
   function humanoid(o) {
     var s = o.s || 1;
@@ -143,6 +159,7 @@
     a.headBox = VK.box(0.46 * s, 0.46 * s, 0.46 * s, VK.mat(o.skin), 0, 0.23 * s, 0);
     a.head.add(a.headBox);
     if (o.hair) a.head.add(VK.box(0.47 * s, 0.13 * s, 0.47 * s, VK.mat(o.hair), 0, 0.41 * s, 0, true));
+    if (o.jaw !== false) addJaw(a, s, o.jawColor || o.skin);
     return a;
   }
   /** Hand anchor: things held in the hand of an arm limb (points forward when the arm hangs). */
@@ -155,6 +172,8 @@
   }
 
   VK.hand = handAnchor;
+  VK.humanoid = humanoid;
+  VK.face = face;
 
   VK.player = function (s) {
     s = s || 1;
@@ -247,6 +266,26 @@
     return a;
   };
 
+  /** MAGIN-X — the cyber-overlord referee: obsidian suit, violet trims, cyan visor, holo halo. */
+  VK.maginx = function (s) {
+    s = s || 1;
+    var a = humanoid({ kind: 'magin', s: s, skin: 0x1a1022, hair: 0x0c0612, shirt: 0x120a1c, sleeve: 0x2a1240, pants: 0x0d0814, shoes: 0x3a1a5a, hand: 0x22122e, jawColor: 0x1a1022 });
+    a.visorMat = VK.mat(0x2EF2FF, { glow: true, unique: true });
+    a.head.add(VK.box(0.48 * s, 0.09 * s, 0.03 * s, a.visorMat, 0, 0.24 * s, 0.235 * s, true));
+    a.trimMat = VK.mat(0xB04DFF, { glow: true, unique: true });
+    a.torso.add(VK.box(0.06 * s, 0.6 * s, 0.03 * s, a.trimMat, 0, 0, 0.14 * s, true));
+    a.torso.add(VK.box(0.5 * s, 0.05 * s, 0.28 * s, a.trimMat, 0, 0.3 * s, 0, true));
+    [-1, 1].forEach(function (k) { a.torso.add(VK.box(0.2 * s, 0.1 * s, 0.3 * s, VK.mat(0x2a1240), k * 0.3 * s, 0.34 * s, 0)); });
+    a.halo = new T.Group(); a.halo.position.y = 0.62 * s; a.head.add(a.halo);
+    a.haloMat = VK.mat(0xFF2E9A, { glow: true, add: true, opacity: 0.85, unique: true });
+    for (var i = 0; i < 12; i++) {
+      var ang = i / 12 * Math.PI * 2, b = new T.Mesh(boxGeo(0.09 * s, 0.03 * s, 0.03 * s), a.haloMat);
+      b.position.set(Math.cos(ang) * 0.26 * s, 0, Math.sin(ang) * 0.26 * s); b.rotation.y = -ang; a.halo.add(b);
+    }
+    a.glowMats = [a.visorMat, a.trimMat, a.haloMat];
+    return a;
+  };
+
   VK.skeleton = function (s) {
     s = s || 1;
     var bone = VK.mat(0xD9D9D4), dark = VK.mat(0x8E8E88);
@@ -280,6 +319,7 @@
     var dn = VK.box(0.06 * s, 0.34 * s, 0.06 * s, wood, 0, -0.32 * s, -0.08 * s); dn.rotation.x = -0.5; bow.add(dn);
     bow.add(VK.box(0.012 * s, 0.9 * s, 0.012 * s, VK.mat(0xEEEEEE, { glow: true }), 0, 0, -0.2 * s, true));
     a.bow = bow;
+    if (!a.jaw) addJaw(a, s, 0xD9D9D9, { w: 0.28, y: 0.09, inner: 0x0c0c0c });
     return a;
   };
 

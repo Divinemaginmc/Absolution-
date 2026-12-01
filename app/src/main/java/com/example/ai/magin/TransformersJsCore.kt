@@ -78,6 +78,8 @@ object TransformersJsCore {
     private val main = Handler(Looper.getMainLooper())
     private var appContext: Context? = null
     private var hostRef: WeakReference<ViewGroup>? = null
+    /** The hidden host the offline cores attach their 1×1 WebViews to (also used by Kokoro voices). */
+    val host: ViewGroup? get() = hostRef?.get()
     private var webView: WebView? = null
     private var boot: CompletableDeferred<Boolean>? = null
     private var loadedModel: OfflineModel? = null

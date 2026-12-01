@@ -156,6 +156,7 @@ object MobStage {
         wv.visibility = if (on) View.VISIBLE else View.INVISIBLE
         if (!on) eval("window.Mobs && window.Mobs.clear()")
         pushLayout(force = true)
+        if (on && ready) runCatching { com.example.siege.SiegeEngine.onStageReady() }
     }
 
     // Last chat layout (root px) so residents stand exactly on the input bar, even as the keyboard moves it.
@@ -256,6 +257,36 @@ object MobStage {
         eval("window.Mobs && window.Mobs.layout && window.Mobs.layout(${JSONObject.quote(JSONObject().put("bubbles", arr).toString())})")
     }
 
+    /** User's haptics preference (siege cues respect it too). */
+    fun hapticsOn(): Boolean = appContext?.let { ChatFxPrefs.haptics(it) } ?: true
+
+    /** True when the 3D stage is on screen and warm enough to perform a voice line. */
+    val canSpeak: Boolean get() = webView != null && active && ready
+
+    /**
+     * 🎙️ Perform one neural voice clip on the stage: studio FX chain, AnalyserNode jaw sync, the
+     * speaker's rim light and its pulsing audio-wave speech bubble. Ends with a `voiceEnd` cue.
+     */
+    fun speak(lineId: String, who: String, b64: String, mime: String, fx: String, text: String): Boolean {
+        if (!canSpeak) return false
+        val o = JSONObject().put("id", lineId).put("who", who).put("b64", b64).put("mime", mime).put("fx", fx).put("text", text.take(90))
+        eval("window.MaginNeuralVoice && window.MaginNeuralVoice.play(${JSONObject.quote(o.toString())})")
+        return true
+    }
+
+    fun stopVoice() {
+        if (webView == null) return
+        eval("window.MaginNeuralVoice && window.MaginNeuralVoice.stop()")
+    }
+
+    /** ⚔️ Siege commands (ambush, hits, deaths, forfeit, resurrection, twin, boxes…) → `assets/siege/siege.js`. */
+    fun siege(cmd: JSONObject) {
+        if (webView == null) return
+        val js = "window.Siege && window.Siege.cmd(${JSONObject.quote(cmd.toString())})"
+        if (!ready) { if (pending.size < 24) pending.addLast(js); return }
+        eval(js)
+    }
+
     /** Lounge / radio music playing → the Allay dances. */
     fun music(on: Boolean) {
         eval("window.Mobs && window.Mobs.music && window.Mobs.music($on)")
@@ -341,7 +372,8 @@ object MobStage {
         val js = "window.Mobs && window.Mobs.play(${JSONObject.quote(o.toString())})"
         if (ready) eval(js) else {
             pending.addLast(js)
-            while (pending.size > 2) pending.removeFirst()
+            // Keep only the 2 newest performances; queued siege / voice commands are never dropped.
+            while (pending.count { it.contains("Mobs.play(") } > 2) pending.remove(pending.first { it.contains("Mobs.play(") })
         }
     }
 
@@ -438,7 +470,8 @@ object MobStage {
                 visibleBubbles.takeLast(2).forEach { b -> kicks[b] = BubbleKick(BubbleKickKind.BOUNCE, now) }
             }
             "siren" -> GtaHud.sirenPulse()
-            else -> Unit
+            "voiceStart", "voiceEnd", "voiceErr" -> com.example.voice.VoiceQueueManager.onStageCue(kind, id)
+            else -> if (kind.startsWith("siege")) com.example.siege.SiegeBridge.onCue(kind, id)
         }
     }
 
@@ -460,6 +493,7 @@ object MobStage {
                 ready = true
                 pushLayout(force = true) // residents move in the moment the engine is warm
                 while (pending.isNotEmpty()) eval(pending.removeFirst())
+                runCatching { com.example.siege.SiegeEngine.onStageReady() }
             }
         }
 

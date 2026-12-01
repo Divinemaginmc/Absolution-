@@ -120,6 +120,8 @@
     var S = {
       setOn: function (v) { on = !!v; },
       unlock: function () { ac(); },
+      /** Music + SFX duck −8 dB under neural voices (voice.js runs its own graph). */
+      duck: function (d) { if (!ctx || !master) return; try { master.gain.setTargetAtTime(d ? 0.34 : 0.85, ctx.currentTime, 0.09); } catch (e) {} },
       sub808: function (at, f0, f1, dur) {
         tone({ at: at, type: 'sine', f0: f0 || 120, f1: f1 || 45, glide: (dur || 0.6) * 0.7, dur: dur || 0.75, gain: 0.95, a: 0.003 });
         tone({ at: at, type: 'triangle', f0: (f0 || 120) * 2, f1: (f1 || 45) * 2, dur: 0.12, gain: 0.35, a: 0.001 });
@@ -2035,6 +2037,7 @@
 
   function startCameo(kind, t, reason) {
     if (!Res.on || Res.cam || Skit || t < busyUntil) return false;
+    if (Slain[kind] || (window.Siege && window.Siege.active && window.Siege.active())) return false;
     var m = Res.cams[kind]; if (!m) return false;
     var fromRight = kind === 'warden' ? true : Math.random() < 0.5;
     m.reset(); m.root.visible = true;
@@ -2105,7 +2108,7 @@
     stepSkit(t, dt, fy);
     dizzy(Res.sk, t); dizzy(Res.wolf, t);
     var sk = Res.sk, wf = Res.wolf, hide = Res.duck > 0.98;
-    sk.m.root.visible = !hide; wf.m.root.visible = !hide;
+    sk.m.root.visible = !hide && !Slain.skeleton && !(window.Siege && Siege.hidesResident && Siege.hidesResident('skeleton')); wf.m.root.visible = !hide;
     place(sk.m, sk.x, sk.y - hopOf(sk, t), 20); place(wf.m, wf.x, wf.y - hopOf(wf, t), 30);
     sk.m.root.scale.setScalar(sk.m.S * sk.k * popScale(sk.born, t) * Math.max(0.001, 1 - Res.duck));
     wf.m.root.scale.setScalar(wf.m.S * wf.k * popScale(wf.born, t) * Math.max(0.001, 1 - Res.duck));
@@ -2518,6 +2521,7 @@
       if (a.jr && F.jaw) F.jaw.rotation.x -= a.jr;
       for (var k = 0; k < a.ear.length; k++) F.ears[k].o.rotation[F.ears[k].ax] -= a.ear[k];
       if (a.ub && F.unibrow) F.unibrow.position.y -= a.ub;
+      if (a.nose && P.nose) P.nose.position.y -= a.nose;
     }
   }
   function lifeApply(t, dt) {
@@ -2539,7 +2543,8 @@
   }
   function lifeStep(m, t, dt) {
     var L = m.life, P = m.parts, F = m.face, b = m.body;
-    var a = { hx: 0, hy: 0, hz: 0, bz: 0, arm: 0, jr: 0, ear: [], ub: 0 };
+    var a = { hx: 0, hy: 0, hz: 0, bz: 0, arm: 0, jr: 0, ear: [], ub: 0, nose: 0 };
+    var J = JawSync.forLife(m, t, dt);
     if (L.expr !== 'neutral' && t > L.exprUntil) L.expr = 'neutral';
     var X = EXPR[L.expr] || EXPR.neutral, e = L.e, k = Math.min(1, dt * 9);
     for (var key in e) e[key] += (X[key] - e[key]) * k;
@@ -2568,6 +2573,7 @@
         a.hy += L.hy; a.hx += L.hx;
       }
       a.hx += e.hx + e.laugh * Math.sin(t / 70) * 0.12; a.hz += e.hz;
+      if (J) { a.hx += J.nod; a.hz += J.tilt; }
       P.head.rotation.x += a.hx; P.head.rotation.y += a.hy; P.head.rotation.z += a.hz;
     }
     // blink every 2–5 s (15 % double blinks)
@@ -2578,7 +2584,7 @@
       ey.lid.visible = lid > 0.02; ey.lid.scale.y = Math.max(0.001, lid);
       if (ey.pupil) {
         ey.pupil.position.x = ey.cx + L.pdx * ey.w * 0.26; ey.pupil.position.y = ey.cy - L.pdy * ey.h * 0.22;
-        ey.pupil.scale.setScalar(e.eye); ey.pupil.visible = lid < 0.75;
+        ey.pupil.scale.setScalar(e.eye * (J ? 1 + J.env * 0.45 : 1)); ey.pupil.visible = lid < 0.75;
       }
       if (ey.brow) {
         var one = ey.side > 0 ? e.one : 0;
@@ -2587,6 +2593,9 @@
     }
     if (F.unibrow) { a.ub = e.by * 0.6 - Math.max(0, e.bz) * 0.5; F.unibrow.position.y += a.ub; }
     var talkJ = t < L.talkUntil ? Math.abs(Math.sin(t / 55)) * 0.55 : 0;
+    // 🎙️ AudioJawSyncEngine: the real voice amplitude drives the jaw (0–0.55 rad, lerp 0.38).
+    if (J && J.jawed && F.jaw) talkJ = F.jawMode === 'hinge' ? J.jaw / (F.jawAmp || 0.5) : J.jaw / 0.55;
+    if (J && P.nose && L.kind === 'villager') { a.nose = -J.env * 0.9 + J.nod * 4; P.nose.position.y += a.nose; }
     var open = clamp(e.jaw + e.laugh * Math.abs(Math.sin(t / 45)) * 0.5 + talkJ, 0, 1.2);
     if (F.jaw) {
       if (F.jawMode === 'drop') F.jaw.position.y = F.jawY - open * F.jawDrop;
@@ -2764,6 +2773,7 @@
     var t = now(); opt = opt || {};
     if (!Res.on || !Res.built || t < busyUntil || Res.duck > 0.05) return false;
     var def = SK[name]; if (!def) return false;
+    if (usesSlain('sk:' + name, def) || (window.Siege && window.Siege.active && window.Siege.active() && !opt.siege)) return false;
     if (def.min != null && Chaos.lv < def.min && !opt.force) return false;
     if (Skit) { if (!opt.force || Skit.name === name) return false; endSkit(); }
     if (Res.cam) { if (!opt.force) return false; Res.cam.m.root.visible = false; Res.cam = null; }
@@ -3401,6 +3411,117 @@
     return false;
   }
 
+  // ------------------------------------------------------------------ 🎙️ AudioJawSyncEngine
+  // Reads window.getActiveSpeakerAmplitude() (voice.js AnalyserNode, bins 4–32) every frame.
+  // Jawed cast → hinged/dropping jaw (0–0.55 rad, lerp 0.38) + nods/tilts on stressed syllables.
+  // Non-jawed cast (Creepers, Villager, Golem, Allay) → head tilts, squash-stretch, nose bounce, eye glow.
+  // The active speaker gets a following rim light + a 3D speech bubble with a pulsing audio-wave.
+  var Slain = {}; // permadeath: kinds killed in a Siege stay gone until the villains forfeit
+  var JawSync = (function () {
+    var SPK_KIND = { warden: 'warden', skeleton: 'skeleton', dragon: 'dragon', villager: 'villager', golem: 'golem', allay: 'allay', creeper_s: 'creeper', creeper_w: 'creeper', enderman: 'enderman' };
+    var JAWED = { warden: 1, skeleton: 1, dragon: 1, enderman: 1, magin: 1, herobrine: 1, e303: 1, twin: 1 };
+    var COLOR = { magin: 0xb04dff, herobrine: 0xe8fbff, e303: 0xff1a2e, twin: 0x45e6e0, warden: 0x2ef2e2, skeleton: 0xffffff, dragon: 0xc04dff, villager: 0x4dff8c, golem: 0xff6a3a, allay: 0x63d3ff, creeper_s: 0x9bff8a, creeper_w: 0x9bff8a, enderman: 0xd070ff };
+    var reg = {}; // external rigs (siege.js): id → { root, head, jaw, body, glow:[materials] }
+    var st = { who: null, env: 0, jaw: 0, prev: 0, onAt: 0, nodK: 0, dir: 1, frame: 0 };
+    var light = new THREE.PointLight(0xffffff, 0, 320, 2); scene.add(light);
+    var _hp = new THREE.Vector3();
+    // speech bubble: canvas text sprite + five 3D wave bars
+    var bub = new THREE.Group(); bub.visible = false; bub.renderOrder = 20; scene.add(bub);
+    var bc = document.createElement('canvas'); bc.width = 512; bc.height = 112;
+    var bt = new THREE.CanvasTexture(bc); if ('colorSpace' in bt) bt.colorSpace = THREE.SRGBColorSpace;
+    var bs = new THREE.Sprite(new THREE.SpriteMaterial({ map: bt, transparent: true, depthWrite: false, depthTest: false }));
+    bs.scale.set(188, 41, 1); bub.add(bs);
+    var bars = [], barMat = new THREE.MeshBasicMaterial({ color: 0xff2e9a, depthTest: false });
+    for (var i = 0; i < 5; i++) { var bm = new THREE.Mesh(new THREE.BoxGeometry(4, 18, 4), barMat); bm.position.set(-78 + i * 7, 0, 2); bm.renderOrder = 21; bub.add(bm); bars.push(bm); }
+    function drawBubble(who, text) {
+      var g = bc.getContext('2d'); if (!g) return;
+      g.clearRect(0, 0, 512, 112);
+      var r = 34;
+      g.fillStyle = 'rgba(14,6,26,0.9)'; g.strokeStyle = '#' + (COLOR[who] || 0xff2e9a).toString(16).padStart(6, '0'); g.lineWidth = 5;
+      g.beginPath(); g.moveTo(r, 4); g.lineTo(512 - r, 4); g.quadraticCurveTo(508, 4, 508, r); g.lineTo(508, 104 - r); g.quadraticCurveTo(508, 104, 512 - r, 104);
+      g.lineTo(r, 104); g.quadraticCurveTo(4, 104, 4, 104 - r); g.lineTo(4, r); g.quadraticCurveTo(4, 4, r, 4); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#ffffff'; g.font = 'bold 34px sans-serif'; g.textBaseline = 'middle';
+      var tx = String(text || '').replace(/\s+/g, ' ').trim(); if (tx.length > 26) tx = tx.slice(0, 25) + '…';
+      g.fillText(tx, 106, 56);
+      bt.needsUpdate = true;
+      barMat.color.setHex(COLOR[who] || 0xff2e9a);
+    }
+    function lifeOf(who) {
+      if (who === 'skeleton' && Slain.skeleton) return null;
+      if (who === 'dragon' && Slain.dragon) return null;
+      var kind = SPK_KIND[who]; if (!kind) return null;
+      if (kind === 'skeleton' && Res.sk && Res.sk.m.root.visible) return Res.sk.m;
+      for (var i = 0; i < Lives.length; i++) { var m = Lives[i]; if (m.life.kind === kind && m.root.visible && m.root.parent) return m; }
+      return null;
+    }
+    function headOf(who) {
+      var r = reg[who]; if (r && r.root && r.root.visible) return r.head || r.root;
+      var m = lifeOf(who); if (m) return m.parts.head || m.root;
+      return null;
+    }
+    function step(t, dt) {
+      var V = window.MaginNeuralVoice, who = V && V.speaking ? window.activeSpeakerId : null;
+      if (who !== st.who) { st.who = who; st.env = 0; st.jaw = 0; st.nodK = 0; if (who) drawBubble(who, V.text); }
+      if (!who) { st.env *= 0.8; st.jaw *= 0.7; light.intensity = Math.max(0, light.intensity - dt * 4); bub.visible = false; return; }
+      var amp = window.getActiveSpeakerAmplitude ? window.getActiveSpeakerAmplitude() : 0;
+      st.env += (amp - st.env) * 0.38;
+      st.jaw += (st.env * 0.55 - st.jaw) * 0.38;
+      if (amp - st.prev > 0.16 && t - st.onAt > 140) { st.onAt = t; st.nodK = Math.min(1, 0.5 + amp); st.dir = Math.random() < 0.5 ? -1 : 1; onset(who, amp); }
+      st.prev = amp;
+      st.nodK *= Math.exp(-dt * 7);
+      var h = headOf(who);
+      if (h) {
+        h.getWorldPosition(_hp);
+        light.position.set(_hp.x + 30, _hp.y + 40, _hp.z + 90); light.color.setHex(COLOR[who] || 0xffffff);
+        light.intensity = 0.5 + st.env * 2.4;
+        bub.visible = true; bub.position.set(clamp(_hp.x, -W / 2 + 100, W / 2 - 100), Math.min(_hp.y + 74, H / 2 - 30), 60);
+        bub.scale.setScalar(1 + st.env * 0.06);
+        for (var i = 0; i < bars.length; i++) bars[i].scale.y = 0.25 + st.env * (0.55 + 0.45 * Math.abs(Math.sin(t / 85 + i * 1.3)));
+      } else { bub.visible = false; light.intensity = 0; }
+      // external rigs (Herobrine, Entity 303, MAGIN-X, Twin…) are driven directly
+      var r = reg[who];
+      if (r && r.root && r.root.visible) {
+        if (r.jaw) r.jaw.rotation.x = st.jaw;
+        if (r.head) { r.head.rotation.x = (r.hx0 || 0) + st.nodK * 0.12; r.head.rotation.z = st.nodK * 0.08 * st.dir; }
+        if (r.glow) r.glow.forEach(function (mm) { if (mm && mm.color) { mm.userData.c0 = mm.userData.c0 || mm.color.clone(); mm.color.copy(mm.userData.c0).multiplyScalar(1 + st.env * 0.9); } });
+      }
+    }
+    function onset(who, amp) {
+      if (JAWED[who]) return;
+      var m = lifeOf(who); if (m) pop(m, 0.16 + amp * 0.22);
+      var r = reg[who]; if (r && r.body) { r.body.scale.y = 1 - amp * 0.08; }
+    }
+    return {
+      reg: function (id, rig) { if (rig) reg[id] = rig; else delete reg[id]; },
+      step: step,
+      busy: function () { return !!(window.MaginNeuralVoice && window.MaginNeuralVoice.speaking) || light.intensity > 0.01; },
+      locate: function (who) { var h = headOf(who); if (!h) return null; h.getWorldPosition(_hp); return _hp.x + W / 2; },
+      /** For lifeStep: this mob's jaw/nod/tilt if it is the active speaker. */
+      forLife: function (m, t) {
+        if (!st.who || SPK_KIND[st.who] !== m.life.kind || lifeOf(st.who) !== m) return null;
+        var jawed = !!JAWED[st.who];
+        var tilt = st.nodK * 0.08 * st.dir + (jawed ? 0 : st.env * 0.12 * Math.sin(t / 180));
+        return { jawed: jawed, jaw: st.jaw, env: st.env, nod: st.nodK * (jawed ? 0.12 : 0.06), tilt: tilt };
+      }
+    };
+  })();
+  if (window.MaginNeuralVoice) window.MaginNeuralVoice.locate = JawSync.locate;
+
+  /** Does this event / skit need a mob that is currently slain? (scans the source for mob('x')). */
+  var usesCache = {};
+  function usesSlain(key, thing) {
+    if (!Slain.skeleton && !Slain.dragon) return false;
+    if (!usesCache[key]) {
+      var src = '';
+      try { if (typeof thing === 'function') src = thing.toString(); else for (var k in thing) if (typeof thing[k] === 'function') src += thing[k].toString(); } catch (e) {}
+      var set = {}, re = /mob\('(\w+)'\)|actor\(c,\s*'(\w+)'/g, mm;
+      while ((mm = re.exec(src))) set[mm[1] || mm[2]] = 1;
+      usesCache[key] = set;
+    }
+    var u = usesCache[key];
+    return !!((Slain.skeleton && u.skeleton) || (Slain.dragon && u.dragon));
+  }
+
   // ------------------------------------------------------------------ loop
   var running = false, lastT = 0, idleSince = 0, idleTold = true;
   function kick() { if (!running) { running = true; lastT = now(); idleTold = false; requestAnimationFrame(frame); } }
@@ -3419,10 +3540,12 @@
     active.forEach(function (m) { if (m.idle && (m.root ? m.root.visible : m.visible)) { try { m.idle(tn); } catch (e) {} } });
     var resLive = false;
     try { resLive = stepResidents(tn, dt); } catch (e) { log('residents: ' + (e && e.stack || e)); }
+    try { JawSync.step(tn, dt); } catch (e) { log('jaw: ' + e); }
     try { lifeApply(tn, dt); } catch (e) { log('life: ' + e); }
+    if (window.Siege && window.Siege.step) { try { window.Siege.step(tn, dt); } catch (e) { log('siege: ' + e); } }
     stepFx(tn); stepParts(tn, dt); stepShake(tn);
     if (ok3d) renderer.render(scene, camera);
-    var busy = tasks.length || parts.length || fxs.length || shakes.length || active.size || resLive;
+    var busy = tasks.length || parts.length || fxs.length || shakes.length || active.size || resLive || JawSync.busy() || !!(window.Siege && window.Siege.busy && window.Siege.busy());
     if (busy) { idleSince = tn; requestAnimationFrame(frame); return; }
     if (tn - idleSince < 250) { requestAnimationFrame(frame); return; }
     running = false;
@@ -3443,6 +3566,8 @@
       Audio.setOn(o.sound !== false);
       var fn = Events[o.ev];
       if (!fn) { log('unknown event ' + o.ev); return 0; }
+      if (usesSlain('ev:' + o.ev, fn)) { log('skip ' + o.ev + ': cast member slain'); return 0; }
+      if (window.Siege && window.Siege.active && window.Siege.active()) return 0; // the siege owns the stage
       // A new reaction interrupts the previous one cleanly (no stacking chaos on screen).
       if (now() < busyUntil && !o.stack) clearAll();
       var d = 0;
@@ -3493,7 +3618,7 @@
       var o = typeof json === 'string' ? JSON.parse(json) : json;
       try { residentPing(o); } catch (e) { log('ping: ' + e); }
     },
-    cameo: function (kind) { if (SK[kind]) return startSkit(kind, { force: true }); return startCameo(kind || 'allay', now(), 'manual'); },
+    cameo: function (kind) { if (Slain[kind]) return false; if (SK[kind]) return startSkit(kind, { force: true }); return startCameo(kind || 'allay', now(), 'manual'); },
     /** Run a living-mob skit right now: sleep, foam, coop, anvil, xp, selfie, gossip, tnt, dragonCircle, dragonPeek, ender, hrmm, kneel, orbit, boom, sniff, creeperHype, dance. */
     skit: function (name, json) { var o = json ? (typeof json === 'string' ? JSON.parse(json) : json) : {}; o.force = true; try { return startSkit(name, o); } catch (e) { log('skit: ' + e); return false; } },
     skits: function () { return Object.keys(SK).join(','); },
@@ -3525,7 +3650,20 @@
       var bad = 0;
       Lives.forEach(function (m) { var r = m.root; if (!r.visible) return; [r.position.x, r.position.y, r.position.z, r.scale.x, m.body.scale.y, m.body.rotation.z, m.parts.head ? m.parts.head.rotation.y : 0].forEach(function (v) { if (!isFinite(v)) bad++; }); });
       return { bad: bad, timeouts: SkitLog.slice(), skit: Skit ? Skit.name : null, chaos: Chaos.lv, plats: Plat.list.length, lives: Lives.length, perch: !!(Res.sk && Res.sk.perch), shoot: !!(Res.sk && Res.sk.shoot), cam: Res.cam ? Res.cam.kind : null }; },
-    events: function () { return Object.keys(Events).join(','); }
+    events: function () { return Object.keys(Events).join(','); },
+    _duck: function (d) { Audio.duck(d); kick(); },
+    _speak: function (who, text) { kick(); },
+    /** Permadeath sync from Kotlin/Siege: {skeleton:true, dragon:false}. */
+    slain: function (json) { var o = typeof json === 'string' ? JSON.parse(json) : json; Slain.skeleton = !!o.skeleton; Slain.dragon = !!o.dragon; kick(); },
+    /** Internal kit for assets/siege/siege.js (same three.js scene, timeline, particles, audio). */
+    _k: {
+      THREE: THREE, scene: function () { return scene; }, camera: function () { return camera; }, W: function () { return W; }, H: function () { return H; },
+      world: world, screenOf: screenOf, at: at, once: once, temp: temp, addPart: addPart, burstPixels: burstPixels, shake: shake,
+      addFx: function (o) { return addFx(o); }, Audio: Audio, mob: mob, show: show, hide: hide, place: place, pop: pop, feel: feel, talk: talk,
+      emojiSprite: emojiSprite, Res: Res, Plat: Plat, Slain: Slain, JawSync: JawSync, cue: cue, log: log, kick: kick, clearAll: clearAll,
+      resFloor: resFloor, E: E, rand: rand, pick: pick, clamp: clamp, lerp: lerp, now: now, rim: function () { return rim; }, endSkit: function () { try { endSkit(true); } catch (e) {} },
+      renderer: function () { return renderer; }, lowEnd: function () { return !!LOW_END; }
+    }
   };
 
   resize();

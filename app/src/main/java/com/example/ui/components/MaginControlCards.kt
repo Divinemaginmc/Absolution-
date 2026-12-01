@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -222,4 +223,148 @@ fun MobChaosSlider() {
         },
         color = CardLow, fontSize = 11.sp
     )
+}
+
+/**
+ * 🎙️⚔️ Settings → AI: neural voices (on by default), the optional Wi-Fi offline voice pack, the
+ * SIEGE intensity slider (default Full GTA Chaos), the 3D Player Twin customizer and the 🧠 Brains.
+ */
+@Composable
+fun SiegeVoiceCard() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var voices by remember { mutableStateOf(com.example.voice.NeuralVoice.enabled(context)) }
+    var intensity by remember { mutableIntStateOf(com.example.siege.SiegePrefs.intensity(context)) }
+    var twin by remember { mutableStateOf(com.example.siege.TwinProfile.load(context)) }
+    var showBrains by remember { mutableStateOf(false) }
+    val pack by com.example.voice.KokoroVoiceCore.state.collectAsState()
+    LaunchedEffect(Unit) { com.example.voice.KokoroVoiceCore.init(context) }
+    NeonCard("settings_siege_voice") {
+        Text("🎙️ NEURAL VOICES", color = CardCyan, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
+        Text("Every character has its own studio-mastered voice. They wake up on your first tap.", color = CardLow, fontSize = 12.sp, lineHeight = 16.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("On", selected = voices, color = CardCyan) { voices = true; com.example.voice.NeuralVoice.setEnabled(context, true) }
+            Chip("Off", selected = !voices, color = CardCyan) { voices = false; com.example.voice.NeuralVoice.setEnabled(context, false) }
+            Chip("▶ Preview", selected = false, color = CardGreen) {
+                com.example.voice.VoiceQueueManager.say(com.example.voice.VoiceCharacter.MAGIN_X, "MAGIN X online. Voices calibrated.", com.example.voice.VoiceQueueManager.Priority.REPLY, force = true)
+            }
+        }
+        val packLine = when (pack.phase) {
+            com.example.voice.KokoroVoiceCore.Phase.READY -> "✅ Offline voice pack installed"
+            com.example.voice.KokoroVoiceCore.Phase.DOWNLOADING -> "⬇️ Downloading… ${(pack.progress * 100).toInt()}%"
+            com.example.voice.KokoroVoiceCore.Phase.ERROR -> "⚠️ ${pack.detail}"
+            com.example.voice.KokoroVoiceCore.Phase.NOT_INSTALLED -> "Offline voices: optional ~92 MB pack (Wi-Fi only, cached once)"
+        }
+        Text(packLine, color = CardText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        if (pack.phase == com.example.voice.KokoroVoiceCore.Phase.DOWNLOADING) Meter(pack.progress, CardCyan, CardPink)
+        if (pack.phase == com.example.voice.KokoroVoiceCore.Phase.NOT_INSTALLED || pack.phase == com.example.voice.KokoroVoiceCore.Phase.ERROR) {
+            Chip("Download on Wi-Fi", selected = false, color = CardCyan, modifier = Modifier.testTag("settings_voice_pack_btn")) {
+                scope.launch { com.example.voice.KokoroVoiceCore.install(context) }
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Text("⚔️ SIEGE INTENSITY", color = CardPink, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text("Villain ambushes", color = CardText, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(com.example.siege.SiegePrefs.LABELS[intensity], color = if (intensity == 3) CardPink else CardCyan, fontSize = 12.sp, fontWeight = FontWeight.Black)
+        }
+        Slider(
+            value = intensity.toFloat(),
+            onValueChange = { v ->
+                val n = Math.round(v).coerceIn(0, 3)
+                if (n != intensity) { intensity = n; com.example.siege.SiegePrefs.setIntensity(context, n) }
+            },
+            valueRange = 0f..3f,
+            steps = 2,
+            colors = SliderDefaults.colors(thumbColor = CardPink, activeTrackColor = CardPink, inactiveTrackColor = CardLow.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth().testTag("settings_siege_slider")
+        )
+        Text(
+            when (intensity) {
+                0 -> "Off: Herobrine and Entity 303 never invade."
+                1 -> "Low: rare ambushes, at most one every 20 minutes."
+                2 -> "Medium: ambushes on big peaks, one every 8 minutes max."
+                else -> "Full GTA Chaos: the instant hype or beef peaks, they strike."
+            },
+            color = CardLow, fontSize = 11.sp
+        )
+
+        Spacer(Modifier.height(6.dp))
+        Text("🧍 YOUR 3D PLAYER TWIN", color = CardGreen, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
+        fun update(p: com.example.siege.TwinProfile) { twin = p; com.example.siege.TwinProfile.save(context, p) }
+        Text("Weapon", color = CardText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.example.siege.TwinProfile.WEAPONS.forEach { w ->
+                val label = when (w) { "bow" -> "🏹 Bow"; "sword" -> "⚔️ Sword"; else -> "🔱 Trident" }
+                Chip(label, selected = twin.weapon == w, color = CardGreen) { update(twin.copy(weapon = w, range = w != "sword")) }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("🎯 Range Mode", selected = twin.range, color = CardCyan) { update(twin.copy(range = true)) }
+            Chip("💥 Melee", selected = !twin.range, color = CardCyan) { update(twin.copy(range = false)) }
+        }
+        Text("Shirt", color = CardText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            com.example.siege.TwinProfile.COLORS.take(8).forEach { c -> Swatch(c, twin.shirt == c) { update(twin.copy(shirt = c)) } }
+        }
+        Text("Skin", color = CardText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            com.example.siege.TwinProfile.SKINS.forEach { c -> Swatch(c, twin.skin == c) { update(twin.copy(skin = c)) } }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Chip("🧠 View the 12 Brains", selected = false, color = CardPink, modifier = Modifier.testTag("settings_brains_btn")) { showBrains = true }
+    }
+    if (showBrains) BrainsDrawer(onDismiss = { showBrains = false })
+}
+
+@Composable
+private fun Swatch(rgb: Int, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color(0xFF000000 or rgb.toLong()))
+            .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else CardLow.copy(alpha = 0.5f), RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(11.dp)
+    )
+}
+
+/**
+ * 🧠 The Brains drawer: every character's power rank (#1–#12) and the model actually answering for
+ * it right now (live from [com.example.ai.brains.MobBrainRouter.active]).
+ */
+@Composable
+fun BrainsDrawer(onDismiss: () -> Unit) {
+    val live by com.example.ai.brains.MobBrainRouter.active.collectAsState()
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xF2120A1E), Color(0xF2050C1E))))
+                .border(1.dp, CardPink.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .padding(16.dp)
+                .testTag("brains_drawer"),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("🧠 THE 12 BRAINS", color = CardPink, fontSize = 15.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
+            Text("Every character thinks with its own model. Social EQ is on for all of them: smart by default, never piling on.", color = CardLow, fontSize = 11.sp, lineHeight = 15.sp)
+            com.example.ai.brains.MobBrainRouter.brains.sortedBy { it.ch.rank }.forEach { b ->
+                val model = live[b.ch.id] ?: com.example.ai.brains.MobBrainRouter.plannedLabel(b.ch)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text("#${b.ch.rank}", color = if (b.ch.rank <= 2) CardPink else CardCyan, fontSize = 13.sp, fontWeight = FontWeight.Black)
+                    Text(b.ch.emoji, fontSize = 18.sp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(b.ch.displayName, color = CardText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(model, color = CardGreen, fontSize = 11.sp)
+                        Text("Asked for: ${b.requested}", color = CardLow, fontSize = 10.sp)
+                    }
+                }
+            }
+            Chip("Close", selected = false, color = CardCyan) { onDismiss() }
+        }
+    }
 }

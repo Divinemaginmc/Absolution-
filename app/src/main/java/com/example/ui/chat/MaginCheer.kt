@@ -1,7 +1,6 @@
 package com.example.ui.chat
 
 import android.content.Context
-import android.speech.tts.TextToSpeech
 import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
@@ -67,7 +66,7 @@ object MaginCheer {
 
     fun bannerOn(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("cheer_banner", true)
     fun setBannerOn(context: Context, on: Boolean) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("cheer_banner", on).apply()
-    fun voiceOn(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("cheer_voice", false)
+    fun voiceOn(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("cheer_voice", true)
     fun setVoiceOn(context: Context, on: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("cheer_voice", on).apply()
         if (on) Voice.warm(context) else Voice.stop()
@@ -159,45 +158,19 @@ object MaginCheer {
         "EMOTE" to listOf("Feelings deployed at 60fps.", "Emotion rendered. Flawlessly, obviously.")
     )
 
-    // ------------------------------------------------------------------ deep voice
+    // ------------------------------------------------------------------ neural voice
+    /** MAGIN-X speaks through the neural voice queue (Edge neural → Kokoro → Polly → system TTS). */
     private object Voice {
-        private var tts: TextToSpeech? = null
-        @Volatile private var ok = false
-        private var pending: String? = null
-
-        fun warm(context: Context) {
-            if (tts != null) return
-            runCatching {
-                tts = TextToSpeech(context.applicationContext) { status ->
-                    ok = status == TextToSpeech.SUCCESS
-                    if (ok) {
-                        runCatching {
-                            tts?.language = Locale.US
-                            // Deep, slightly slowed "cyber-overlord" delivery.
-                            tts?.setPitch(0.55f)
-                            tts?.setSpeechRate(1.02f)
-                        }
-                        pending?.let { speakNow(it) }
-                        pending = null
-                    }
-                }
-            }.onFailure { Log.d("MaginCheer", "tts unavailable: ${it.message}") }
-        }
+        fun warm(context: Context) { com.example.voice.VoiceQueueManager.attach(context) }
 
         fun speak(context: Context, text: String) {
             warm(context)
-            if (ok) speakNow(text) else pending = text
+            com.example.voice.VoiceQueueManager.say(
+                com.example.voice.VoiceCharacter.MAGIN_X, text, com.example.voice.VoiceQueueManager.Priority.CHEER
+            )
         }
 
-        private fun speakNow(text: String) {
-            runCatching { tts?.speak(text.replace(Regex("[^\\p{L}\\p{N}\\s.,!?'’-]"), " "), TextToSpeech.QUEUE_FLUSH, null, "magin_cheer") }
-        }
-
-        fun stop() {
-            runCatching { tts?.stop(); tts?.shutdown() }
-            tts = null
-            ok = false
-        }
+        fun stop() { com.example.voice.VoiceQueueManager.stopAll() }
     }
 }
 

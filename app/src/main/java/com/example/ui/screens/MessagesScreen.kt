@@ -1080,6 +1080,7 @@ private fun ChatThread(
             latestUnmounted(conversationId)
             fx.typing = false
             MobStage.setActive(false)
+            com.example.voice.VoiceQueueManager.stopAll() // leaving the chat silences every voice
         }
     }
 
@@ -1395,6 +1396,29 @@ private fun ChatThread(
                 ) {
                     Text("📸", fontSize = 16.sp)
                 }
+                // 🎙️ Neural voices: quick mute (on by default), and 🧠 the 12 Brains drawer.
+                val voiceCtx = LocalContext.current
+                var voicesOn by remember { mutableStateOf(com.example.voice.NeuralVoice.enabled(voiceCtx)) }
+                var showBrains by remember { mutableStateOf(false) }
+                val speaking by com.example.voice.VoiceQueueManager.speaking.collectAsState()
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .combinedClickable(
+                            onClick = {
+                                com.example.voice.NeuralVoice.unlock()
+                                voicesOn = com.example.voice.NeuralVoice.toggle(voiceCtx)
+                                if (!voicesOn) com.example.voice.VoiceQueueManager.stopAll()
+                            },
+                            onLongClick = { showBrains = true }
+                        )
+                        .testTag("chat_voice_toggle")
+                ) {
+                    Text(if (!voicesOn) "🔇" else if (speaking != null) "🔊" else "🎙️", fontSize = 16.sp)
+                }
+                if (showBrains) com.example.ui.components.BrainsDrawer(onDismiss = { showBrains = false })
                 IconButton(onClick = onToggleSound, modifier = Modifier.size(40.dp).testTag("chat_sound_toggle")) {
                     Icon(
                         if (soundOn) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,

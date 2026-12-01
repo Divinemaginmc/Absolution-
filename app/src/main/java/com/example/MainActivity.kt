@@ -93,6 +93,12 @@ class MainActivity : ComponentActivity() {
         androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
     ) { res -> com.example.auth.YouTubeAuth.onConsentResult(this, res.data) }
 
+    /** Browsers and Android both expect audio to start from a gesture: the first tap unlocks voices. */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) runCatching { com.example.voice.NeuralVoice.unlock() }
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -129,6 +135,9 @@ class MainActivity : ComponentActivity() {
         runCatching {
             com.example.ui.chat.MaginCheer.attach(this)
             com.example.ui.chat.GtaHud.attach(this)
+            // 🎙️ Neural voices (on by default, unlocked by the first tap) + ⚔️ siege director + 🧠 brains.
+            com.example.voice.VoiceQueueManager.attach(this)
+            com.example.siege.SiegeEngine.attach(this)
             com.example.auth.YouTubeAuth.consentLauncher = { sender ->
                 youTubeConsent.launch(androidx.activity.result.IntentSenderRequest.Builder(sender).build())
             }
