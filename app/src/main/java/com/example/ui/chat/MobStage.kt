@@ -168,6 +168,12 @@ object MobStage {
      * Tells the stage where the chat header ends and the input bar starts (root/window px). Cheap to
      * call on every layout pass: only real changes cross the bridge.
      */
+    /** Settings → Skins: recolour the Skeleton arrows right away. */
+    fun setArrowColor(hex: String) {
+        if (!Regex("^#[0-9a-fA-F]{6}$").matches(hex)) return
+        eval("window.Mobs && window.Mobs.layout && window.Mobs.layout(" + JSONObject.quote(JSONObject().put("arrow", hex).toString()) + ")")
+    }
+
     fun layout(headerPx: Float, inputPx: Float, sound: Boolean) {
         layoutHeaderPx = headerPx
         layoutInputPx = inputPx
@@ -183,12 +189,13 @@ object MobStage {
         val h = wv.height / d
         val header = layoutHeaderPx / d
         val input = layoutInputPx / d
-        val key = "${active}|${w.toInt()}|${h.toInt()}|${header.toInt()}|${input.toInt()}|$layoutSound"
+        val key = "${active}|${w.toInt()}|${h.toInt()}|${header.toInt()}|${input.toInt()}|$layoutSound|${runCatching { com.example.social.Skins.arrowHex() }.getOrDefault("")}"
         if (!force && key == pushedKey) return
         pushedKey = key
         val o = JSONObject()
             .put("residents", active)
             .put("sound", layoutSound)
+            .put("arrow", runCatching { com.example.social.Skins.arrowHex() }.getOrDefault("#8ff7ff"))
         if (w > 1f && h > 1f) o.put("w", w.toDouble()).put("h", h.toDouble())
         if (header > 0f) o.put("header", header.toDouble())
         if (input > 0f) o.put("input", input.toDouble())

@@ -1,5 +1,6 @@
 package com.example.ui.chat
 
+import kotlinx.coroutines.launch
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -70,6 +71,10 @@ object AuraLedger {
         // Lifetime aura (shown on the profile / member card).
         p.edit().putInt("total_$userId", p.getInt("total_$userId", 0) + delta).apply()
         _version.value++
+        // Aura I earn also feeds my Minecraft XP bar.
+        if (delta > 0 && runCatching { com.example.chat.ChatEngine.get(context).currentUserId }.getOrNull() == userId) {
+            com.example.social.XpLedger.onAura(delta)
+        }
         return true
     }
 
@@ -118,6 +123,28 @@ fun AuraBoardPill(conversationId: String, modifier: Modifier = Modifier) {
                         color = if (e.aura >= 0) ChatNeon.White else ChatNeon.Danger, fontSize = 11.sp, fontWeight = FontWeight.Bold
                     )
                 }
+                val shareScope = androidx.compose.runtime.rememberCoroutineScope()
+                Text(
+                    "📸 Share leaderboard",
+                    color = ChatNeon.Cyan, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            val body = board.take(8).mapIndexed { i, e ->
+                                val medal = when (i) { 0 -> "🥇"; 1 -> "🥈"; 2 -> "🥉"; else -> "${i + 1}." }
+                                "$medal ${e.name.take(18)}   ${if (e.aura >= 0) "+" else ""}${e.aura} AURA"
+                            }.joinToString("\n")
+                            shareScope.launch {
+                                com.example.social.ShareCard.share(
+                                    context,
+                                    com.example.social.ShareCard.Spec("👑 LEADERBOARD", "👑 ${board.first().name.take(20)} rules this chat", body, 0xFFFFD93D.toInt())
+                                )
+                            }
+                        }
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .testTag("aura_board_share")
+                )
             }
         }
     }

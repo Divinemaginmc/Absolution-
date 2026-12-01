@@ -97,6 +97,14 @@ class MainActivity : ComponentActivity() {
         com.example.core.telemetry.OwnerAccess.init(this)
         com.example.ai.AiKeyStore.init(this)
         com.example.ai.magin.MaginX.init(this)
+        // Progression, skins, vault + live arcade hub (all cheap prefs reads).
+        runCatching {
+            com.example.social.XpLedger.init(this)
+            com.example.social.Skins.init(this)
+            com.example.social.VaultStore.init(this)
+            com.example.ui.chat.ChatImpact.attach(this)
+            com.example.social.ArcadeHub.start(this)
+        }
         com.example.util.NotificationHelper.createNotificationChannels(this)
         try {
             CookieManager.getInstance().setAcceptCookie(true)
@@ -123,6 +131,8 @@ class MainActivity : ComponentActivity() {
                 )
                 // Owner broadcasts ("📣 New update!") float over everything, shown once per phone.
                 com.example.core.telemetry.AnnouncementOverlay()
+                // ⚔️ Battle Arcade: a started match opens full-screen from anywhere in the app.
+                com.example.ui.components.ArcadeHost()
             }
         }
         // Hidden WebView host for MAGIN-X's offline Transformers.js core.

@@ -377,6 +377,7 @@ fun isVideoLink(text: String): Boolean {
 
 /** Inbox preview text for a message body. */
 fun previewText(text: String): String = when {
+    com.example.social.SocialTokens.isToken(text) -> com.example.social.SocialTokens.preview(text) ?: "✨ Card"
     isVideoLink(text) -> "🎬 Video"
     isImageMessage(text) -> if (text.substringBefore('?').lowercase().endsWith(".gif")) "🎞️ GIF" else "🖼️ Meme"
     else -> text

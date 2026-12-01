@@ -627,6 +627,9 @@ fun SettingsSheet(
                                         subtitle = "Tap any row to open nested palettes, font presets, and live speed controls."
                                     )
 
+                                    // 🟢 XP bar + unlockable bubble skins + Skeleton arrow colours.
+                                    ProgressSkinsCard()
+
                                     ExpandableBranchCard(
                                         id = "visual_theme",
                                         title = "Visual Theme",
@@ -1049,6 +1052,8 @@ fun SettingsSheet(
                                     OfflineBrainCard()
 
                                     MobHapticsCard()
+
+                                    ProgressSkinsCard()
 
                                     ProAiRoutingCard()
 
