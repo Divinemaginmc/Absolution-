@@ -298,9 +298,24 @@ object MemeFeed {
                 }.sortedByDescending { it.first }.map { it.second }
             }
         }
-        val items = firstNonEmpty(9_000L, sources)
+        val items = firstNonEmpty(9_000L, sources + listOf(suspend { openverse(query) }))
         if (items.isNotEmpty()) items else search(query, null).items
     }
+
+    /** Openverse (CC-licensed, keyless, mature content filtered out by default). */
+    private fun openverse(query: String): List<MemeItem> = runCatching {
+        val q = URLEncoder.encode(query.trim().take(80), "UTF-8")
+        val body = get("https://api.openverse.org/v1/images/?q=$q&page_size=30&mature=false") ?: return@runCatching emptyList()
+        val results = JSONObject(body).optJSONArray("results") ?: return@runCatching emptyList()
+        (0 until results.length()).mapNotNull { i ->
+            val o = results.optJSONObject(i) ?: return@mapNotNull null
+            if (o.optBoolean("mature", false)) return@mapNotNull null
+            val url = o.optString("url")
+            if (!url.startsWith("https://")) return@mapNotNull null
+            val w = o.optInt("width"); val h = o.optInt("height")
+            MemeItem(url, o.optString("title"), "openverse", o.optString("thumbnail").takeIf { it.startsWith("https://") }, if (w > 0 && h > 0) w.toFloat() / h else null)
+        }
+    }.getOrDefault(emptyList())
 
     /** Imgflip's public meme templates whose name matches the query (no key needed). */
     private fun imgflip(query: String): List<MemeItem> = runCatching {
