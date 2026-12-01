@@ -34,29 +34,31 @@ flush() {
   done < /tmp/results.txt
   : > /tmp/results.txt
 }
-curl -s -L -m 15 "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/Cat03.jpg/480px-Cat03.jpg" -o /tmp/cat.jpg
-python3 -c "
-from PIL import Image
-im=Image.open('/tmp/cat.jpg').convert('RGB'); im.thumbnail((384,384)); im.save('/tmp/cat_s.jpg',quality=60)"
-CAT=$(base64 -w0 /tmp/cat_s.jpg)
-probe2() { # name url model auth imgb64 [headers]
+probe3() { # name url model auth imageurl [headers]
   local name="$1" url="$2" model="$3" auth="$4" img="$5"; shift 5
-  printf '{"model":"%s","max_tokens":80,"messages":[{"role":"system","content":"You are a witty assistant."},{"role":"user","content":[{"type":"text","text":"What is in this image? One sentence."},{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,%s"}}]}]}' "$model" "$img" > /tmp/body.json
+  printf '{"model":"%s","max_tokens":120,"messages":[{"role":"user","content":[{"type":"text","text":"What is in this image? One sentence."},{"type":"image_url","image_url":{"url":"%s"}}]}]}' "$model" "$img" > /tmp/body.json
   local out
   out=$(curl -s -m 30 -w ' __HTTP %{http_code} TTFB %{time_starttransfer}s' -X POST "$url" -H 'Content-Type: application/json' ${auth:+-H "Authorization: $auth"} "$@" --data @/tmp/body.json 2>&1)
-  local short=$(echo "$out" | tr '\n' ' ' | grep -o '"content": *"[^"]\{0,160\}' | head -1)
-  echo "$name|$model :: ${short:-$(echo "$out" | tr '\n' ' ' | head -c 200)} $(echo "$out" | grep -o '__HTTP.*')" >> /tmp/results.txt
+  local short=$(echo "$out" | tr '\n' ' ' | grep -o '"content": *"[^"]\{0,200\}' | head -1)
+  echo "$name|$model|${img:0:40}|len=${#img} :: ${short:-$(echo "$out" | tr '\n' ' ' | head -c 200)} $(echo "$out" | grep -o '__HTTP.*')" >> /tmp/results.txt
 }
+python3 -c "
+from PIL import Image
+im=Image.open('/tmp/img.jpg').convert('RGB'); print(im.size)
+im.save('/tmp/full.png'); im.thumbnail((512,512)); im.save('/tmp/m512.jpg',quality=80); im.save('/tmp/m512.png')"
+J512="data:image/jpeg;base64,$(base64 -w0 /tmp/m512.jpg)"; P512="data:image/png;base64,$(base64 -w0 /tmp/m512.png)"; JS="data:image/jpeg;base64,$SB64"; JB="data:image/jpeg;base64,$B64"
 N=https://integrate.api.nvidia.com/v1/chat/completions
 K=https://api.kilo.ai/api/openrouter/chat/completions
 H1='HTTP-Referer: https://kilocode.ai'; H2='X-Title: Kilo Code'
-for m in nvidia/nemotron-3.5-super-vl-120b-a12b nvidia/nemotron-3-nano-omni-30b-a3b-reasoning mistralai/mistral-large-4-1t-a52b; do probe2 nv-cat $N $m "Bearer $NVKEY" "$CAT"; probe2 nv-meme $N $m "Bearer $NVKEY" "$SB64"; done
+for m in nvidia/nemotron-3.5-super-vl-120b-a12b nvidia/nemotron-3-nano-omni-30b-a3b-reasoning; do
+  probe3 nv $N $m "Bearer $NVKEY" "$IMG_URL"; probe3 nv $N $m "Bearer $NVKEY" "$J512"; probe3 nv $N $m "Bearer $NVKEY" "$P512"; probe3 nv $N $m "Bearer $NVKEY" "$JB"
+done
 flush NV
-for m in openrouter/free nvidia/nemotron-3.5-super-vl:free nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free particle-ai/particle-1:free; do probe2 kilo-cat $K $m "" "$CAT" -H "$H1" -H "$H2"; probe2 kilo-meme $K $m "" "$SB64" -H "$H1" -H "$H2"; done
+for m in openrouter/free nvidia/nemotron-3.5-super-vl:free nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free; do
+  probe3 kilo $K $m "" "$IMG_URL" -H "$H1" -H "$H2"; probe3 kilo $K $m "" "$J512" -H "$H1" -H "$H2"; probe3 kilo $K $m "" "$P512" -H "$H1" -H "$H2"
+done
 flush K
-L=https://api.llm7.io/v1/chat/completions
-for m in default fast; do probe2 llm7-cat $L $m "Bearer unused" "$CAT"; done
-for m in kilo-auto/free nvidia/nemotron-3.5-lightning:free baidu/ernie-5.5-flash-preview:free; do probe kilo-text $K $m "" 0 true -H "$H1" -H "$H2"; done
-probe nv-fast-stream https://integrate.api.nvidia.com/v1/chat/completions z-ai/glm-5.3-flash "Bearer $NVKEY" 0 true
-probe nv-fast-stream https://integrate.api.nvidia.com/v1/chat/completions minimaxai/minimax-m3.1-flash "Bearer $NVKEY" 0 true
-flush L
+probe3 kilo $K openrouter/free "" "https://i.redd.it/abc.jpg" -H "$H1" -H "$H2"
+probe3 llm7 https://api.llm7.io/v1/chat/completions default "Bearer unused" "$IMG_URL"
+probe3 llm7 https://api.llm7.io/v1/chat/completions default "Bearer unused" "$J512"
+flush Z
