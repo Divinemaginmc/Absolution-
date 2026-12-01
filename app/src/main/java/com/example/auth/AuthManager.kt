@@ -152,6 +152,8 @@ fun attemptAutoSignIn(
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 // Link YouTube (in-app WebView) to this same Google account.
                 YouTubeAccountLink.onAppSignedIn(context, Firebase.auth.currentUser?.email ?: runCatching { GoogleIdTokenCredential.createFrom(cred.data).id }.getOrNull())
+                // …and the YouTube scope: silent when already granted (playlists → Hangout Lounge).
+                (context as? Activity)?.let { runCatching { YouTubeAuth.connectAfterSignIn(it, allowUi = false) } }
                 onAuthSuccess()
             } else {
                 onUnauthenticated()
@@ -191,6 +193,8 @@ fun onGoogleSignInClicked(
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 // Link YouTube (in-app WebView) to this same Google account.
                 YouTubeAccountLink.onAppSignedIn(context, Firebase.auth.currentUser?.email ?: runCatching { GoogleIdTokenCredential.createFrom(cred.data).id }.getOrNull())
+                // One sign-in = YouTube too: native consent once, Supabase OAuth / WebView as fallback.
+                (context as? Activity)?.let { runCatching { YouTubeAuth.connectAfterSignIn(it, allowUi = true) } }
                 onAuthSuccess()
             } else {
                 onAuthError("Unexpected credential type received.")

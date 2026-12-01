@@ -1053,6 +1053,20 @@ fun SettingsSheet(
 
                                     MobHapticsCard()
 
+                                    // ⚡ World & Emotion Director: fire any GTA stunt, activity or emotion.
+                                    OutlinedButton(
+                                        onClick = {
+                                            onDismiss()
+                                            com.example.ui.chat.WorldDirector.show()
+                                        },
+                                        shape = nexusCutShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("settings_world_director_btn")
+                                    ) {
+                                        Text("⚡ World & Emotion Director", fontWeight = FontWeight.Bold)
+                                    }
+
                                     ProgressSkinsCard()
 
                                     ProAiRoutingCard()

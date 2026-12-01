@@ -150,6 +150,8 @@ dependencies {
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)
   implementation(libs.googleid)
+  // Native YouTube scope (AuthorizationClient) right after the Google sign-in.
+  implementation("com.google.android.gms:play-services-auth:21.3.0")
   implementation(libs.androidx.webkit)
   implementation(libs.firebase.appcheck.recaptcha)
   implementation(libs.firebase.appcheck.debug)

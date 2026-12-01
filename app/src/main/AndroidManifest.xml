@@ -64,6 +64,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="absolution" android:host="chat" />
             </intent-filter>
+            <!-- Supabase Google OAuth (YouTube scope) returns here. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.absolution.app" android:host="login-callback" />
+            </intent-filter>
         </activity>
 
         <provider

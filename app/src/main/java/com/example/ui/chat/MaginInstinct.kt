@@ -154,6 +154,34 @@ object MaginInstinct {
         return !lazy.containsMatchIn(w)
     }
 
+    /** Raw per-message cues for the multi-message [VibeScanner] (no verdict, no popup). */
+    data class Cues(
+        val laugh: Boolean, val roast: Boolean, val argue: Boolean, val cap: Boolean, val sad: Boolean,
+        val respect: Boolean, val cool: Boolean, val shift: Boolean, val hype: Boolean, val betray: Boolean
+    ) {
+        val heat: Boolean get() = roast || argue
+    }
+
+    private val BETRAY = rx("\\btraitor\\b", "\\bsnake\\b", "🐍", "\\bbetray", "\\bbackstab", "\\bswitched sides\\b", "\\bet tu\\b", "\\bsold me out\\b", "\\bthought you were my (friend|bro|boy|girl)\\b", "\\bwhose side are you on\\b", "\\bfake friend\\b", "\\bturncoat\\b")
+
+    fun cues(text: String): Cues {
+        val t = text.trim()
+        if (t.isBlank() || isImageMessage(t)) return Cues(false, false, false, false, false, false, false, false, false, false)
+        val l = t.lowercase(Locale.ROOT)
+        return Cues(
+            laugh = LAUGH.containsMatchIn(l),
+            roast = ROAST.containsMatchIn(l),
+            argue = ARGUE.containsMatchIn(l) || isShouting(t),
+            cap = CAP.containsMatchIn(l) && !l.contains("no cap"),
+            sad = SAD.containsMatchIn(l) && !LAUGH.containsMatchIn(l),
+            respect = RESPECT.containsMatchIn(l),
+            cool = COOL.containsMatchIn(l),
+            shift = SHIFT.containsMatchIn(l),
+            hype = HYPE.containsMatchIn(l),
+            betray = BETRAY.containsMatchIn(l)
+        )
+    }
+
     private fun isShouting(t: String): Boolean {
         val letters = t.filter { it.isLetter() }
         return letters.length >= 8 && letters.count { it.isUpperCase() } > letters.length * 0.75 || t.count { it == '!' } >= 3

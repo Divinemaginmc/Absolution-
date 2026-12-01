@@ -236,8 +236,12 @@ object MobStage {
         aura: Int = 0,
         savage: Boolean = false,
         sound: Boolean = true,
-        emoji: String? = null
+        emoji: String? = null,
+        extra: JSONObject? = null,
+        rectsPx: List<Rect> = emptyList(),
+        cheer: Boolean = true
     ) {
+        if (cheer) runCatching { MaginCheer.onActivity(event, sign) }
         val wv = webView ?: return
         if (!active) return
         val d = wv.resources.displayMetrics.density.coerceAtLeast(0.5f)
@@ -254,9 +258,17 @@ object MobStage {
         if (!sign.isNullOrBlank()) o.put("sign", sign)
         if (aura != 0) o.put("aura", aura)
         if (!emoji.isNullOrBlank()) o.put("emoji", emoji)
-        rectPx?.let { r ->
-            if (r.width > 1f && r.height > 1f && r.left.isFinite() && r.top.isFinite()) {
-                o.put("rect", JSONObject().put("l", (r.left / d).toDouble()).put("t", (r.top / d).toDouble()).put("r", (r.right / d).toDouble()).put("b", (r.bottom / d).toDouble()))
+        rectPx?.let { r -> cssRect(r, d)?.let { o.put("rect", it) } }
+        if (rectsPx.isNotEmpty()) {
+            val arr = org.json.JSONArray()
+            rectsPx.take(8).forEach { r -> cssRect(r, d)?.let { arr.put(it) } }
+            if (arr.length() > 0) o.put("rects", arr)
+        }
+        extra?.let { x ->
+            x.keys().forEach { k ->
+                val v = x.get(k)
+                // Rects inside extra (loserRect / winnerRect) arrive in root px like everything else.
+                if (v is Rect) cssRect(v, d)?.let { o.put(k, it) } else o.put(k, v)
             }
         }
         val js = "window.Mobs && window.Mobs.play(${JSONObject.quote(o.toString())})"
@@ -264,6 +276,49 @@ object MobStage {
             pending.addLast(js)
             while (pending.size > 2) pending.removeFirst()
         }
+    }
+
+    private fun cssRect(r: Rect, d: Float): JSONObject? {
+        if (!(r.width > 1f && r.height > 1f && r.left.isFinite() && r.top.isFinite())) return null
+        return JSONObject().put("l", (r.left / d).toDouble()).put("t", (r.top / d).toDouble()).put("r", (r.right / d).toDouble()).put("b", (r.bottom / d).toDouble())
+    }
+
+    /** Walk-on cameo of a resident mob ("warden" | "allay" | "villager"). */
+    fun cameo(kind: String) {
+        if (!active) return
+        eval("window.Mobs && window.Mobs.cameo(${JSONObject.quote(kind)})")
+    }
+
+    val isActive: Boolean get() = active
+
+    // ---------------------------------------------------------------- touch: poke / drag-flick / double-tap pose
+    /** Screen boxes of the touchable mobs, CSS px: l,t,r,b repeated. Updated by JS ~9×/s. */
+    @Volatile private var hitBoxes = FloatArray(0)
+
+    internal fun hitTest(xCss: Float, yCss: Float): Boolean {
+        if (!active || !ready) return false
+        val b = hitBoxes
+        var i = 0
+        while (i + 3 < b.size) {
+            if (xCss >= b[i] && xCss <= b[i + 2] && yCss >= b[i + 1] && yCss <= b[i + 3]) return true
+            i += 4
+        }
+        return false
+    }
+
+    internal fun touch(type: String, xCss: Float, yCss: Float) {
+        val o = JSONObject().put("t", type).put("x", xCss.toDouble()).put("y", yCss.toDouble())
+        eval("window.Mobs && window.Mobs.touch && window.Mobs.touch(${JSONObject.quote(o.toString())})")
+    }
+
+    private fun parseHits(raw: String) {
+        if (raw.isBlank()) { hitBoxes = FloatArray(0); return }
+        val out = ArrayList<Float>()
+        raw.split('|').forEach { box ->
+            val p = box.split(',').mapNotNull { it.trim().toFloatOrNull() }
+            if (p.size == 4) out.addAll(p)
+        }
+        hitBoxes = out.toFloatArray()
     }
 
     private fun eval(js: String) {
@@ -293,6 +348,18 @@ object MobStage {
             "plant", "laugh" -> if (id.isNotBlank()) kicks[id] = BubbleKick(BubbleKickKind.BOUNCE, now)
             "roar" -> ChatImpact.shake(0.35f, 900, freq = 0.8f)
             "beam" -> ChatImpact.flash(Color(0xFFB04DFF), 0.12f, 520)
+            // The Skeleton you poked shot back at the glass: one crisp tap, like any arrow hit.
+            "hitGlass" -> {
+                ChatImpact.shake(0.3f, 240)
+                if (haptics) ChatImpact.haptic(ChatImpact.Haptic.TAP)
+            }
+            "poke", "flick" -> if (Math.random() < 0.3) MaginCheer.onActivity(if (kind == "poke") "POKE" else "FLICK", null)
+            "wasted" -> {
+                ChatImpact.shake(0.9f, 900, freq = 0.6f)
+                GtaHud.showWasted(id)
+            }
+            "passed" -> GtaHud.showPassed(id)
+            "siren" -> GtaHud.sirenPulse()
             else -> Unit
         }
     }
@@ -319,6 +386,11 @@ object MobStage {
         }
 
         @JavascriptInterface
+        fun hits(raw: String?) {
+            parseHits(raw.orEmpty())
+        }
+
+        @JavascriptInterface
         fun idle() {
             main.post {
                 // Old kicks are never needed again once the stage is quiet.
@@ -333,10 +405,34 @@ object MobStage {
     }
 }
 
-/** A WebView that never takes a touch: every gesture falls through to the chat underneath. */
+/**
+ * A WebView that only takes gestures which START on a 3D mob (poke, drag-flick, double-tap pose).
+ * Every other touch returns false on ACTION_DOWN, so it falls straight through to the chat.
+ */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 class MobWebView(context: Context) : WebView(context) {
-    override fun dispatchTouchEvent(event: MotionEvent?): Boolean = false
+    private var captured = false
+
+    override fun dispatchTouchEvent(event: MotionEvent?): Boolean {
+        val e = event ?: return false
+        val d = resources.displayMetrics.density.coerceAtLeast(0.5f)
+        val x = e.x / d
+        val y = e.y / d
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                captured = MobStage.hitTest(x, y)
+                if (!captured) return false
+                parent?.requestDisallowInterceptTouchEvent(true)
+                MobStage.touch("down", x, y)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> if (captured) { MobStage.touch("move", x, y); return true }
+            MotionEvent.ACTION_UP -> if (captured) { captured = false; MobStage.touch("up", x, y); return true }
+            MotionEvent.ACTION_CANCEL -> if (captured) { captured = false; MobStage.touch("cancel", x, y); return true }
+        }
+        return captured
+    }
+
     override fun onTouchEvent(event: MotionEvent?): Boolean = false
     override fun onGenericMotionEvent(event: MotionEvent?): Boolean = false
     override fun onCheckIsTextEditor(): Boolean = false
