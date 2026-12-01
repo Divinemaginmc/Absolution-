@@ -507,50 +507,35 @@ class NvidiaNimClient(
     }
 
     companion object {
+        // Verified live on integrate.api.nvidia.com (Dec 2026). The old Llama 3.x / 4, Gemma 3 27B,
+        // Kimi K2, Phi-4 and Nemotron-nano-VL NIMs are end-of-life (HTTP 410) — never ask for them first.
+
         /** Big, smart models — hard questions, long answers (default order). */
         private val PREFERRED_CHAT_MODELS = listOf(
-            "meta/llama-3.3-70b-instruct",
-            "moonshotai/kimi-k2-instruct",
-            "deepseek-ai/deepseek-v3.1",
-            "qwen/qwen3-235b-a22b",
-            "meta/llama-4-maverick-17b-128e-instruct",
-            "nvidia/llama-3.3-nemotron-super-49b-v1.5",
-            "nvidia/llama-3.1-nemotron-70b-instruct",
-            "mistralai/mistral-large-2-instruct",
-            "qwen/qwen2.5-72b-instruct",
-            "meta/llama-3.1-70b-instruct",
-            "meta/llama-3.1-8b-instruct",
-            "google/gemma-3-27b-it",
-            "mistralai/mixtral-8x7b-instruct-v0.1",
-            "google/gemma-2-27b-it",
-            "microsoft/phi-3.5-mini-instruct"
+            "nvidia/nemotron-3-ultra-550b-a55b",     // ~0.5 s first token, answers directly
+            "mistralai/mistral-large-4-1t-a52b",
+            "z-ai/glm-5.3-flash",
+            "minimaxai/minimax-m3.1-flash",
+            "stepfun-ai/step-5-preview",
+            "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "nvidia/nemotron-3.5-bolt-e4b",
+            "moonshotai/kimi-k3.1-pro"
         )
 
         /** Low-latency models — chit-chat, roasts, referee, reply chips. */
         private val PREFERRED_FAST_MODELS = listOf(
-            "meta/llama-3.1-8b-instruct",
-            "meta/llama-4-scout-17b-16e-instruct",
-            "google/gemma-3-12b-it",
-            "mistralai/mistral-small-3.1-24b-instruct-2503",
-            "nvidia/llama-3.1-nemotron-nano-8b-v1",
-            "microsoft/phi-4-mini-instruct",
-            "qwen/qwen2.5-7b-instruct",
-            "google/gemma-2-9b-it",
-            "meta/llama-3.3-70b-instruct"
+            "nvidia/nemotron-3.5-bolt-e4b",          // ~0.36 s first token, ~0.5 s total
+            "nvidia/nemotron-3-ultra-550b-a55b",     // ~0.5 s first token, ~0.9 s total
+            "z-ai/glm-5.3-flash",
+            "minimaxai/minimax-m3.1-flash",
+            "nvidia/nemotron-3.5-lightning-30b-a3b"
         )
 
         /** Multimodal models — images, GIF frame strips, video key frames. */
         private val PREFERRED_VISION_MODELS = listOf(
-            "meta/llama-4-maverick-17b-128e-instruct",
-            "meta/llama-4-scout-17b-16e-instruct",
-            "meta/llama-3.2-90b-vision-instruct",
-            "google/gemma-3-27b-it",
-            "qwen/qwen2.5-vl-72b-instruct",
-            "microsoft/phi-4-multimodal-instruct",
-            "nvidia/llama-3.1-nemotron-nano-vl-8b-v1",
-            "meta/llama-3.2-11b-vision-instruct",
-            "mistralai/mistral-medium-3-instruct",
-            "microsoft/phi-3.5-vision-instruct"
+            "nvidia/nemotron-3.5-super-vl-120b-a12b",
+            "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+            "mistralai/mistral-large-4-1t-a52b"
         )
 
         private val EXCLUDED_MODEL_KEYWORDS = listOf(
@@ -570,7 +555,7 @@ class NvidiaNimClient(
         /** Families that are real general-purpose assistants. */
         private val GENERAL_FAMILIES = listOf(
             "llama", "qwen", "mistral", "mixtral", "deepseek", "gemma", "phi-", "nemotron", "kimi",
-            "gpt-oss", "glm", "minimax", "granite", "yi-", "jamba", "command", "dbrx", "seed-oss"
+            "gpt-oss", "glm", "minimax", "granite", "yi-", "jamba", "command", "dbrx", "seed-oss", "step-"
         )
 
         fun isChatCapableModel(modelId: String): Boolean {
@@ -587,7 +572,7 @@ class NvidiaNimClient(
         private fun isSlowReasoner(modelId: String): Boolean {
             val l = modelId.lowercase(Locale.US)
             return l.contains("-r1") || l.contains("thinking") || l.contains("reason") || l.contains("gpt-oss") ||
-                l.contains("qwen3") || l.contains("qwq") || l.contains("405b") || l.contains("ultra")
+                l.contains("qwq") || l.contains("405b") || l.endsWith("-pro")
         }
 
         /** Heuristic quality/speed score for ranking live-catalog models not in the curated lists. */

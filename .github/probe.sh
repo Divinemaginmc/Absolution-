@@ -34,30 +34,29 @@ flush() {
   done < /tmp/results.txt
   : > /tmp/results.txt
 }
-L=https://api.llm7.io/v1/chat/completions
-probe llm7-fast-stream $L fast "Bearer unused" 0 true
-probe llm7-fast-vis $L fast "Bearer unused" small false
-probe llm7-fast-vis-url $L fast "Bearer unused" url false
-probe llm7-def-vis $L default "Bearer unused" small false
-probe llm7-def-vis-url $L default "Bearer unused" url false
-probe llm7-pro $L pro "Bearer unused" 0 false
-probe llm7-vision $L vision "Bearer unused" small false
+curl -s -L -m 15 "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/Cat03.jpg/480px-Cat03.jpg" -o /tmp/cat.jpg
+python3 -c "
+from PIL import Image
+im=Image.open('/tmp/cat.jpg').convert('RGB'); im.thumbnail((384,384)); im.save('/tmp/cat_s.jpg',quality=60)"
+CAT=$(base64 -w0 /tmp/cat_s.jpg)
+probe2() { # name url model auth imgb64 [headers]
+  local name="$1" url="$2" model="$3" auth="$4" img="$5"; shift 5
+  printf '{"model":"%s","max_tokens":80,"messages":[{"role":"system","content":"You are a witty assistant."},{"role":"user","content":[{"type":"text","text":"What is in this image? One sentence."},{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,%s"}}]}]}' "$model" "$img" > /tmp/body.json
+  local out
+  out=$(curl -s -m 30 -w ' __HTTP %{http_code} TTFB %{time_starttransfer}s' -X POST "$url" -H 'Content-Type: application/json' ${auth:+-H "Authorization: $auth"} "$@" --data @/tmp/body.json 2>&1)
+  local short=$(echo "$out" | tr '\n' ' ' | grep -o '"content": *"[^"]\{0,160\}' | head -1)
+  echo "$name|$model :: ${short:-$(echo "$out" | tr '\n' ' ' | head -c 200)} $(echo "$out" | grep -o '__HTTP.*')" >> /tmp/results.txt
+}
+N=https://integrate.api.nvidia.com/v1/chat/completions
 K=https://api.kilo.ai/api/openrouter/chat/completions
 H1='HTTP-Referer: https://kilocode.ai'; H2='X-Title: Kilo Code'
-probe kilo-stream $K kilo-auto/free "" 0 true -H "$H1" -H "$H2"
-probe kilo-vis $K kilo-auto/free "" small false -H "$H1" -H "$H2"
-probe kilo-vis-url $K openrouter/free "" url false -H "$H1" -H "$H2"
-flush A
-N=https://integrate.api.nvidia.com/v1/chat/completions
-for m in google/gemma-3-12b-it google/gemma-3-4b-it nvidia/nemotron-3.5-lightning-30b-a3b nvidia/nemotron-3.5-bolt-e4b moonshotai/kimi-k3.1-pro mistralai/mistral-large-4-1t-a52b nvidia/nemotron-3.5-super-vl-120b-a12b nvidia/nemotron-3-ultra-550b-a55b; do probe nv $N "$m" "Bearer $NVKEY" 0 true; done
-for m in google/gemma-3-12b-it google/gemma-3-4b-it nvidia/nemotron-3.5-super-vl-120b-a12b nvidia/nemotron-3-nano-omni-30b-a3b-reasoning mistralai/mistral-large-4-1t-a52b moonshotai/kimi-k3.1-pro; do probe nv-vis $N "$m" "Bearer $NVKEY" small false; done
-probe nv-vis-big $N google/gemma-3-12b-it "Bearer $NVKEY" 1 false
+for m in nvidia/nemotron-3.5-super-vl-120b-a12b nvidia/nemotron-3-nano-omni-30b-a3b-reasoning mistralai/mistral-large-4-1t-a52b; do probe2 nv-cat $N $m "Bearer $NVKEY" "$CAT"; probe2 nv-meme $N $m "Bearer $NVKEY" "$SB64"; done
 flush NV
-sleep 46
-P=https://text.pollinations.ai/openai/chat/completions
-probe poll-fast-vis-url $P openai-fast "" url false
-probe poll-fast2 $P openai-fast "" 0 false
-probe poll-fast3 $P openai-fast "" 0 false
-flush P
-echo "::warning title=nv-all::$(curl -s -m 15 https://integrate.api.nvidia.com/v1/models -H "Authorization: Bearer $NVKEY" | python3 -c 'import sys,json;print(" ".join(m["id"] for m in json.load(sys.stdin)["data"]))' 2>&1 | head -c 4000)"
-echo "::warning title=kilo-free::$(curl -s -m 15 https://api.kilo.ai/api/openrouter/models | python3 -c 'import sys,json;d=json.load(sys.stdin)["data"];print(" ".join(m["id"]+("[V]" if "image" in str(m.get("architecture",{}).get("input_modalities","")) else "") for m in d if ":free" in m["id"] or m["id"].endswith("/free")))' 2>&1 | head -c 3000)"
+for m in openrouter/free nvidia/nemotron-3.5-super-vl:free nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free particle-ai/particle-1:free; do probe2 kilo-cat $K $m "" "$CAT" -H "$H1" -H "$H2"; probe2 kilo-meme $K $m "" "$SB64" -H "$H1" -H "$H2"; done
+flush K
+L=https://api.llm7.io/v1/chat/completions
+for m in default fast; do probe2 llm7-cat $L $m "Bearer unused" "$CAT"; done
+for m in kilo-auto/free nvidia/nemotron-3.5-lightning:free baidu/ernie-5.5-flash-preview:free; do probe kilo-text $K $m "" 0 true -H "$H1" -H "$H2"; done
+probe nv-fast-stream https://integrate.api.nvidia.com/v1/chat/completions z-ai/glm-5.3-flash "Bearer $NVKEY" 0 true
+probe nv-fast-stream https://integrate.api.nvidia.com/v1/chat/completions minimaxai/minimax-m3.1-flash "Bearer $NVKEY" 0 true
+flush L
