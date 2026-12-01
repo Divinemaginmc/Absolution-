@@ -89,6 +89,9 @@ object MaginCheer {
 
     fun dismiss() { _line.value = null }
 
+    /** Speak a line in MAGIN-X's deep voice right now (AR battle commentary, trailer…), no banner. */
+    fun speak(context: Context, text: String) = Voice.speak(context, text)
+
     /** An activity just fired on the mob stage (event name as MobStage knows it). */
     fun onActivity(event: String, sign: String?) {
         val key = event.uppercase(Locale.ROOT)

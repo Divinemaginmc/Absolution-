@@ -113,7 +113,9 @@ object ChatImpact {
         RUMBLE(longArrayOf(0, 90, 25, 130, 25, 220, 25, 160), intArrayOf(0, 80, 0, 140, 0, 230, 0, 110)),
         SOFT(longArrayOf(0, 24, 80, 24), intArrayOf(0, 70, 0, 50)),
         LAUGH(longArrayOf(0, 22, 55, 22, 55, 26), intArrayOf(0, 120, 0, 150, 0, 190)),
-        CHARGE(longArrayOf(0, 60, 10, 60, 10, 60, 10, 60), intArrayOf(0, 40, 0, 80, 0, 130, 0, 200))
+        CHARGE(longArrayOf(0, 60, 10, 60, 10, 60, 10, 60), intArrayOf(0, 40, 0, 80, 0, 130, 0, 200)),
+        /** Warden Sonic Boom: navigator.vibrate([100, 40, 180]). */
+        SONIC(longArrayOf(0, 100, 40, 180), intArrayOf(0, 255, 0, 255))
     }
 
     fun haptic(h: Haptic, delayMs: Long = 0) {
