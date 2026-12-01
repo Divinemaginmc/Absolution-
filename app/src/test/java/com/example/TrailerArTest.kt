@@ -42,7 +42,7 @@ class TrailerArTest {
         val w = r[2] - r[0]; val h = r[3] - r[1]
         assertEquals(1200, h)
         assertEquals(1080.0 / 1920.0, w.toDouble() / h, 0.01)
-        assertEquals(1600 - r[2], r[0]) // centred
+        assertTrue(kotlin.math.abs((1600 - r[2]) - r[0]) <= 1) // centred (±1px for odd widths)
         // Tall source into a square → crop top/bottom.
         val t = ArBattle.cropToFill(1000, 3000, 500, 500)
         assertArrayEquals(intArrayOf(0, 1000, 1000, 2000), t)
