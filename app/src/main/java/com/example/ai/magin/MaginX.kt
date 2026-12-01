@@ -378,6 +378,14 @@ object MaginX {
     private fun record(reply: MaginReply): MaginReply {
         _lastCore.value = reply.core
         _lastEngine.value = reply.engine
+        com.example.core.telemetry.Telemetry.event(
+            "ai_reply",
+            mapOf(
+                "core" to reply.core.name,
+                "engine" to reply.engine.replace(Regex("[^\\p{L}\\p{N} ._:/-]"), "").trim().take(60),
+                "nvidia" to reply.engine.contains("NVIDIA")
+            )
+        )
         synchronized(recentReplies) {
             recentReplies.addLast(reply.text)
             while (recentReplies.size > 8) recentReplies.removeFirst()

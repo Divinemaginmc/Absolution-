@@ -92,6 +92,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         configureAppCheck(this, intent)
+        com.example.core.telemetry.Telemetry.init(this)
+        com.example.core.telemetry.Announcements.init(this)
+        com.example.core.telemetry.OwnerAccess.init(this)
         com.example.ai.AiKeyStore.init(this)
         com.example.ai.magin.MaginX.init(this)
         com.example.util.NotificationHelper.createNotificationChannels(this)
@@ -111,12 +114,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             val pendingShare by incomingShareFlow.collectAsStateWithLifecycle()
             val pendingChatPeer by incomingChatPeerFlow.collectAsStateWithLifecycle()
-            AppContent(
-                incomingShare = pendingShare,
-                onShareConsumed = { incomingShareFlow.value = null },
-                incomingChatPeer = pendingChatPeer,
-                onChatPeerConsumed = { incomingChatPeerFlow.value = null }
-            )
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                AppContent(
+                    incomingShare = pendingShare,
+                    onShareConsumed = { incomingShareFlow.value = null },
+                    incomingChatPeer = pendingChatPeer,
+                    onChatPeerConsumed = { incomingChatPeerFlow.value = null }
+                )
+                // Owner broadcasts ("📣 New update!") float over everything, shown once per phone.
+                com.example.core.telemetry.AnnouncementOverlay()
+            }
         }
         // Hidden WebView host for MAGIN-X's offline Transformers.js core.
         (findViewById<android.view.View>(android.R.id.content) as? android.view.ViewGroup)?.let {
@@ -184,8 +191,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        com.example.core.telemetry.Telemetry.onForeground()
+    }
+
     override fun onStop() {
         super.onStop()
+        com.example.core.telemetry.Telemetry.onBackground()
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
         if (!inPip) {
             if (PipController.isInPipMode) PipController.isInPipMode = false
