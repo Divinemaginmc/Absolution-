@@ -1682,6 +1682,7 @@ private fun ChatThread(
                     onValueChange = { value ->
                         draft = value
                         onTyping(conversationId, value.isNotBlank())
+                        com.example.ui.chat.MobStage.typing(value.length)
                     },
                     placeholder = { Text(if (myChatId.isBlank()) "Setting up your chat ID…" else if (isMaginDm) "Ask MAGIN-X anything…" else "Message $title · @ai to summon", color = ChatNeon.TextLow, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     minLines = 1,
@@ -1757,7 +1758,30 @@ private fun ChatThread(
                 mentionTokens.any { m.text.contains(it, ignoreCase = true) } -> "mention"
                 else -> "theirs"
             }
-            MobStage.ping(kind, m.id, b)
+            val why = com.example.ui.chat.MobContext.classify(m.text, m.outgoing, isImageMessage(m.text))
+            MobStage.ping(kind, m.id, b, why)
+        }
+        // Lounge radio / YouTube playing → the Allay dances.
+        val loungeNow by com.example.social.Lounge.nowPlaying.collectAsStateWithLifecycle()
+        val loungeListening by com.example.social.Lounge.listening.collectAsStateWithLifecycle()
+        LaunchedEffect(loungeNow != null && loungeListening) { MobStage.music(loungeNow != null && loungeListening) }
+        // Living mobs stand on, sit on, jump between and mine the visible bubbles: keep them fed with
+        // the on-screen bubble rects (root px). Only real changes cross the bridge.
+        LaunchedEffect(conversationId) {
+            while (true) {
+                delay(240)
+                val top = latestRootTop
+                val headerLine = fx.headerBottomPx + top
+                val inputLine = fx.inputTopPx + top
+                if (inputLine <= headerLine + 10f) continue
+                val vis = ArrayList<Pair<String, Rect>>()
+                for ((id, r) in bubbleBounds) {
+                    val rr = Rect(r.left, r.top + top, r.right, r.bottom + top)
+                    if (rr.top >= headerLine && rr.bottom <= inputLine && rr.width > 24f && rr.height > 12f) vis.add(id to rr)
+                }
+                vis.sortBy { it.second.top }
+                MobStage.bubbles(vis.takeLast(16))
+            }
         }
         ChatImpactHost()
 

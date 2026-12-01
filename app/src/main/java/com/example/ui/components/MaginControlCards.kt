@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -180,5 +182,44 @@ fun MobHapticsCard() {
             Chip("On", selected = sound, color = CardCyan) { sound = true; ChatFxPrefs.setSound(context, true) }
             Chip("Off", selected = !sound, color = CardCyan) { sound = false; ChatFxPrefs.setSound(context, false) }
         }
+        Spacer(Modifier.height(2.dp))
+        MobChaosSlider()
     }
+}
+
+/** Settings → "Mob Chaos Level": Chill / Alive / Full GTA Madness (how often mobs act on their own). */
+@Composable
+fun MobChaosSlider() {
+    val context = LocalContext.current
+    var level by remember { mutableIntStateOf(ChatFxPrefs.mobChaos(context)) }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text("Mob Chaos Level", color = CardText, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Text(
+            when (level) { 0 -> "😌 "; 1 -> "🐾 "; else -> "🚨 " } + ChatFxPrefs.chaosLabel(level),
+            color = if (level == 2) CardPink else CardCyan, fontSize = 12.sp, fontWeight = FontWeight.Black
+        )
+    }
+    Slider(
+        value = level.toFloat(),
+        onValueChange = { v ->
+            val n = Math.round(v).coerceIn(0, 2)
+            if (n != level) {
+                level = n
+                ChatFxPrefs.setMobChaos(context, n)
+                com.example.ui.chat.MobStage.setChaos(n)
+            }
+        },
+        valueRange = 0f..2f,
+        steps = 1,
+        colors = SliderDefaults.colors(thumbColor = CardPink, activeTrackColor = CardPink, inactiveTrackColor = CardLow.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth().testTag("settings_mob_chaos_slider")
+    )
+    Text(
+        when (level) {
+            0 -> "Chill: mobs breathe, blink and watch you, rare cameos."
+            1 -> "Alive: parkour on bubbles, foam-arrow chases, selfies, anvil crafting."
+            else -> "Full GTA Madness: TNT confetti, Sonic Booms, dragon peeks — constantly."
+        },
+        color = CardLow, fontSize = 11.sp
+    )
 }
