@@ -109,20 +109,9 @@ object MaginInstinct {
                 Hit(RefereeEvent.RESPECT, "🫡 RESPECT", pick(RefereeEvent.RESPECT), ChatMood.CHILL, "🫡")
             SHIFT.containsMatchIn(lower) && recent.size > 3 ->
                 Hit(RefereeEvent.TOPIC_SHIFT, "NEW TOPIC", pick(RefereeEvent.TOPIC_SHIFT), null, null)
-            COOL.containsMatchIn(lower) -> {
-                // COOL needs CONSENSUS: at least two different people saying it across the chat —
-                // never just one person declaring themselves cool. A bit of (deterministic, same on
-                // every phone) randomness keeps it from feeling robotic.
-                val agree = coolConsensus(m, recent)
-                val chance = if (agree >= 3) 1f else 0.8f
-                if (agree >= 2 && rnd.nextFloat() < chance) {
-                    val badge = when {
-                        agree >= 3 -> "😎 COOL SQUAD ×$agree"
-                        else -> listOf("😎 CERTIFIED COOL ×2", "😎 VIBE CHECK PASSED", "😎 COOL CONSENSUS")[rnd.nextInt(3)]
-                    }
-                    Hit(RefereeEvent.COOL_VIBE, badge, pick(RefereeEvent.COOL_VIBE), ChatMood.CHILL, "😎")
-                } else Hit(RefereeEvent.NONE, "", "", ChatMood.CHILL, null)
-            }
+            // COOL is never an instant reflex any more: the AI reads the whole chat and decides
+            // (see MaginRefereeController.judge). The keyword only sets a chill mood.
+            COOL.containsMatchIn(lower) -> Hit(RefereeEvent.NONE, "", "", ChatMood.CHILL, null)
             HYPE.containsMatchIn(lower) -> Hit(RefereeEvent.NONE, "", "", ChatMood.HYPED, null)
             else -> null
         }
@@ -144,11 +133,25 @@ object MaginInstinct {
         return if (total >= 2) total else 0
     }
 
-    /** True when a cloud COOL_VIBE verdict for [targetId] is backed by real consensus. */
-    fun hasCoolConsensus(targetId: String, recent: List<ChatMessage>): Boolean {
-        val m = recent.lastOrNull { it.id == targetId } ?: return false
-        val upTo = recent.takeWhile { it.id != targetId } + m
-        return coolConsensus(m, upTo) >= 2
+    private val SELF_CLAIM = Regex(
+        "^\\W*(i['’]?m|i am|me)\\s+(so\\s+|really\\s+|very\\s+|just\\s+|literally\\s+|the\\s+)*(cool+|coolest|the coolest|cooler|built different|him|her|goated|the goat|chill|smooth)\\b[\\s\\W]*(ngl|fr|tbh|lol|bro|😎|🆒)*[\\s\\W]*$",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** "I'm cool", "im the coolest 😎", "I'm built different fr" — claims with zero substance. */
+    fun isBareSelfClaim(text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty() || t.length > 60) return false
+        return SELF_CLAIM.containsMatchIn(t)
+    }
+
+    /** A cloud COOL verdict stands only with real reasoning, and never on a bare self-claim. */
+    fun coolReasoningHolds(why: String, targetText: String): Boolean {
+        if (isBareSelfClaim(targetText)) return false
+        val w = why.trim()
+        if (w.length < 8 || w.split(Regex("\\s+")).size < 3) return false
+        val lazy = Regex("(said|says|used the word|mentions?)\\s+\"?cool\"?|claims? (to be|they'?re|he'?s|she'?s) cool", RegexOption.IGNORE_CASE)
+        return !lazy.containsMatchIn(w)
     }
 
     private fun isShouting(t: String): Boolean {

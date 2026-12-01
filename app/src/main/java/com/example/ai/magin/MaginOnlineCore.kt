@@ -302,6 +302,38 @@ object MaginOnlineCore {
         result
     }
 
+    /**
+     * Deliberation mode: lets every racer FINISH (no cancelling) and collects up to [want]
+     * complete answers within [timeoutMs]. Used by the deep-thinking path to grade candidates.
+     */
+    suspend fun gather(racers: List<MaginRacer>, timeoutMs: Long, want: Int): List<OnlineResult> = coroutineScope {
+        val results = java.util.Collections.synchronizedList(mutableListOf<OnlineResult>())
+        val enough = CompletableDeferred<Unit>()
+        val left = AtomicInteger(racers.size)
+        val jobs = racers.map { r ->
+            launch(Dispatchers.IO) {
+                try {
+                    if (r.startDelayMs > 0) delay(r.startDelayMs)
+                    if (enough.isCompleted) return@launch
+                    val text = r.exec { }?.let { cleanReasoning(it) }.orEmpty()
+                    if (text.isNotBlank()) {
+                        results.add(OnlineResult(providers.firstOrNull { it.id == r.id }, r.label, r.id, text))
+                        if (results.size >= want) enough.complete(Unit)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.d(TAG, "gather ${r.id} failed: ${e.message}")
+                } finally {
+                    if (left.decrementAndGet() == 0) enough.complete(Unit)
+                }
+            }
+        }
+        withTimeoutOrNull(timeoutMs) { enough.await() }
+        jobs.forEach { it.cancel() }
+        synchronized(results) { results.toList() }
+    }
+
     // ------------------------------------------------------------------ one provider
 
     private suspend fun runProvider(

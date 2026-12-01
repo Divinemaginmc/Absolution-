@@ -103,6 +103,8 @@ object ChatImpact {
 
     enum class Haptic(val timings: LongArray, val amps: IntArray) {
         TICK(longArrayOf(0, 16), intArrayOf(0, 110)),
+        /** One crisp 25 ms tap (arrow hit / shades snap) — the minimal-haptics default. */
+        TAP(longArrayOf(0, 25), intArrayOf(0, 140)),
         /** One small, single buzz — the only vibration the Warden is allowed (user request). */
         PULSE(longArrayOf(0, 45), intArrayOf(0, 120)),
         HIT(longArrayOf(0, 28, 18, 50), intArrayOf(0, 255, 0, 150)),

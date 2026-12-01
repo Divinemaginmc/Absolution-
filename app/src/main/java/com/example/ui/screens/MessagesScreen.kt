@@ -73,7 +73,6 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -148,8 +147,6 @@ import com.example.ui.chat.ChatFxPrefs
 import com.example.ui.chat.ChatImages
 import com.example.ui.chat.ChatNeon
 import com.example.ui.chat.MemePickerSheet
-import com.example.ui.chat.MinecraftBackdropLayer
-import com.example.ui.chat.MinecraftForegroundLayer
 import com.example.ui.chat.MinecraftFxController
 import com.example.ui.chat.MinecraftSounds
 import com.example.ui.chat.NeonAvatar
@@ -164,6 +161,14 @@ import com.example.ui.chat.neonColorFor
 import com.example.ui.chat.neonGlass
 import com.example.ui.chat.previewText
 import com.example.ui.chat.rememberMinecraftFx
+import com.example.ui.chat.MobStage
+import com.example.ui.chat.MobRefereeDirector
+import com.example.ui.chat.MobDragonListener
+import com.example.ui.chat.MaginEmotionMeter
+import com.example.ui.chat.FxTestDock
+import com.example.ui.chat.AuraBoardPill
+import com.example.ui.chat.findActivity
+import com.example.ui.chat.mobKick
 import com.example.ui.chat.ArrowNote
 import com.example.ui.chat.ArrowNoteCard
 import com.example.ui.chat.MaginAiBadge
@@ -183,7 +188,6 @@ import com.example.ui.chat.ChatImpact
 import com.example.ui.chat.ChatImpactHost
 import com.example.ui.chat.MaginInstinct
 import com.example.ui.chat.chatImpactCamera
-import com.example.ui.components.MaginDragonHost
 import com.example.chat.ChatEngine
 import com.example.ai.magin.MaginAction
 import com.example.ai.magin.MaginChatAgent
@@ -243,7 +247,10 @@ fun MessagesScreen(
     var showCreateRoom by rememberSaveable { mutableStateOf(false) }
     var showBadgePicker by rememberSaveable { mutableStateOf(false) }
     var roomsTab by rememberSaveable { mutableStateOf(false) }
-    var minecraftMode by remember { mutableStateOf(ChatFxPrefs.minecraftMode(context)) }
+    // Minecraft mode is gone: the 3D mobs are always part of the chat, styling follows the app's neon theme.
+    val minecraftMode = false
+    val mobScope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { context.findActivity()?.let { MobStage.attach(it) } }
     var soundOn by remember { mutableStateOf(ChatFxPrefs.sound(context)) }
 
     LaunchedEffect(Unit) { MinecraftSounds.init(context) }
@@ -263,8 +270,10 @@ fun MessagesScreen(
 
     val joinRoomWithFlyby: (String) -> Unit = { roomId ->
         onOpenConversation(onJoinRoom(roomId))
-        if (minecraftMode) fx.dragon()
-        sfx(Sfx.ENDER_DRAGON, 0.8f)
+        mobScope.launch {
+            delay(450)
+            MobStage.play("DRAGON_FLYBY", headerPx = fx.headerBottomPx, sound = soundOn)
+        }
     }
 
     Box(
@@ -344,11 +353,6 @@ fun MessagesScreen(
                     onShowToast = onShowToast,
                     fx = fx,
                     minecraftMode = minecraftMode,
-                    onToggleMinecraft = {
-                        minecraftMode = !minecraftMode
-                        ChatFxPrefs.setMinecraftMode(context, minecraftMode)
-                        onShowToast(if (minecraftMode) "⛏ Minecraft mode on" else "Minecraft mode off")
-                    },
                     soundOn = soundOn,
                     onToggleSound = {
                         soundOn = !soundOn
@@ -384,8 +388,10 @@ fun MessagesScreen(
             onCreate = { name, topic ->
                 showCreateRoom = false
                 onOpenConversation(onCreateRoom(name, topic))
-                if (minecraftMode) fx.dragon()
-                sfx(Sfx.ENDER_DRAGON, 0.8f)
+                mobScope.launch {
+                    delay(450)
+                    MobStage.play("DRAGON_FLYBY", headerPx = fx.headerBottomPx, sound = soundOn)
+                }
                 onShowToast("#${ChatProtocol.normalizeId(name)} created — share it with friends!")
             }
         )
@@ -1042,7 +1048,6 @@ private fun ChatThread(
     onShowToast: (String) -> Unit,
     fx: MinecraftFxController,
     minecraftMode: Boolean,
-    onToggleMinecraft: () -> Unit,
     soundOn: Boolean,
     onToggleSound: () -> Unit,
     sfx: (Sfx, Float) -> Unit
@@ -1051,9 +1056,11 @@ private fun ChatThread(
     val latestUnmounted by rememberUpdatedState(onUnmounted)
     DisposableEffect(conversationId) {
         latestMounted(conversationId)
+        MobStage.setActive(true)
         onDispose {
             latestUnmounted(conversationId)
             fx.typing = false
+            MobStage.setActive(false)
         }
     }
 
@@ -1164,8 +1171,7 @@ private fun ChatThread(
         if (reactionTotal > lastReactionTotal) sfx(Sfx.AMETHYST_CHIME, 0.85f)
         lastReactionTotal = reactionTotal
         if (dragonTotal > lastDragonTotal) {
-            if (minecraftMode) fx.dragon()
-            sfx(Sfx.ENDER_DRAGON, 0.8f)
+            MobStage.play("DRAGON_FLYBY", headerPx = fx.headerBottomPx, sound = soundOn)
         }
         lastDragonTotal = dragonTotal
     }
@@ -1208,7 +1214,6 @@ private fun ChatThread(
         }
     }
 
-    var lastStepAt by remember { mutableLongStateOf(0L) }
     var rootTop by remember { mutableFloatStateOf(0f) }
 
     Box(
@@ -1217,9 +1222,6 @@ private fun ChatThread(
             .onGloballyPositioned { rootTop = it.boundsInRoot().top }
             .testTag("chat_thread_$conversationId")
     ) {
-        if (minecraftMode) {
-            MinecraftBackdropLayer(fx = fx)
-        }
         Column(modifier = Modifier.fillMaxSize().chatImpactCamera().imePadding()) {
             // Header
             Row(
@@ -1304,13 +1306,6 @@ private fun ChatThread(
                         tint = if (soundOn) ChatNeon.XpGreen else ChatNeon.TextLow
                     )
                 }
-                IconButton(onClick = onToggleMinecraft, modifier = Modifier.size(40.dp).testTag("chat_minecraft_toggle")) {
-                    Icon(
-                        Icons.Rounded.ViewInAr,
-                        contentDescription = if (minecraftMode) "Turn off Minecraft mode" else "Turn on Minecraft mode",
-                        tint = if (minecraftMode) ChatNeon.SculkGlow else ChatNeon.TextLow
-                    )
-                }
                 ConnectionDot(state = connectionState, onRetry = onRetry)
             }
 
@@ -1335,22 +1330,21 @@ private fun ChatThread(
                         modifier = Modifier.testTag("chat_ai_referee_pill")
                     )
                     if (referee.enabled) MoodPill(mood = referee.mood)
+                    MaginEmotionMeter()
+                    Spacer(Modifier.width(6.dp))
+                    AuraBoardPill(conversationId = conversationId)
                     Spacer(Modifier.weight(1f))
-                    Text("@ai to summon", color = ChatNeon.TextLow, fontSize = 10.sp, maxLines = 1)
+                    FxTestDock(
+                        targetMessageId = messages.lastOrNull { it.text.isNotBlank() }?.id,
+                        bubbleBounds = bubbleBounds,
+                        rootTop = rootTop,
+                        headerBottomPx = fx.headerBottomPx,
+                        inputTopPx = fx.inputTopPx,
+                        isOutgoing = { id -> messages.firstOrNull { it.id == id }?.outgoing == true },
+                        soundOn = soundOn
+                    )
                 }
-                AnimatedVisibility(
-                    visible = referee.banner != null,
-                    enter = expandVertically(spring(dampingRatio = 0.7f)) + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    referee.banner?.let { b ->
-                        RefereeBannerCard(
-                            banner = b,
-                            onDismiss = { referee.dismissBanner() },
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
-                }
+                // Banners removed: MAGIN-X never clouds the chat (opinions arrive as one short reply instead).
             }
 
             // Messages
@@ -1589,27 +1583,18 @@ private fun ChatThread(
                 }
             }
         }
-        if (minecraftMode) {
-            MinecraftForegroundLayer(
-                fx = fx,
-                onStep = {
-                    val t = System.currentTimeMillis()
-                    if (t - lastStepAt > 420L) {
-                        lastStepAt = t
-                        sfx(Sfx.SKELETON_STEP, 0.22f)
-                    }
-                }
-            )
-        }
         if (referee != null) {
-            MaginRefereeOverlay(
+            MobRefereeDirector(
                 controller = referee,
                 bubbleBounds = bubbleBounds,
+                rootTop = rootTop,
                 headerBottomPx = fx.headerBottomPx,
-                sfx = sfx
+                inputTopPx = fx.inputTopPx,
+                isOutgoing = { id -> messages.firstOrNull { it.id == id }?.outgoing == true },
+                soundOn = soundOn
             )
         }
-        MaginDragonHost()
+        MobDragonListener(soundOn = soundOn, headerBottomPx = fx.headerBottomPx + rootTop)
         ChatImpactHost()
     }
 
@@ -1810,6 +1795,7 @@ private fun MessageBubble(
                     Box(
                         modifier = Modifier
                             .onGloballyPositioned { onBounds(it.boundsInRoot()) }
+                            .mobKick(message.id)
                             .then(if (isMagin) Modifier.maginGlow(shape) else Modifier)
                             .clip(shape)
                             .then(if (isMagin) maginBubbleBackground(shape) else bubbleBackground(outgoing, minecraftMode, message.id, shape))
@@ -1854,14 +1840,7 @@ private fun MessageBubble(
                     // Double-tap heart pop
                     HeartPop(trigger = heartPop, modifier = Modifier.align(Alignment.Center))
                     // MAGIN-X referee stamp ("🔥 THAT'S HOT", "😎 CERTIFIED COOL"…)
-                    if (refereeBadge != null) {
-                        RefereeBadgeChip(
-                            badge = refereeBadge,
-                            modifier = Modifier
-                                .align(if (outgoing) Alignment.TopStart else Alignment.TopEnd)
-                                .offset(x = if (outgoing) (-14).dp else 14.dp, y = (-12).dp)
-                        )
-                    }
+                    // (No text stamps on bubbles any more — the 3D mobs raise their own signs.)
 
                     if (showPicker) {
                         Popup(

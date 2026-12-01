@@ -6,6 +6,7 @@ import com.example.chat.MessageStatus
 import com.example.ui.chat.MaginInstinct
 import com.example.ui.chat.RefereeEvent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,26 +26,24 @@ class MaginTurbo2Test {
     )
 
     @Test
-    fun `one person saying cool is never a COOL verdict`() {
+    fun `cool is never an instant reflex and never a bare self claim`() {
         val a = msg("m1", "alice", "that's so cool 😎")
-        val hit = MaginInstinct.detect(a, listOf(a))
-        assertNotEquals(RefereeEvent.COOL_VIBE, hit?.event)
-        // Same person repeating it still isn't agreement.
-        val a2 = msg("m2", "alice", "cool cool cool")
-        assertEquals(0, MaginInstinct.coolConsensus(a2, listOf(a, a2)))
+        val b = msg("m2", "bob", "yeah so cool")
+        assertNotEquals(RefereeEvent.COOL_VIBE, MaginInstinct.detect(a, listOf(a))?.event)
+        assertNotEquals(RefereeEvent.COOL_VIBE, MaginInstinct.detect(b, listOf(a, b))?.event)
+        assertTrue(MaginInstinct.isBareSelfClaim("I'm cool"))
+        assertTrue(MaginInstinct.isBareSelfClaim("im the coolest 😎"))
+        assertTrue(MaginInstinct.isBareSelfClaim("i am so cool fr"))
+        assertFalse(MaginInstinct.isBareSelfClaim("just landed a kickflip off the roof, first try"))
     }
 
     @Test
-    fun `two different people agreeing reaches cool consensus`() {
-        val a = msg("m1", "alice", "this beat is cool")
-        val filler = msg("m2", "carol", "what time is practice")
-        val b = msg("m3", "bob", "yeah so cool")
-        val chat = listOf(a, filler, b)
-        assertEquals(2, MaginInstinct.coolConsensus(b, chat))
-        assertTrue(MaginInstinct.hasCoolConsensus("m3", chat))
-        // A third person joining makes it a squad.
-        val c = msg("m4", "carol", "ok that's cool")
-        assertEquals(3, MaginInstinct.coolConsensus(c, chat + c))
+    fun `cool needs the AI reasoning to hold - one person is enough`() {
+        val flex = "just shipped my game to 10k players this week"
+        assertTrue(MaginInstinct.coolReasoningHolds("shipped a game to 10k players, real achievement", flex))
+        assertFalse(MaginInstinct.coolReasoningHolds("", flex))
+        assertFalse(MaginInstinct.coolReasoningHolds("they said cool", flex))
+        assertFalse(MaginInstinct.coolReasoningHolds("confident energy and swagger shown", "I'm cool"))
     }
 
     @Test

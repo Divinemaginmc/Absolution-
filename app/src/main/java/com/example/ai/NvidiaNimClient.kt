@@ -182,12 +182,16 @@ class NvidiaNimClient(
         temperature: Double = 0.6,
         maxTokens: Int = 1024,
         fast: Boolean = false,
+        /** False = never touch the giant (expensive) models — Ultra is for hard tasks only. */
+        allowBig: Boolean = true,
         onPartialText: suspend (String) -> Unit
     ): NvidiaChatResult? = withContext(Dispatchers.IO) {
         if (!hasConfiguredKey()) return@withContext null
 
         val key = apiKeyProvider().trim()
         val candidates = resolveCandidateModels(requiresVision = requiresVision, fast = fast)
+            .filter { allowBig && !fast || !isBigModel(it) }
+            .ifEmpty { return@withContext null }
         var attempts = 0
 
         for (modelId in candidates) {
@@ -527,10 +531,9 @@ class NvidiaNimClient(
             "moonshotai/kimi-k3.1-pro"
         )
 
-        /** Low-latency models — chit-chat, roasts, referee, reply chips. */
+        /** Low-latency models — chit-chat, roasts, referee, reply chips. (Never Ultra: it costs.) */
         private val PREFERRED_FAST_MODELS = listOf(
             "nvidia/nemotron-3.5-bolt-e4b",          // ~0.36 s first token, ~0.5 s total
-            "nvidia/nemotron-3-ultra-550b-a55b",     // ~0.5 s first token, ~0.9 s total
             "z-ai/glm-5.3-flash",
             "minimaxai/minimax-m3.1-flash",
             "nvidia/nemotron-3.5-lightning-30b-a3b"
@@ -572,6 +575,14 @@ class NvidiaNimClient(
         fun isGeneralChatModel(modelId: String): Boolean {
             val lower = modelId.lowercase(Locale.US)
             return isChatCapableModel(lower) && GENERAL_FAMILIES.any { lower.contains(it) }
+        }
+
+        /** Giant, expensive models — only for genuinely hard tasks, within the daily budget. */
+        fun isBigModel(modelId: String): Boolean {
+            val l = modelId.lowercase(Locale.US)
+            if (l.contains("ultra") || l.contains("large") || l.endsWith("-pro") || l.contains("step-5") || l.contains("1t-")) return true
+            val size = Regex("(\\d+)b").findAll(l).mapNotNull { it.groupValues[1].toIntOrNull() }.maxOrNull() ?: 0
+            return size >= 200
         }
 
         private fun isSlowReasoner(modelId: String): Boolean {

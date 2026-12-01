@@ -72,7 +72,9 @@ object MaginX {
         MaginConnectivity.init(a)
         MaginMemoryCore.init(a)
         MaginEmotion.init(a)
+        NvidiaBudget.init(a)
         TransformersJsCore.init(a)
+        runCatching { OfflineLlmCore.init(a) }
         // Pre-warm: TLS to every cloud host + verify NVIDIA's FAST/DEEP/VISION models, so the very
         // first question is answered at full speed (no handshakes, no probe round-trips).
         bg.launch {
@@ -134,6 +136,7 @@ object MaginX {
         group: Boolean = false
     ): List<MaginMsg> = buildList {
         val system = MaginPersona.systemPrompt(MaginMemoryCore.promptBlock()) + "\n\n" + MaginPersona.styleNote(recentOpeners()) +
+            "\n" + MaginThink.stanceNote(userText) +
             "\n" + MaginEmotion.promptBlock(group)
         add(MaginMsg("system", system))
         history.filter { it.second.isNotBlank() }.takeLast(turns).forEach { (isUser, text) ->
@@ -156,7 +159,9 @@ object MaginX {
         onPartial: (String) -> Unit = {},
         imageBase64Jpeg: String? = null,
         allowLocalCores: Boolean = true,
-        tier: MaginTier? = null
+        tier: MaginTier? = null,
+        /** Allow the ~10 s graded deep-thinking path for genuinely hard requests. */
+        deliberate: Boolean = false
     ): MaginReply? {
         _inFlight.update { it + 1 }
         try {
@@ -165,9 +170,26 @@ object MaginX {
             val lastUser = msgs.lastOrNull { it.role == "user" }?.content.orEmpty()
             val t = tier ?: chooseTier(lastUser, hasImage)
             val tokens = maxTokens ?: defaultMaxTokens(t)
+            val hard = t == MaginTier.DEEP && MaginThink.isHard(lastUser)
             val online = MaginConnectivity.refresh()
             if (online) {
-                raceOnline(msgs, t, temperature, tokens, onPartial)?.let { return record(it) }
+                // Same hard question again → free answer from the cache (no credits burned).
+                val cacheKey = if (t == MaginTier.DEEP) NvidiaBudget.cacheKey(msgs) else null
+                NvidiaBudget.cached(cacheKey)?.let { hit ->
+                    onPartial(hit)
+                    return record(MaginReply(hit, MaginCore.ONLINE, "🧠 MAGIN-X · recall"))
+                }
+                if (hard && deliberate) {
+                    deliberateOnline(msgs, temperature, tokens, lastUser)?.let {
+                        onPartial(it.text)
+                        NvidiaBudget.remember(cacheKey, it.text)
+                        return record(it)
+                    }
+                }
+                raceOnline(msgs, t, temperature, tokens, onPartial, ultraOk = hard)?.let {
+                    NvidiaBudget.remember(cacheKey, it.text)
+                    return record(it)
+                }
                 if (hasImage) {
                     // Every eye failed (rare now): one more VISION race with a fresh bench, then a
                     // context-only answer that doesn't whine about "vision problems".
@@ -190,12 +212,13 @@ object MaginX {
         temperature: Double,
         maxTokens: Int,
         onPartial: (String) -> Unit,
-        nvidiaDelayMs: Long? = null
+        nvidiaDelayMs: Long? = null,
+        ultraOk: Boolean = false
     ): MaginReply? {
         // NVIDIA (Nemotron Bolt ~0.4 s first token, VL models see images) is the most reliable
-        // racer now — it starts at 0 ms on every tier.
+        // racer now — it starts at 0 ms on every user-facing tier (within the daily budget).
         val nvDelay = nvidiaDelayMs ?: 0L
-        val extra = listOfNotNull(nvidiaRacer(messages, tier, temperature, maxTokens, nvDelay))
+        val extra = listOfNotNull(nvidiaRacer(messages, tier, temperature, maxTokens, nvDelay, ultraOk = ultraOk))
         val r = runCatching {
             MaginOnlineCore.race(
                 messages = messages,
@@ -218,22 +241,64 @@ object MaginX {
         } else "$tierTag ${r.label}"
     }
 
-    private fun nvidiaRacer(messages: List<MaginMsg>, tier: MaginTier, temperature: Double, maxTokens: Int, delayMs: Long): MaginRacer? {
+    /**
+     * The keyed NVIDIA racer. Budget is reserved only when the racer actually starts (after its
+     * hedge delay), so a race that keyless providers already won costs nothing. Ultra-class models
+     * are allowed only for hard tasks ([ultraOk]) and only within the daily Ultra cap.
+     */
+    private fun nvidiaRacer(
+        messages: List<MaginMsg>,
+        tier: MaginTier,
+        temperature: Double,
+        maxTokens: Int,
+        delayMs: Long,
+        ultraOk: Boolean = false,
+        background: Boolean = false,
+        id: String = "nvidia"
+    ): MaginRacer? {
         if (!nvidia.hasConfiguredKey()) return null
         val lastUserIndex = messages.indexOfLast { it.role == "user" }
         val nv = messages.mapIndexed { i, m ->
             NvidiaChatMessage(role = m.role, text = m.content, imageBase64Jpeg = if (i == lastUserIndex) m.images.firstOrNull() else null)
         }
-        return MaginRacer("nvidia", "NVIDIA", delayMs) { onText ->
-            nvidia.streamChatCompletion(
+        return MaginRacer(id, "NVIDIA", delayMs) { onText ->
+            val big = ultraOk && !background && tier == MaginTier.DEEP && NvidiaBudget.ultraAvailable() &&
+                NvidiaBudget.tryAcquire(ultra = true, background = false)
+            if (!big && !NvidiaBudget.tryAcquire(ultra = false, background = background)) {
+                null
+            } else nvidia.streamChatCompletion(
                 messages = nv,
                 requiresVision = tier == MaginTier.VISION,
                 temperature = temperature,
                 maxTokens = maxTokens,
                 fast = tier == MaginTier.FAST,
+                allowBig = big,
                 onPartialText = { partial -> onText(partial) }
             )?.content?.let { MaginOnlineCore.cleanReasoning(it) }
         }
+    }
+
+    /**
+     * Deep-thinking path (≤ ~10 s): NVIDIA (Ultra if budget allows) and the keyless deep models
+     * answer in parallel, then [MaginThink.pickBest] grades the candidates.
+     */
+    private suspend fun deliberateOnline(messages: List<MaginMsg>, temperature: Double, maxTokens: Int, question: String): MaginReply? {
+        val started = System.currentTimeMillis()
+        val racers = MaginOnlineCore.keylessRacers(messages, MaginTier.DEEP, temperature, maxTokens).take(3) +
+            listOfNotNull(nvidiaRacer(messages, MaginTier.DEEP, temperature, maxTokens, 0L, ultraOk = true))
+        if (racers.isEmpty()) return null
+        val candidates = runCatching { MaginOnlineCore.gather(racers, MaginThink.gatherBudgetMs, want = 3) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull().orEmpty()
+        if (candidates.isEmpty()) return null
+        val left = MaginThink.DEEP_BUDGET_MS - (System.currentTimeMillis() - started)
+        val best = if (left < 900L) candidates.maxByOrNull { MaginThink.heuristicScore(question, it.text) }
+        else MaginThink.pickBest(question, candidates) { prompt, timeout ->
+            askFast(prompt, maxTokens = 4, temperature = 0.0, timeoutMs = minOf(timeout, left - 200L), background = true)
+        }
+        best ?: return null
+        val label = if (best.model == "nvidia") "🧠 NVIDIA · ${NvidiaNimClient.formatModelLabel(nvidia.activeModelId.orEmpty())}" else "🧠 ${best.label}"
+        return MaginReply(best.text, MaginCore.ONLINE, "$label · graded ${candidates.size}")
     }
 
     private fun attachImage(messages: List<MaginMsg>, b64: String): List<MaginMsg> {
@@ -253,7 +318,16 @@ object MaginX {
         GeminiNanoCore.generate(nanoPrompt) { onPartial(it) }?.let {
             return record(MaginReply(it, MaginCore.LOCAL, "Gemini Nano"))
         }
-        // 2) Transformers.js (only once its model is on disk — never a surprise 250 MB download)
+        // 2) MediaPipe LLM (Qwen2.5 .task picked for this phone's RAM) — the real offline brain.
+        if (OfflineLlmCore.isReady(ctx)) {
+            val system = MaginPersona.compactSystemPrompt(MaginMemoryCore.promptBlock(12))
+            val turns = messages.filter { it.role != "system" }.takeLast(6)
+            OfflineLlmCore.generate(ctx, system, turns, temperature)?.let { (text, label) ->
+                onPartial(text)
+                return record(MaginReply(text, MaginCore.LOCAL, label))
+            }
+        }
+        // 3) Transformers.js (only once its model is on disk — never a surprise 250 MB download)
         if (TransformersJsCore.isModelCached(ctx)) {
             val system = MaginPersona.compactSystemPrompt(MaginMemoryCore.promptBlock(12))
             val small = buildList {
@@ -278,12 +352,16 @@ object MaginX {
         maxTokens: Int = 160,
         temperature: Double = 0.6,
         timeoutMs: Long = 4_000L,
-        tier: MaginTier = MaginTier.FAST
+        tier: MaginTier = MaginTier.FAST,
+        /** Background work (referee, chips, grading) — NVIDIA joins late and only within its share. */
+        background: Boolean = true
     ): String? {
         if (!MaginConnectivity.isOnline) return null
         _inFlight.update { it + 1 }
         try {
-            val extra = listOfNotNull(nvidiaRacer(messages, tier, temperature, maxTokens, 0L))
+            // Keyless racers usually answer first; NVIDIA hedges in later so it rarely spends credit.
+            val nvDelay = if (background) (timeoutMs / 3).coerceIn(500L, 1_400L) else 0L
+            val extra = listOfNotNull(nvidiaRacer(messages, tier, temperature, maxTokens, nvDelay, background = background))
             return runCatching {
                 MaginOnlineCore.race(messages, tier, temperature, maxTokens, timeoutMs, onPartial = null, extraRacers = extra)?.text
             }.onFailure { if (it is CancellationException) throw it }.getOrNull()
