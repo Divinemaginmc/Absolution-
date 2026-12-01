@@ -281,6 +281,7 @@ object TransformersJsCore {
             allowContentAccess = false
             mediaPlaybackRequiresUserGesture = true
         }
+        runCatching { android.webkit.CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(wv, true) } }
         wv.addJavascriptInterface(Bridge, "MaginBridge")
         wv.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {

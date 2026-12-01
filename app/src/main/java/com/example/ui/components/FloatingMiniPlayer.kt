@@ -388,7 +388,8 @@ fun CroppedYouTubeMiniWebView(
                     settings.loadWithOverviewMode = false
                     isVerticalScrollBarEnabled = false
                     isHorizontalScrollBarEnabled = false
-                    runCatching { CookieManager.getInstance().setAcceptCookie(true) }
+                    val web: WebView = this
+                    runCatching { CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(web, true) } }
                     webViewClient = WebViewClient()
                     loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "UTF-8", null)
                     onWebViewReady(this)

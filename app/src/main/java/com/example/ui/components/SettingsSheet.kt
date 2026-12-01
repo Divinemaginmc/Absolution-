@@ -1040,6 +1040,12 @@ fun SettingsSheet(
                                     // What MAGIN-X is feeling right now (drives savage vs soft behaviour).
                                     MaginEmotionCard()
 
+                                    NvidiaBudgetCard()
+
+                                    OfflineBrainCard()
+
+                                    MobHapticsCard()
+
                                     ProAiRoutingCard()
 
                                     BranchSwitchCard(

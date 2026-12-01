@@ -237,6 +237,27 @@ fun RecallHomeScreen(
     }
 
     var currentTab by rememberSaveable { mutableStateOf(RecallTab.ADD) }
+    // MAGIN-X admin actions that need the app shell (tabs, music, reminders, sign-out).
+    LaunchedEffect(Unit) {
+        com.example.ai.magin.MaginX.uiEvents.collect { action ->
+            when (action) {
+                is com.example.ai.magin.MaginAction.OpenTab -> currentTab = when (action.tab) {
+                    com.example.ai.magin.MaginAction.Tab.PLUS -> RecallTab.ADD
+                    com.example.ai.magin.MaginAction.Tab.MEMORY -> RecallTab.MEMORIES
+                    com.example.ai.magin.MaginAction.Tab.WATCH -> RecallTab.YOUTUBE
+                    com.example.ai.magin.MaginAction.Tab.MESSAGES -> RecallTab.MESSAGES
+                }
+                is com.example.ai.magin.MaginAction.Music -> when (action.cmd) {
+                    com.example.ai.magin.MaginAction.MusicCmd.TOGGLE -> viewModel.toggleMusicPlayPause()
+                    com.example.ai.magin.MaginAction.MusicCmd.NEXT -> viewModel.stepMusicTrack(1)
+                    com.example.ai.magin.MaginAction.MusicCmd.PREV -> viewModel.stepMusicTrack(-1)
+                }
+                is com.example.ai.magin.MaginAction.Reminder -> viewModel.saveAssistantIdeaAsMemory(action.text)
+                com.example.ai.magin.MaginAction.SignOut -> onSignOut()
+                else -> Unit
+            }
+        }
+    }
     var youtubeOpenSavedFlag by rememberSaveable { mutableStateOf(false) }
     var isYouTubeFullscreen by remember { mutableStateOf(false) }
     var isWritingInComposer by remember { mutableStateOf(false) }

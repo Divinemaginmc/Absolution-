@@ -283,7 +283,8 @@ class MaginRefereeController internal constructor(
         lastTriggerAt = now
         newSinceTrigger = 0
         debounceJob?.cancel()
-        val window = latest.filter { it.text.isNotBlank() }.takeLast(6)
+        // The AI reads the WHOLE recent chat (up to 30 msgs) for context but judges the newest ones.
+        val window = latest.filter { it.text.isNotBlank() }.takeLast(30)
         if (window.isEmpty()) return
         thinking = true
         scope.launch {
@@ -291,6 +292,7 @@ class MaginRefereeController internal constructor(
                 val v = judge(window)
                 if (v != null && (v.event != RefereeEvent.NONE || v.mood != null)) {
                     apply(v)
+                    runCatching { maybeExcitedOpinion(v) }
                     engine.publishMaginSignal(conversationId, JSONObject().put("t", "fx").put("v", v.toJson()).toString())
                 }
                 val emoji = v?.react
@@ -308,18 +310,54 @@ class MaginRefereeController internal constructor(
     }
 
     private suspend fun judge(window: List<ChatMessage>): RefereeVerdict? {
-        val transcript = JSONArray().apply {
-            window.forEach { m ->
-                put(JSONObject().put("id", m.id).put("sender", m.senderName).put("text", m.text.take(240)))
-            }
-        }.toString()
+        val focus = window.takeLast(6)
+        val earlier = window.dropLast(6)
+        val transcript = JSONObject()
+            .put("earlier", JSONArray().apply {
+                earlier.forEach { m -> put(JSONObject().put("sender", m.senderName).put("text", m.text.take(140))) }
+            })
+            .put("latest", JSONArray().apply {
+                focus.forEach { m -> put(JSONObject().put("id", m.id).put("sender", m.senderName).put("text", m.text.take(240))) }
+            })
+            .toString()
         val messages = listOf(
             MaginMsg("system", REFEREE_PROMPT),
             MaginMsg("user", transcript)
         )
-        val raw = MaginX.askFast(messages, maxTokens = 110, temperature = 0.7, timeoutMs = 2_600L) ?: return null
-        val ids = window.associate { it.id to it.senderId }
-        return RefereeVerdict.fromJson(MaginX.extractJsonObject(raw), ids)
+        val raw = MaginX.askFast(messages, maxTokens = 150, temperature = 0.7, timeoutMs = 2_800L) ?: return null
+        val ids = focus.associate { it.id to it.senderId }
+        val obj = MaginX.extractJsonObject(raw)
+        val v = RefereeVerdict.fromJson(obj, ids) ?: return null
+        lastHeat = obj?.optInt("heat", 0)?.coerceIn(0, 10) ?: 0
+        if (v.event == RefereeEvent.COOL_VIBE) {
+            val why = obj?.optString("why").orEmpty().trim()
+            val target = focus.lastOrNull { it.id == v.targetMessageId }?.text.orEmpty()
+            // COOL needs the AI's reasoning to hold — and never crowns a bare "I'm cool".
+            if (!MaginInstinct.coolReasoningHolds(why, target)) return v.copy(event = RefereeEvent.NONE)
+        }
+        return v
+    }
+
+    /** 0–10 intensity of the last cloud verdict (drives MAGIN-X's rare excited one-liner). */
+    @Volatile private var lastHeat = 0
+    private var lastOpinionAt = 0L
+
+    /**
+     * On an extremely savage roast or a genuinely cool moment MAGIN-X *sometimes* can't help itself
+     * and drops ONE short line. Rare, emotion-driven, long cooldown — the chat stays professional.
+     */
+    private fun maybeExcitedOpinion(v: RefereeVerdict) {
+        if (v.id.startsWith("L:")) return
+        if (v.event != RefereeEvent.ROAST_WIN && v.event != RefereeEvent.COOL_VIBE) return
+        val now = System.currentTimeMillis()
+        if (lastHeat < 9 || now - lastOpinionAt < OPINION_COOLDOWN_MS) return
+        val arousal = runCatching { com.example.ai.magin.MaginEmotion.currentSnapshot().arousal }.getOrDefault(0.4f)
+        if (Math.random() > 0.25 + 0.35 * arousal) return
+        val line = v.aiComment.replace(Regex("\\s+"), " ").trim()
+            .split(Regex("(?<=[.!?])\\s")).firstOrNull().orEmpty().take(90).trim()
+        if (line.length < 6) return
+        lastOpinionAt = now
+        engine.sendAsMagin(conversationId, line, replyToId = v.targetMessageId)
     }
 
     private fun apply(v: RefereeVerdict) {
@@ -343,8 +381,9 @@ class MaginRefereeController internal constructor(
             RefereeEvent.SKELETON_FIX -> arrowNotes[v.targetMessageId] = ArrowNote(v.helpUser.ifBlank { v.aiComment }.ifBlank { "Fact check incoming." }, now + ttl)
             RefereeEvent.TOPIC_SHIFT -> topicDividers[v.targetMessageId] = now + ttl * 3
             RefereeEvent.COOL_VIBE -> {
-                // Cloud verdicts don't get to crown a lone "I'm cool" — consensus or nothing.
-                if (!isInstant && !MaginInstinct.hasCoolConsensus(v.targetMessageId, latest)) return
+                // A bare self-claim ("I'm cool") never earns COOL, whoever sent the verdict.
+                val target = latest.lastOrNull { it.id == v.targetMessageId }?.text.orEmpty()
+                if (MaginInstinct.isBareSelfClaim(target)) return
                 badges[v.targetMessageId] = RefereeBadge(v.badgeText.takeIf { isInstant && it.isNotBlank() } ?: "😎 CERTIFIED COOL", v.event, now + ttl)
                 v.senderId?.let { vibeTags[it] = VibeTag("😎", now + ttl) }
             }
@@ -395,10 +434,12 @@ class MaginRefereeController internal constructor(
     companion object {
         /** Min gap between cloud verdicts (was 5 s — the Minecraft referee now reacts much sooner). */
         private const val COOLDOWN_MS = 3_000L
+        /** Excited one-liners: at most one every 12 minutes per chat. */
+        private const val OPINION_COOLDOWN_MS = 12 * 60_000L
         private val REFEREE_PROMPT = """
-You are MAGIN-X, the live AI referee of a group chat. Read the JSON list of the latest messages and reply with ONLY one minified JSON object, nothing else:
-{"event":"ROAST_WIN|ARGUMENT|SKELETON_FIX|TOPIC_SHIFT|COOL_VIBE|CAP_DETECTED|HYPE_LAUGH|RESPECT|EMOTIONAL_SUPPORT|NONE","targetMessageId":"<id from the list>","badgeText":"<max 4 words>","aiComment":"<max 18 words, witty, arrogant MAGIN-X voice>","helpUser":"<max 22 words: correction, fact or comeback; else empty>","mood":"CHILL|HYPED|SUS|MENACE","react":"<one emoji or empty>"}
-ROAST_WIN: a savage, clever roast landed. ARGUMENT: heated back-and-forth. SKELETON_FIX: a factual mistake or someone needs a fact/comeback (put it in helpUser). TOPIC_SHIFT: the conversation just changed topic (target = first message of the new topic). COOL_VIBE: ONLY when at least TWO different people in the chat agree something is cool (e.g. one says "cool" and another says "so cool" too) — never for one person alone; target = the message that completed the agreement. CAP_DETECTED: an obvious lie or wild exaggeration (aiComment = sarcastic roast). HYPE_LAUGH: something genuinely funny (aiComment = a follow-up joke). RESPECT: kind, wholesome or impressive. EMOTIONAL_SUPPORT: someone sad or stressed (aiComment = high-ego pep talk). Prefer NONE unless the event is obvious. mood = overall chat vibe. Never reuse a comment you'd typically say — be specific to these messages, fresh and funny.
+You are MAGIN-X, the live AI referee of a group chat. You get JSON {"earlier":[context],"latest":[messages with ids]}. Read the WHOLE chat, judge the latest messages, and reply with ONLY one minified JSON object, nothing else:
+{"event":"ROAST_WIN|ARGUMENT|SKELETON_FIX|TOPIC_SHIFT|COOL_VIBE|CAP_DETECTED|HYPE_LAUGH|RESPECT|EMOTIONAL_SUPPORT|NONE","targetMessageId":"<id from latest>","why":"<max 14 words: your reasoning>","heat":<0-10 how extreme/legendary>,"badgeText":"<max 4 words>","aiComment":"<max 18 words, witty, arrogant MAGIN-X voice>","helpUser":"<max 22 words: correction, fact or comeback; else empty>","mood":"CHILL|HYPED|SUS|MENACE","react":"<one emoji or empty>"}
+ROAST_WIN: a savage, clever roast landed. ARGUMENT: heated back-and-forth. SKELETON_FIX: a factual mistake or someone needs a fact/comeback (put it in helpUser). TOPIC_SHIFT: the conversation just changed topic (target = first message of the new topic). COOL_VIBE: something genuinely cool happened — an effortless flex backed by proof, a smooth comeback, a cool achievement, skill or idea, or the room clearly vibing with it. One person is enough IF your reasoning holds given the whole chat; write that reasoning in "why". NEVER for a bare self-claim like "I'm cool" / "I'm the coolest" with nothing to back it, and never just because the word "cool" appears. CAP_DETECTED: an obvious lie or wild exaggeration (aiComment = sarcastic roast). HYPE_LAUGH: something genuinely funny (aiComment = a follow-up joke). RESPECT: kind, wholesome or impressive. EMOTIONAL_SUPPORT: someone sad or stressed (aiComment = high-ego pep talk). Prefer NONE unless the event is obvious. heat 9-10 only for truly legendary moments. mood = overall chat vibe. Never reuse a comment you'd typically say — be specific to these messages, fresh and funny.
 """.trim()
     }
 }

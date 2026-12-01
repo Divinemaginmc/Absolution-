@@ -11,10 +11,40 @@ sealed class MaginAction {
     data class Sound(val on: Boolean) : MaginAction()
     data object ClearChat : MaginAction()
     data class Image(val query: String) : MaginAction()
+
+    // ---- admin actions (MAGIN-X runs the app — carefully) ----
+    enum class Tab { PLUS, MEMORY, WATCH, MESSAGES }
+    enum class MusicCmd { TOGGLE, NEXT, PREV }
+    data class OpenTab(val tab: Tab) : MaginAction()
+    data class Music(val cmd: MusicCmd) : MaginAction()
+    data class Remember(val fact: String) : MaginAction()
+    data class Forget(val fact: String) : MaginAction()
+    data class Reminder(val text: String) : MaginAction()
+    data class Haptics(val on: Boolean) : MaginAction()
+    data object SignOut : MaginAction()
+
+    /** Destructive / account-level actions never run without the user's explicit "yes". */
+    val risky: Boolean get() = this is ClearChat || this is Forget || this is SignOut
+
+    /** Human description used in the confirmation prompt. */
+    fun describe(): String = when (this) {
+        is Theme -> "switch the theme to ${kind.name.lowercase()}"
+        SpawnDragon -> "spawn the Ender Dragon"
+        is Sound -> if (on) "turn chat sounds on" else "mute chat sounds"
+        ClearChat -> "wipe this whole chat"
+        is Image -> "find a picture of $query"
+        is OpenTab -> "open the ${tab.name.lowercase()} tab"
+        is Music -> when (cmd) { MusicCmd.TOGGLE -> "play/pause the music"; MusicCmd.NEXT -> "skip to the next track"; MusicCmd.PREV -> "go back a track" }
+        is Remember -> "remember \"$fact\""
+        is Forget -> "forget everything matching \"$fact\""
+        is Reminder -> "save the reminder \"$text\""
+        is Haptics -> if (on) "turn mob vibration to minimal" else "turn mob vibration off"
+        SignOut -> "sign you out of Absolution"
+    }
 }
 
 object MaginActions {
-    private val TAG_RE = Regex("""\[\s*ACTION\s*:\s*([A-Za-z_]+)\s*(?::\s*([^\]\n]{0,80}))?\]""", RegexOption.IGNORE_CASE)
+    private val TAG_RE = Regex("""\[\s*ACTION\s*:\s*([A-Za-z_]+)\s*(?::\s*([^\]\n]{0,160}))?\]""", RegexOption.IGNORE_CASE)
 
     data class Parsed(val text: String, val actions: List<MaginAction>)
 
@@ -33,6 +63,22 @@ object MaginActions {
                 "SOUND_OFF" -> MaginAction.Sound(false)
                 "CLEAR_CHAT" -> MaginAction.ClearChat
                 "IMAGE" -> arg.trim('<', '>', '"', '\'', ' ').takeIf { it.isNotBlank() && !it.equals("keywords", true) }?.let { MaginAction.Image(it) }
+                "OPEN_TAB", "TAB", "OPEN" -> when (arg.trim('<', '>', ' ').lowercase(Locale.ROOT)) {
+                    "plus", "add", "capture", "home" -> MaginAction.OpenTab(MaginAction.Tab.PLUS)
+                    "memory", "memories", "vault" -> MaginAction.OpenTab(MaginAction.Tab.MEMORY)
+                    "watch", "youtube", "videos", "video" -> MaginAction.OpenTab(MaginAction.Tab.WATCH)
+                    "messages", "chat", "chats", "dms" -> MaginAction.OpenTab(MaginAction.Tab.MESSAGES)
+                    else -> null
+                }
+                "MUSIC_TOGGLE", "MUSIC_PLAY", "MUSIC_PAUSE", "MUSIC" -> MaginAction.Music(MaginAction.MusicCmd.TOGGLE)
+                "MUSIC_NEXT" -> MaginAction.Music(MaginAction.MusicCmd.NEXT)
+                "MUSIC_PREV" -> MaginAction.Music(MaginAction.MusicCmd.PREV)
+                "REMEMBER" -> arg.trim('<', '>', '"', ' ').takeIf { it.length >= 3 }?.let { MaginAction.Remember(it) }
+                "FORGET" -> arg.trim('<', '>', '"', ' ').takeIf { it.length >= 3 }?.let { MaginAction.Forget(it) }
+                "REMIND", "REMINDER" -> arg.trim('<', '>', '"', ' ').takeIf { it.length >= 3 }?.let { MaginAction.Reminder(it) }
+                "HAPTICS_ON", "VIBRATION_ON" -> MaginAction.Haptics(true)
+                "HAPTICS_OFF", "VIBRATION_OFF" -> MaginAction.Haptics(false)
+                "SIGN_OUT", "LOGOUT", "LOG_OUT" -> MaginAction.SignOut
                 else -> null
             }
             if (action != null && actions.none { it == action }) actions += action

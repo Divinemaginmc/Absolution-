@@ -2324,6 +2324,20 @@ class RecallViewModel(
             _assistantState.value = AssistantUiState.Loading
             try {
                 if (attachedImageUri.isNullOrBlank()) {
+                    when (val c = com.example.ai.magin.MaginConfirm.consume("assistant", effectiveQuestion)) {
+                        is com.example.ai.magin.MaginConfirm.Outcome.Confirmed -> {
+                            val replyId = UUID.randomUUID().toString()
+                            _assistantMessages.value = _assistantMessages.value + AssistantMessage(
+                                id = replyId,
+                                isUser = false,
+                                text = "Confirmed. ${c.actions.joinToString(" + ") { it.describe().replaceFirstChar { ch -> ch.uppercase() } }} — done. ✅"
+                            )
+                            _assistantState.value = AssistantUiState.Idle
+                            executeMaginActions(c.actions, replyId)
+                            return@launch
+                        }
+                        else -> Unit
+                    }
                     val settingsReply = parseAndApplySettingsCommand(effectiveQuestion)
                     if (settingsReply != null) {
                         _assistantMessages.value = _assistantMessages.value + AssistantMessage(
@@ -2427,7 +2441,15 @@ class RecallViewModel(
                         actionChips = chips
                     )
                     _assistantState.value = AssistantUiState.Idle
-                    executeMaginActions(parsed.actions, replyId)
+                    val (safeActions, riskyActions) = com.example.ai.magin.MaginConfirm.split("assistant", parsed.actions)
+                    executeMaginActions(safeActions, replyId)
+                    if (riskyActions.isNotEmpty()) {
+                        _assistantMessages.value = _assistantMessages.value + AssistantMessage(
+                            id = UUID.randomUUID().toString(),
+                            isUser = false,
+                            text = com.example.ai.magin.MaginConfirm.prompt(riskyActions)
+                        )
+                    }
                 } else {
                     _assistantState.value = AssistantUiState.Error("Magin AI returned an empty response.")
                 }
@@ -2535,6 +2557,13 @@ class RecallViewModel(
         is MaginAction.Sound -> if (action.on) "🔊 Sounds on" else "🔇 Sounds off"
         MaginAction.ClearChat -> null
         is MaginAction.Image -> null
+        is MaginAction.OpenTab -> "🧭 ${action.tab.name.lowercase().replaceFirstChar { it.uppercase() }} tab"
+        is MaginAction.Music -> "🎵 Music"
+        is MaginAction.Remember -> "🧠 Remembered"
+        is MaginAction.Forget -> null
+        is MaginAction.Reminder -> "⏰ Reminder saved"
+        is MaginAction.Haptics -> if (action.on) "📳 Vibration minimal" else "📴 Vibration off"
+        MaginAction.SignOut -> null
     }
 
     /** Executes `[ACTION:…]` tags from a MAGIN-X reply, live. */
@@ -2567,6 +2596,21 @@ class RecallViewModel(
                                 if (msg.id == replyId) msg.copy(maginImageUrl = url, maginImageLoading = false) else msg
                             }
                         }
+                        is MaginAction.Music -> when (action.cmd) {
+                            MaginAction.MusicCmd.TOGGLE -> toggleMusicPlayPause()
+                            MaginAction.MusicCmd.NEXT -> stepMusicTrack(1)
+                            MaginAction.MusicCmd.PREV -> stepMusicTrack(-1)
+                        }
+                        is MaginAction.Remember -> com.example.ai.magin.MaginMemoryCore.add(action.fact)
+                        is MaginAction.Forget -> {
+                            val needle = action.fact.lowercase()
+                            com.example.ai.magin.MaginMemoryCore.facts.value
+                                .filter { it.text.lowercase().contains(needle) }
+                                .forEach { com.example.ai.magin.MaginMemoryCore.delete(it.id) }
+                        }
+                        is MaginAction.Reminder -> saveAssistantIdeaAsMemory(action.text)
+                        is MaginAction.Haptics -> appContext?.let { com.example.ui.chat.ChatFxPrefs.setHaptics(it, action.on) }
+                        is MaginAction.OpenTab, MaginAction.SignOut -> MaginX.emitUi(action)
                     }
                 }.onFailure { Log.w(TAG, "MAGIN-X action $action failed: ${it.message}") }
             }

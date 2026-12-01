@@ -134,6 +134,16 @@ object MaginChatAgent {
         _thinking.value = _thinking.value + conv
         scope.launch {
             try {
+                // A risky action was waiting for a "yes"?
+                when (val c = MaginConfirm.consume("dm", userText)) {
+                    is MaginConfirm.Outcome.Confirmed -> {
+                        engine.sendAsMagin(conv, "Confirmed. Executing — ${c.actions.joinToString(" + ") { it.describe() }}. ✅")
+                        c.actions.forEach { runCatching { runDmAction(app, engine, conv, it) }.onFailure { e -> if (e is CancellationException) throw e } }
+                        return@launch
+                    }
+                    MaginConfirm.Outcome.Cancelled -> engine.sendAsMagin(conv, "Cancelled. Nothing touched. 🛡️")
+                    MaginConfirm.Outcome.None -> Unit
+                }
                 val raw0 = history.filter { it.text.isNotBlank() }.takeLast(13)
                 // `history` may already contain the message being answered.
                 val prior = if (raw0.lastOrNull()?.let { it.senderId != ChatEngine.MAGIN_ID && it.text == userText } == true) raw0.dropLast(1) else raw0
@@ -156,7 +166,7 @@ object MaginChatAgent {
                     MaginEmotion.appraise(userText, aboutMagin = true)
                 }
                 val chat = MaginX.buildChat(turns, userTurn, images = listOfNotNull(visual?.base64Jpeg))
-                var reply = MaginX.askMaginAI(chat, temperature = 0.92, onPartial = streamTo(conv))
+                var reply = MaginX.askMaginAI(chat, temperature = 0.92, onPartial = streamTo(conv), deliberate = true)
                 if (reply != null && MaginX.isRepeat(reply.text)) {
                     reply = MaginX.askMaginAI(
                         chat + MaginMsg("assistant", reply.text) + MaginMsg("user", "You just repeated yourself. Answer again with a totally fresh angle and new wording."),
@@ -169,39 +179,11 @@ object MaginChatAgent {
                 }
                 val parsed = MaginActions.parse(raw)
                 engine.sendAsMagin(conv, parsed.text.ifBlank { "Done. Flawlessly. 😎" })
-                for (action in parsed.actions) {
-                    runCatching {
-                        when (action) {
-                            is MaginAction.Theme -> {
-                                val repo = com.example.data.SettingsRepository(app)
-                                when (action.kind) {
-                                    MaginAction.ThemeKind.DARK -> repo.setThemeMode(com.example.model.AppThemeMode.AMOLED_BLACK)
-                                    MaginAction.ThemeKind.SCULK -> {
-                                        repo.setThemeMode(com.example.model.AppThemeMode.AMOLED_BLACK)
-                                        repo.setAccentPalette(com.example.model.AccentPalette.NEON_CYAN)
-                                    }
-                                    MaginAction.ThemeKind.CYBER -> {
-                                        repo.setThemeMode(com.example.model.AppThemeMode.ICHIGO_NEON)
-                                        repo.setAccentPalette(com.example.model.AccentPalette.NEXUS_PINK)
-                                    }
-                                }
-                            }
-                            MaginAction.SpawnDragon -> MaginX.emitUi(action)
-                            is MaginAction.Sound -> {
-                                com.example.ui.chat.ChatFxPrefs.setSound(app, action.on)
-                                MaginX.emitUi(action)
-                            }
-                            MaginAction.ClearChat -> {
-                                kotlinx.coroutines.delay(1_500L)
-                                engine.clearMaginDm()
-                            }
-                            is MaginAction.Image -> {
-                                val url = findImage(action.query)
-                                engine.sendAsMagin(conv, url ?: "Couldn't find a SFW pic worthy of me for \"${action.query}\". The internet failed, not me. 💀")
-                            }
-                        }
-                    }.onFailure { if (it is CancellationException) throw it }
+                val (safe, risky) = MaginConfirm.split("dm", parsed.actions)
+                for (action in safe) {
+                    runCatching { runDmAction(app, engine, conv, action) }.onFailure { if (it is CancellationException) throw it }
                 }
+                if (risky.isNotEmpty()) engine.sendAsMagin(conv, MaginConfirm.prompt(risky))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -211,6 +193,47 @@ object MaginChatAgent {
                 _thinking.value = _thinking.value - conv
                 endStream(conv)
             }
+        }
+    }
+
+    /** Runs one MAGIN-X action from the private DM (the user's own app — admin mode). */
+    private suspend fun runDmAction(app: Context, engine: ChatEngine, conv: String, action: MaginAction) {
+        when (action) {
+            is MaginAction.Theme -> {
+                val repo = com.example.data.SettingsRepository(app)
+                when (action.kind) {
+                    MaginAction.ThemeKind.DARK -> repo.setThemeMode(com.example.model.AppThemeMode.AMOLED_BLACK)
+                    MaginAction.ThemeKind.SCULK -> {
+                        repo.setThemeMode(com.example.model.AppThemeMode.AMOLED_BLACK)
+                        repo.setAccentPalette(com.example.model.AccentPalette.NEON_CYAN)
+                    }
+                    MaginAction.ThemeKind.CYBER -> {
+                        repo.setThemeMode(com.example.model.AppThemeMode.ICHIGO_NEON)
+                        repo.setAccentPalette(com.example.model.AccentPalette.NEXUS_PINK)
+                    }
+                }
+            }
+            MaginAction.SpawnDragon -> MaginX.emitUi(action)
+            is MaginAction.Sound -> {
+                com.example.ui.chat.ChatFxPrefs.setSound(app, action.on)
+                MaginX.emitUi(action)
+            }
+            MaginAction.ClearChat -> {
+                kotlinx.coroutines.delay(1_200L)
+                engine.clearMaginDm()
+            }
+            is MaginAction.Image -> {
+                val url = findImage(action.query)
+                engine.sendAsMagin(conv, url ?: "Couldn't find a SFW pic worthy of me for \"${action.query}\". The internet failed, not me. 💀")
+            }
+            is MaginAction.Remember -> MaginMemoryCore.add(action.fact)
+            is MaginAction.Forget -> {
+                val needle = action.fact.lowercase()
+                MaginMemoryCore.facts.value.filter { it.text.lowercase().contains(needle) }.forEach { MaginMemoryCore.delete(it.id) }
+            }
+            is MaginAction.Haptics -> com.example.ui.chat.ChatFxPrefs.setHaptics(app, action.on)
+            // Navigation, music, reminders and sign-out need the app UI / view-model.
+            is MaginAction.OpenTab, is MaginAction.Music, is MaginAction.Reminder, MaginAction.SignOut -> MaginX.emitUi(action)
         }
     }
 

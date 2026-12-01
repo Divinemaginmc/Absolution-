@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -301,7 +302,7 @@ fun MaginAutoPreload() {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         runCatching { GeminiNanoCore.refreshStatus() }
-        if (TransformersJsCore.isModelCached(context)) return@LaunchedEffect
+        if (com.example.ai.magin.OfflineLlmCore.isReady(context) || TransformersJsCore.isModelCached(context)) return@LaunchedEffect
         // Wait for ~45 s of AI silence before touching the network.
         var quietSince = System.currentTimeMillis()
         while (true) {
@@ -311,7 +312,15 @@ fun MaginAutoPreload() {
         }
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         val unmetered = cm?.let { !it.isActiveNetworkMetered } ?: false
-        if (unmetered && MaginConnectivity.isOnline && !TransformersJsCore.isModelCached(context)) {
+        if (!unmetered || !MaginConnectivity.isOnline) return@LaunchedEffect
+        // Best brain this phone can run (Qwen2.5 via MediaPipe); Transformers.js only for phones
+        // without enough RAM for it.
+        val best = runCatching { com.example.ai.magin.OfflineLlmCore.bestModelForDevice(context) }.getOrNull()
+        if (best != null) {
+            if (!com.example.ai.magin.OfflineLlmCore.isReady(context)) {
+                runCatching { com.example.ai.magin.OfflineLlmCore.download(context, best, requireUnmetered = true) }
+            }
+        } else if (!TransformersJsCore.isModelCached(context)) {
             runCatching { TransformersJsCore.preload(context) }
         }
     }
@@ -446,6 +455,7 @@ fun MaginCoreSettingsSheet(onDismiss: () -> Unit) {
                 .background(Brush.verticalGradient(listOf(Color(0xFF0B0614), NeonInk.Bg)))
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -466,6 +476,9 @@ fun MaginCoreSettingsSheet(onDismiss: () -> Unit) {
                     SheetButton("Download", MaginCyan) { scope.launch { GeminiNanoCore.download(); refresh++ } }
                 }
             }
+
+            OfflineBrainCard()
+            NvidiaBudgetCard()
 
             Text("OFFLINE MODEL (TRANSFORMERS.JS)", color = NeonInk.TextLow, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
             TransformersJsCore.OfflineModel.entries.forEach { model ->
@@ -513,7 +526,7 @@ fun MaginCoreSettingsSheet(onDismiss: () -> Unit) {
                 }
             }
             Text(
-                "The offline core downloads once (needs internet), then MAGIN-X keeps talking with zero signal. Order offline: Gemini Nano → Transformers.js → local engine.",
+                "The offline core downloads once (Wi-Fi), then MAGIN-X keeps talking with zero signal. Order offline: Gemini Nano → Qwen2.5 (MediaPipe) → Transformers.js → local engine.",
                 color = NeonInk.TextLow,
                 fontSize = 12.sp,
                 lineHeight = 16.sp
