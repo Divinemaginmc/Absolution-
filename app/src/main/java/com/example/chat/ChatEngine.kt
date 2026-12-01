@@ -74,6 +74,25 @@ class ChatEngine private constructor(
 
     /** Raw MAGIN-X referee payloads received on `<conversation>/magin` (conversationId, json). */
     data class MaginSignal(val conversationId: String, val json: String)
+
+    /** Arcade / Hangout Lounge side channels (`<topic>/arcade`, `<topic>/lounge`). */
+    data class SideSignal(val conversationId: String, val channel: String, val json: String, val retained: Boolean)
+    private val _sideSignals = MutableSharedFlow<SideSignal>(extraBufferCapacity = 256)
+    val sideSignals: SharedFlow<SideSignal> = _sideSignals.asSharedFlow()
+
+    /**
+     * Publishes on a thread side channel. QoS 0 for fast game traffic; [retain] keeps the last lounge
+     * state on the broker so late joiners sync instantly.
+     */
+    fun publishSide(conversationId: String, channel: String, json: String, retain: Boolean = false, qos: Int = 0) = scope.launch {
+        if (channel !in SIDE_CHANNELS) return@launch
+        val s = session ?: return@launch
+        val topic = topicFor(conversationId) ?: return@launch
+        s.publish("$topic/$channel", json.toByteArray(Charsets.UTF_8), qos = qos, retain = retain)
+    }
+
+    /** Stable key for a conversation's shared topic (same on every phone) — used for Supabase Realtime channels. */
+    fun sharedTopic(conversationId: String): String? = topicFor(conversationId)
     private val _maginSignals = MutableSharedFlow<MaginSignal>(extraBufferCapacity = 32)
     val maginSignals: SharedFlow<MaginSignal> = _maginSignals.asSharedFlow()
 
@@ -100,6 +119,9 @@ class ChatEngine private constructor(
     private var stopJob: Job? = null
     private var activeThread: String? = null
     private val threadTopics = mutableMapOf<String, List<String>>()
+    /** Side-channel subscriptions that live outside an open thread (🎧 Hangout Lounge bar). */
+    private val sideWatches = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
     private val pendingAcks = mutableMapOf<Int, String>() // packetId → message id
     private val lastTypingSentAt = mutableMapOf<String, Long>()
     private val typingExpiry = mutableMapOf<String, Job>()
@@ -324,6 +346,21 @@ class ChatEngine private constructor(
         return conversationId
     }
 
+    /** Creates/reuses the DM with [peerRaw] and sends [rawText] into it (Vault drops from Discover). */
+    fun sendDirect(peerRaw: String, displayName: String?, rawText: String): String {
+        val peer = ChatProtocol.normalizeId(peerRaw)
+        val conversationId = ChatProtocol.dmConversationId(peer)
+        scope.launch {
+            if (peer.isBlank() || peer == myId) return@launch
+            val title = displayName?.takeIf { it.isNotBlank() } ?: store.contactName(peer) ?: peer
+            store.ensureConversation(conversationId, ChatKind.DM, peer, title)
+            subscribeConversation(conversationId)
+            refresh()
+            send(conversationId, rawText).join()
+        }
+        return conversationId
+    }
+
     /** Pinned, local-only DM with MAGIN-X (`dm:magin_x`). Returns its conversation id. */
     fun ensureMaginDm(): String {
         scope.launch {
@@ -415,6 +452,7 @@ class ChatEngine private constructor(
         val topics = buildList {
             topicFor(conversationId)?.let { add(ChatProtocol.typingTopic(it)) }
             topicFor(conversationId)?.let { add(ChatProtocol.maginTopic(it)) }
+            topicFor(conversationId)?.let { t -> SIDE_CHANNELS.forEach { add("$t/$it") } }
             if (conversation.kind == ChatKind.DM) add(ChatProtocol.presenceTopic(conversation.targetId))
         }
         threadTopics[conversationId] = topics
@@ -526,7 +564,22 @@ class ChatEngine private constructor(
         topics[ChatProtocol.USER_CARD_WILDCARD] = 0
         store.conversations().forEach { c -> topicFor(c.id)?.let { topics[it] = 1 } }
         activeThread?.let { id -> threadTopics[id]?.forEach { topics[it] = 0 } }
+        sideWatches.forEach { (_, list) -> list.forEach { topics[it] = 1 } }
         return topics
+    }
+
+    fun watchSide(conversationId: String, channels: List<String> = listOf("lounge")) = scope.launch {
+        val t = topicFor(conversationId) ?: return@launch
+        val list = channels.filter { it in SIDE_CHANNELS }.map { "$t/$it" }
+        sideWatches[conversationId] = list
+        session?.subscribe(list.associateWith { 1 })
+    }
+
+    fun unwatchSide(conversationId: String) = scope.launch {
+        val list = sideWatches.remove(conversationId) ?: return@launch
+        // Keep it if the same thread is open right now.
+        val keep = threadTopics[conversationId].orEmpty().toSet()
+        session?.unsubscribe(list.filterNot { it in keep })
     }
 
     private fun subscribeConversation(conversationId: String) {
@@ -575,6 +628,12 @@ class ChatEngine private constructor(
     private fun handleIncoming(topic: String, raw: String, retained: Boolean) {
         when {
             topic.endsWith("/magin") -> handleMaginSignal(topic.removeSuffix("/magin"), raw)
+            isSideTopic(topic) -> {
+                val channel = topic.substringAfterLast('/')
+                if (raw.isBlank() || raw.length > (if (channel == "lounge") 240_000 else 16_000)) return
+                val conv = conversationForThreadTopic(topic.removeSuffix("/$channel")) ?: return
+                _sideSignals.tryEmit(SideSignal(conv, channel, raw, retained))
+            }
             topic.endsWith("/typing") -> handleTyping(topic.removeSuffix("/typing"), raw)
             topic.startsWith("${ChatProtocol.ROOT}/presence/") -> handlePresence(topic.substringAfterLast('/'), raw)
             topic.startsWith("${ChatProtocol.ROOT}/rooms/meta/") -> handleRoomMeta(topic.substringAfterLast('/'), raw)
@@ -833,6 +892,24 @@ class ChatEngine private constructor(
         s.publish(ChatProtocol.inboxTopic(toUser), receipt.toJson().toByteArray(Charsets.UTF_8), qos = 1)
     }
 
+    /** `ROOT/room/<id>/<side>` or `ROOT/dm/<key>/<side>` (a room literally named "arcade" stays a room). */
+    private fun isSideTopic(topic: String): Boolean {
+        val seg = topic.split('/')
+        return seg.size == 4 && seg[0] == ChatProtocol.ROOT && (seg[1] == "room" || seg[1] == "dm") && seg[3] in SIDE_CHANNELS
+    }
+
+    private fun conversationForThreadTopic(conversationTopic: String): String? = when {
+        conversationTopic.startsWith("${ChatProtocol.ROOT}/room/") ->
+            ChatProtocol.roomConversationId(conversationTopic.substringAfterLast('/'))
+        conversationTopic.startsWith("${ChatProtocol.ROOT}/dm/") -> {
+            val key = conversationTopic.substringAfterLast('/')
+            threadTopics.keys.firstOrNull { id ->
+                id.startsWith("dm:") && myId.isNotBlank() && ChatProtocol.dmKey(myId, id.removePrefix("dm:")) == key
+            }
+        }
+        else -> null
+    }
+
     private fun handleMaginSignal(conversationTopic: String, raw: String) {
         if (raw.isBlank() || raw.length > 4000) return
         val conversationId = when {
@@ -933,6 +1010,7 @@ class ChatEngine private constructor(
     internal fun shutdown() = scope.launch { foreground = false; teardownSession() }
 
     companion object {
+        val SIDE_CHANNELS = listOf("arcade", "lounge")
         const val MAGIN_ID = "magin_x"
         const val MAGIN_NAME = "MAGIN-X"
         const val MAGIN_CONVERSATION_ID = "dm:magin_x"

@@ -44,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -86,6 +87,11 @@ fun DiscoverUsersScreen(
     val context = LocalContext.current
     val isGuest = currentUserId == "local_guest"
     var searchQuery by remember { mutableStateOf("") }
+    // 🟢 XP levels for everyone in the list (cloud progress board), mine live from the ledger.
+    val myXp by com.example.social.XpLedger.xp.collectAsState()
+    val levelBoard by androidx.compose.runtime.produceState(initialValue = emptyMap<String, Pair<Int, Int>>(), users) {
+        value = runCatching { com.example.social.XpLedger.fetch(users.map { it.userId.ifBlank { it.id } }.filter { it.isNotBlank() }) }.getOrDefault(emptyMap())
+    }
 
     val filteredUsers = remember(users, searchQuery) {
         val q = searchQuery.trim()
@@ -335,6 +341,8 @@ fun DiscoverUsersScreen(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
+                                            val profileXp = if (isSelf) myXp else levelBoard[profile.userId.ifBlank { profile.id }]?.first ?: 0
+                                            com.example.ui.components.LevelChip(com.example.social.XpLedger.levelFor(profileXp))
                                             if (isSelf) {
                                                 Surface(
                                                     color = MaterialTheme.colorScheme.primaryContainer,
@@ -384,6 +392,8 @@ fun DiscoverUsersScreen(
                                                 onCopiedMessage("User ID: ${profile.userId}")
                                             }
                                         )
+                                        val barXp = if (isSelf) myXp else levelBoard[profile.userId.ifBlank { profile.id }]?.first ?: 0
+                                        com.example.ui.components.MinecraftXpBar(barXp, Modifier.width(150.dp).padding(top = 3.dp), height = 6.dp, showNumbers = false)
                                     }
                                 }
 

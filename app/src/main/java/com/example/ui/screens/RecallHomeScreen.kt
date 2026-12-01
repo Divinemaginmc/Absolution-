@@ -304,6 +304,7 @@ fun RecallHomeScreen(
     var openChatId by rememberSaveable { mutableStateOf<String?>(null) }
     var showProfileSheet by remember { mutableStateOf(false) }
     var showCloudFriendsDialog by remember { mutableStateOf(false) }
+    var vaultDropTarget by remember { mutableStateOf<com.example.model.UserProfile?>(null) }
     var showArcadeDialog by remember { mutableStateOf(false) }
     var showTimerSheet by remember { mutableStateOf(false) }
     var showAmbientMixerDialog by remember { mutableStateOf(false) }
@@ -1183,6 +1184,32 @@ fun RecallHomeScreen(
     }
 
     // Cloud Friends Directory (optional secondary dialog for signed-in Google users)
+    vaultDropTarget?.let { targetUser ->
+        val peerChatId = remember(targetUser.userId, chatDirectory) { viewModel.chatIdForAccount(targetUser.userId.ifBlank { targetUser.id }) }
+        val targetName = targetUser.displayName.ifBlank { "this user" }
+        com.example.ui.components.VaultDropDialog(
+            targetName = targetName,
+            canDeliver = !peerChatId.isNullOrBlank(),
+            onDeliver = { item ->
+                val peer = peerChatId ?: return@VaultDropDialog
+                val engine = com.example.chat.ChatEngine.get(context)
+                val token = com.example.social.SocialTokens.encode("drop", item.toDrop(engine.currentUserName.ifBlank { "A friend" }))
+                engine.sendDirect(peer, targetName, token)
+                com.example.social.XpLedger.add(5, "vault_drop")
+            },
+            onShareMemoryInstead = {
+                val firstMemory = allMemories.firstOrNull { it.ownerId == viewModel.currentUserId }
+                if (firstMemory != null) {
+                    viewModel.addCollaboratorToMemory(firstMemory, targetUser.userId)
+                    viewModel.showMessage("Shared '${firstMemory.title}' with ${targetUser.displayName}")
+                } else {
+                    viewModel.showMessage("User ID: ${targetUser.userId} (save a memory first to share)")
+                }
+            },
+            onDismiss = { vaultDropTarget = null }
+        )
+    }
+
     if (showCloudFriendsDialog) {
         EdgeToEdgeDialog(
             onDismissRequest = { showCloudFriendsDialog = false },
@@ -1228,15 +1255,7 @@ fun RecallHomeScreen(
                     DiscoverUsersScreen(
                         currentUserId = viewModel.currentUserId,
                         users = allUsers,
-                        onConnectUser = { targetUser ->
-                            val firstMemory = allMemories.firstOrNull { it.ownerId == viewModel.currentUserId }
-                            if (firstMemory != null) {
-                                viewModel.addCollaboratorToMemory(firstMemory, targetUser.userId)
-                                viewModel.showMessage("Shared '${firstMemory.title}' with ${targetUser.displayName}")
-                            } else {
-                                viewModel.showMessage("User ID: ${targetUser.userId} (save a memory first to share)")
-                            }
-                        },
+                        onConnectUser = { targetUser -> vaultDropTarget = targetUser },
                         onCopiedMessage = { msg -> viewModel.showMessage(msg) },
                         chatIdForAccount = remember(chatDirectory) { { uid: String -> viewModel.chatIdForAccount(uid) } },
                         onMessageUser = { peer ->

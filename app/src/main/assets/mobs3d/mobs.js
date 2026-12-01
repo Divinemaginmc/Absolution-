@@ -7,6 +7,7 @@
  */
 (function () {
   'use strict';
+  var ArrowGlow = { m: null, hex: '#8ff7ff' };
 
   // ------------------------------------------------------------------ bridge + utils
   var Bridge = window.MobBridge || { cue: function () {}, idle: function () {}, ready: function () {}, log: function () {} };
@@ -984,8 +985,9 @@
     var head = box(3, 2.2, 2.2, { all: solid(['#b9b9b9', '#9a9a9a', '#e0e0e0']) }, { key: 'ahead' }); head.position.x = 9; g.add(head);
     var fl = box(4, 3, 0.4, { all: solid(['#f2f2f2', '#d8d8d8']) }, { key: 'fletch' }); fl.position.x = -7; g.add(fl);
     var fl2 = fl.clone(); fl2.rotation.x = PI / 2; g.add(fl2);
-    var glowM = new THREE.MeshBasicMaterial({ color: 0x8ff7ff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
-    var aura = new THREE.Mesh(new THREE.BoxGeometry(18, 2.6, 2.6), glowM); g.add(aura);
+    // One shared glow material: the Settings → Skins arrow colour recolours every arrow instantly.
+    if (!ArrowGlow.m) ArrowGlow.m = new THREE.MeshBasicMaterial({ color: ArrowGlow.hex, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
+    var aura = new THREE.Mesh(new THREE.BoxGeometry(18, 2.6, 2.6), ArrowGlow.m); g.add(aura);
     g.scale.setScalar(2.6); g.visible = false; scene.add(g);
     return g;
   }
@@ -1755,6 +1757,7 @@
       if (o.input > 0) Res.input = o.input;
       if ('sound' in o) Audio.setOn(o.sound !== false);
       if ('residents' in o) setResidents(!!o.residents);
+      if (o.arrow && /^#[0-9a-fA-F]{6}$/.test(o.arrow)) { ArrowGlow.hex = o.arrow; if (ArrowGlow.m) ArrowGlow.m.color.set(o.arrow); }
       kick();
     },
     /** A message landed: {k:'mine'|'theirs'|'mention', id, rect}. */

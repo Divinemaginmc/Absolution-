@@ -890,6 +890,13 @@ private fun PublicRoomsList(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize().testTag("public_rooms_list")
     ) {
+        item(key = "hangout_lounge") {
+            val loungeCtx = LocalContext.current
+            com.example.ui.components.HangoutLoungeBar(
+                modifier = Modifier.padding(bottom = 4.dp),
+                onToast = { msg -> android.widget.Toast.makeText(loungeCtx, msg, android.widget.Toast.LENGTH_SHORT).show() }
+            )
+        }
         item(key = "rooms_header") {
             Text("LIVE ROOMS", color = ChatNeon.TextLow, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
         }
@@ -1067,6 +1074,13 @@ private fun ChatThread(
         }
     }
 
+    // ⚔️ Arcade / 🎧 Lounge live channel (MQTT side topic + Supabase Realtime Broadcast).
+    DisposableEffect(conversationId) {
+        com.example.social.ArcadeHub.start(mobHostContext)
+        com.example.social.ArcadeNet.open(mobHostContext, conversationId)
+        onDispose { com.example.social.ArcadeNet.close(mobHostContext, conversationId) }
+    }
+
     val scope = rememberCoroutineScope()
     val messagesFlow = remember(conversationId) { messagesFor(conversationId) }
     val messages by messagesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -1074,6 +1088,8 @@ private fun ChatThread(
     var draft by rememberSaveable(conversationId) { mutableStateOf("") }
     var replyTo by remember(conversationId) { mutableStateOf<ChatMessage?>(null) }
     var showMemes by rememberSaveable { mutableStateOf(false) }
+    var showArcade by rememberSaveable { mutableStateOf(false) }
+    var showVault by rememberSaveable { mutableStateOf(false) }
     val title = if (conversationId == ChatEngine.MAGIN_CONVERSATION_ID) ChatEngine.MAGIN_NAME
         else conversation?.title ?: conversationId.substringAfter(':').let { if (conversationId.startsWith("room:")) "#$it" else it }
     val isRoom = conversation?.kind == ChatKind.ROOM || conversationId.startsWith("room:")
@@ -1164,6 +1180,21 @@ private fun ChatThread(
         }
         if (last != null && last.id != lastMessageId) {
             lastMessageId = last.id
+            // Social tokens get their own mob moment (works for both sides).
+            com.example.social.SocialTokens.parse(last.text)?.let { tok ->
+                val side = if (last.outgoing) "right" else "left"
+                when (tok.kind) {
+                    "drop" -> {
+                        MobStage.play("CHEST_DROP", messageId = last.id, side = side, headerPx = fx.headerBottomPx, sound = soundOn, sign = "📦 VAULT DROP")
+                        sfx(Sfx.AMETHYST_CHIME, 0.9f)
+                    }
+                    "battle" -> {
+                        MobStage.play("ROAST_WIN", messageId = last.id, side = side, headerPx = fx.headerBottomPx, sound = soundOn, sign = "⚔️ ROAST BATTLE", savage = true)
+                    }
+                    "lobby" -> sfx(Sfx.LEVEL_UP, 0.6f)
+                    else -> Unit
+                }
+            }
             if (!last.outgoing) {
                 val mentioned = mentionTokens.any { last.text.contains(it, ignoreCase = true) }
                 if (mentioned) ChatImpact.thump()
@@ -1185,6 +1216,34 @@ private fun ChatThread(
         aiChips = emptyList()
         aiChipsLoading = false
         chipsDismissedFor = lastIncoming?.id
+        val lower = clean.lowercase()
+        if (lower == "/arcade" || lower == "/games") { showArcade = true; return }
+        if (lower == "/vault") { showVault = true; return }
+        if (lower == "/trivia" || lower.startsWith("/trivia ")) {
+            if (com.example.social.ChatGames.busy(conversationId)) { onShowToast("A chat game is already running here"); return }
+            com.example.social.ChatGames.startTrivia(threadContext, conversationId)
+            sfx(Sfx.AMETHYST_CHIME, 0.8f)
+            return
+        }
+        if (lower.startsWith("/roastbattle")) {
+            if (isMaginDm) { onShowToast("Roast battles need a real opponent — use a DM or room"); return }
+            if (com.example.social.ChatGames.busy(conversationId)) { onShowToast("A chat game is already running here"); return }
+            val arg = clean.substringAfter(' ', "").trim().removePrefix("@").trim()
+            val opponent: Pair<String, String>? = when {
+                arg.isBlank() && !isRoom -> peerId to title
+                arg.isBlank() -> null
+                else -> directory.firstOrNull { it.id.equals(arg, true) || it.name.equals(arg, true) }?.let { it.id to it.name }
+                    ?: directory.firstOrNull { it.name.startsWith(arg, true) }?.let { it.id to it.name }
+                    ?: messages.lastOrNull { !it.outgoing && it.senderId != ChatEngine.MAGIN_ID && (it.senderName.equals(arg, true) || it.senderId.equals(arg, true) || it.senderName.startsWith(arg, true)) }
+                        ?.let { it.senderId to it.senderName }
+                    ?: if (!isRoom) peerId to title else null
+            }
+            if (opponent == null || opponent.first == myChatId) { onShowToast("Who? Use /roastbattle @name (someone in this chat)"); return }
+            com.example.social.ChatGames.startRoastBattle(threadContext, conversationId, opponent.first, opponent.second)
+            ChatImpact.wardenBoom()
+            return
+        }
+        com.example.social.XpLedger.onChatMessage(clean)
         when {
             isMaginDm -> {
                 onSend(conversationId, clean, replyTo)
@@ -1519,6 +1578,10 @@ private fun ChatThread(
                 ) {
                     Icon(Icons.Rounded.EmojiEmotions, contentDescription = "Meme picker", tint = ChatNeon.Cyan)
                 }
+                com.example.ui.components.ArcadeInputButton(
+                    modifier = Modifier.padding(bottom = 6.dp, end = 4.dp).testTag("chat_arcade_btn"),
+                    onClick = { showArcade = true }
+                )
                 if (!isMaginDm) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -1625,6 +1688,34 @@ private fun ChatThread(
             MobStage.ping(kind, m.id, b)
         }
         ChatImpactHost()
+
+        // 👑 Arcade / roast-battle victory: banner + chord, COOL wolf for my win, Warden boom otherwise.
+        com.example.ui.components.ArcadeVictoryBanner(conversationId) { v ->
+            val myBubble = messages.lastOrNull()?.id
+            when {
+                v.iWon -> {
+                    MobStage.play("VICTORY", messageId = myBubble, headerPx = fx.headerBottomPx + rootTop, inputPx = fx.inputTopPx + rootTop, sign = "👑 +${v.payout}", aura = v.payout, sound = soundOn)
+                    ChatImpact.cool()
+                    if (ChatFxPrefs.haptics(threadContext)) ChatImpact.haptic(ChatImpact.Haptic.TAP)
+                }
+                v.iPlayed -> {
+                    MobStage.play("ROAST_WIN", messageId = myBubble, headerPx = fx.headerBottomPx + rootTop, inputPx = fx.inputTopPx + rootTop, sign = "👑 " + v.winnerName.take(12), savage = true, sound = soundOn)
+                    ChatImpact.wardenBoom()
+                }
+                else -> MobStage.play("COOL_VIBE", messageId = myBubble, headerPx = fx.headerBottomPx + rootTop, inputPx = fx.inputTopPx + rootTop, sign = "👑 " + v.winnerName.take(12), sound = soundOn)
+            }
+        }
+        LaunchedEffect(conversationId) {
+            com.example.social.ArcadeHub.xpBursts.collect { b ->
+                if (b.conversationId != conversationId) return@collect
+                MobStage.play("XP_BURST", messageId = messages.lastOrNull()?.id, headerPx = fx.headerBottomPx + rootTop, inputPx = fx.inputTopPx + rootTop, sign = "+${b.amount} XP", sound = soundOn)
+                sfx(Sfx.XP_ORB, 1f)
+                if (b.mine) {
+                    onShowToast("+${b.amount} XP 🟢")
+                    if (ChatFxPrefs.haptics(threadContext)) ChatImpact.haptic(ChatImpact.Haptic.TICK)
+                }
+            }
+        }
     }
 
     if (showMemes) {
@@ -1634,6 +1725,21 @@ private fun ChatThread(
                 send(meme.url)
             },
             onDismiss = { showMemes = false }
+        )
+    }
+    if (showArcade) {
+        com.example.ui.components.ArcadeLauncherSheet(conversationId = conversationId, onDismiss = { showArcade = false })
+    }
+    if (showVault) {
+        com.example.ui.components.VaultSheet(
+            onDismiss = { showVault = false },
+            onSendHere = { item ->
+                showVault = false
+                val me = ChatEngine.get(threadContext).currentUserName.ifBlank { "Me" }
+                if (item.type == "meme") send(item.content)
+                else onSend(conversationId, com.example.social.SocialTokens.encode("drop", item.toDrop(me)), null)
+            },
+            onToast = onShowToast
         )
     }
 }
@@ -1731,7 +1837,11 @@ private fun MessageBubble(
     var armed by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
     var heartPop by remember { mutableIntStateOf(0) }
-    val image = isImageMessage(message.text)
+    val token = remember(message.text) { com.example.social.SocialTokens.parse(message.text) }
+    val image = token != null || isImageMessage(message.text)
+    val skinId by com.example.social.Skins.bubble.collectAsState()
+    val bubbleContext = LocalContext.current
+    val shareScope = rememberCoroutineScope()
     val showSender = (isRoom && !outgoing && firstInGroup) || (isMagin && firstInGroup && showMaginSender)
     val myReaction = message.reactions.firstOrNull { it.userId == myChatId }?.emoji
 
@@ -1825,9 +1935,15 @@ private fun MessageBubble(
                         modifier = Modifier
                             .onGloballyPositioned { onBounds(it.boundsInRoot()) }
                             .mobKick(message.id)
-                            .then(if (isMagin) Modifier.maginGlow(shape) else Modifier)
+                            .then(if (isMagin && token == null) Modifier.maginGlow(shape) else Modifier)
                             .clip(shape)
-                            .then(if (isMagin) maginBubbleBackground(shape) else bubbleBackground(outgoing, minecraftMode, message.id, shape))
+                            .then(
+                                when {
+                                    token != null -> Modifier
+                                    isMagin -> maginBubbleBackground(shape)
+                                    else -> bubbleBackground(outgoing, minecraftMode, message.id, shape, skinId)
+                                }
+                            )
                             .combinedClickable(
                                 onClick = {},
                                 onDoubleClick = {
@@ -1849,7 +1965,15 @@ private fun MessageBubble(
                                 Spacer(Modifier.height(5.dp))
                             }
                             val textColor = bubbleTextColor(outgoing, minecraftMode)
-                            if (image) {
+                            if (token != null) {
+                                com.example.ui.components.SocialTokenCard(
+                                    conversationId = message.conversationId,
+                                    token = token,
+                                    outgoing = outgoing,
+                                    timestampMillis = message.timestampMillis,
+                                    onToast = onCopy
+                                )
+                            } else if (image) {
                                 ChatImage(url = message.text.trim())
                             } else {
                                 Text(text = message.text, color = textColor, fontSize = 15.sp, lineHeight = 20.sp)
@@ -1892,7 +2016,41 @@ private fun MessageBubble(
                                     showPicker = false
                                     clipboard.setText(AnnotatedString(message.text))
                                     onCopy(if (image) "Image link copied" else "Message copied")
-                                }
+                                },
+                                onVault = if (token != null) null else ({
+                                    showPicker = false
+                                    val body = message.text.trim()
+                                    val type = when {
+                                        isImageMessage(body) -> "meme"
+                                        isMagin -> "roast"
+                                        else -> com.example.social.VaultItem.guessType(body)
+                                    }
+                                    val saved = com.example.social.VaultStore.save(bubbleContext, type, if (type == "roast") "MAGIN-X" else message.senderName, body, message.senderName)
+                                    onCopy(if (saved) "Saved to your Vault 🗄️" else "Already in your Vault")
+                                }),
+                                onShareCard = if (token == null && isImageMessage(message.text)) null else ({
+                                    showPicker = false
+                                    val tokenData = token?.data
+                                    val spec = when {
+                                        token?.kind == "battle" -> com.example.social.ShareCard.Spec(
+                                            "⚔️ ROAST BATTLE",
+                                            "${tokenData?.optString("an").orEmpty()} vs ${tokenData?.optString("bn").orEmpty()}",
+                                            tokenData?.optString("r").orEmpty().ifBlank { "Judged by MAGIN-X" }
+                                        )
+                                        token?.kind == "share" -> com.example.social.ShareCard.Spec(
+                                            tokenData?.optString("kicker").orEmpty().ifBlank { "🔥 ABSOLUTION" },
+                                            tokenData?.optString("title").orEmpty(),
+                                            tokenData?.optString("body").orEmpty()
+                                        )
+                                        token != null -> com.example.social.ShareCard.Spec("✨ ABSOLUTION", message.senderName, com.example.social.SocialTokens.preview(message.text) ?: "")
+                                        isMagin -> com.example.social.ShareCard.Spec("🔥 MAGIN-X ROAST", "MAGIN-X has spoken", message.text.trim().take(600))
+                                        else -> com.example.social.ShareCard.Spec("💬 ${message.senderName.uppercase().take(24)}", message.senderName, message.text.trim().take(600), 0xFF22E5FF.toInt())
+                                    }
+                                    shareScope.launch {
+                                        val ok = com.example.social.ShareCard.share(bubbleContext, spec)
+                                        if (!ok) onCopy("Couldn't build the share card")
+                                    }
+                                })
                             )
                         }
                     }
@@ -1920,7 +2078,17 @@ private fun bubbleTextColor(outgoing: Boolean, minecraftMode: Boolean): Color = 
 }
 
 /** Bubble fill: neon gradient / glass normally; sculk & obsidian blocks with pixel corners in Minecraft mode. */
-private fun bubbleBackground(outgoing: Boolean, minecraftMode: Boolean, seed: String, shape: Shape): Modifier = when {
+private fun bubbleBackground(outgoing: Boolean, minecraftMode: Boolean, seed: String, shape: Shape, skinId: String = "nexus"): Modifier = when {
+    // Unlocked bubble skin (Settings → Skins) wins over the theme for my own bubbles.
+    outgoing && skinId != "nexus" -> com.example.social.Skins.bubbleSkin(skinId).let { sk ->
+        Modifier
+            .background(Brush.verticalGradient(listOf(sk.top, sk.bottom)))
+            .border(BorderStroke(1.5.dp, sk.border.copy(alpha = 0.85f)), shape)
+            .drawBehind {
+                drawRect(Brush.verticalGradient(listOf(sk.border.copy(alpha = 0.18f), Color.Transparent)), size = Size(size.width, size.height * 0.45f))
+                if (skinId == "obsidian" || skinId == "netherite") drawBlockTexture(seed, sk.border.copy(alpha = 0.14f))
+            }
+    }
     minecraftMode && outgoing -> Modifier
         .background(Brush.verticalGradient(listOf(ChatNeon.Sculk, ChatNeon.SculkDeep)))
         .border(BorderStroke(1.5.dp, ChatNeon.SculkGlow.copy(alpha = 0.75f)), shape)
@@ -2036,7 +2204,7 @@ private fun HeartPop(trigger: Int, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ReactionPicker(selected: String?, onPick: (String) -> Unit, onReply: () -> Unit, onCopy: () -> Unit) {
+private fun ReactionPicker(selected: String?, onPick: (String) -> Unit, onReply: () -> Unit, onCopy: () -> Unit, onVault: (() -> Unit)? = null, onShareCard: (() -> Unit)? = null) {
     val appear = remember { Animatable(0.4f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium)) }
     Row(
@@ -2069,8 +2237,22 @@ private fun ReactionPicker(selected: String?, onPick: (String) -> Unit, onReply:
         IconButton(onClick = onReply, modifier = Modifier.size(36.dp)) {
             Icon(Icons.AutoMirrored.Rounded.Reply, contentDescription = "Reply", tint = ChatNeon.Cyan, modifier = Modifier.size(20.dp))
         }
-        IconButton(onClick = onCopy, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onCopy, modifier = Modifier.size(34.dp)) {
             Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = ChatNeon.TextMid, modifier = Modifier.size(18.dp))
+        }
+        if (onVault != null) {
+            Text(
+                "🗄️",
+                fontSize = 18.sp,
+                modifier = Modifier.clip(CircleShape).clickable(onClick = onVault).padding(6.dp).testTag("reaction_save_vault")
+            )
+        }
+        if (onShareCard != null) {
+            Text(
+                "📸",
+                fontSize = 18.sp,
+                modifier = Modifier.clip(CircleShape).clickable(onClick = onShareCard).padding(6.dp).testTag("reaction_share_card")
+            )
         }
     }
 }
