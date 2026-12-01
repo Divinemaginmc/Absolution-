@@ -332,7 +332,12 @@ fun MemePickerSheet(
                     }
                 }
                 items(items, key = { it.url }) { meme ->
-                    MemeCard(meme = meme, imageLoader = imageLoader, onClick = { onSend(meme) })
+                    MemeCard(
+                        meme = meme,
+                        imageLoader = imageLoader,
+                        onClick = { onSend(meme) },
+                        onBroken = { items.remove(meme) } // dead links vanish instead of leaving blank tiles
+                    )
                 }
                 item(span = StaggeredGridItemSpan.FullLine, key = "footer") {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
@@ -364,11 +369,22 @@ fun MemePickerSheet(
 }
 
 @Composable
-private fun MemeCard(meme: MemeItem, imageLoader: coil.ImageLoader, onClick: () -> Unit) {
+private fun MemeCard(meme: MemeItem, imageLoader: coil.ImageLoader, onClick: () -> Unit, onBroken: () -> Unit = {}) {
     val context = LocalContext.current
     var state by remember(meme.url) { mutableStateOf<AsyncImagePainter.State?>(null) }
+    // 0 = preview thumb, 1 = original file, 2 = give up (card removes itself).
+    var attempt by remember(meme.url) { mutableIntStateOf(0) }
     val loaded = state is AsyncImagePainter.State.Success
-    val failed = state is AsyncImagePainter.State.Error
+    val failed = attempt >= 2
+    LaunchedEffect(state, attempt) {
+        when {
+            loaded -> Unit
+            state is AsyncImagePainter.State.Error -> { attempt++; state = null }
+            // Watchdog: a tile stuck loading for 6 s gets a fresh try instead of shimmering forever.
+            else -> { delay(if (attempt == 0) 6_000L else 9_000L); if (state !is AsyncImagePainter.State.Success) { attempt++; state = null } }
+        }
+    }
+    LaunchedEffect(failed) { if (failed) onBroken() }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -380,7 +396,7 @@ private fun MemeCard(meme: MemeItem, imageLoader: coil.ImageLoader, onClick: () 
         if (!failed) {
             val ratio = meme.aspect?.coerceIn(0.45f, 2.2f)
             AsyncImage(
-                model = remember(meme.url) { ChatImages.thumbRequest(context, meme) },
+                model = remember(meme.url, attempt) { ChatImages.thumbRequest(context, meme, attempt) },
                 imageLoader = imageLoader,
                 contentDescription = meme.title,
                 contentScale = if (ratio != null) ContentScale.Crop else ContentScale.FillWidth,

@@ -451,7 +451,7 @@ fun MaginCoreSettingsSheet(onDismiss: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("MAGIN-X CORES", color = MaginCyan, fontSize = 18.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-                    Text(if (online) "⚡ Online — g4f · Kilo · llm7 · NVIDIA" else "📴 Offline — on-device cores", color = NeonInk.TextLow, fontSize = 12.sp)
+                    Text(if (online) "⚡ Online — NVIDIA · Kilo · LLM7 · Pollinations" else "📴 Offline — on-device cores", color = NeonInk.TextLow, fontSize = 12.sp)
                 }
                 SheetButton("Close", NeonInk.TextHigh, onClick = onDismiss)
             }

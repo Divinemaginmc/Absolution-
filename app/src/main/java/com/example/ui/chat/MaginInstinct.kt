@@ -22,7 +22,7 @@ object MaginInstinct {
     private val CAP = rx("🧢", "\\bcap\\b(?!.*\\bno cap\\b)", "\\btrust me\\b", "\\bi swear\\b", "\\bon god\\b", "\\bdeadass\\b", "\\bi (never|always) (lose|win|miss)\\b", "\\bmillion(aire)?\\b", "\\bbillion\\b", "\\bi can beat\\b", "\\bi bench\\b", "\\b(10|ten) girlfriends\\b", "\\bi'?m (the best|rich|famous)\\b", "\\b100% (true|real|legit)\\b", "\\bi did it in (1|one) (try|day|hour)\\b", "\\bmy (uncle|dad) works at\\b")
     private val SAD = rx("\\bsad\\b", "\\bdepressed\\b", "\\bi give up\\b", "\\bstressed\\b", "\\banxious\\b", "\\blonely\\b", "😢", "💔", "😞", "😔", "\\bhate my life\\b", "\\bcan'?t do this\\b", "\\bfailed\\b", "\\bheartbroken\\b", "\\bcrying\\b(?!.*(😂|🤣|lol|lmao))", "\\bnobody cares\\b", "\\bso tired\\b", "\\bbad day\\b", "\\bi miss (her|him|them)\\b")
     private val RESPECT = rx("\\bthank(s| you)\\b", "\\bproud of you\\b", "\\bcongrat", "\\byou got this\\b", "\\brespect\\b", "🫡", "\\blove you (bro|man|g)\\b", "\\bappreciate\\b", "\\bwell done\\b", "\\bgood job\\b", "\\bgg\\b", "\\blegend\\b", "\\bhelped me\\b")
-    private val COOL = rx("😎", "\\blight work\\b", "\\bbuilt different\\b", "\\bno sweat\\b", "\\beasy money\\b", "\\bsmooth\\b", "\\bstay calm\\b", "\\bunbothered\\b", "\\bice cold\\b", "\\bezpz\\b", "\\bez\\b", "\\bchill\\b")
+    private val COOL = rx("😎", "🆒", "\\bcool+\\b", "\\bcoolest\\b", "\\bso dope\\b", "\\blight work\\b", "\\bbuilt different\\b", "\\bno sweat\\b", "\\beasy money\\b", "\\bsmooth\\b", "\\bstay calm\\b", "\\bunbothered\\b", "\\bice cold\\b", "\\bezpz\\b", "\\bez\\b", "\\bchill\\b")
     private val SHIFT = rx("^anyway", "^anyways", "\\bbtw\\b", "\\bby the way\\b", "\\bchange of topic\\b", "\\brandom (but|question)\\b", "\\bon another note\\b", "\\bunrelated\\b", "\\bspeaking of\\b", "\\bnew topic\\b")
     private val HYPE = rx("🔥", "\\blet'?s go+\\b", "\\bw+\\b", "\\bgoat(ed)?\\b", "\\binsane\\b", "\\bhuge\\b", "\\bfire\\b", "\\bheat\\b", "💯", "🚀")
 
@@ -71,10 +71,12 @@ object MaginInstinct {
             "Rare W for kindness."
         ),
         RefereeEvent.COOL_VIBE to listOf(
-            "Effortless. Annoyingly effortless.",
-            "Ice-cold delivery.",
-            "Main-character composure.",
-            "Unbothered. Moisturised. In their lane."
+            "The council has spoken: this is officially cool.",
+            "Two witnesses, one verdict. Cool confirmed.",
+            "Consensus reached. Even I agree, and I never agree.",
+            "Group vibe check: passed. Frost warning issued.",
+            "Multiple sources confirm the coolness. Peer-reviewed.",
+            "Chat agrees. Ice-cold, effortless, annoyingly smooth."
         ),
         RefereeEvent.TOPIC_SHIFT to listOf("New chapter unlocked.", "Plot twist — new topic.", "And we pivot.")
     )
@@ -107,11 +109,46 @@ object MaginInstinct {
                 Hit(RefereeEvent.RESPECT, "🫡 RESPECT", pick(RefereeEvent.RESPECT), ChatMood.CHILL, "🫡")
             SHIFT.containsMatchIn(lower) && recent.size > 3 ->
                 Hit(RefereeEvent.TOPIC_SHIFT, "NEW TOPIC", pick(RefereeEvent.TOPIC_SHIFT), null, null)
-            COOL.containsMatchIn(lower) ->
-                Hit(RefereeEvent.COOL_VIBE, "😎 CERTIFIED COOL", pick(RefereeEvent.COOL_VIBE), ChatMood.CHILL, "😎")
+            COOL.containsMatchIn(lower) -> {
+                // COOL needs CONSENSUS: at least two different people saying it across the chat —
+                // never just one person declaring themselves cool. A bit of (deterministic, same on
+                // every phone) randomness keeps it from feeling robotic.
+                val agree = coolConsensus(m, recent)
+                val chance = if (agree >= 3) 1f else 0.8f
+                if (agree >= 2 && rnd.nextFloat() < chance) {
+                    val badge = when {
+                        agree >= 3 -> "😎 COOL SQUAD ×$agree"
+                        else -> listOf("😎 CERTIFIED COOL ×2", "😎 VIBE CHECK PASSED", "😎 COOL CONSENSUS")[rnd.nextInt(3)]
+                    }
+                    Hit(RefereeEvent.COOL_VIBE, badge, pick(RefereeEvent.COOL_VIBE), ChatMood.CHILL, "😎")
+                } else Hit(RefereeEvent.NONE, "", "", ChatMood.CHILL, null)
+            }
             HYPE.containsMatchIn(lower) -> Hit(RefereeEvent.NONE, "", "", ChatMood.HYPED, null)
             else -> null
         }
+    }
+
+    /**
+     * How many DIFFERENT people (including [m]'s sender) called something cool in the recent chat
+     * (last 30 messages / 20 minutes). 0 when [m]'s sender already counted — repeating yourself
+     * isn't agreement.
+     */
+    fun coolConsensus(m: ChatMessage, recent: List<ChatMessage>): Int {
+        val window = recent
+            .filter { it.id != m.id && it.senderId != com.example.chat.ChatEngine.MAGIN_ID }
+            .filter { m.timestampMillis - it.timestampMillis in 0..20 * 60_000L }
+            .takeLast(30)
+        val coolSenders = window.filter { COOL.containsMatchIn(it.text) && !isImageMessage(it.text) }.map { it.senderId }.toSet()
+        if (m.senderId in coolSenders) return 0
+        val total = coolSenders.size + 1
+        return if (total >= 2) total else 0
+    }
+
+    /** True when a cloud COOL_VIBE verdict for [targetId] is backed by real consensus. */
+    fun hasCoolConsensus(targetId: String, recent: List<ChatMessage>): Boolean {
+        val m = recent.lastOrNull { it.id == targetId } ?: return false
+        val upTo = recent.takeWhile { it.id != targetId } + m
+        return coolConsensus(m, upTo) >= 2
     }
 
     private fun isShouting(t: String): Boolean {

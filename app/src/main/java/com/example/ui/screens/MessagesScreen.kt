@@ -1083,6 +1083,8 @@ private fun ChatThread(
     val bubbleBounds = remember(conversationId) { HashMap<String, Rect>() }
     val maginThinking by MaginChatAgent.thinking.collectAsState()
     val maginBusy = conversationId in maginThinking
+    val maginStreams by MaginChatAgent.streaming.collectAsState()
+    val maginLive = maginStreams[conversationId]
     var aiChips by remember(conversationId) { mutableStateOf<List<String>>(emptyList()) }
     var aiChipsLoading by remember(conversationId) { mutableStateOf(false) }
     /** True once the chips on screen came from MAGIN-X (vs. the instant on-device set). */
@@ -1406,7 +1408,18 @@ private fun ChatThread(
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp, start = 2.dp)) {
                             MaginAvatar(size = 28.dp)
                             Spacer(Modifier.width(8.dp))
-                            MaginThinkingPulse()
+                            if (maginLive.isNullOrBlank()) MaginThinkingPulse()
+                            else Text(
+                                maginLive + " ▍",
+                                color = ChatNeon.White,
+                                fontSize = 14.sp,
+                                modifier = Modifier
+                                    .widthIn(max = 290.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(ChatNeon.Plum.copy(alpha = 0.88f))
+                                    .border(1.dp, ChatNeon.Cyan.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
                         }
                     }
                 }

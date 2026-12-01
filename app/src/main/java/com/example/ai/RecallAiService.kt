@@ -235,7 +235,7 @@ class RecallAiService(
 
     /**
      * MAGIN-X streaming assistant grounded in the user's memories, MAGIN memory core and optional image.
-     * Online: g4f → Kilo → llm7 → NVIDIA (verified model). Offline: Gemini Nano → Transformers.js → local.
+     * Online: NVIDIA (verified model) ⟂ Kilo ⟂ LLM7 ⟂ Pollinations race. Offline: Gemini Nano → Transformers.js → local.
      */
     fun streamAssistantSmart(
         question: String,
@@ -368,6 +368,10 @@ class RecallAiService(
         val messages = MaginX.buildChat(history, userPromptText)
         val imageBase64 = visual?.base64Jpeg ?: attachedBitmap?.let { NvidiaNimClient.encodeBitmapToBase64Jpeg(it) }
         var streamed = false
+        // Memory-tab assistant: a short, deliberate "thinking beat" (user request — it should feel
+        // like it considers your vault for a moment instead of blurting instantly).
+        val thinkStartedAt = System.currentTimeMillis()
+        val thinkBeatMs = 650L + kotlin.random.Random.nextLong(0L, 350L)
         val reply = MaginX.askMaginAI(
             messages = messages,
             temperature = 0.9,
@@ -379,7 +383,7 @@ class RecallAiService(
             },
             imageBase64Jpeg = imageBase64,
             onPartial = { partial ->
-                if (partial.isNotBlank()) {
+                if (partial.isNotBlank() && System.currentTimeMillis() - thinkStartedAt >= thinkBeatMs) {
                     streamed = true
                     trySend(AssistantStreamChunk(partialText = partial, isFinal = false, imageThumbnails = emptyList()))
                 }
@@ -387,6 +391,8 @@ class RecallAiService(
         )
 
         if (reply != null && reply.text.isNotBlank()) {
+            val waited = System.currentTimeMillis() - thinkStartedAt
+            if (waited < thinkBeatMs) kotlinx.coroutines.delay(thinkBeatMs - waited)
             _activeModelLabel.value = "${reply.core.tag} • ${reply.engine}"
             if (!streamed) typeOut(reply.text)
             send(AssistantStreamChunk(partialText = reply.text, isFinal = true, imageThumbnails = collectRelevantImages(question, memories)))

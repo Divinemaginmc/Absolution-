@@ -48,7 +48,9 @@ data class OnlineProvider(
     /** Sent only if the endpoint answers 401/403 without auth (some gateways want any non-empty key). */
     val retryAuthHeader: String? = null,
     /** Hedge: how long this racer waits before joining (keeps rate-limited hosts as backup). */
-    val startDelayMs: Long = 0L
+    val startDelayMs: Long = 0L,
+    /** How to switch off hidden "thinking" so reasoning models answer immediately. */
+    val reasoningOff: ReasoningOff = ReasoningOff.NONE
 ) {
     fun models(tier: MaginTier): List<String> = when (tier) {
         MaginTier.FAST -> fast
@@ -56,6 +58,8 @@ data class OnlineProvider(
         MaginTier.VISION -> vision
     }
 }
+
+enum class ReasoningOff { NONE, OPENROUTER, NIM }
 
 /** A competitor in a race: streams accumulated text into [onText]; returns the final text or null. */
 class MaginRacer(
@@ -77,50 +81,53 @@ object MaginOnlineCore {
     private const val UA = "Mozilla/5.0 (Linux; Android 14) AbsolutionMaginX/2.0"
     private val JSON = "application/json; charset=utf-8".toMediaType()
 
+    // Live-probed Dec 2026 from CI (status + time-to-first-token):
+    //  • g4f.space: every route now answers 402 "No cake credits" → removed.
+    //  • LLM7: only the `fast` / `default` aliases still answer anonymously (~0.6–1.2 s); the named
+    //    models need a funded key. Vision on `default` is often "temporarily busy".
+    //  • Kilo free gateway (no auth header): kilo-auto/free text ~1 s, and the free Nemotron VL /
+    //    Omni models SEE images (~1.4 s) once reasoning is switched off.
+    //  • Pollinations: openai-fast only, 1 reply / 45 s per IP → late hedge.
+    //  • NVIDIA NIM (keyed) joins every race from MaginX — Nemotron Bolt answers in ~0.4 s.
     val providers: List<OnlineProvider> = listOf(
         OnlineProvider(
-            id = "g4f",
-            label = "G4F · Groq",
-            url = "https://g4f.space/api/groq/chat/completions",
-            fast = listOf("llama-3.1-8b-instant", "llama-3.3-70b-versatile"),
-            deep = listOf("llama-3.3-70b-versatile", "moonshotai/kimi-k2-instruct", "openai/gpt-oss-120b"),
-            vision = listOf("meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct")
+            id = "kilo",
+            label = "Kilo · Free",
+            // Kilo Gateway answers its free models without an Authorization header.
+            url = "https://api.kilo.ai/api/openrouter/chat/completions",
+            fast = listOf("kilo-auto/free", "nvidia/nemotron-3.5-lightning:free"),
+            deep = listOf("kilo-auto/free", "nvidia/nemotron-3-ultra-550b-a55b:free"),
+            vision = listOf("nvidia/nemotron-3.5-super-vl:free", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"),
+            headers = mapOf("HTTP-Referer" to "https://kilocode.ai", "X-Title" to "Kilo Code"),
+            reasoningOff = ReasoningOff.OPENROUTER
+        ),
+        OnlineProvider(
+            id = "kilo-lite",
+            label = "Kilo · Lightning",
+            url = "https://api.kilo.ai/api/openrouter/chat/completions",
+            fast = listOf("nvidia/nemotron-3.5-lightning:free"),
+            deep = listOf("nvidia/nemotron-3-ultra-550b-a55b:free"),
+            headers = mapOf("HTTP-Referer" to "https://kilocode.ai", "X-Title" to "Kilo Code"),
+            reasoningOff = ReasoningOff.OPENROUTER,
+            startDelayMs = 250L
         ),
         OnlineProvider(
             id = "llm7",
             label = "LLM7",
             url = "https://api.llm7.io/v1/chat/completions",
-            fast = listOf("gpt-4o-mini", "gemini-3.1-flash-lite"),
-            deep = listOf("gpt-4o-mini", "gemini-3.1-flash-lite", "default"),
-            vision = listOf("gpt-4o-mini", "gemini-3.1-flash-lite"),
-            retryAuthHeader = "Bearer unused"
-        ),
-        OnlineProvider(
-            id = "kilo",
-            label = "Kilo · Auto Free",
-            // Kilo Gateway answers its free models without an Authorization header.
-            url = "https://api.kilo.ai/api/openrouter/chat/completions",
-            fast = listOf("kilo-auto/free"),
-            deep = listOf("kilo-auto/free"),
-            headers = mapOf("HTTP-Referer" to "https://kilocode.ai", "X-Title" to "Kilo Code")
-        ),
-        OnlineProvider(
-            id = "g4f-poll",
-            label = "G4F · Pollinations",
-            url = "https://g4f.space/api/pollinations/chat/completions",
-            fast = listOf("openai-fast", "openai"),
-            deep = listOf("openai", "openai-fast"),
-            vision = listOf("openai"),
-            startDelayMs = 650L
+            fast = listOf("fast", "default"),
+            deep = listOf("default", "fast"),
+            vision = listOf("default"),
+            // Anonymous access still needs *a* bearer — send it up-front (no 401 round-trip).
+            headers = mapOf("Authorization" to "Bearer unused")
         ),
         OnlineProvider(
             id = "pollinations",
             label = "Pollinations",
             url = "https://text.pollinations.ai/openai/chat/completions",
             fast = listOf("openai-fast"),
-            deep = listOf("openai"),
-            vision = listOf("openai"),
-            startDelayMs = 1_800L // ~1 req / 45 s anonymously → last-resort hedge only
+            deep = listOf("openai-fast"),
+            startDelayMs = 1_500L // ~1 req / 45 s anonymously → last-resort hedge only
         )
     )
 
@@ -139,15 +146,17 @@ object MaginOnlineCore {
         MaginTier.DEEP -> deepClient
         MaginTier.VISION -> visionClient
     }
-    private val fastClient by lazy { baseClient.newBuilder().readTimeout(7, TimeUnit.SECONDS).build() }
-    private val deepClient by lazy { baseClient.newBuilder().readTimeout(25, TimeUnit.SECONDS).build() }
-    private val visionClient by lazy { baseClient.newBuilder().readTimeout(18, TimeUnit.SECONDS).build() }
+    private val fastClient by lazy { baseClient.newBuilder().readTimeout(6, TimeUnit.SECONDS).build() }
+    private val deepClient by lazy { baseClient.newBuilder().readTimeout(22, TimeUnit.SECONDS).build() }
+    private val visionClient by lazy { baseClient.newBuilder().readTimeout(12, TimeUnit.SECONDS).build() }
 
     private val benchedUntil = ConcurrentHashMap<String, Long>()
     /** provider:tier → model that answered last. */
     private val workingModel = ConcurrentHashMap<String, String>()
     /** Rolling average first-token latency per provider (ms) — faster providers start first. */
     private val latency = ConcurrentHashMap<String, Long>()
+
+    fun unbenchAll() = benchedUntil.clear()
 
     data class OnlineResult(val provider: OnlineProvider?, val label: String, val model: String, val text: String)
 
@@ -185,9 +194,22 @@ object MaginOnlineCore {
     ): List<MaginRacer> {
         val now = System.currentTimeMillis()
         val capable = providers.filter { it.models(tier).isNotEmpty() && (only == null || it.id in only) }
-        val healthy = capable.filter { (benchedUntil[it.id] ?: 0L) < now }.ifEmpty { capable }
+        val healthy = if (tier == MaginTier.VISION) capable
+            else capable.filter { (benchedUntil[it.id] ?: 0L) < now }.ifEmpty { capable }
         // The historically fastest provider gets a 0 ms start; everyone else keeps its own hedge.
-        return healthy.sortedBy { latency[it.id] ?: 1_500L }.map { p ->
+        val sorted = healthy.sortedBy { latency[it.id] ?: 1_500L }
+        if (tier == MaginTier.VISION) {
+            // Every multimodal model races on its own — no "try model A, then model B" chains.
+            return sorted.flatMap { p ->
+                p.vision.mapIndexed { i, model ->
+                    val rid = if (i == 0) p.id else "${p.id}#$i"
+                    MaginRacer(rid, p.label, p.startDelayMs + i * 120L) { onText ->
+                        stream(p, tier, model, messages, temperature, maxTokens, onText)
+                    }
+                }
+            }.let { all -> all.filter { (benchedUntil[it.id] ?: 0L) < now }.ifEmpty { all } }
+        }
+        return sorted.map { p ->
             MaginRacer(p.id, p.label, p.startDelayMs) { onText -> runProvider(p, tier, messages, temperature, maxTokens, onText) }
         }
     }
@@ -305,9 +327,22 @@ object MaginOnlineCore {
         return null
     }
 
-    private fun payload(model: String, messages: List<MaginMsg>, temperature: Double, maxTokens: Int?, stream: Boolean): String =
+    private fun payload(
+        model: String,
+        messages: List<MaginMsg>,
+        temperature: Double,
+        maxTokens: Int?,
+        stream: Boolean,
+        reasoningOff: ReasoningOff = ReasoningOff.NONE
+    ): String =
         JSONObject().apply {
             put("model", model)
+            val thinker = model.contains("nemotron") || model.contains("omni") || model.contains("reason")
+            when {
+                !thinker -> Unit
+                reasoningOff == ReasoningOff.OPENROUTER -> put("reasoning", JSONObject().put("enabled", false))
+                reasoningOff == ReasoningOff.NIM -> put("chat_template_kwargs", JSONObject().put("enable_thinking", false))
+            }
             put("messages", JSONArray().apply {
                 messages.forEach { m ->
                     val o = JSONObject().put("role", m.role)
@@ -343,7 +378,7 @@ object MaginOnlineCore {
         maxTokens: Int?,
         onText: suspend (String) -> Unit
     ): String? = withContext(Dispatchers.IO) {
-        val body = payload(model, messages, temperature, maxTokens, stream = true)
+        val body = payload(model, messages, temperature, maxTokens, stream = true, reasoningOff = provider.reasoningOff)
         val client = clientFor(tier)
 
         fun request(auth: String?): Request {

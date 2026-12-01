@@ -103,6 +103,8 @@ object ChatImpact {
 
     enum class Haptic(val timings: LongArray, val amps: IntArray) {
         TICK(longArrayOf(0, 16), intArrayOf(0, 110)),
+        /** One small, single buzz — the only vibration the Warden is allowed (user request). */
+        PULSE(longArrayOf(0, 45), intArrayOf(0, 120)),
         HIT(longArrayOf(0, 28, 18, 50), intArrayOf(0, 255, 0, 150)),
         BOOM(longArrayOf(0, 40, 20, 90, 30, 160), intArrayOf(0, 255, 0, 230, 0, 120)),
         HEARTBEAT(longArrayOf(0, 45, 120, 70), intArrayOf(0, 220, 0, 150)),
@@ -140,13 +142,12 @@ object ChatImpact {
     /** Warden SONIC BOOM: darkness falls, the chest charges, then the blast tears through. */
     fun wardenBoom(chargeMs: Long = 840) {
         darkness(0.62f, chargeMs + 1300, pulseMs = 0)
-        haptic(Haptic.CHARGE, 120)
         shake(0.10f, chargeMs, freq = 2.2f)                    // tremble while charging
         shake(1.0f, 760, delayMs = chargeMs)                    // the blast
         punch(0.06f, 420, delayMs = chargeMs)
         flash(Color(0xFFBFFFF9), 0.55f, 260, delayMs = chargeMs)
         flash(Color(0xFF2EF2E2), 0.25f, 700, delayMs = chargeMs + 60)
-        haptic(Haptic.BOOM, chargeMs)
+        haptic(Haptic.PULSE, chargeMs) // just the sound + one little buzz — no heavy rumble
     }
 
     /** Warden wakes: the world goes dark and throbs with its heartbeat. */
@@ -157,7 +158,7 @@ object ChatImpact {
             shake(0.32f, 240, delayMs = at)
             shake(0.18f, 200, delayMs = at + 170)
             punch(0.018f, 300, delayMs = at)
-            haptic(Haptic.HEARTBEAT, at)
+            if (i == 0) haptic(Haptic.PULSE, at) // one soft buzz, not a buzz per heartbeat
         }
     }
 

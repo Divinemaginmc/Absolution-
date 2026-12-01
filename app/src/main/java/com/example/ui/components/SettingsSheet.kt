@@ -1037,6 +1037,9 @@ fun SettingsSheet(
                                         subtitle = "Fine-tune offline intelligence, cycling ink suggestions, and default search providers."
                                     )
 
+                                    // What MAGIN-X is feeling right now (drives savage vs soft behaviour).
+                                    MaginEmotionCard()
+
                                     ProAiRoutingCard()
 
                                     BranchSwitchCard(
