@@ -1054,8 +1054,11 @@ private fun ChatThread(
 ) {
     val latestMounted by rememberUpdatedState(onMounted)
     val latestUnmounted by rememberUpdatedState(onUnmounted)
+    val mobHostContext = LocalContext.current
     DisposableEffect(conversationId) {
         latestMounted(conversationId)
+        // (Re)attach first: if the 3D layer was dropped (renderer reset, activity recreated) the cast comes back.
+        mobHostContext.findActivity()?.let { MobStage.attach(it) }
         MobStage.setActive(true)
         onDispose {
             latestUnmounted(conversationId)
@@ -1595,6 +1598,32 @@ private fun ChatThread(
             )
         }
         MobDragonListener(soundOn = soundOn, headerBottomPx = fx.headerBottomPx + rootTop)
+
+        // Resident 3D cast: keep it standing exactly on the input bar (it follows the keyboard) and
+        // let it react to every new message — my bubbles take a Skeleton arrow, incoming ones send a
+        // sculk pulse to the cyber-wolf, an @mention summons the Warden.
+        val latestRootTop by rememberUpdatedState(rootTop)
+        LaunchedEffect(fx.headerBottomPx, fx.inputTopPx, rootTop, soundOn) {
+            MobStage.layout(fx.headerBottomPx + rootTop, fx.inputTopPx + rootTop, soundOn)
+        }
+        val openedAt = remember(conversationId) { android.os.SystemClock.uptimeMillis() }
+        var mobSeenId by remember(conversationId) { mutableStateOf<String?>(null) }
+        val newestMessage = messages.lastOrNull()
+        LaunchedEffect(newestMessage?.id) {
+            val m = newestMessage ?: return@LaunchedEffect
+            if (m.id == mobSeenId) return@LaunchedEffect
+            mobSeenId = m.id
+            // History loading in when the chat opens is not "a new message".
+            if (android.os.SystemClock.uptimeMillis() - openedAt < 1200L) return@LaunchedEffect
+            delay(420) // let the list scroll the bubble into place first
+            val b = bubbleBounds[m.id]?.let { Rect(it.left, it.top + latestRootTop, it.right, it.bottom + latestRootTop) }
+            val kind = when {
+                m.outgoing -> "mine"
+                mentionTokens.any { m.text.contains(it, ignoreCase = true) } -> "mention"
+                else -> "theirs"
+            }
+            MobStage.ping(kind, m.id, b)
+        }
         ChatImpactHost()
     }
 

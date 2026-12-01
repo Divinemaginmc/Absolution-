@@ -50,6 +50,7 @@ object MobStage {
     private val pending = ArrayDeque<String>()
     private var active = false
     private var appContext: Context? = null
+    private var rebuilds = 0
 
     /** messageId → latest physical kick (MessageBubble animates it). */
     val kicks = mutableStateMapOf<String, BubbleKick>()
@@ -117,7 +118,20 @@ object MobStage {
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                 // Never let the mob layer take the app down: drop it, rebuild on next use.
                 Log.w(TAG, "mob renderer gone (crash=${detail?.didCrash()})")
-                main.post { detach() }
+                val host = hostActivity
+                main.post {
+                    detach()
+                    // …and bring the cast straight back (bounded, so a broken GPU driver can't loop).
+                    if (host != null && rebuilds < 3) {
+                        rebuilds++
+                        main.postDelayed({
+                            if (!host.isFinishing && !host.isDestroyed && webView == null) {
+                                attach(host)
+                                setActive(active)
+                            }
+                        }, 1200L)
+                    }
+                }
                 return true
             }
         }
@@ -127,6 +141,7 @@ object MobStage {
         val wv = webView ?: return
         webView = null
         ready = false
+        pushedKey = ""
         pending.clear()
         runCatching { (wv.parent as? ViewGroup)?.removeView(wv) }
         runCatching { wv.removeJavascriptInterface("MobBridge") }
@@ -134,12 +149,67 @@ object MobStage {
         hostActivity = null
     }
 
-    /** A chat is on screen → the stage is visible (mobs are always part of the chat). */
+    /** A chat is on screen → the stage is visible and the resident cast moves in (mobs are always part of the chat). */
     fun setActive(on: Boolean) {
         active = on
         val wv = webView ?: return
         wv.visibility = if (on) View.VISIBLE else View.INVISIBLE
         if (!on) eval("window.Mobs && window.Mobs.clear()")
+        pushLayout(force = true)
+    }
+
+    // Last chat layout (root px) so residents stand exactly on the input bar, even as the keyboard moves it.
+    private var layoutHeaderPx = 0f
+    private var layoutInputPx = 0f
+    private var layoutSound = true
+    private var pushedKey = ""
+
+    /**
+     * Tells the stage where the chat header ends and the input bar starts (root/window px). Cheap to
+     * call on every layout pass: only real changes cross the bridge.
+     */
+    fun layout(headerPx: Float, inputPx: Float, sound: Boolean) {
+        layoutHeaderPx = headerPx
+        layoutInputPx = inputPx
+        layoutSound = sound
+        pushLayout(force = false)
+    }
+
+    private fun pushLayout(force: Boolean) {
+        val wv = webView ?: return
+        if (!ready) return
+        val d = wv.resources.displayMetrics.density.coerceAtLeast(0.5f)
+        val w = wv.width / d
+        val h = wv.height / d
+        val header = layoutHeaderPx / d
+        val input = layoutInputPx / d
+        val key = "${active}|${w.toInt()}|${h.toInt()}|${header.toInt()}|${input.toInt()}|$layoutSound"
+        if (!force && key == pushedKey) return
+        pushedKey = key
+        val o = JSONObject()
+            .put("residents", active)
+            .put("sound", layoutSound)
+        if (w > 1f && h > 1f) o.put("w", w.toDouble()).put("h", h.toDouble())
+        if (header > 0f) o.put("header", header.toDouble())
+        if (input > 0f) o.put("input", input.toDouble())
+        eval("window.Mobs && window.Mobs.layout && window.Mobs.layout(${JSONObject.quote(o.toString())})")
+    }
+
+    /**
+     * A message just landed in the open chat. [kind] = "mine" | "theirs" | "mention".
+     * The resident Skeleton shoots my fresh bubble; incoming ones send a sculk pulse to the wolf.
+     */
+    fun ping(kind: String, messageId: String, rectPx: Rect?) {
+        val wv = webView ?: return
+        if (!active || !ready) return
+        val d = wv.resources.displayMetrics.density.coerceAtLeast(0.5f)
+        val o = JSONObject().put("k", kind).put("id", messageId)
+        rectPx?.let { r ->
+            if (r.width > 1f && r.height > 1f && r.left.isFinite() && r.top.isFinite()) {
+                o.put("rect", JSONObject().put("l", (r.left / d).toDouble()).put("t", (r.top / d).toDouble()).put("r", (r.right / d).toDouble()).put("b", (r.bottom / d).toDouble()))
+            }
+        }
+        eval("window.Mobs && window.Mobs.ping && window.Mobs.ping(${JSONObject.quote(o.toString())})")
     }
 
     val isReady: Boolean get() = ready
@@ -236,6 +306,7 @@ object MobStage {
         fun ready() {
             main.post {
                 ready = true
+                pushLayout(force = true) // residents move in the moment the engine is warm
                 while (pending.isNotEmpty()) eval(pending.removeFirst())
             }
         }
