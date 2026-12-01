@@ -1,0 +1,11 @@
+name: probe
+on:
+  push:
+    branches: [ arena/8ec9ab3f-manux ]
+    paths: [ '.github/workflows/probe.yml', 'scripts/probe.sh' ]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/probe.sh
