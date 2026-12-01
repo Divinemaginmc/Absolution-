@@ -411,6 +411,15 @@ class MaginRefereeController internal constructor(
                 else -> Unit
             }
         }
+        // Aura: same verdicts on every phone → same leaderboard. Each (message, event) counts once.
+        runCatching {
+            val delta = auraFor(v.event)
+            val sender = v.senderId ?: latest.lastOrNull { it.id == v.targetMessageId }?.senderId
+            if (delta != 0 && sender != null && sender != com.example.chat.ChatEngine.MAGIN_ID) {
+                val name = latest.lastOrNull { it.senderId == sender }?.senderName.orEmpty()
+                AuraLedger.add(context, conversationId, sender, name, delta, "${v.targetMessageId}:${v.event.name}")
+            }
+        }
         if (v.event != RefereeEvent.NONE && !alreadyPlayed && !throttled) {
             lastFx = v
             fxNonce++

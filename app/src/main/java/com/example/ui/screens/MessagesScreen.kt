@@ -166,6 +166,7 @@ import com.example.ui.chat.MobRefereeDirector
 import com.example.ui.chat.MobDragonListener
 import com.example.ui.chat.MaginEmotionMeter
 import com.example.ui.chat.FxTestDock
+import com.example.ui.chat.AuraBoardPill
 import com.example.ui.chat.findActivity
 import com.example.ui.chat.mobKick
 import com.example.ui.chat.ArrowNote
@@ -1330,6 +1331,8 @@ private fun ChatThread(
                     )
                     if (referee.enabled) MoodPill(mood = referee.mood)
                     MaginEmotionMeter()
+                    Spacer(Modifier.width(6.dp))
+                    AuraBoardPill(conversationId = conversationId)
                     Spacer(Modifier.weight(1f))
                     FxTestDock(
                         targetMessageId = messages.lastOrNull { it.text.isNotBlank() }?.id,
