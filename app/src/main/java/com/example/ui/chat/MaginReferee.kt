@@ -235,6 +235,8 @@ class MaginRefereeController internal constructor(
         val humanMsgs = fresh.filter { it.senderId != ChatEngine.MAGIN_ID && !isImageMessage(it.text) && it.text.isNotBlank() }
         if (humanMsgs.isEmpty()) return
         newSinceTrigger += humanMsgs.size
+        // Emotional contagion: MAGIN-X feels the room (weaker than messages aimed at it).
+        humanMsgs.takeLast(3).forEach { runCatching { com.example.ai.magin.MaginEmotion.appraise(it.text, aboutMagin = false) } }
         if (!enabled) return
         // ⚡ Instant reflexes — before you blink.
         humanMsgs.takeLast(2).forEach { m ->
@@ -262,18 +264,18 @@ class MaginRefereeController internal constructor(
         // 🧠 Cloud verdict right behind it.
         debounceJob?.cancel()
         debounceJob = scope.launch {
-            delay(if (newSinceTrigger >= 3) 0L else 350L)
+            delay(if (newSinceTrigger >= 2) 0L else 150L)
             trigger()
         }
     }
 
     private fun trigger() {
         val now = System.currentTimeMillis()
-        if (thinking || now - lastTriggerAt < 5_000L || newSinceTrigger == 0) {
+        if (thinking || now - lastTriggerAt < COOLDOWN_MS || newSinceTrigger == 0) {
             // Inside the cooldown: try again as soon as it expires (newest messages still get judged).
             if (!thinking && newSinceTrigger > 0) {
                 debounceJob?.cancel()
-                debounceJob = scope.launch { delay((5_000L - (now - lastTriggerAt)).coerceAtLeast(200L)); trigger() }
+                debounceJob = scope.launch { delay((COOLDOWN_MS - (now - lastTriggerAt)).coerceAtLeast(150L)); trigger() }
             }
             return
         }
@@ -315,7 +317,7 @@ class MaginRefereeController internal constructor(
             MaginMsg("system", REFEREE_PROMPT),
             MaginMsg("user", transcript)
         )
-        val raw = MaginX.askFast(messages, maxTokens = 110, temperature = 0.7, timeoutMs = 3_000L) ?: return null
+        val raw = MaginX.askFast(messages, maxTokens = 110, temperature = 0.7, timeoutMs = 2_600L) ?: return null
         val ids = window.associate { it.id to it.senderId }
         return RefereeVerdict.fromJson(MaginX.extractJsonObject(raw), ids)
     }
@@ -341,7 +343,9 @@ class MaginRefereeController internal constructor(
             RefereeEvent.SKELETON_FIX -> arrowNotes[v.targetMessageId] = ArrowNote(v.helpUser.ifBlank { v.aiComment }.ifBlank { "Fact check incoming." }, now + ttl)
             RefereeEvent.TOPIC_SHIFT -> topicDividers[v.targetMessageId] = now + ttl * 3
             RefereeEvent.COOL_VIBE -> {
-                badges[v.targetMessageId] = RefereeBadge("😎 CERTIFIED COOL", v.event, now + ttl)
+                // Cloud verdicts don't get to crown a lone "I'm cool" — consensus or nothing.
+                if (!isInstant && !MaginInstinct.hasCoolConsensus(v.targetMessageId, latest)) return
+                badges[v.targetMessageId] = RefereeBadge(v.badgeText.takeIf { isInstant && it.isNotBlank() } ?: "😎 CERTIFIED COOL", v.event, now + ttl)
                 v.senderId?.let { vibeTags[it] = VibeTag("😎", now + ttl) }
             }
             RefereeEvent.CAP_DETECTED -> {
@@ -358,6 +362,15 @@ class MaginRefereeController internal constructor(
                 banner = RefereeBanner(v.id, v.aiComment.ifBlank { "Listen. You were built different. Main-character energy, always." }, v.event, now)
             }
             RefereeEvent.NONE -> Unit
+        }
+        if (!alreadyPlayed) runCatching {
+            when (v.event) {
+                RefereeEvent.ROAST_WIN -> com.example.ai.magin.MaginEmotion.feel(com.example.ai.magin.MaginEmotion.Emotion.JOY, 0.06f, "Watched a roast land. Proud of the chat.")
+                RefereeEvent.ARGUMENT -> com.example.ai.magin.MaginEmotion.feel(com.example.ai.magin.MaginEmotion.Emotion.ANTICIPATION, 0.08f, "A duel broke out. Popcorn mode.")
+                RefereeEvent.CAP_DETECTED -> com.example.ai.magin.MaginEmotion.feel(com.example.ai.magin.MaginEmotion.Emotion.DISGUST, 0.05f, "Caught someone capping.")
+                RefereeEvent.EMOTIONAL_SUPPORT -> com.example.ai.magin.MaginEmotion.feel(com.example.ai.magin.MaginEmotion.Emotion.TRUST, 0.06f, "Someone needed support — soft side engaged.")
+                else -> Unit
+            }
         }
         if (v.event != RefereeEvent.NONE && !alreadyPlayed && !throttled) {
             lastFx = v
@@ -380,10 +393,12 @@ class MaginRefereeController internal constructor(
     }
 
     companion object {
+        /** Min gap between cloud verdicts (was 5 s — the Minecraft referee now reacts much sooner). */
+        private const val COOLDOWN_MS = 3_000L
         private val REFEREE_PROMPT = """
 You are MAGIN-X, the live AI referee of a group chat. Read the JSON list of the latest messages and reply with ONLY one minified JSON object, nothing else:
 {"event":"ROAST_WIN|ARGUMENT|SKELETON_FIX|TOPIC_SHIFT|COOL_VIBE|CAP_DETECTED|HYPE_LAUGH|RESPECT|EMOTIONAL_SUPPORT|NONE","targetMessageId":"<id from the list>","badgeText":"<max 4 words>","aiComment":"<max 18 words, witty, arrogant MAGIN-X voice>","helpUser":"<max 22 words: correction, fact or comeback; else empty>","mood":"CHILL|HYPED|SUS|MENACE","react":"<one emoji or empty>"}
-ROAST_WIN: a savage, clever roast landed. ARGUMENT: heated back-and-forth. SKELETON_FIX: a factual mistake or someone needs a fact/comeback (put it in helpUser). TOPIC_SHIFT: the conversation just changed topic (target = first message of the new topic). COOL_VIBE: a smooth, effortlessly cool message. CAP_DETECTED: an obvious lie or wild exaggeration (aiComment = sarcastic roast). HYPE_LAUGH: something genuinely funny (aiComment = a follow-up joke). RESPECT: kind, wholesome or impressive. EMOTIONAL_SUPPORT: someone sad or stressed (aiComment = high-ego pep talk). Prefer NONE unless the event is obvious. mood = overall chat vibe. Never reuse a comment you'd typically say — be specific to these messages, fresh and funny.
+ROAST_WIN: a savage, clever roast landed. ARGUMENT: heated back-and-forth. SKELETON_FIX: a factual mistake or someone needs a fact/comeback (put it in helpUser). TOPIC_SHIFT: the conversation just changed topic (target = first message of the new topic). COOL_VIBE: ONLY when at least TWO different people in the chat agree something is cool (e.g. one says "cool" and another says "so cool" too) — never for one person alone; target = the message that completed the agreement. CAP_DETECTED: an obvious lie or wild exaggeration (aiComment = sarcastic roast). HYPE_LAUGH: something genuinely funny (aiComment = a follow-up joke). RESPECT: kind, wholesome or impressive. EMOTIONAL_SUPPORT: someone sad or stressed (aiComment = high-ego pep talk). Prefer NONE unless the event is obvious. mood = overall chat vibe. Never reuse a comment you'd typically say — be specific to these messages, fresh and funny.
 """.trim()
     }
 }

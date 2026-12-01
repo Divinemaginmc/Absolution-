@@ -27,6 +27,19 @@ object MaginChatAgent {
     /** Conversation ids where MAGIN-X is currently cooking a reply. */
     val thinking: StateFlow<Set<String>> = _thinking.asStateFlow()
 
+    private val _streaming = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** conversationId → the reply as it streams in (shown live, token by token, in the thread). */
+    val streaming: StateFlow<Map<String, String>> = _streaming.asStateFlow()
+
+    private fun streamTo(conversationId: String): (String) -> Unit = { partial ->
+        val visible = partial.substringBefore("[ACTION").trimEnd()
+        if (visible.isNotBlank()) _streaming.value = _streaming.value + (conversationId to visible)
+    }
+
+    private fun endStream(conversationId: String) {
+        _streaming.value = _streaming.value - conversationId
+    }
+
     fun isAiCommand(text: String): Boolean = AI_PREFIX.containsMatchIn(text)
 
     fun stripCommand(text: String): String = text.replaceFirst(AI_PREFIX, "").trim()
@@ -71,9 +84,10 @@ object MaginChatAgent {
                 }
                 val chatNote = "[CHAT CONTEXT — you are inside a ${if (isRoom) "public room" else "DM"} between humans. Keep it under 70 words, punchy, mirror their slang.]\n$contextLines"
                 val userTurn = if (visual != null) "${visual.promptHint()}\n$task" else task
-                val messages = MaginX.buildChat(emptyList(), userTurn, extraContext = chatNote, images = listOfNotNull(visual?.base64Jpeg))
+                if (prompt.isNotBlank()) MaginEmotion.appraise(prompt, aboutMagin = true)
+                val messages = MaginX.buildChat(emptyList(), userTurn, extraContext = chatNote, images = listOfNotNull(visual?.base64Jpeg), group = true)
                 MaginMemoryCore.learnFrom(prompt)
-                var reply = MaginX.askMaginAI(messages, temperature = 0.92, maxTokens = 300)
+                var reply = MaginX.askMaginAI(messages, temperature = 0.92, maxTokens = 300, onPartial = streamTo(conversationId))
                 if (reply != null && MaginX.isRepeat(reply.text)) {
                     reply = MaginX.askMaginAI(
                         messages + MaginMsg("assistant", reply.text) + MaginMsg("user", "You literally just said that. Say something completely new — new angle, new joke."),
@@ -107,6 +121,7 @@ object MaginChatAgent {
                 engine.sendAsMagin(conversationId, "My circuits are too elite for this network right now. Try again in a sec ⚡")
             } finally {
                 _thinking.value = _thinking.value - conversationId
+                endStream(conversationId)
             }
         }
     }
@@ -136,9 +151,12 @@ object MaginChatAgent {
                     MaginVision.isVisual(userText) -> "(The user sent a picture/GIF/video you couldn't load: $userText) React anyway."
                     else -> userText
                 }
-                if (!MaginVision.isVisual(userText)) MaginMemoryCore.learnFrom(userText)
+                if (!MaginVision.isVisual(userText)) {
+                    MaginMemoryCore.learnFrom(userText)
+                    MaginEmotion.appraise(userText, aboutMagin = true)
+                }
                 val chat = MaginX.buildChat(turns, userTurn, images = listOfNotNull(visual?.base64Jpeg))
-                var reply = MaginX.askMaginAI(chat, temperature = 0.92)
+                var reply = MaginX.askMaginAI(chat, temperature = 0.92, onPartial = streamTo(conv))
                 if (reply != null && MaginX.isRepeat(reply.text)) {
                     reply = MaginX.askMaginAI(
                         chat + MaginMsg("assistant", reply.text) + MaginMsg("user", "You just repeated yourself. Answer again with a totally fresh angle and new wording."),
@@ -191,6 +209,7 @@ object MaginChatAgent {
                 engine.sendAsMagin(conv, "Glitch in the matrix. Even perfection needs a reboot sometimes. Ask again ⚡")
             } finally {
                 _thinking.value = _thinking.value - conv
+                endStream(conv)
             }
         }
     }

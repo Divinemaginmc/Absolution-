@@ -55,15 +55,15 @@ object MaginVision {
     suspend fun load(context: Context, source: String): VisualInput? {
         val key = source.trim()
         cache.get(key)?.let { return it }
-        val result = withTimeoutOrNull(9_000L) {
+        val result = withTimeoutOrNull(8_000L) {
             withContext(Dispatchers.IO) {
                 runCatching {
                     val lower = key.substringBefore('?').lowercase()
                     when {
                         key.startsWith("content://") || key.startsWith("file://") -> fromUri(context, Uri.parse(key))
                         isVideoUrl(key) -> fromVideo { r -> r.setDataSource(normalizeVideoUrl(key), HashMap()) }
-                        lower.endsWith(".gif") -> download(key)?.let { fromGifBytes(it) ?: fromImageBytes(it) }
-                        else -> download(key)?.let { bytes ->
+                        lower.endsWith(".gif") -> fetchBytes(context, key)?.let { fromGifBytes(it) ?: fromImageBytes(it) }
+                        else -> fetchBytes(context, key)?.let { bytes ->
                             if (isGif(bytes)) fromGifBytes(bytes) ?: fromImageBytes(bytes) else fromImageBytes(bytes)
                         }
                     }
@@ -76,6 +76,10 @@ object MaginVision {
 
     private fun normalizeVideoUrl(url: String): String =
         if (url.substringBefore('?').lowercase().endsWith(".gifv")) url.substringBefore('?').dropLast(5) + ".mp4" else url
+
+    /** Coil's disk cache first (the bubble already downloaded it), network only as a fallback. */
+    private fun fetchBytes(context: Context, url: String): ByteArray? =
+        com.example.ui.chat.ChatImages.cachedBytes(context, url) ?: download(url)
 
     private fun download(url: String): ByteArray? {
         val req = Request.Builder().url(url)
@@ -99,7 +103,7 @@ object MaginVision {
         return if (mime == "image/gif" || isGif(bytes)) fromGifBytes(bytes) ?: fromImageBytes(bytes) else fromImageBytes(bytes)
     }
 
-    private fun fromImageBytes(bytes: ByteArray, maxDim: Int = 896): VisualInput? {
+    private fun fromImageBytes(bytes: ByteArray, maxDim: Int = 768): VisualInput? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         var sample = 1
@@ -153,8 +157,8 @@ object MaginVision {
 
     /** Lays frames side by side (each ≤ 420 px tall) with thin white separators. */
     private fun strip(frames: List<Bitmap>): Bitmap {
-        if (frames.size == 1) return scaleDown(frames[0], 896)
-        val targetH = 420
+        if (frames.size == 1) return scaleDown(frames[0], 768)
+        val targetH = 360
         val scaled = frames.map { b ->
             val s = targetH.toFloat() / b.height
             Bitmap.createScaledBitmap(b, (b.width * s).toInt().coerceAtLeast(1), targetH, true)
@@ -167,7 +171,7 @@ object MaginVision {
         var x = 0f
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         scaled.forEach { b -> c.drawBitmap(b, x, 0f, paint); x += b.width + gap }
-        return scaleDown(out, 1280)
+        return scaleDown(out, 1152)
     }
 
     private fun scaleDown(b: Bitmap, maxDim: Int): Bitmap {
@@ -177,7 +181,7 @@ object MaginVision {
         return Bitmap.createScaledBitmap(b, (b.width * s).toInt().coerceAtLeast(1), (b.height * s).toInt().coerceAtLeast(1), true)
     }
 
-    private fun encode(b: Bitmap, quality: Int = 78): String? = runCatching {
+    private fun encode(b: Bitmap, quality: Int = 74): String? = runCatching {
         ByteArrayOutputStream().use { out ->
             b.compress(Bitmap.CompressFormat.JPEG, quality, out)
             Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)

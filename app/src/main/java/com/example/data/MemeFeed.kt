@@ -67,8 +67,8 @@ object MemeFeed {
             .dispatcher(Dispatcher().apply { maxRequests = 64; maxRequestsPerHost = 20 })
             .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
             .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
-            .callTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(7, TimeUnit.SECONDS)
+            .callTimeout(10, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
     }
@@ -161,7 +161,7 @@ object MemeFeed {
                 val u = r.optString("url").replace("&amp;", "&")
                 if (u.isBlank()) continue
                 best = u
-                if (r.optInt("width") >= 420) break
+                if (r.optInt("width") >= 300) break // 320 px preview ≈ 15–30 KB: instant grid
             }
         }
         return best to aspect
@@ -203,16 +203,17 @@ object MemeFeed {
     suspend fun category(category: MemeCategory, count: Int = 50): List<MemeItem> = withContext(Dispatchers.IO) {
         val page = pageCounter.getOrPut(category) { AtomicInteger(0) }.getAndIncrement()
         val after = afterByCategory[category]
-        val reddit: suspend () -> List<MemeItem> = {
-            val afterParam = if (page > 0 && after != null) "&after=" + URLEncoder.encode(after, "UTF-8") else ""
-            var out = emptyList<MemeItem>()
-            for (host in listOf("https://www.reddit.com", "https://old.reddit.com")) {
-                val body = runCatching { get("$host/r/${category.subreddit}/hot.json?limit=60&raw_json=1$afterParam") }.getOrNull() ?: continue
-                val (items, next) = parseRedditListing(body, category.subreddit)
-                if (next != null) afterByCategory[category] = next
-                if (items.isNotEmpty()) { out = items; break }
+        val afterParam = if (page > 0 && after != null) "&after=" + URLEncoder.encode(after, "UTF-8") else ""
+        // Both Reddit hosts race each other (was: www first, old only after www timed out).
+        val redditHosts: List<suspend () -> List<MemeItem>> = listOf("https://www.reddit.com", "https://old.reddit.com").map { host ->
+            suspend {
+                val body = get("$host/r/${category.subreddit}/hot.json?limit=50&raw_json=1$afterParam")
+                if (body == null) emptyList() else {
+                    val (items, next) = parseRedditListing(body, category.subreddit)
+                    if (next != null && items.isNotEmpty()) afterByCategory[category] = next
+                    items
+                }
             }
-            out
         }
         val memeApi: suspend () -> List<MemeItem> = {
             val body = get("https://meme-api.com/gimme/${category.subreddit}/$count")
@@ -223,12 +224,12 @@ object MemeFeed {
                 if (m.optBoolean("nsfw", false) || !isDirectImage(url)) return@mapNotNull null
                 val previews = m.optJSONArray("preview")
                 val thumb = previews?.let { p ->
-                    if (p.length() == 0) null else p.optString(minOf(3, p.length() - 1)).takeIf { it.startsWith("http") }
+                    if (p.length() == 0) null else p.optString(minOf(2, p.length() - 1)).takeIf { it.startsWith("http") }
                 }
                 MemeItem(url, m.optString("title"), "r/${m.optString("subreddit", category.subreddit)}", thumb)
             }
         }
-        val result = firstNonEmpty(9_000L, listOf(reddit, memeApi))
+        val result = firstNonEmpty(7_000L, redditHosts + memeApi)
             .onEmpty { Log.d(TAG, "category ${category.name} empty") }
         if (page == 0) remember(category, result)
         result

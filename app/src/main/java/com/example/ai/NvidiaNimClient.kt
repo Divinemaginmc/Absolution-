@@ -394,6 +394,11 @@ class NvidiaNimClient(
                 put("temperature", temperature)
                 put("max_tokens", maxTokens)
                 put("stream", stream)
+                // Nemotron 3.x / Omni think silently before answering (content stays null until the
+                // reasoning is done). MAGIN-X wants the answer NOW → switch the thinking off.
+                if (usesHiddenReasoning(modelId)) {
+                    put("chat_template_kwargs", JSONObject().put("enable_thinking", false))
+                }
                 put("messages", JSONArray().apply {
                     messages.forEach { msg ->
                         put(JSONObject().apply {
@@ -423,8 +428,8 @@ class NvidiaNimClient(
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
-                connectTimeout = 10_000
-                readTimeout = 25_000
+                connectTimeout = 6_000
+                readTimeout = if (maxTokens <= 8) 8_000 else 22_000
                 setRequestProperty("Authorization", "Bearer $apiKey")
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty(
@@ -589,9 +594,15 @@ class NvidiaNimClient(
             return score
         }
 
+        fun usesHiddenReasoning(modelId: String): Boolean {
+            val l = modelId.lowercase(Locale.US)
+            return l.contains("nemotron-3") || l.contains("omni") || l.contains("reasoning")
+        }
+
         fun isLikelyVisionModel(modelId: String): Boolean {
             val lower = modelId.lowercase(Locale.US)
             return lower.contains("vision") ||
+                lower.contains("omni") ||
                 lower.contains("vlm") ||
                 lower.contains("-vl") ||
                 lower.contains("multimodal") ||

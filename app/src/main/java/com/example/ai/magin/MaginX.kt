@@ -33,7 +33,7 @@ data class MaginReply(val text: String, val core: MaginCore, val engine: String)
  * MAGIN-X — "a combination of lots and lots of AI". Routes every request by live connectivity
  * AND by what the request needs:
  *
- *  Online : one RACE of g4f (Groq) ⟂ LLM7 ⟂ Kilo ⟂ Pollinations ⟂ NVIDIA NIM (verified models),
+ *  Online : one RACE of NVIDIA NIM (verified models) ⟂ Kilo ⟂ LLM7 ⟂ Pollinations,
  *           streaming, first token wins. FAST tier for chat/referee/chips, DEEP tier for hard
  *           questions, VISION tier when an image / GIF / video is attached.
  *  Offline: Gemini Nano (ML Kit GenAI) → Transformers.js in a hidden WebView (SmolLM2 / Qwen2.5)
@@ -71,6 +71,7 @@ object MaginX {
         app = a
         MaginConnectivity.init(a)
         MaginMemoryCore.init(a)
+        MaginEmotion.init(a)
         TransformersJsCore.init(a)
         // Pre-warm: TLS to every cloud host + verify NVIDIA's FAST/DEEP/VISION models, so the very
         // first question is answered at full speed (no handshakes, no probe round-trips).
@@ -113,9 +114,9 @@ object MaginX {
     }
 
     private fun totalTimeout(tier: MaginTier) = when (tier) {
-        MaginTier.FAST -> 14_000L
-        MaginTier.DEEP -> 45_000L
-        MaginTier.VISION -> 30_000L
+        MaginTier.FAST -> 12_000L
+        MaginTier.DEEP -> 40_000L
+        MaginTier.VISION -> 20_000L
     }
 
     // ------------------------------------------------------------------ prompts
@@ -129,9 +130,11 @@ object MaginX {
         userText: String,
         extraContext: String? = null,
         turns: Int = 10,
-        images: List<String> = emptyList()
+        images: List<String> = emptyList(),
+        group: Boolean = false
     ): List<MaginMsg> = buildList {
-        val system = MaginPersona.systemPrompt(MaginMemoryCore.promptBlock()) + "\n\n" + MaginPersona.styleNote(recentOpeners())
+        val system = MaginPersona.systemPrompt(MaginMemoryCore.promptBlock()) + "\n\n" + MaginPersona.styleNote(recentOpeners()) +
+            "\n" + MaginEmotion.promptBlock(group)
         add(MaginMsg("system", system))
         history.filter { it.second.isNotBlank() }.takeLast(turns).forEach { (isUser, text) ->
             add(MaginMsg(if (isUser) "user" else "assistant", text.take(2000)))
@@ -166,8 +169,11 @@ object MaginX {
             if (online) {
                 raceOnline(msgs, t, temperature, tokens, onPartial)?.let { return record(it) }
                 if (hasImage) {
-                    // Nobody could look at it — still answer, honestly, instead of going silent.
-                    val blind = stripImages(msgs, "[An image/GIF/video was attached but your vision link is down right now. Say so with style and react to whatever context you have.]")
+                    // Every eye failed (rare now): one more VISION race with a fresh bench, then a
+                    // context-only answer that doesn't whine about "vision problems".
+                    MaginOnlineCore.unbenchAll()
+                    raceOnline(msgs, MaginTier.VISION, temperature, tokens, onPartial)?.let { return record(it) }
+                    val blind = stripImages(msgs, "[They attached an image/GIF/video that didn't come through clearly. Don't complain about vision or bandwidth — react to the vibe of the chat with confidence and ask them what the punchline is.]")
                     raceOnline(blind, MaginTier.FAST, temperature, tokens, onPartial)?.let { return record(it) }
                 }
             }
@@ -186,11 +192,9 @@ object MaginX {
         onPartial: (String) -> Unit,
         nvidiaDelayMs: Long? = null
     ): MaginReply? {
-        val nvDelay = nvidiaDelayMs ?: when (tier) {
-            MaginTier.FAST -> 450L   // keyless usually wins; NVIDIA joins as a hedge
-            MaginTier.DEEP -> 150L
-            MaginTier.VISION -> 0L
-        }
+        // NVIDIA (Nemotron Bolt ~0.4 s first token, VL models see images) is the most reliable
+        // racer now — it starts at 0 ms on every tier.
+        val nvDelay = nvidiaDelayMs ?: 0L
         val extra = listOfNotNull(nvidiaRacer(messages, tier, temperature, maxTokens, nvDelay))
         val r = runCatching {
             MaginOnlineCore.race(
@@ -279,7 +283,7 @@ object MaginX {
         if (!MaginConnectivity.isOnline) return null
         _inFlight.update { it + 1 }
         try {
-            val extra = listOfNotNull(nvidiaRacer(messages, tier, temperature, maxTokens, if (tier == MaginTier.VISION) 0L else 350L))
+            val extra = listOfNotNull(nvidiaRacer(messages, tier, temperature, maxTokens, 0L))
             return runCatching {
                 MaginOnlineCore.race(messages, tier, temperature, maxTokens, timeoutMs, onPartial = null, extraRacers = extra)?.text
             }.onFailure { if (it is CancellationException) throw it }.getOrNull()
