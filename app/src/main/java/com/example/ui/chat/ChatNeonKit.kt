@@ -351,6 +351,9 @@ object ChatFxPrefs {
     fun setMinecraftMode(context: Context, on: Boolean) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("minecraft", on).apply()
     fun sound(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("sound", true)
     fun setSound(context: Context, on: Boolean) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("sound", on).apply()
+    /** Mob haptics: "minimal" (default — a single light tap on hits only) or off. */
+    fun haptics(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("mob_haptics", true)
+    fun setHaptics(context: Context, on: Boolean) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("mob_haptics", on).apply()
 }
 
 /** True when the message is just an image / GIF link (memes) and should render as a picture. */
