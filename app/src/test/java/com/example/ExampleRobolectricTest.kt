@@ -135,9 +135,10 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `default app settings match ichigo neon cyber hud, photo grid, watermark, and local ai defaults`() {
+  fun `default app settings match deluxe edition, photo grid, watermark, and local ai defaults`() {
     val defaults = AppSettings()
-    assertEquals(AppThemeMode.ICHIGO_NEON, defaults.themeMode)
+    // Absolution v-2:0: the Deluxe Edition liquid-glass theme is the default for everyone.
+    assertEquals(AppThemeMode.DELUXE, defaults.themeMode)
     assertEquals(AccentPalette.NEXUS_PINK, defaults.accentPalette)
     assertEquals(BackdropMode.CAPCUT_SKY, defaults.backdropMode)
     assertEquals(MemoriesLayoutMode.GRID, defaults.memoriesLayout)
