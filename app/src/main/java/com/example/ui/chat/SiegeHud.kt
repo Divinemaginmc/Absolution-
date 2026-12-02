@@ -77,10 +77,10 @@ fun SiegeHud(conversationId: String, modifier: Modifier = Modifier) {
     val hudState by SiegeEngine.hud.collectAsStateWithLifecycle()
     val h = hudState?.takeIf { it.conv == conversationId } ?: return
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(h.tauntUntil, h.driveByUntil) {
+    LaunchedEffect(h.tauntUntil, h.driveByUntil, h.armorUntil) {
         while (true) {
             now = System.currentTimeMillis()
-            if (now > max(h.tauntUntil, h.driveByUntil)) break
+            if (now > max(max(h.tauntUntil, h.driveByUntil), h.armorUntil)) break
             delay(250)
         }
     }
@@ -225,13 +225,17 @@ private fun BossBar(
 @Composable
 private fun BuffRow(h: SiegeEngine.Hud, now: Long) {
     val drive = ((h.driveByUntil - now) / 1000L).coerceAtLeast(0L)
-    val any = h.shield || h.totem || drive > 0 || h.myCombo > 0 || h.leaderName.isNotBlank()
+    val armor = ((h.armorUntil - now) / 1000L).coerceAtLeast(0L)
+    val any = h.shield || h.totem || drive > 0 || h.myCombo > 0 || h.leaderName.isNotBlank() || h.wall || armor > 0
     if (!any) return
     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
         if (h.myCombo > 0) ComboPips(h.myCombo)
         if (h.shield) Chip("🛡️ Shield", Color(0xFF7FD8FF))
         if (h.totem) Chip("🗿 Totem", Color(0xFF4DFF8C))
         if (drive > 0) Chip("😎 ×1.5 ${drive}s", Gold)
+        // 🤝 Villain teamwork (phase 3): lightning wall on Entity 303, storm armour halves your hits.
+        if (h.wall) Chip("⚡ Wall", Color(0xFFFFE066))
+        if (armor > 0) Chip("🌩️ ½ dmg ${armor}s", Color(0xFFB39DFF))
         if (h.leaderName.isNotBlank()) {
             Spacer(Modifier.weight(1f))
             Text(

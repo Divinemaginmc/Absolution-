@@ -70,4 +70,19 @@ object SiegeMath {
         "shades" -> 15
         else -> 0
     }
+
+    // ---------------------------------------------------------------- phase 3: villain teamwork
+
+    /** Storm armour lasts this long. */
+    const val ARMOR_MS = 20_000L
+
+    /** Storm armour halves human damage (minimum 1 so a hit is never a no-op). */
+    fun armor(dmg: Int, armored: Boolean): Int = if (armored && dmg > 0) (dmg / 2).coerceAtLeast(1) else dmg
+
+    /** Beats between villain teamwork moves: angrier MAGIN-X → more frequent tag-team plays. */
+    fun patternGap(savage: Float): Int = when {
+        savage >= 0.72f -> 5
+        savage >= 0.4f -> 7
+        else -> 9
+    }
 }

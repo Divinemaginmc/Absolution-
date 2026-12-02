@@ -83,11 +83,18 @@ object SiegeEngine {
         var lastHitDmg = 0
         var lastGrade = ""
 
+        // ---- phase 3: Director + villain teamwork
+        val events = ArrayList<SiegeDirector.Event>()
+        val dmem = SiegeDirector.Memory()
+        var wall = false
+        var armorUntil = 0L
+        var lastPatternBeat = 0
+
         fun toJson(): JSONObject = JSONObject().put("phase", phase).put("seed", seed).put("startedAt", startedAt)
             .put("hpH", hpH).put("hpE", hpE).put("sk", slainSk).put("dr", slainDr).put("lastAmbushAt", lastAmbushAt)
             .put("lastMsgAt", lastMsgAt).put("lowSince", lowSince)
             .put("enrH", enrH).put("enrE", enrE).put("clones", clones).put("shield", shield).put("totem", totem)
-            .put("driveUntil", driveUntil).put("ultUsed", ultUsed)
+            .put("driveUntil", driveUntil).put("ultUsed", ultUsed).put("wall", wall).put("armorUntil", armorUntil)
             .put("dmgBy", JSONObject().apply { dmgBy.forEach { (k, v) -> put(k, v) } })
             .put("names", JSONObject().apply { names.forEach { (k, v) -> put(k, v) } })
 
@@ -97,6 +104,7 @@ object SiegeEngine {
             lastAmbushAt = o.optLong("lastAmbushAt"); lastMsgAt = o.optLong("lastMsgAt"); lowSince = o.optLong("lowSince")
             enrH = o.optBoolean("enrH"); enrE = o.optBoolean("enrE"); clones = o.optInt("clones"); shield = o.optBoolean("shield")
             totem = o.optBoolean("totem"); driveUntil = o.optLong("driveUntil"); ultUsed = o.optBoolean("ultUsed")
+            wall = o.optBoolean("wall"); armorUntil = o.optLong("armorUntil")
             dmgBy.clear(); o.optJSONObject("dmgBy")?.let { d -> d.keys().forEach { k -> dmgBy[k] = d.optInt(k) } }
             names.clear(); o.optJSONObject("names")?.let { d -> d.keys().forEach { k -> names[k] = d.optString(k) } }
         }
@@ -105,6 +113,7 @@ object SiegeEngine {
             enrH = false; enrE = false; clones = 0; shield = false; totem = false; driveUntil = 0L; ultUsed = false
             tauntBy = ""; tauntName = ""; tauntUntil = 0L; dmgBy.clear(); combos.clear(); comboCount.clear()
             lastHitTarget = ""; lastHitDmg = 0; lastGrade = ""
+            wall = false; armorUntil = 0L; lastPatternBeat = 0; events.clear()
         }
     }
 
@@ -128,7 +137,11 @@ object SiegeEngine {
         val lastHitDmg: Int = 0,
         val lastGrade: String = "",
         val mvpName: String = "",
-        val mvpDmg: Int = 0
+        val mvpDmg: Int = 0,
+        /** Herobrine's lightning wall is shielding Entity 303 (absorbs one hit; Warden pierces it). */
+        val wall: Boolean = false,
+        /** Villain storm armour: human hits do half damage until then. */
+        val armorUntil: Long = 0L
     )
 
     private val _hud = MutableStateFlow<Hud?>(null)
@@ -274,6 +287,7 @@ object SiegeEngine {
         beat: VibeScanner.Beat?, reading: VibeScanner.Reading, now: Long
     ) {
         r.beatCount++
+        r.events.clear()
         // Cool-down timer (tension < 0.25 for 4 minutes of active chat → villains get bored).
         if (reading.tension < 0.25f && reading.humor < 0.3f) { if (r.lowSince == 0L) r.lowSince = now } else r.lowSince = 0L
         val recent = humans.takeLast(6).map { "${it.senderName}: ${it.text}" }
@@ -292,14 +306,20 @@ object SiegeEngine {
                 }
                 publishApply(conv, r, sig("heal").put("who", who).put("amt", 20).put("id", m.id))
                 publishApply(conv, r, hitOp(m, "CAP", 0, who))
-                if (Random.nextInt(3) == 0) say(conv, r, VoiceCharacter.ENTITY_303, Lines.pick(Lines.CAP_HEAL))
+                r.events += SiegeDirector.Event(SiegeDirector.Ev.CAP, target = who, text = m.text, sender = m.senderName)
                 continue
             }
             val target = if (alive.size == 2) (if (r.hpH >= r.hpE) "herobrine" else "e303") else alive.first()
+            // ⚡ Herobrine's lightning wall soaks one hit on Entity 303 (GODLIKE breaks straight through).
+            if (target == "e303" && r.wall && g != Grade.GODLIKE && g != Grade.MID) {
+                publishApply(conv, r, hitOp(m, g.name, 0, "e303").put("wall", true))
+                r.events += SiegeDirector.Event(SiegeDirector.Ev.WALL_ABSORB, target = "e303", text = m.text, sender = m.senderName)
+                continue
+            }
             // 🪞 Entity 303's shadow clones soak a hit each (GODLIKE pierces straight through).
             if (target == "e303" && r.clones > 0 && g != Grade.GODLIKE && g != Grade.MID) {
                 publishApply(conv, r, hitOp(m, g.name, 0, "e303").put("clone", true))
-                if (Random.nextInt(2) == 0) say(conv, r, VoiceCharacter.ENTITY_303, Lines.pick(Lines.CLONE_POP))
+                r.events += SiegeDirector.Event(SiegeDirector.Ev.CLONE, target = "e303", text = m.text, sender = m.senderName)
                 continue
             }
             var over = false
@@ -310,27 +330,24 @@ object SiegeEngine {
             val crit = r.tauntBy == m.senderId && now < r.tauntUntil && (g == Grade.SAVAGE || g == Grade.GODLIKE || g == Grade.REAL)
             if (crit) { r.tauntUntil = 0L; r.tauntBy = "" }
             val drive = now < r.driveUntil
-            val dmg = SiegeMath.damage(g.dmg, over, drive, crit)
+            val armored = now < r.armorUntil
+            val dmg = SiegeMath.armor(SiegeMath.damage(g.dmg, over, drive, crit), armored)
             val from = if (g == Grade.GODLIKE) "magin" else "twin"
             val combo = if (over) SiegeMath.COMBO_HITS else r.combos[m.senderId]?.size ?: 0
-            publishApply(conv, r, hitOp(m, g.name, dmg, target).put("from", from).put("over", over).put("crit", crit).put("drive", drive).put("combo", combo))
-            when {
-                crit -> say(conv, r, VoiceCharacter.TWIN, Lines.pick(Lines.COUNTER_CRIT))
-                over -> say(conv, r, VoiceCharacter.TWIN, Lines.pick(Lines.OVERCHARGE))
-                g == Grade.GODLIKE -> brainSay(conv, r, VoiceCharacter.MAGIN_X, "${m.senderName} just landed a legendary message: \"${m.text.take(120)}\". It hit the villains for $dmg. Hype it.", recent, Lines.MAGIN_GODLIKE)
-                g == Grade.SAVAGE || g == Grade.REAL -> if (savage >= 0.6f && Random.nextInt(4) == 0) {
-                    // 🔥 Emotion-gated: a savage-mood MAGIN-X roasts the villain who just got hit.
-                    val name = if (target == "e303") "Entity 303" else "Herobrine"
-                    brainSay(conv, r, VoiceCharacter.MAGIN_X, "$name just took $dmg damage from ${m.senderName}'s message. Roast $name (the villain, never the humans) in one line.", recent, Lines.MAGIN_ROAST_VILLAIN)
-                } else if (Random.nextInt(3) == 0) {
-                    val ch = if (target == "e303") VoiceCharacter.ENTITY_303 else VoiceCharacter.HEROBRINE
-                    say(conv, r, ch, Lines.pick(if (ch == VoiceCharacter.HEROBRINE) Lines.HURT_HB else Lines.HURT_E3))
-                } else if (Random.nextInt(4) == 0) say(conv, r, VoiceCharacter.TWIN, Lines.pick(Lines.TWIN_CHEER))
-                // 💀 MID: villains only laugh at it when MAGIN-X itself is in a savage mood.
-                g == Grade.MID -> if (savage >= 0.72f && Random.nextInt(3) == 0) {
-                    brainSay(conv, r, VoiceCharacter.ENTITY_303, "${m.senderName} sent a weak message: \"${m.text.take(100)}\". Laugh at the message (not the person) in one short line.", recent, Lines.MID_LAUGH)
-                }
-                else -> Unit
+            publishApply(conv, r, hitOp(m, g.name, dmg, target).put("from", from).put("over", over).put("crit", crit).put("drive", drive).put("combo", combo).put("armored", armored))
+            val kind = when {
+                crit -> SiegeDirector.Ev.CRIT
+                over -> SiegeDirector.Ev.OVERCHARGE
+                g == Grade.GODLIKE -> SiegeDirector.Ev.GODLIKE
+                g == Grade.MID -> if (savage >= 0.72f) SiegeDirector.Ev.MID else null // villains only laugh when MAGIN-X is savage
+                g == Grade.COOL -> null
+                else -> SiegeDirector.Ev.HIT
+            }
+            if (kind != null) r.events += SiegeDirector.Event(kind, target = target, text = m.text, sender = m.senderName, dmg = dmg)
+            // 🔥 Emotion-gated: a savage-mood MAGIN-X roasts the villain who just got hit hard.
+            if ((g == Grade.SAVAGE || g == Grade.REAL) && savage >= 0.6f && Random.nextInt(5) == 0) {
+                val name = if (target == "e303") "Entity 303" else "Herobrine"
+                brainSay(conv, r, VoiceCharacter.MAGIN_X, "$name just took $dmg damage from ${m.senderName}'s message. Roast $name (the villain, never the humans) in one line.", recent, Lines.MAGIN_ROAST_VILLAIN)
             }
             enrageCheck(conv, r)
         }
@@ -340,39 +357,91 @@ object SiegeEngine {
         val solo = SiegeMath.isSolo(humans.map { it.senderId })
         if (SiegeMath.lastStand(solo, now - r.startedAt, r.hpH, r.hpE, r.ultUsed)) {
             publishApply(conv, r, sig("ultimate").put("dmg", SiegeMath.ULTIMATE_DMG).put("by", fresh.last().senderId).put("name", fresh.last().senderName))
-            say(conv, r, VoiceCharacter.MAGIN_X, Lines.pick(Lines.ULTIMATE))
+            r.events += SiegeDirector.Event(SiegeDirector.Ev.ULTIMATE, sender = fresh.last().senderName, dmg = SiegeMath.ULTIMATE_DMG)
             enrageCheck(conv, r)
-            if (r.hpH <= 0 && r.hpE <= 0) { forfeitNow(conv, r, "defeat"); return }
+            if (r.hpH <= 0 && r.hpE <= 0) { forfeitNow(conv, r, "defeat"); direct(conv, r, recent, now, savage); return }
         }
 
         // 🛡️ The squad joins in on alternating beats (more often when MAGIN-X is fired up).
         if (r.beatCount % 2 == 1) squadAbility(conv, r, savage)
         if (r.hpH <= 0 && r.hpE <= 0) { forfeitNow(conv, r, "defeat"); return }
 
-        // Villains strike back; how often depends on MAGIN-X's mood. Never at a sad message.
-        if (r.beatCount % SiegeMath.attackEvery(savage) == 0) {
-            val alive = aliveVillains(r)
-            val target = humans.takeLast(4).lastOrNull { !MaginInstinct.cues(it.text).sad } ?: return
-            val who = alive.randomOrNull() ?: return
-            if (r.shield) {
-                publishApply(conv, r, sig("attack").put("who", who).put("id", target.id).put("blocked", true))
-                say(conv, r, VoiceCharacter.ALLAY, Lines.pick(Lines.SHIELD_BLOCK))
-                return
+        // 🤝 Villain teamwork: lightning wall, storm armour or a double-team strike.
+        val target = humans.takeLast(4).lastOrNull { !MaginInstinct.cues(it.text).sad && it.senderId != ChatEngine.MAGIN_ID }
+        if (r.beatCount - r.lastPatternBeat >= SiegeMath.patternGap(savage) && target != null) {
+            villainPattern(conv, r, target, now)
+        } else if (r.beatCount % SiegeMath.attackEvery(savage) == 0 && target != null) {
+            // Villains strike back; how often depends on MAGIN-X's mood. Never at a sad message.
+            val who = aliveVillains(r).randomOrNull()
+            if (who != null) {
+                if (r.shield) {
+                    publishApply(conv, r, sig("attack").put("who", who).put("id", target.id).put("blocked", true))
+                    r.events += SiegeDirector.Event(SiegeDirector.Ev.BLOCKED, actor = who)
+                } else {
+                    publishApply(conv, r, sig("attack").put("who", who).put("id", target.id))
+                    // 🎣 Taunt bait: the target has 20 s to counter-roast for a ×2 crit.
+                    publishApply(conv, r, sig("taunt").put("id", target.id).put("by", target.senderId).put("name", target.senderName)
+                        .put("until", now + SiegeMath.TAUNT_WINDOW_MS))
+                    r.events += SiegeDirector.Event(SiegeDirector.Ev.ATTACK, actor = who, text = target.text, sender = target.senderName)
+                }
             }
-            publishApply(conv, r, sig("attack").put("who", who).put("id", target.id))
-            val ch = if (who == "e303") VoiceCharacter.ENTITY_303 else VoiceCharacter.HEROBRINE
-            // 🎣 Taunt bait: the target has 20 s to counter-roast for a ×2 crit.
-            if (target.senderId != ChatEngine.MAGIN_ID) {
+        }
+        direct(conv, r, recent, now, savage)
+    }
+
+    /** Herobrine and Entity 303 fight as a team (one move per pattern gap). */
+    private fun villainPattern(conv: String, r: Room, target: ChatMessage, now: Long) {
+        val both = r.hpH > 0 && r.hpE > 0
+        val options = mutableListOf<String>()
+        if (both && !r.wall) options += "wall"
+        if (now >= r.armorUntil && r.hpH > 0) options += "armor"
+        if (both) options += "double"
+        val kind = options.randomOrNull() ?: return
+        r.lastPatternBeat = r.beatCount
+        when (kind) {
+            "wall" -> {
+                publishApply(conv, r, sig("pattern").put("kind", "wall"))
+                r.events += SiegeDirector.Event(SiegeDirector.Ev.WALL, actor = "herobrine")
+            }
+            "armor" -> {
+                publishApply(conv, r, sig("pattern").put("kind", "armor").put("until", now + SiegeMath.ARMOR_MS))
+                r.events += SiegeDirector.Event(SiegeDirector.Ev.ARMOR, actor = "herobrine")
+            }
+            else -> {
+                if (r.shield) {
+                    publishApply(conv, r, sig("attack").put("who", "e303").put("id", target.id).put("blocked", true))
+                    r.events += SiegeDirector.Event(SiegeDirector.Ev.BLOCKED, actor = "e303")
+                    return
+                }
+                publishApply(conv, r, sig("pattern").put("kind", "double").put("id", target.id))
                 publishApply(conv, r, sig("taunt").put("id", target.id).put("by", target.senderId).put("name", target.senderName)
                     .put("until", now + SiegeMath.TAUNT_WINDOW_MS))
+                r.events += SiegeDirector.Event(SiegeDirector.Ev.DOUBLE, actor = "e303", text = target.text, sender = target.senderName)
             }
-            val tone = when {
-                savage >= 0.72f -> "Savage, surgical and cocky, roast the message hard"
-                savage >= 0.4f -> "Cocky and witty"
-                else -> "Playful and light, almost friendly"
+        }
+    }
+
+    /**
+     * 🎬 Hands the beat's events to the Director and performs its cues in order. Each line is
+     * written by the speaker's OWN brain; a reply cue sees the previous line verbatim.
+     */
+    private fun direct(conv: String, r: Room, recent: List<String>, now: Long, savage: Float) {
+        val ctx = app ?: return
+        val cues = SiegeDirector.plan(r.events.toList(), r.dmem, now, SiegePrefs.intensity(ctx), r.slainSk, r.slainDr, savage)
+        r.events.clear()
+        if (cues.isEmpty()) return
+        cues.filter { it.ghost }.forEach { publishApply(conv, r, sig("ghost").put("who", if (it.ch == VoiceCharacter.SKELETON) "skeleton" else "dragon")) }
+        bg.launch {
+            var prev: Pair<VoiceCharacter, String>? = null
+            for (c in cues) {
+                val p = prev
+                val situation = if (c.reply && p != null) "${c.situation} ${p.first.displayName} just said: \"${p.second}\". Answer that directly." else c.situation
+                val line = runCatching { MobBrainRouter.line(c.ch, situation, recent) { Lines.pick(c.bank) } }
+                    .onFailure { Log.d(TAG, "director ${c.ch.id}: ${it.message}") }
+                    .getOrNull()?.text ?: Lines.pick(c.bank)
+                say(conv, r, c.ch, line, ai = true)
+                prev = c.ch to line
             }
-            brainSay(conv, r, ch, "You attack ${target.senderName}'s message: \"${target.text.take(100)}\". $tone. Roast the message, never the person. Dare them to clap back within 20 seconds.", recent,
-                if (Random.nextInt(2) == 0) Lines.TAUNT else if (ch == VoiceCharacter.HEROBRINE) Lines.ATTACK_HB else Lines.ATTACK_E3)
         }
     }
 
@@ -384,11 +453,11 @@ object SiegeEngine {
     private fun enrageCheck(conv: String, r: Room) {
         if (!r.enrH && r.hpH in 1..HP_MAX / 2) {
             publishApply(conv, r, sig("enrage").put("who", "herobrine"))
-            say(conv, r, VoiceCharacter.HEROBRINE, Lines.pick(Lines.ENRAGE_HB))
+            r.events += SiegeDirector.Event(SiegeDirector.Ev.ENRAGE_H, actor = "herobrine")
         }
         if (!r.enrE && r.hpE in 1..HP_MAX / 2) {
             publishApply(conv, r, sig("enrage").put("who", "e303"))
-            say(conv, r, VoiceCharacter.ENTITY_303, Lines.pick(Lines.ENRAGE_E3))
+            r.events += SiegeDirector.Event(SiegeDirector.Ev.ENRAGE_E, actor = "e303")
         }
     }
 
@@ -411,15 +480,7 @@ object SiegeEngine {
         val target = if (alive.size == 2) (if (r.hpH >= r.hpE) "herobrine" else "e303") else alive.first()
         val dmg = SiegeMath.abilityDamage(who)
         publishApply(conv, r, sig("ability").put("who", who).put("target", target).put("dmg", dmg))
-        val ch = when (who) {
-            "golem" -> VoiceCharacter.GOLEM
-            "warden" -> VoiceCharacter.WARDEN
-            "creeper" -> VoiceCharacter.CREEPER_W
-            "allay" -> VoiceCharacter.ALLAY
-            "villager" -> VoiceCharacter.VILLAGER
-            else -> VoiceCharacter.CREEPER_S
-        }
-        if (Random.nextInt(2) == 0) say(conv, r, ch, Lines.pick(Lines.ABILITY[who] ?: Lines.TWIN_CHEER))
+        r.events += SiegeDirector.Event(SiegeDirector.Ev.ABILITY, actor = who, target = target, dmg = dmg)
         enrageCheck(conv, r)
     }
 
@@ -483,6 +544,8 @@ object SiegeEngine {
                 val dmg = o.optInt("dmg").coerceAtLeast(0)
                 if (o.optString("target") == "e303") r.hpE = (r.hpE - dmg).coerceAtLeast(0) else r.hpH = (r.hpH - dmg).coerceAtLeast(0)
                 if (o.optBoolean("clone") && r.clones > 0) r.clones--
+                if (o.optBoolean("wall")) r.wall = false
+                if (r.hpH <= 0 || r.hpE <= 0) r.wall = false // the wall needs both villains standing
                 if (o.optString("blocked") == "totem") r.totem = false
                 val by = o.optString("by")
                 if (by.isNotBlank()) {
@@ -514,6 +577,7 @@ object SiegeEngine {
                 val who = o.optString("who")
                 val dmg = o.optInt("dmg").coerceAtLeast(0)
                 when (who) {
+                    "warden" -> r.wall = false // the Sonic Boom pierces Herobrine's lightning wall
                     "allay" -> r.shield = true
                     "villager" -> r.totem = true
                     "shades" -> r.driveUntil = System.currentTimeMillis() + SiegeMath.DRIVE_BY_MS
@@ -535,6 +599,14 @@ object SiegeEngine {
                     MobStage.siege(JSONObject().put("op", "hp").put("herobrine", r.hpH).put("e303", r.hpE))
                 }
             }
+            "pattern" -> {
+                when (o.optString("kind")) {
+                    "wall" -> r.wall = true
+                    "armor" -> r.armorUntil = o.optLong("until")
+                }
+                if (onScreen) MobStage.siege(JSONObject().put("op", "pattern").put("kind", o.optString("kind")).put("id", o.optString("id")))
+            }
+            "ghost" -> if (onScreen) MobStage.siege(JSONObject().put("op", "ghost").put("who", o.optString("who")))
             "taunt" -> {
                 r.tauntBy = o.optString("by"); r.tauntName = o.optString("name"); r.tauntUntil = o.optLong("until")
                 if (onScreen) MobStage.siege(JSONObject().put("op", "taunt").put("id", o.optString("id")))
@@ -581,7 +653,8 @@ object SiegeEngine {
             MobStage.siege(JSONObject().put("op", "sync").put("seed", r.seed).put("quality", SiegePrefs.quality(intensity))
                 .put("hp", JSONObject().put("herobrine", r.hpH).put("e303", r.hpE))
                 .put("skeleton", r.slainSk).put("dragon", r.slainDr).put("twin", TwinProfile.load(ctx).toJson())
-                .put("enrH", r.enrH).put("enrE", r.enrE).put("clones", r.clones).put("shield", r.shield))
+                .put("enrH", r.enrH).put("enrE", r.enrE).put("clones", r.clones).put("shield", r.shield)
+                .put("wall", r.wall).put("armorMs", (r.armorUntil - System.currentTimeMillis()).coerceAtLeast(0L)))
         } else {
             MobStage.siege(JSONObject().put("op", "slain").put("skeleton", r.slainSk).put("dragon", r.slainDr))
         }
@@ -602,7 +675,8 @@ object SiegeEngine {
             leaderDmg = lead?.let { r.dmgBy[it] } ?: 0,
             tauntName = r.tauntName, tauntUntil = r.tauntUntil,
             hitNonce = r.hitNonce, lastHitTarget = r.lastHitTarget, lastHitDmg = r.lastHitDmg, lastGrade = r.lastGrade,
-            mvpName = r.mvpName, mvpDmg = r.mvpDmg
+            mvpName = r.mvpName, mvpDmg = r.mvpDmg,
+            wall = r.wall, armorUntil = r.armorUntil
         )
     }
 

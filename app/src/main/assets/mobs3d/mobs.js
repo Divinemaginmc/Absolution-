@@ -3427,22 +3427,47 @@
     var _hp = new THREE.Vector3();
     // speech bubble: canvas text sprite + five 3D wave bars
     var bub = new THREE.Group(); bub.visible = false; bub.renderOrder = 20; scene.add(bub);
-    var bc = document.createElement('canvas'); bc.width = 512; bc.height = 112;
+    // 🎭 Phase 3 floating speech plate: speaker name header + up to 3 wrapped lines (no 26-char cut).
+    var NAME = { magin: 'MAGIN-X', herobrine: 'HEROBRINE', e303: 'ENTITY 303', twin: 'PLAYER TWIN', warden: 'WARDEN', skeleton: 'SKELETON', dragon: 'ENDER DRAGON', villager: 'VILLAGER', golem: 'IRON GOLEM', allay: 'ALLAY', creeper_s: 'SHADES CREEPER', creeper_w: 'WILD CREEPER', enderman: 'ENDERMAN' };
+    var BW = 512, BH = 200;
+    var bc = document.createElement('canvas'); bc.width = BW; bc.height = BH;
     var bt = new THREE.CanvasTexture(bc); if ('colorSpace' in bt) bt.colorSpace = THREE.SRGBColorSpace;
     var bs = new THREE.Sprite(new THREE.SpriteMaterial({ map: bt, transparent: true, depthWrite: false, depthTest: false }));
-    bs.scale.set(188, 41, 1); bub.add(bs);
+    bs.scale.set(224, 224 * BH / BW, 1); bub.add(bs);
     var bars = [], barMat = new THREE.MeshBasicMaterial({ color: 0xff2e9a, depthTest: false });
-    for (var i = 0; i < 5; i++) { var bm = new THREE.Mesh(new THREE.BoxGeometry(4, 18, 4), barMat); bm.position.set(-78 + i * 7, 0, 2); bm.renderOrder = 21; bub.add(bm); bars.push(bm); }
+    for (var i = 0; i < 5; i++) { var bm = new THREE.Mesh(new THREE.BoxGeometry(4, 18, 4), barMat); bm.position.set(-94 + i * 7, 8, 2); bm.renderOrder = 21; bub.add(bm); bars.push(bm); }
+    function wrapLines(g, text, maxW, maxLines) {
+      var words = String(text || '').replace(/\s+/g, ' ').trim().split(' '), lines = [], cur = '';
+      for (var i = 0; i < words.length; i++) {
+        var w = words[i], test = cur ? cur + ' ' + w : w;
+        if (g.measureText(test).width <= maxW || !cur) { cur = test; continue; }
+        lines.push(cur); cur = w;
+        if (lines.length === maxLines) { cur = ''; break; }
+      }
+      if (cur && lines.length < maxLines) lines.push(cur);
+      var used = lines.join(' ').length, full = String(text || '').replace(/\s+/g, ' ').trim().length;
+      if (used < full && lines.length) {
+        var last = lines[lines.length - 1];
+        while (last.length > 1 && g.measureText(last + '…').width > maxW) last = last.slice(0, -1);
+        lines[lines.length - 1] = last.replace(/[\s,.;:]+$/, '') + '…';
+      }
+      return lines;
+    }
     function drawBubble(who, text) {
       var g = bc.getContext('2d'); if (!g) return;
-      g.clearRect(0, 0, 512, 112);
-      var r = 34;
-      g.fillStyle = 'rgba(14,6,26,0.9)'; g.strokeStyle = '#' + (COLOR[who] || 0xff2e9a).toString(16).padStart(6, '0'); g.lineWidth = 5;
-      g.beginPath(); g.moveTo(r, 4); g.lineTo(512 - r, 4); g.quadraticCurveTo(508, 4, 508, r); g.lineTo(508, 104 - r); g.quadraticCurveTo(508, 104, 512 - r, 104);
-      g.lineTo(r, 104); g.quadraticCurveTo(4, 104, 4, 104 - r); g.lineTo(4, r); g.quadraticCurveTo(4, 4, r, 4); g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = '#ffffff'; g.font = 'bold 34px sans-serif'; g.textBaseline = 'middle';
-      var tx = String(text || '').replace(/\s+/g, ' ').trim(); if (tx.length > 26) tx = tx.slice(0, 25) + '…';
-      g.fillText(tx, 106, 56);
+      g.clearRect(0, 0, BW, BH);
+      var col = '#' + (COLOR[who] || 0xff2e9a).toString(16).padStart(6, '0');
+      var r = 30, x0 = 4, y0 = 4, x1 = BW - 4, y1 = BH - 22;
+      g.fillStyle = 'rgba(14,6,26,0.9)'; g.strokeStyle = col; g.lineWidth = 5;
+      g.beginPath(); g.moveTo(x0 + r, y0); g.lineTo(x1 - r, y0); g.quadraticCurveTo(x1, y0, x1, y0 + r); g.lineTo(x1, y1 - r); g.quadraticCurveTo(x1, y1, x1 - r, y1);
+      g.lineTo(BW / 2 + 16, y1); g.lineTo(BW / 2, BH - 4); g.lineTo(BW / 2 - 16, y1); // tail toward the speaker
+      g.lineTo(x0 + r, y1); g.quadraticCurveTo(x0, y1, x0, y1 - r); g.lineTo(x0, y0 + r); g.quadraticCurveTo(x0, y0, x0 + r, y0); g.closePath(); g.fill(); g.stroke();
+      g.textBaseline = 'middle';
+      g.fillStyle = col; g.font = '900 24px sans-serif';
+      g.fillText(NAME[who] || String(who || '').toUpperCase(), 92, 30);
+      g.fillStyle = '#ffffff'; g.font = 'bold 27px sans-serif';
+      var lines = wrapLines(g, text, BW - 92 - 22, 3), lh = 34, top = 30 + 22 + (3 - lines.length) * lh / 2 + lh / 2 - 4;
+      for (var i = 0; i < lines.length; i++) g.fillText(lines[i], 92, top + i * lh);
       bt.needsUpdate = true;
       barMat.color.setHex(COLOR[who] || 0xff2e9a);
     }
@@ -3474,7 +3499,7 @@
         h.getWorldPosition(_hp);
         light.position.set(_hp.x + 30, _hp.y + 40, _hp.z + 90); light.color.setHex(COLOR[who] || 0xffffff);
         light.intensity = 0.5 + st.env * 2.4;
-        bub.visible = true; bub.position.set(clamp(_hp.x, -W / 2 + 100, W / 2 - 100), Math.min(_hp.y + 74, H / 2 - 30), 60);
+        bub.visible = true; bub.position.set(clamp(_hp.x, -W / 2 + 116, W / 2 - 116), Math.min(_hp.y + 100, H / 2 - 50), 60);
         bub.scale.setScalar(1 + st.env * 0.06);
         for (var i = 0; i < bars.length; i++) bars[i].scale.y = 0.25 + st.env * (0.55 + 0.45 * Math.abs(Math.sin(t / 85 + i * 1.3)));
       } else { bub.visible = false; light.intensity = 0; }

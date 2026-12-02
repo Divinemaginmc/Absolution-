@@ -269,7 +269,7 @@ object MobStage {
      */
     fun speak(lineId: String, who: String, b64: String, mime: String, fx: String, text: String): Boolean {
         if (!canSpeak) return false
-        val o = JSONObject().put("id", lineId).put("who", who).put("b64", b64).put("mime", mime).put("fx", fx).put("text", text.take(90))
+        val o = JSONObject().put("id", lineId).put("who", who).put("b64", b64).put("mime", mime).put("fx", fx).put("text", text.take(200))
         eval("window.MaginNeuralVoice && window.MaginNeuralVoice.play(${JSONObject.quote(o.toString())})")
         return true
     }

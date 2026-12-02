@@ -7,12 +7,18 @@ internal object Lines {
     fun pick(bank: List<String>): String = bank[Random.nextInt(bank.size)]
 
     val AMBUSH_HB = listOf(
+        "Did you think the sky was empty? Look up.",
+        "I have walked a thousand worlds. Yours is next.",
+        "Mortals, your chat has a new owner.",
         "Your little chat is mine now, mortals.",
         "You called for chaos. I answered.",
         "The sky is mine. So is this conversation.",
         "Kneel. The storm has arrived."
     )
     val SLAY_SK = listOf(
+        "Rattle rattle, game over.",
+        "Your archer missed his last chance.",
+        "Bone pile delivered. Signature required.",
         "Three oh three says hi. Your Skeleton says nothing. Ever again.",
         "Bones on the floor. Who's next?",
         "One slash. That's all your archer was worth.",
@@ -25,24 +31,35 @@ internal object Lines {
         "Keep the egg. A souvenir of your defeat."
     )
     val MAGIN_RALLY = listOf(
+        "Every roast is a weapon now. Aim well.",
+        "Do not feed them cap. Feed them facts.",
+        "Group chat, assemble. We fight with words.",
         "Humans, listen. Every savage message hits them. Make it count.",
         "We are under siege. Bring your best lines and we end this.",
         "They took the Skeleton and the Dragon. Talk them back to life.",
         "Battle mode online. Funny is damage. Cap heals them. Choose wisely."
     )
     val MAGIN_GODLIKE = listOf(
+        "Put that message in a museum.",
+        "That was not a message. That was a meteor.",
         "Godlike. That message just rewrote the battlefield.",
         "Two hundred damage. I felt that one in my core.",
         "Legendary hit. Somebody frame that message.",
         "That is how you fight a god. Again."
     )
     val HURT_HB = listOf(
+        "A scratch. Merely a scratch.",
+        "You will regret finding your voice.",
+        "That word cut deeper than steel.",
         "Impossible. A mortal's words wound me?",
         "You sting. Briefly.",
         "Enjoy that. It will not happen twice.",
         "Hm. You've learned some teeth."
     )
     val HURT_E3 = listOf(
+        "Segmentation fault in my pride.",
+        "Who patched the humans? That hurt.",
+        "Ow. Okay. Respect. Still evil though.",
         "Error. Error. That actually hurt.",
         "Lag spike. That was a lag spike.",
         "Okay okay, that one hit the code.",
@@ -55,30 +72,41 @@ internal object Lines {
         "That story was fake, and so is your damage."
     )
     val ATTACK_HB = listOf(
+        "Thunder corrects your grammar.",
+        "Mortal words, mortal consequences.",
         "Silence, mortal.",
         "That message offends the storm.",
         "Strike, and fall.",
         "Your words crumble like sand."
     )
     val ATTACK_E3 = listOf(
+        "Ctrl X on that message.",
+        "Your bubble just blue-screened.",
         "Slash. Your bubble is mine.",
         "Hacked that message. Respectfully.",
         "Too slow. Way too slow.",
         "Crimson dash, coming through."
     )
     val TWIN_CHEER = listOf(
+        "Charging the next shot. Keep feeding me bars.",
+        "That's the voice of a champion.",
+        "Beam's hot. Say something legendary.",
         "Direct hit. Keep it coming.",
         "That's my player. Again.",
         "Locked on. Firing.",
         "We are winning this. Talk louder."
     )
     val FORFEIT_HB = listOf(
+        "The storm retreats. But storms return.",
+        "You fought well. For mortals.",
         "This chat is beneath me. We leave.",
         "Enough. You win this storm.",
         "Remember this day, mortals. I will.",
         "Retreat. For now."
     )
     val RESURRECT = listOf(
+        "The golden beam answers. Welcome back, friends.",
+        "Bones reassemble, the egg cracks. We are whole again.",
         "Villains defeated. Rise, Skeleton. Return, Dragon.",
         "Golden resurrection. The chat brought them back.",
         "Siege over. Everyone who fell, stand up.",
@@ -166,4 +194,11 @@ internal object Lines {
         "MVP of the siege. Bow down, everyone.",
         "Most damage, most aura. Crown them."
     )
+
+    /** Every offline line in this object (the ability map included). */
+    fun count(): Int = listOf(
+        AMBUSH_HB, SLAY_SK, SLAY_DR, MAGIN_RALLY, MAGIN_GODLIKE, HURT_HB, HURT_E3, CAP_HEAL, ATTACK_HB, ATTACK_E3,
+        TWIN_CHEER, FORFEIT_HB, RESURRECT, ALLAY_KIND, CREEPER_SMOOTH, OVERCHARGE, ENRAGE_HB, ENRAGE_E3, CLONE_POP,
+        TAUNT, COUNTER_CRIT, MID_LAUGH, MAGIN_ROAST_VILLAIN, ULTIMATE, SHIELD_BLOCK, MVP
+    ).sumOf { it.size } + ABILITY.values.sumOf { it.size }
 }

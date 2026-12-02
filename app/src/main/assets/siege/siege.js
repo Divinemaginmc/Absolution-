@@ -177,13 +177,13 @@
   }
   var boltMat = new T.MeshBasicMaterial({ color: 0xE8FBFF, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false });
   var boltMatR = new T.MeshBasicMaterial({ color: 0xFF2442, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false });
-  function bolt(x0, y0, x1, y1, mat, life) {
+  function bolt(x0, y0, x1, y1, mat, life, silent) {
     var segs = [], n = 9, g = new T.Group();
     for (var i = 0; i < n; i++) { var m = new T.Mesh(VK.boltGeo, mat || boltMat); g.add(m); segs.push(m); }
     VK.bolt(segs, world(x0, y0, 40), world(x1, y1, 40), rand(0, 999), 46, 4);
     scene.add(g);
     S.fx.push({ k: 'bolt', g: g, born: now(), life: life || 220 });
-    Audio.crackle(0, 0.25);
+    if (!silent) Audio.crackle(0, 0.25);
     return g;
   }
   function storm(n, x, y) {
@@ -343,6 +343,8 @@
     S.enrH = !!o.enrH; S.enrE = !!o.enrE;
     if (o.clones > 0 && S.clones.length !== o.clones) makeClones(o.clones); else if (!o.clones) clearClones();
     if (o.shield) shieldOn(); else if (S.shield) { scene.remove(S.shield.m); S.shield = null; }
+    if (o.wall) wallOn(true); else if (S.wall) { scene.remove(S.wall.m); S.wall = null; }
+    if (o.armorMs > 0) armorOn(o.armorMs); else armorOff(true);
   }
 
   function slain(o) {
@@ -421,7 +423,7 @@
     if (!S.on) return;
     S.phase = 'forfeit';
     o = o || {};
-    clearClones(); if (S.shield) shieldBreak();
+    clearClones(); if (S.shield) shieldBreak(); if (S.wall) wallBreak(false); armorOff(false);
     if (o.mvpName) setTimeout(function () {
       var tw = S.twin; var p = tw ? screenOf(tw.a.root) : { x: W() / 2, y: floor() };
       stamp('MVP', '#ffd84d', W() / 2, header() + 200, 1.1);
@@ -467,7 +469,7 @@
   }
   function end() {
     S.on = false; S.phase = 'idle';
-    phase2Clear();
+    phase2Clear(); phase3Clear();
     ['herobrine', 'e303'].forEach(function (k) { var v = S.villains[k]; if (v) v.a.root.visible = false; });
     if (S.magin) S.magin.a.root.visible = false;
     if (S.twin) S.twin.a.root.visible = false;
@@ -976,6 +978,8 @@
     var r = bubbleRect(o.id), col = GRADE_COL[o.grade] || '#ffffff', strong = o.grade === 'REAL' || o.grade === 'SAVAGE' || o.grade === 'GODLIKE';
     if (o.blocked === 'totem') { var vb = villainOf(o.target), pb = screenOf(vb.a.head); label('🗿 TOTEM: NO HEAL', '#4dff8c', pb.x, pb.y - 90, 1500, 0.8); return; }
     if (o.clone) { setTimeout(popClone, 380); return; }
+    if (o.wall) { setTimeout(function () { wallBreak(true); }, 380); return; }
+    if (o.armored && o.dmg > 0) { var ap = screenOf(villainOf(o.target).a.head); setTimeout(function () { label('🌩️ ARMOUR ½', '#b39dff', ap.x, ap.y - 120, 1100, 0.6); }, 420); }
     if (strong && r) megaphone(r, col);
     var target = villainOf(o.target), tp = screenOf(target.a.head);
     if (o.over) {
@@ -991,6 +995,106 @@
     else if (o.grade === 'REAL' && rnd() < 0.3) setTimeout(function () { supplyDrop(1); }, 500);
   }
 
+  // ==================================================================================================
+  // 🎭 PHASE 3: villain teamwork + ghosts. Herobrine's lightning wall shields Entity 303, storm
+  // armour shells, the DOUBLE TEAM strike, and soul wisps rising from the fallen heroes' relics.
+  // ==================================================================================================
+  var wallMat = new T.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.22, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
+  var armorMat = new T.MeshBasicMaterial({ color: 0xb39dff, wireframe: true, transparent: true, opacity: 0.5, blending: T.AdditiveBlending, depthWrite: false });
+  function wallOn(quiet) {
+    if (S.wall) return;
+    var m = new T.Mesh(new T.PlaneGeometry(1, 1), wallMat);
+    m.renderOrder = 7; scene.add(m);
+    S.wall = { m: m, born: now(), nextBolt: 0 };
+    if (quiet) return;
+    var v = e303(), p = screenOf(v.a.root), hb = herobrine();
+    hb.cast = now();
+    stamp('LIGHTNING WALL', '#9fe8ff', W() / 2, header() + 150, 0.9);
+    storm(3, p.x - 60, p.y);
+    Audio.boom(0.02); K.shake(0.3, 260);
+  }
+  function wallBreak(absorbed) {
+    if (!S.wall) return;
+    var v = e303(), p = screenOf(v.a.root), wx = p.x - 62;
+    burst(wx, p.y - 50, 46, ['#9fe8ff', '#ffffff', '#2cb5c4'], 240, 90);
+    label(absorbed ? '⚡ ABSORBED' : '⚡ WALL DOWN', '#9fe8ff', wx, p.y - 150, 1400, 0.85);
+    scene.remove(S.wall.m); S.wall.m.geometry.dispose(); S.wall = null;
+    Audio.clank(0); Audio.crackle(0.05, 0.3);
+  }
+  function armorOn(ms) {
+    armorOff(true);
+    S.armor = { until: now() + Math.max(1000, ms || 20000), shells: [], born: now() };
+    ['herobrine', 'e303'].forEach(function (k) {
+      var v = S.villains[k]; if (!v || !v.a.root.visible) return;
+      var m = new T.Mesh(new T.IcosahedronGeometry(1, 1), armorMat);
+      m.renderOrder = 7; scene.add(m);
+      S.armor.shells.push({ m: m, k: k });
+    });
+    if (ms >= 15000) {
+      stamp('STORM ARMOUR', '#b39dff', W() / 2, header() + 150, 0.9);
+      flash('#d6ccff', 0.25); Audio.sub808(0, 55, 30, 0.9);
+    }
+  }
+  function armorOff(silent) {
+    if (!S.armor) return;
+    S.armor.shells.forEach(function (s) {
+      if (!silent) { var p = screenOf(s.m); burst(p.x, p.y, 24, ['#b39dff', '#ffffff'], 180, 60); }
+      scene.remove(s.m); s.m.geometry.dispose();
+    });
+    S.armor = null;
+  }
+  function doubleTeam(o) {
+    if (!S.on) return;
+    var r = bubbleRect(o.id);
+    stamp('DOUBLE TEAM', '#ff2442', W() / 2, header() + 150, 1);
+    if (r) speedLines((r.l + r.r) / 2, (r.t + r.b) / 2, '#ff2442', 360);
+    attack({ who: 'herobrine', id: o.id });
+    setTimeout(function () { attack({ who: 'e303', id: o.id }); }, 260);
+    if (r) setTimeout(function () { label('×2 VILLAIN COMBO', '#ff7a8a', (r.l + r.r) / 2, r.t - 40, 1600, 0.8); }, 520);
+  }
+  function ghost(o) {
+    var src = o.who === 'dragon' ? S.egg : S.bonePile;
+    if (!src) return;
+    var p = screenOf(src.g), cols = o.who === 'dragon' ? ['#e8c8ff', '#c04dff', '#ffffff'] : ['#dff6ff', '#9fe8ff', '#ffffff'];
+    var n = Math.round(14 * Q().parts) + 4;
+    for (var i = 0; i < n; i++) K.addPart({ k: 'spark', x: p.x + rand(-18, 18), y: p.y - rand(0, 20), vx: rand(-12, 12), vy: rand(-70, -30), g: 0, life: rand(1400, 2200), s: rand(3, 6), c: pick(cols), drag: 0.99 });
+    label(o.who === 'dragon' ? '👻 DRAGON WHISPERS' : '👻 SKELETON WHISPERS', cols[1], p.x, p.y - 70, 1800, 0.6);
+    Audio.chime(0);
+  }
+  function stepPhase3(t) {
+    if (S.wall) {
+      var v = S.villains.e303;
+      if (!v || !v.a.root.visible) { scene.remove(S.wall.m); S.wall = null; }
+      else {
+        var vp = v.a.root.position, grow = E.spring ? E.spring(Math.min(1, (t - S.wall.born) / 450)) : 1;
+        S.wall.m.position.set(vp.x - 62, vp.y + 50, vp.z + 14);
+        S.wall.m.scale.set(16, 150 * grow, 1);
+        wallMat.opacity = 0.16 + 0.1 * Math.abs(Math.sin(t / 90));
+        if (t > S.wall.nextBolt) {
+          S.wall.nextBolt = t + rand(380, 700);
+          var sp = screenOf(v.a.root);
+          bolt(sp.x - 62 + rand(-4, 4), sp.y - 130, sp.x - 62 + rand(-4, 4), sp.y + 10, boltMat, 160, true);
+        }
+      }
+    }
+    if (S.armor) {
+      if (t > S.armor.until) armorOff(false);
+      else S.armor.shells.forEach(function (s, i) {
+        var v = S.villains[s.k];
+        if (!v || !v.a.root.visible) { s.m.visible = false; return; }
+        s.m.visible = true;
+        var vp = v.a.root.position, pulse = 1 + 0.05 * Math.sin(t / 150 + i);
+        s.m.position.set(vp.x, vp.y + 46, vp.z + 4);
+        s.m.scale.setScalar(70 * pulse * (E.spring ? E.spring(Math.min(1, (t - S.armor.born) / 400)) : 1));
+        s.m.rotation.y = t / 900 + i; s.m.rotation.z = t / 1700;
+      });
+    }
+  }
+  function phase3Clear() {
+    if (S.wall) { scene.remove(S.wall.m); S.wall = null; }
+    armorOff(true);
+  }
+
   // ------------------------------------------------------------------ per-frame
   function step(t, dt) {
     // quality governor
@@ -1003,6 +1107,7 @@
     stepLabels(t);
     stepBoxes(dt);
     stepPhase2(t, dt);
+    stepPhase3(t);
     var fy = floor();
     // villains hover + crackle + recoil + kneel
     var hb = S.villains.herobrine;
@@ -1102,10 +1207,16 @@
           case 'ambush': return ambush(o);
           case 'sync': sync(o); break;
           case 'hit': hit(o); hitExtras(o); break;
-          case 'ability': ability(o); break;
+          case 'ability': if (o.who === 'warden' && S.wall) setTimeout(function () { wallBreak(false); }, 500); ability(o); break;
           case 'enrage': enrage(o); break;
           case 'ultimate': ultimate(o); break;
           case 'taunt': taunt(o); break;
+          case 'pattern':
+            if (o.kind === 'wall') wallOn(false);
+            else if (o.kind === 'armor') armorOn(20000);
+            else if (o.kind === 'double') doubleTeam(o);
+            break;
+          case 'ghost': ghost(o); break;
           case 'heal': heal(o); break;
           case 'attack': attack(o); break;
           case 'hp': if (o.herobrine != null) S.hp.herobrine = o.herobrine; if (o.e303 != null) S.hp.e303 = o.e303; break;
@@ -1119,9 +1230,9 @@
       return 0;
     },
     step: step,
-    busy: function () { return S.on || S.fx.length > 0 || S.labels.length > 0 || !!S.dragonFly || S.crates.length > 0 || S.heroes.length > 0; },
+    busy: function () { return S.on || !!S.armor || S.fx.length > 0 || S.labels.length > 0 || !!S.dragonFly || S.crates.length > 0 || S.heroes.length > 0; },
     active: function () { return S.on; },
     hidesResident: function (kind) { return kind === 'skeleton' && !!K.Slain.skeleton; },
-    state: function () { return { on: S.on, phase: S.phase, tier: S.tier, hp: S.hp, slain: { skeleton: !!K.Slain.skeleton, dragon: !!K.Slain.dragon }, crates: S.crates.length, crateList: S.crates.map(function (c) { return { x: Math.round(c.x), bottom: Math.round(c.y + c.s / 2), on: c.on, sleep: c.sleep }; }), clones: S.clones.length, shield: !!S.shield, enrH: S.enrH, enrE: S.enrE, fx: S.fx.length }; }
+    state: function () { return { on: S.on, phase: S.phase, tier: S.tier, hp: S.hp, slain: { skeleton: !!K.Slain.skeleton, dragon: !!K.Slain.dragon }, crates: S.crates.length, crateList: S.crates.map(function (c) { return { x: Math.round(c.x), bottom: Math.round(c.y + c.s / 2), on: c.on, sleep: c.sleep }; }), clones: S.clones.length, shield: !!S.shield, wall: !!S.wall, armor: !!S.armor, enrH: S.enrH, enrE: S.enrE, fx: S.fx.length }; }
   };
 })();

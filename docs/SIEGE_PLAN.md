@@ -398,6 +398,17 @@ headless and checks the timeline beats.
   - **3D:** physical supply crates (AABB physics landing on the chat bubbles, which then bounce), megaphone wave, additive aura flames, voxel InstancedMesh grade stamps, speed lines, and voxel corner studs on the 3D chat boxes.
   - **Emotion-gated:** MAGIN-X's savage level sets villain attack frequency (every 2nd, 3rd or 4th beat) and taunt tone. MAGIN-X roasts the villains when savage, and villains only laugh at MID messages when MAGIN-X is savage.
   - **Tests:** `SiegePhase2Test` covers the pure rules in `SiegeMath`.
+- **Phase 3 "Every character's personality" (Build #136):**
+  - **SiegeDirector:** on-device, instant casting and pacing. It picks the beat's top event (Ultimate > Enrage > Crit > Overcharge > Godlike > villain teamwork > attacks > squad > hits). Each line is still written by that character's OWN brain.
+  - **Pacing:** per-character cooldowns (MAGIN 10 s; Herobrine, E303 and Twin 12 s; the others 20 s) and a lines-per-minute budget from the intensity slider (9 / 6 / 3).
+  - **Banter chains:** the other side answers the first line, and the reply's brain is shown that line verbatim. Villain lines are answered by MAGIN-X, the Twin or the Sunglasses Creeper; hero hype by the hurt villain; partner villains needle each other.
+  - **Villain teamwork:** a ⚡ **lightning wall** (Herobrine shields E303 and absorbs one hit; GODLIKE and the Warden's Sonic Boom break it), 🌩️ **storm armour** (human hits do ½ damage for 20 s) and the **DOUBLE TEAM** strike (both villains hit one message, then a ×2 counter window). Frequency follows MAGIN-X's savage level (every 5, 7 or 9 beats).
+  - **Twin echo:** the Player Twin hype-mans the actual words of a strong message (≥70 dmg, 25 s gap).
+  - **Ghost whispers:** the slain Skeleton or Dragon speaks every 6 beats from the bone pile or egg relic, with soul wisps.
+  - **Offline banks:** `SiegeLineBank` plus the bigger `Lines`, 200+ curated lines.
+  - **Speech plates:** speaker name header plus 3 wrapped lines with a tail (was 26 characters on one line).
+  - **HUD chips:** ⚡ Wall and 🌩️ ½ dmg countdown.
+  - **Tests:** `SiegePhase3Test` (priority, chains, cooldowns, budget, ghost cadence, echo gap, armour, banks).
 
 ## 15. Decisions needed from you
 
