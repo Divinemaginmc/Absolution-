@@ -57,7 +57,7 @@ import kotlinx.coroutines.delay
  *
  * Fit-centre on any screen shape (the film's top/bottom are a soft blurred fill, so the extra black
  * on tall screens blends in). Tap = show/hide controls; Skip/Close top-right; thin gold progress
- * bar; haptic cues (`assets/film/haptics.txt`) fire on the big hits.
+ * bar. No vibrations: the film plays without haptic cues (user request).
  */
 @Composable
 internal fun FilmPlayer(
@@ -67,7 +67,6 @@ internal fun FilmPlayer(
     onError: () -> Unit,
 ) {
     val context = LocalContext.current
-    val cues = remember { Trailer.loadHapticCues(context) }
     var videoView by remember { mutableStateOf<VideoView?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
     var controls by remember { mutableStateOf(true) }
@@ -90,24 +89,14 @@ internal fun FilmPlayer(
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
-    // Progress + haptics, once per frame.
-    LaunchedEffect(videoView, cues) {
+    // Progress bar, once per frame (no haptics — the film plays without vibrations).
+    LaunchedEffect(videoView) {
         val vv = videoView ?: return@LaunchedEffect
-        var cueIdx = 0
-        var lastPos = 0L
         while (true) {
             withFrameMillis { }
             val dur = vv.duration
             val pos = vv.currentPosition.toLong()
             if (dur > 0) progress = (pos.toFloat() / dur).coerceIn(0f, 1f)
-            if (pos + 400 < lastPos) cueIdx = Trailer.firstCueAtOrAfter(cues, pos) // seek back / restart
-            if (vv.isPlaying) {
-                while (cueIdx < cues.size && cues[cueIdx].first <= pos) {
-                    if (pos - cues[cueIdx].first < 250) ChatImpact.haptic(Trailer.hapticFor(cues[cueIdx].second))
-                    cueIdx++
-                }
-            }
-            lastPos = pos
         }
     }
 

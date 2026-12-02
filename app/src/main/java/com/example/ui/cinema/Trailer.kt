@@ -256,8 +256,10 @@ private class TrailerBridge(private val app: Context) {
     @JavascriptInterface
     fun done(reason: String?) { main.post { Trailer.close(app, reason ?: "done") } }
 
+    /** Trailer vibrations are switched off (user request); the page may still call this harmlessly. */
     @JavascriptInterface
-    fun haptic(kind: String?) { ChatImpact.haptic(Trailer.hapticFor(kind ?: "hit")) }
+    @Suppress("UNUSED_PARAMETER")
+    fun haptic(kind: String?) = Unit
 
     @JavascriptInterface
     fun log(msg: String?) { Log.d("TrailerJS", msg ?: "") }
