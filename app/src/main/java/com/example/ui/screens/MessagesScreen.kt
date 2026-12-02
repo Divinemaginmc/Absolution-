@@ -1910,6 +1910,13 @@ private fun ChatThread(
                     .padding(top = headerDp + 4.dp, end = 10.dp)
             )
         }
+        // ⚔️ SIEGE HUD: boss bars, buffs, combo, counter-roast timer (left of the GTA stars).
+        com.example.ui.chat.SiegeHud(
+            conversationId = conversationId,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = headerDp + 4.dp, start = 10.dp, end = if (referee != null && referee.enabled && hudOn) 124.dp else 10.dp)
+        )
         MaginCheerBanner(
             Modifier
                 .align(Alignment.TopCenter)

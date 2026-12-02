@@ -34,6 +34,12 @@ object SiegeBridge {
                 if (haptics) ChatImpact.haptic(ChatImpact.Haptic.HIT)
             }
             "siegeKick" -> if (id.isNotBlank()) MobStage.kick(id, BubbleKickKind.BOUNCE)
+            "siegeShoveL" -> if (id.isNotBlank()) MobStage.kick(id, BubbleKickKind.RECOIL_LEFT)
+            "siegeShoveR" -> if (id.isNotBlank()) MobStage.kick(id, BubbleKickKind.RECOIL_RIGHT)
+            "siegeUltimate" -> {
+                ChatImpact.shake(0.9f, 700)
+                if (haptics) ChatImpact.haptic(ChatImpact.Haptic.BOOM)
+            }
             "siegeRevived" -> if (haptics) ChatImpact.haptic(ChatImpact.Haptic.SOFT)
             "siegeEnded" -> Unit
         }

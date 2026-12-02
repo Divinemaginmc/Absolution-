@@ -14,6 +14,11 @@
  *   {op:'twin', twin}                            Player Twin profile (colours, weapon, Range Mode)
  *   {op:'sync', ...}                             late joiner: villains already on stage, no cinematic
  *   {op:'end'}                                   tidy up
+ *   phase 2 (ultimate edition):
+ *   {op:'ability', who: golem|warden|creeper|allay|villager|shades, target, dmg}   squad hero moves
+ *   {op:'enrage', who}  Null Form (Herobrine) / 3 shadow clones (Entity 303)
+ *   {op:'ultimate', dmg} Last Stand aura nova · {op:'taunt', id} counter-roast bait
+ *   hit extras: megaphone wave, Overcharge triple beam, CRIT ×2, voxel stamps, supply crates (AABB physics)
  * Photosensitivity: at most 3 flashes per second. Quality Governor: S/A/B/C tiers from frame time.
  */
 (function () {
@@ -216,12 +221,16 @@
   // ------------------------------------------------------------------ 3D chat boxes (physical boxes on the bubbles)
   var boxEdge = new T.MeshBasicMaterial({ color: 0xff2e9a, transparent: true, opacity: 0.75, blending: T.AdditiveBlending, depthWrite: false });
   var boxBack = new T.MeshBasicMaterial({ color: 0x120a22, transparent: true, opacity: 0.35, depthWrite: false });
+  var boxStud = new T.MeshBasicMaterial({ color: 0xffd84d, transparent: true, opacity: 0.9, blending: T.AdditiveBlending, depthWrite: false });
   function makeBox() {
     var g = new T.Group(), edges = [];
     for (var i = 0; i < 4; i++) { var e = new T.Mesh(VK.boltGeo, boxEdge); g.add(e); edges.push(e); }
     var back = new T.Mesh(new T.BoxGeometry(1, 1, 1), boxBack); back.renderOrder = -1; g.add(back);
+    // 8 glowing voxel corner studs: reads as a real 3D crate around the bubble
+    var studs = [];
+    for (var k = 0; k < 8; k++) { var st = new T.Mesh(VK.boltGeo, boxStud); st.scale.setScalar(6); g.add(st); studs.push(st); }
     g.visible = false; scene.add(g);
-    return { g: g, edges: edges, back: back, id: null, rz: 0, vz: 0, rx: 0, vx: 0, glow: 0 };
+    return { g: g, edges: edges, back: back, studs: studs, id: null, rz: 0, vz: 0, rx: 0, vx: 0, glow: 0 };
   }
   function stepBoxes(dt) {
     var P = K.Plat.list, max = S.on ? Q().boxes : 0;
@@ -237,6 +246,7 @@
       B.edges[2].position.set(-w / 2, 0, 0); B.edges[2].scale.set(2.4, h + 6, d);
       B.edges[3].position.set(w / 2, 0, 0); B.edges[3].scale.set(2.4, h + 6, d);
       B.back.position.set(0, 0, -d / 2); B.back.scale.set(w, h, 2);
+      for (var si = 0; si < 8; si++) B.studs[si].position.set((si & 1 ? 1 : -1) * (w / 2 + 2), (si & 2 ? 1 : -1) * (h / 2 + 2), (si & 4 ? 1 : -1) * d / 2);
       // spring wobble after a hit
       B.vz += (-90 * B.rz - 9 * B.vz) * dt; B.rz += B.vz * dt;
       B.vx += (-90 * B.rx - 9 * B.vx) * dt; B.rx += B.vx * dt;
@@ -254,6 +264,7 @@
     S.on = true; S.phase = 'ambush'; S.t0 = now(); srand(o.seed || 7); S.intensity = o.intensity == null ? 2 : o.intensity;
     if (o.twin) S.twinProfile = o.twin;
     S.hp.herobrine = 1000; S.hp.e303 = 1000;
+    phase2Clear();
     K.endSkit();
     var fy = floor();
     K.addFx({ k: 'vignette', c1: 'rgba(80,0,20,0.35)', c2: 'rgba(10,0,10,0.85)', a: 0.7, life: 5200 });
@@ -329,6 +340,9 @@
     var hb = herobrine(); hb.a.root.visible = S.hp.herobrine > 0;
     var v3 = e303(); v3.a.root.visible = S.hp.e303 > 0; v3.x = W() * 0.78; v3.y = header() + 170;
     magin().a.root.visible = true; twin().a.root.visible = true;
+    S.enrH = !!o.enrH; S.enrE = !!o.enrE;
+    if (o.clones > 0 && S.clones.length !== o.clones) makeClones(o.clones); else if (!o.clones) clearClones();
+    if (o.shield) shieldOn(); else if (S.shield) { scene.remove(S.shield.m); S.shield = null; }
   }
 
   function slain(o) {
@@ -385,6 +399,12 @@
   }
   function attack(o) {
     if (!S.on) return;
+    if (o.blocked) {
+      var ev = o.who === 'e303' ? e303() : herobrine(), ep = screenOf(ev.a.rA), tw0 = twin(), tp0 = screenOf(tw0.a.head);
+      if (!S.shield) shieldOn();
+      projectile(o.who === 'e303' ? 'slash' : 'beam', ep.x, ep.y, tp0.x, tp0.y - 20, 280, shieldBreak);
+      return;
+    }
     var r = bubbleRect(o.id); if (!r) return;
     var cx = (r.l + r.r) / 2, cy = (r.t + r.b) / 2;
     if (o.who === 'e303') {
@@ -397,9 +417,17 @@
       hb.cast = now();
     }
   }
-  function forfeit() {
+  function forfeit(o) {
     if (!S.on) return;
     S.phase = 'forfeit';
+    o = o || {};
+    clearClones(); if (S.shield) shieldBreak();
+    if (o.mvpName) setTimeout(function () {
+      var tw = S.twin; var p = tw ? screenOf(tw.a.root) : { x: W() / 2, y: floor() };
+      stamp('MVP', '#ffd84d', W() / 2, header() + 200, 1.1);
+      label('👑 ' + String(o.mvpName).slice(0, 16) + ' · ' + (o.mvpDmg || 0) + ' DMG · +500 AURA', '#ffd84d', W() / 2, header() + 250, 3200, 0.8);
+      if (tw) { S.boost.twin = now() + 3000; burst(p.x, p.y - 120, 50, ['#ffd84d', '#fff3b0', '#ffffff'], 200, 160); }
+    }, 900);
     label('🏳️ VILLAINS FORFEIT', '#ffd84d', W() / 2, header() + 100, 2600, 1.1);
     Audio.missionPassed(0.1);
     ['herobrine', 'e303'].forEach(function (k, i) {
@@ -439,12 +467,528 @@
   }
   function end() {
     S.on = false; S.phase = 'idle';
+    phase2Clear();
     ['herobrine', 'e303'].forEach(function (k) { var v = S.villains[k]; if (v) v.a.root.visible = false; });
     if (S.magin) S.magin.a.root.visible = false;
     if (S.twin) S.twin.a.root.visible = false;
     if (S.dragonFly && !S.dragonFly.out) { K.hide(S.dragonFly.m); S.dragonFly = null; }
     cue('siegeEnded', '');
     K.kick();
+  }
+
+  // ==================================================================================================
+  // ⚔️ PHASE 2 — ULTIMATE EDITION: aura flames, voxel grade stamps, speed lines, megaphone wave,
+  // physical supply crates (tiny AABB physics on the chat bubbles), squad abilities, enrage forms,
+  // shadow clones, Allay shield, counter-roast bait, Last Stand ULTIMATE, MVP crown.
+  // Everything is pooled and scaled by the Quality Governor tier (S/A/B/C).
+  // ==================================================================================================
+  var TAU = Math.PI * 2;
+  var CRATE_MAX = { S: 14, A: 10, B: 6, C: 4 };
+  var AURA_N = { S: 16, A: 13, B: 8, C: 5 };
+  S.crates = []; S.heroes = []; S.clones = []; S.enrH = false; S.enrE = false; S.shield = null;
+  S.auras = {}; S.boost = { twin: 0, herobrine: 0, e303: 0 }; S.nextZap = 0;
+
+  var cubeGeo = new T.BoxGeometry(1, 1, 1);
+  var GLOW = null;
+  function glowTexture() {
+    if (GLOW) return GLOW;
+    var c = document.createElement('canvas'); c.width = c.height = 64; var g = c.getContext('2d');
+    var gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    GLOW = new T.CanvasTexture(c);
+    return GLOW;
+  }
+
+  // ---------------------------------------------------------------- aura flames (additive sprites)
+  function aura(key, colors) {
+    var A = S.auras[key];
+    if (A && A.colors.join() === colors.join()) return A;
+    if (A) { A.list.forEach(function (f, i) { f.sp.material.color.set(colors[i % colors.length]); }); A.colors = colors; return A; }
+    var g = new T.Group(), list = [];
+    for (var i = 0; i < 16; i++) {
+      var m = new T.SpriteMaterial({ map: glowTexture(), color: new T.Color(colors[i % colors.length]), transparent: true, blending: T.AdditiveBlending, depthWrite: false, depthTest: false, opacity: 0 });
+      var sp = new T.Sprite(m); sp.renderOrder = 4; g.add(sp);
+      list.push({ sp: sp, ph: i / 16 + rand(0, 0.05), sx: rand(-1, 1) });
+    }
+    g.visible = false; scene.add(g);
+    A = S.auras[key] = { g: g, list: list, colors: colors };
+    return A;
+  }
+  function stepAura(key, colors, rig, t, power, on) {
+    var A = aura(key, colors);
+    if (!on || !rig || !rig.root.visible) { A.g.visible = false; return; }
+    A.g.visible = true;
+    var p = screenOf(rig.root), n = AURA_N[S.tier] || 8;
+    for (var i = 0; i < A.list.length; i++) {
+      var f = A.list[i];
+      if (i >= n) { f.sp.visible = false; continue; }
+      f.sp.visible = true;
+      var q = ((t / 950) + f.ph) % 1;
+      var x = p.x + f.sx * 24 * (1 - q * 0.6) + Math.sin(t / 190 + f.ph * 9) * 5;
+      var y = p.y - 8 - q * 118 * power;
+      f.sp.position.copy(world(x, y, 22));
+      var s = (38 - q * 24) * power;
+      f.sp.scale.set(s, s * 1.4, 1);
+      f.sp.material.opacity = Math.sin(q * Math.PI) * 0.5 * Math.min(1.4, power);
+    }
+  }
+
+  // ---------------------------------------------------------------- anime speed lines (pooled planes)
+  var linePool = [];
+  function speedLines(x, y, col, life) {
+    var n = clamp(Math.round(26 * (Q().parts / 0.7)), 6, 30);
+    for (var i = 0; i < n; i++) {
+      var m = linePool.pop() || new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, blending: T.AdditiveBlending, depthWrite: false, depthTest: false }));
+      m.material.color.set(col || '#ffffff'); m.renderOrder = 25;
+      var a = rand(0, TAU), r0 = rand(70, 150), len = rand(120, 280), mid = r0 + len / 2;
+      m.position.copy(world(x + Math.cos(a) * mid, y + Math.sin(a) * mid, 70));
+      m.rotation.set(0, 0, -a);
+      m.scale.set(len, rand(1.5, 3.5), 1);
+      scene.add(m);
+      S.fx.push({ k: 'line', g: m, born: now() + rand(0, 60), life: life || 380 });
+    }
+  }
+
+  // ---------------------------------------------------------------- 3D voxel grade stamps (InstancedMesh)
+  function stamp(text, col, x, y, size) {
+    var cw = 128, ch = 32, c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    var g = c.getContext('2d'); g.fillStyle = '#fff'; g.font = '900 24px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    var tw = g.measureText(text).width; if (tw > cw - 4) g.font = '900 ' + Math.floor(24 * (cw - 4) / tw) + 'px sans-serif';
+    g.fillText(text, cw / 2, ch / 2 + 1);
+    var data; try { data = g.getImageData(0, 0, cw, ch).data; } catch (e) { return label(text, col, x, y, 1500, 1.1); }
+    var step = S.tier === 'C' ? 2 : 1, pts = [];
+    for (var py = 0; py < ch; py += step) for (var px = 0; px < cw; px += step) if (data[(py * cw + px) * 4 + 3] > 120) pts.push(px, py);
+    var count = pts.length / 2;
+    if (!count) return null;
+    var v = 2.6 * (size || 1) * step;
+    var mesh = new T.InstancedMesh(cubeGeo, VK.mat(new T.Color(col).getHex(), { emissive: new T.Color(col).getHex(), ei: 0.55 }), count);
+    mesh.renderOrder = 28; mesh.frustumCulled = false;
+    var base = new Float32Array(count * 3), vel = new Float32Array(count * 3), m4 = new T.Matrix4();
+    for (var i = 0; i < count; i++) {
+      var bx = (pts[i * 2] - cw / 2) * v / step, by = -(pts[i * 2 + 1] - ch / 2) * v / step;
+      base[i * 3] = bx; base[i * 3 + 1] = by; base[i * 3 + 2] = 0;
+      vel[i * 3] = bx * rand(2, 5) + rand(-80, 80); vel[i * 3 + 1] = by * rand(2, 5) + rand(-40, 160); vel[i * 3 + 2] = rand(-200, 300);
+      m4.makeScale(v * 0.92, v * 0.92, v * 2.2); m4.setPosition(bx, by, 0); mesh.setMatrixAt(i, m4);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    var grp = new T.Group(); grp.add(mesh); grp.position.copy(world(x, y, 120)); scene.add(grp);
+    S.fx.push({ k: 'stamp', g: grp, mesh: mesh, base: base, vel: vel, n: count, v: v, born: now(), life: 1750 });
+    Audio.pound ? Audio.pound(0) : Audio.thud(0);
+    return grp;
+  }
+  var _m4 = new T.Matrix4();
+  function stepStamp(f, t) {
+    var age = t - f.born;
+    if (age < 0) return;
+    if (age < 1100) {
+      var sp = E.spring(Math.min(1, age / 420));
+      var s = 2.4 - 1.4 * sp;
+      f.g.scale.setScalar(s);
+      f.g.rotation.y = Math.sin(age / 90) * 0.5 * Math.max(0, 1 - age / 700);
+      f.g.rotation.x = -0.25 + Math.sin(age / 300) * 0.05;
+      return;
+    }
+    var q = (age - 1100) / 650, v = f.v * (1 - q);
+    for (var i = 0; i < f.n; i++) {
+      _m4.makeScale(v * 0.92, v * 0.92, v * 2.2);
+      _m4.setPosition(f.base[i * 3] + f.vel[i * 3] * q, f.base[i * 3 + 1] + f.vel[i * 3 + 1] * q - 300 * q * q, f.vel[i * 3 + 2] * q);
+      f.mesh.setMatrixAt(i, _m4);
+    }
+    f.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  // ---------------------------------------------------------------- megaphone wave (Twin → your bubble)
+  var coneGeo = new T.ConeGeometry(1, 1, 20, 1, true);
+  function megaphone(r, col) {
+    if (!S.twin || !r) return;
+    var tp = screenOf(S.twin.a.head), bx = (r.l + r.r) / 2, by = (r.t + r.b) / 2;
+    var dx = tp.x - bx, dy = tp.y - by, len = Math.hypot(dx, dy);
+    if (len < 30) return;
+    var cone = new T.Mesh(coneGeo, new T.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.32, blending: T.AdditiveBlending, depthWrite: false, depthTest: false, side: T.DoubleSide }));
+    cone.renderOrder = 6;
+    cone.position.copy(world((tp.x + bx) / 2, (tp.y + by) / 2, 40));
+    cone.rotation.z = Math.atan2(-dy, dx) - Math.PI / 2;
+    var rad = Math.max(30, (r.r - r.l) * 0.42);
+    cone.scale.set(rad, len, rad);
+    scene.add(cone);
+    S.fx.push({ k: 'cone', g: cone, born: now(), life: 520 });
+    for (var i = 0; i < 3; i++) K.addFx({ k: 'ring', x: bx, y: by, maxR: Math.max(50, (r.r - r.l) * 0.7), w: 4 - i, c: col, life: 600, delay: 80 + i * 110 });
+    knockBox(r.id, 0.6); cue('siegeKick', r.id);
+    Audio.whoosh(0, 0.25);
+  }
+
+  // ---------------------------------------------------------------- physical supply crates
+  var crateMat = null, obsMat = null;
+  function crateMats() {
+    if (crateMat) return;
+    function tex(fill, line, mark) {
+      var c = document.createElement('canvas'); c.width = c.height = 16; var g = c.getContext('2d');
+      g.fillStyle = fill; g.fillRect(0, 0, 16, 16);
+      g.fillStyle = line; g.fillRect(0, 0, 16, 2); g.fillRect(0, 14, 16, 2); g.fillRect(0, 0, 2, 16); g.fillRect(14, 0, 2, 16);
+      g.fillRect(0, 5, 16, 1); g.fillRect(0, 10, 16, 1);
+      if (mark) { g.fillStyle = mark; for (var i = 2; i < 14; i++) g.fillRect(i, i, 2, 1); }
+      var t = new T.CanvasTexture(c); t.magFilter = T.NearestFilter; t.minFilter = T.NearestFilter; if ('colorSpace' in t) t.colorSpace = T.SRGBColorSpace;
+      return t;
+    }
+    crateMat = VK.mat(0xffffff, { map: tex('#a0703f', '#5a3a1e', '#7a5230') });
+    obsMat = VK.mat(0xffffff, { map: tex('#1a1026', '#3a1f5c', '#8a5bff'), emissive: 0x2a1240, ei: 0.6 });
+  }
+  function spawnCrate(x, y, kind, vx, vy) {
+    crateMats();
+    var max = CRATE_MAX[S.tier] || 8;
+    while (S.crates.length >= max) removeCrate(S.crates[0], true);
+    var s = kind === 'obsidian' ? 30 : rand(26, 34);
+    var m = new T.Mesh(cubeGeo, kind === 'obsidian' ? obsMat : crateMat);
+    m.castShadow = !K.lowEnd(); m.renderOrder = 3; scene.add(m);
+    var c = { m: m, x: x, y: y, vx: vx || rand(-60, 60), vy: vy || 0, s: s, rot: rand(0, TAU), vr: rand(-6, 6), sleep: false, on: null, born: now(), kind: kind || 'crate', thrown: null };
+    S.crates.push(c); K.kick();
+    return c;
+  }
+  function removeCrate(c, poof) {
+    var i = S.crates.indexOf(c); if (i >= 0) S.crates.splice(i, 1);
+    scene.remove(c.m);
+    if (poof) burst(c.x, c.y, 14, c.kind === 'obsidian' ? ['#3a1f5c', '#8a5bff'] : ['#a0703f', '#5a3a1e', '#d9b07a'], 160, 80);
+  }
+  function supplyDrop(n) {
+    for (var i = 0; i < n; i++) spawnCrate(rand(W() * 0.15, W() * 0.85), header() + 10 - i * 40, rnd() < 0.25 ? 'obsidian' : 'crate', rand(-80, 80), rand(0, 80));
+    K.addPart({ k: 'aura', x: W() / 2, y: header() + 70, vx: 0, vy: 0, g: 0, life: 1400, ch: '📦 SUPPLY DROP', c: '#ffd84d', drag: 1 });
+    Audio.chest ? Audio.chest(0) : Audio.pop(0);
+  }
+  function nearestCrate(x, y) {
+    var best = null, bd = 1e9;
+    S.crates.forEach(function (c) { if (c.thrown) return; var d = Math.hypot(c.x - x, c.y - y); if (d < bd) { bd = d; best = c; } });
+    return bd < W() * 0.6 ? best : null;
+  }
+  function throwCrate(fx, fy, tx, ty, ms, onHit) {
+    var c = nearestCrate(fx, fy) || spawnCrate(fx, fy, 'crate', 0, 0);
+    c.thrown = { s: now(), ms: ms || 650, x0: c.x, y0: c.y, x1: tx, y1: ty, onHit: onHit };
+    c.sleep = false; c.on = null;
+    Audio.whoosh(0, 0.35);
+  }
+  function shoveCrates(cx, cy, power) {
+    S.crates.forEach(function (c) {
+      if (c.thrown) return;
+      var dx = c.x - cx, dy = c.y - cy, d = Math.max(40, Math.hypot(dx, dy));
+      c.vx += (dx / d) * 700 * power; c.vy -= 380 * power; c.vr += rand(-10, 10); c.sleep = false; c.on = null;
+    });
+  }
+  function rectById(id) { var P = K.Plat.list; for (var i = 0; i < P.length; i++) if (P[i].id === id) return P[i]; return null; }
+  function stepCrates(t, dt) {
+    if (!S.crates.length) return;
+    var P = K.Plat.list, fy = floor(), hd = header(), G = 1500;
+    for (var i = S.crates.length - 1; i >= 0; i--) {
+      var c = S.crates[i], half = c.s / 2;
+      if (c.thrown) {
+        var q = (t - c.thrown.s) / c.thrown.ms, th = c.thrown;
+        if (q >= 1) { var cb = th.onHit; removeCrate(c, true); if (cb) { try { cb(); } catch (e) {} } continue; }
+        c.x = lerp(th.x0, th.x1, q); c.y = lerp(th.y0, th.y1, q) - Math.sin(q * Math.PI) * 170; c.rot += dt * 14;
+      } else if (c.sleep) {
+        if (c.on === 'floor') c.y = fy - half;
+        else {
+          var sr = rectById(c.on);
+          if (!sr || c.x < sr.l || c.x > sr.r) { c.sleep = false; c.on = null; }
+          else { c.y = sr.t - half; if (sr.t < hd + 10) { removeCrate(c, true); continue; } }
+        }
+      } else {
+        var prevBottom = c.y + half;
+        c.vy += G * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.rot += c.vr * dt;
+        if (c.x < half) { c.x = half; c.vx = Math.abs(c.vx) * 0.5; }
+        if (c.x > W() - half) { c.x = W() - half; c.vx = -Math.abs(c.vx) * 0.5; }
+        var landed = null, top = fy;
+        if (c.vy > 0) {
+          for (var k = 0; k < P.length; k++) {
+            var r = P[k];
+            if (c.x > r.l + 4 && c.x < r.r - 4 && prevBottom <= r.t + 2 && c.y + half >= r.t && r.t > hd) { landed = r; top = r.t; break; }
+          }
+          // stack on a resting crate
+          if (!landed) for (var j = 0; j < S.crates.length; j++) {
+            var d = S.crates[j]; if (d === c || !d.sleep) continue;
+            var dt2 = d.y - d.s / 2;
+            if (Math.abs(c.x - d.x) < (c.s + d.s) / 2 - 4 && prevBottom <= dt2 + 2 && c.y + half >= dt2) { landed = { id: d.on, t: dt2, crate: d }; top = dt2; break; }
+          }
+        }
+        if (landed || c.y + half >= fy) {
+          var impact = c.vy;
+          c.y = (landed ? top : fy) - half;
+          c.vy = -c.vy * 0.33; c.vx *= 0.78; c.vr *= 0.55;
+          if (landed && landed.id && !landed.crate && impact > 260) { knockBox(landed.id, Math.min(1.5, impact / 600)); cue('siegeKick', landed.id); Audio.thud(0); }
+          if (Math.abs(c.vy) < 70) {
+            c.vy = 0; c.vx = 0; c.vr = 0; c.sleep = true; c.on = landed ? (landed.crate ? landed.crate.on : landed.id) : 'floor';
+            c.rot = Math.round(c.rot / (Math.PI / 2)) * (Math.PI / 2);
+          }
+        }
+        if (c.y < -200 || c.y > H() + 200) { removeCrate(c, false); continue; }
+      }
+      // crates expire after 30 s so the chat never gets buried
+      var age = t - c.born, sc = age > 30000 ? Math.max(0, 1 - (age - 30000) / 600) : 1;
+      if (sc <= 0) { removeCrate(c, true); continue; }
+      c.m.position.copy(world(c.x, c.y, 30));
+      c.m.rotation.set(0.32, 0.55, -c.rot);
+      c.m.scale.setScalar(c.s * sc);
+    }
+    // keep resting crates from overlapping sideways
+    for (var a = 0; a < S.crates.length; a++) for (var b = a + 1; b < S.crates.length; b++) {
+      var A = S.crates[a], B = S.crates[b];
+      if (A.thrown || B.thrown) continue;
+      var ox = (A.s + B.s) / 2 - Math.abs(A.x - B.x), oy = (A.s + B.s) / 2 - Math.abs(A.y - B.y);
+      if (ox > 0 && oy > 0 && oy > ox) { var push = ox / 2 * (A.x < B.x ? -1 : 1); A.x += push; B.x -= push; }
+    }
+  }
+
+  // ---------------------------------------------------------------- squad heroes (resident rigs from mobs.js)
+  function hero(name, x, y, ms, face) {
+    var m;
+    try { m = K.mob(name); } catch (e) { return null; }
+    if (!m) return null;
+    K.show(m, x, y, 36);
+    (m.root || m).rotation.y = face == null ? (x < W() / 2 ? 0.8 : -0.8) : face;
+    S.heroes.push({ m: m, until: now() + (ms || 2000), x: x, y: y, path: null });
+    burst(x, y - 30, 18, ['#ffffff', '#45e6e0'], 140, 80);
+    return m;
+  }
+  function heroPath(m, x0, x1, y, ms) {
+    for (var i = 0; i < S.heroes.length; i++) if (S.heroes[i].m === m) S.heroes[i].path = { s: now(), ms: ms, x0: x0, x1: x1, y: y };
+  }
+  function stepHeroes(t) {
+    for (var i = S.heroes.length - 1; i >= 0; i--) {
+      var h = S.heroes[i];
+      if (h.path) {
+        var q = clamp((t - h.path.s) / h.path.ms, 0, 1);
+        K.place(h.m, lerp(h.path.x0, h.path.x1, q), h.path.y + Math.abs(Math.sin(q * 18)) * -4, 36);
+      }
+      if (t > h.until) { K.hide(h.m); S.heroes.splice(i, 1); }
+    }
+  }
+  function villainOf(key) { return key === 'e303' ? e303() : herobrine(); }
+  function landDamage(target, dmg, col) {
+    var v = villainOf(target); if (!v.a.root.visible) return;
+    var tp = screenOf(v.a.head);
+    v.recoil = 1;
+    burst(tp.x, tp.y, 24 + dmg / 3, [col, '#ffffff'], 220, 60);
+    if (dmg > 0) K.addPart({ k: 'aura', x: tp.x, y: tp.y - 40, vx: 0, vy: 0, g: 0, life: 1500, ch: '-' + dmg, c: col, drag: 1 });
+    K.shake(0.3 + dmg / 300, 280); Audio.clank(0);
+    cue('siegeLanded', target);
+  }
+
+  function ability(o) {
+    if (!S.on) return;
+    var fy = floor() - 4, tgt = villainOf(o.target), tp = screenOf(tgt.a.head), dmg = o.dmg || 0;
+    switch (o.who) {
+      case 'golem': {
+        var gx = clamp(W() * 0.16, 50, W() - 50), g = hero('golem', gx, fy, 2400);
+        Audio.pound ? Audio.pound(0) : Audio.thud(0);
+        if (!S.crates.length) spawnCrate(gx + 30, header() + 20, 'crate', 0, 0);
+        setTimeout(function () {
+          throwCrate(gx + 20, fy - 90, tp.x, tp.y, 640, function () { landDamage(o.target, dmg, '#ffd84d'); });
+          label('🛡️ GOLEM CRATE · ' + dmg, '#d9d9d9', gx + 40, fy - 150, 1400, 0.8);
+        }, 520);
+        break;
+      }
+      case 'warden': {
+        var wx = clamp(W() * 0.3, 60, W() - 60); hero('warden', wx, fy, 2600);
+        setTimeout(function () {
+          var wy = fy - 70;
+          for (var i = 0; i < 4; i++) K.addFx({ k: 'ring', x: wx, y: wy, maxR: Math.hypot(W(), H()) * (0.5 + i * 0.12), w: 6 - i, c: i % 2 ? '#7ffbff' : '#2ef2ff', life: 800 + i * 120, delay: i * 80 });
+          projectile('beam', wx, wy, tp.x, tp.y, 260, function () { landDamage(o.target, dmg, '#2ef2ff'); });
+          shoveCrates(wx, wy, 1);
+          S.boxes.forEach(function (B) { if (B.id) knockBox(B.id, 1.1); });
+          K.Plat.list.slice(-4).forEach(function (r) { cue(r.l + r.r < W() ? 'siegeShoveL' : 'siegeShoveR', r.id); });
+          Audio.sonic(0); speedLines(wx, wy, '#7ffbff', 360);
+          label('🫀 SONIC BOOM · ' + dmg, '#7ffbff', wx, wy - 110, 1400, 0.85);
+        }, 650);
+        break;
+      }
+      case 'creeper': {
+        var cx = clamp(W() * 0.72, 60, W() - 60); var cm = hero('creeper', cx, fy, 900);
+        Audio.hiss(0);
+        setTimeout(function () {
+          if (cm) K.hide(cm);
+          burst(cx, fy - 30, 80, ['#ffffff', '#ffd84d', '#ff7a1a', '#4dff8c'], 320, 180); Audio.boom(0); K.shake(0.8, 500); flash('#ffe9a0', 0.25);
+          shoveCrates(cx, fy, 1.3);
+          throwCrate(cx, fy - 30, tp.x, tp.y, 560, function () { landDamage(o.target, dmg, '#4dff8c'); });
+          label('💥 TNT KNOCKBACK · ' + dmg, '#4dff8c', cx, fy - 140, 1400, 0.85);
+        }, 820);
+        break;
+      }
+      case 'allay': {
+        var tw = twin(), ax = clamp(tw.x + 50, 40, W() - 40), am = hero('allay', ax, fy - 120, 2600, 0);
+        Audio.giggle ? Audio.giggle(0) : Audio.sparkle(0);
+        setTimeout(function () { shieldOn(); label('💙 ALLAY SHIELD', '#7fd8ff', tw.x, fy - 170, 1500, 0.85); }, 500);
+        break;
+      }
+      case 'villager': {
+        var vx = clamp(W() * 0.82, 60, W() - 60); hero('villager', vx, fy, 2400);
+        Audio.hrmm ? Audio.hrmm(0) : Audio.chime(0);
+        setTimeout(function () {
+          for (var i = 0; i < 16; i++) K.addPart({ k: 'spark', x: vx + rand(-20, 20), y: fy - 60, vx: rand(-120, 120), vy: rand(-260, -120), g: 420, life: rand(700, 1100), s: 5, c: pick(['#4dff8c', '#17c964', '#b6ffcf']), drag: 0.99 });
+          label('🗿 TOTEM OF UNDYING', '#4dff8c', vx - 30, fy - 150, 1600, 0.85);
+          Audio.xp(0);
+        }, 500);
+        break;
+      }
+      case 'shades': {
+        var sm = hero('shades', -40, fy, 1900, Math.PI / 2);
+        if (sm) heroPath(sm, -40, W() + 40, fy, 1800);
+        K.addFx({ k: 'vignette', c1: 'rgba(255,216,77,0.10)', c2: 'rgba(255,216,77,0.38)', a: 0.65, life: 2200, sparkles: ['#ffd84d', '#ffffff'] });
+        Audio.bounceBeat ? Audio.bounceBeat(0) : Audio.radio(0);
+        label('😎 DRIVE-BY · DAMAGE ×1.5', '#ffd84d', W() / 2, header() + 120, 1800, 0.9);
+        if (dmg) setTimeout(function () { landDamage(o.target, dmg, '#ffd84d'); }, 900);
+        break;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- Allay shield (hex bubble around the Twin)
+  function shieldOn() {
+    if (S.shield) return;
+    var m = new T.Mesh(new T.IcosahedronGeometry(1, 1), new T.MeshBasicMaterial({ color: 0x7fd8ff, wireframe: true, transparent: true, opacity: 0.55, blending: T.AdditiveBlending, depthWrite: false }));
+    m.renderOrder = 7; scene.add(m);
+    S.shield = { m: m, born: now() };
+    Audio.chime(0);
+  }
+  function shieldBreak() {
+    if (!S.shield) return;
+    var p = S.twin ? screenOf(S.twin.a.root) : { x: W() / 2, y: floor() };
+    burst(p.x, p.y - 50, 50, ['#7fd8ff', '#ffffff', '#45e6e0'], 260, 100);
+    scene.remove(S.shield.m); S.shield.m.geometry.dispose(); S.shield.m.material.dispose(); S.shield = null;
+    label('🛡️ BLOCKED', '#7fd8ff', p.x, p.y - 150, 1400, 0.9);
+    Audio.clank(0); K.shake(0.3, 220);
+  }
+
+  // ---------------------------------------------------------------- enrage forms + shadow clones
+  var cloneMat = new T.MeshBasicMaterial({ color: 0xff2442, transparent: true, opacity: 0.38, blending: T.AdditiveBlending, depthWrite: false });
+  function makeClones(n) {
+    clearClones();
+    var v = e303();
+    for (var i = 0; i < n; i++) {
+      var g = v.a.root.clone(true);
+      g.traverse(function (o) { if (o.isMesh) { o.material = cloneMat; o.castShadow = false; } });
+      g.visible = v.a.root.visible; scene.add(g);
+      S.clones.push({ g: g, ph: i / n });
+    }
+  }
+  function clearClones() { S.clones.forEach(function (c) { scene.remove(c.g); }); S.clones = []; }
+  function popClone() {
+    var c = S.clones.pop(); if (!c) return;
+    var p = screenOf(c.g);
+    burst(p.x, p.y - 40, 40, ['#ff2442', '#1a0008', '#ff7a8a'], 240, 100);
+    scene.remove(c.g);
+    label('CLONE!', '#ff7a8a', p.x, p.y - 110, 1100, 0.75);
+    Audio.vwoop(0);
+  }
+  function enrage(o) {
+    if (!S.on) return;
+    if (o.who === 'e303') {
+      S.enrE = true; makeClones(3);
+      var p3 = screenOf(e303().a.root);
+      stamp('ENRAGED', '#ff2442', W() / 2, header() + 150, 1);
+      speedLines(p3.x, p3.y - 40, '#ff2442', 420);
+      Audio.roar(0, 0.8); K.shake(0.6, 420);
+    } else {
+      S.enrH = true;
+      var hb = herobrine(), ph = screenOf(hb.a.root);
+      stamp('NULL FORM', '#b04dff', W() / 2, header() + 150, 1);
+      K.addFx({ k: 'vignette', c1: 'rgba(255,255,255,0.10)', c2: 'rgba(70,0,120,0.55)', a: 0.8, life: 2600 });
+      flash('#ffffff', 0.35); storm(4, ph.x, ph.y + 40);
+      Audio.sub808(0, 70, 26, 1.1);
+    }
+  }
+
+  // ---------------------------------------------------------------- counter-roast bait
+  function taunt(o) {
+    if (!S.on) return;
+    var r = rectById(o.id); if (!r) return;
+    var cx = (r.l + r.r) / 2;
+    label('🎣 CLAP BACK · 20s · ×2', '#ff7a8a', cx, r.t - 40, 2400, 0.8);
+    K.addFx({ k: 'ring', x: cx, y: (r.t + r.b) / 2, maxR: Math.max(50, (r.r - r.l) * 0.7), w: 3, c: '#ff2442', life: 900 });
+    knockBox(r.id, 0.5);
+  }
+
+  // ---------------------------------------------------------------- Last Stand ULTIMATE (aura nova)
+  var boltMatG = new T.MeshBasicMaterial({ color: 0xFFD84D, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false });
+  function ultimate(o) {
+    if (!S.on) return;
+    var tw = twin(); tw.a.root.visible = true;
+    var p = screenOf(tw.a.root), cy = p.y - 60;
+    S.boost.twin = now() + 5000;
+    stamp('ULTIMATE', '#ffd84d', W() / 2, header() + 160, 1.25);
+    K.addFx({ k: 'vignette', c1: 'rgba(46,242,255,0.18)', c2: 'rgba(255,216,77,0.55)', a: 0.8, life: 3200, sparkles: ['#ffd84d', '#2ef2ff', '#ffffff'] });
+    for (var i = 0; i < 6; i++) K.addFx({ k: 'ring', x: p.x, y: cy, maxR: Math.hypot(W(), H()) * (0.7 + i * 0.1), w: 8 - i, c: i % 2 ? '#2ef2ff' : '#ffd84d', life: 900 + i * 120, delay: i * 90 });
+    speedLines(p.x, cy, '#ffd84d', 520);
+    Audio.charge(0, 0.6); Audio.sub808(0.35, 70, 26, 1.3);
+    setTimeout(function () {
+      ['herobrine', 'e303'].forEach(function (k) {
+        var v = S.villains[k]; if (!v || !v.a.root.visible) return;
+        var vp = screenOf(v.a.head);
+        for (var j = 0; j < Math.min(3, Q().bolts); j++) bolt(p.x, cy, vp.x + rand(-20, 20), vp.y + rand(-20, 20), boltMatG, 260);
+        landDamage(k, o.dmg || 250, '#ffd84d');
+      });
+      flash('#fff3b0', 0.35); cue('siegeUltimate', '');
+    }, 700);
+  }
+
+  // ---------------------------------------------------------------- per-frame (called from step)
+  function stepPhase2(t, dt) {
+    stepCrates(t, dt);
+    stepHeroes(t);
+    var tw = S.twin, hb = S.villains.herobrine, v3 = S.villains.e303;
+    var tb = t < S.boost.twin ? 1.9 : 1;
+    stepAura('twin', tb > 1 ? ['#ffd84d', '#fff3b0', '#45e6e0'] : ['#45e6e0', '#ffd84d', '#ffffff'], tw && tw.a, t, tb, S.on && S.phase !== 'forfeit');
+    stepAura('herobrine', S.enrH ? ['#ffffff', '#b04dff', '#e8fbff'] : ['#e8fbff', '#2cb5c4'], hb && hb.a, t, S.enrH ? 1.35 : 0.9, S.on && hb && !hb.kneel);
+    stepAura('e303', S.enrE ? ['#ff2442', '#6a0018', '#ff7a8a'] : ['#ff2442', '#ff7a8a'], v3 && v3.a, t, S.enrE ? 1.3 : 0.85, S.on && v3 && !v3.kneel);
+    // Null Form: random sky zaps while Herobrine is enraged
+    if (S.on && S.enrH && hb && hb.a.root.visible && t > S.nextZap) {
+      S.nextZap = t + rand(2200, 3600);
+      var hp = screenOf(hb.a.root); bolt(hp.x + rand(-80, 80), header() - 30, hp.x + rand(-40, 40), hp.y + rand(0, 60));
+    }
+    // shadow clones orbit Entity 303
+    if (S.clones.length && v3) {
+      var vp = v3.a.root.position;
+      S.clones.forEach(function (c, i) {
+        var a = t / 900 + c.ph * TAU;
+        c.g.visible = v3.a.root.visible;
+        c.g.position.set(vp.x + Math.cos(a) * 74, vp.y + Math.sin(a * 1.3) * 22, vp.z - 10 + Math.sin(a) * 20);
+        c.g.rotation.copy(v3.a.root.rotation);
+      });
+      cloneMat.opacity = 0.3 + 0.12 * Math.sin(t / 160);
+    }
+    if (S.shield && tw) {
+      var sp = tw.a.root.position, pulse = 1 + 0.04 * Math.sin(t / 180);
+      S.shield.m.position.set(sp.x, sp.y + 46, sp.z + 6);
+      S.shield.m.scale.setScalar(62 * pulse * E.spring(Math.min(1, (t - S.shield.born) / 400)));
+      S.shield.m.rotation.y = t / 1400; S.shield.m.rotation.x = t / 2300;
+    }
+    boxEdge.color.set(S.enrH || S.enrE ? 0xff2442 : 0xff2e9a);
+  }
+  function phase2Clear() {
+    S.crates.slice().forEach(function (c) { removeCrate(c, true); });
+    S.heroes.forEach(function (h) { K.hide(h.m); }); S.heroes = [];
+    clearClones();
+    if (S.shield) { scene.remove(S.shield.m); S.shield = null; }
+    S.enrH = false; S.enrE = false; S.boost.twin = 0;
+    Object.keys(S.auras).forEach(function (k) { S.auras[k].g.visible = false; });
+  }
+
+  /** Extra beats layered on top of a graded hit (megaphone, overcharge, crit, stamps, supply drops). */
+  function hitExtras(o) {
+    if (!S.on) return;
+    var r = bubbleRect(o.id), col = GRADE_COL[o.grade] || '#ffffff', strong = o.grade === 'REAL' || o.grade === 'SAVAGE' || o.grade === 'GODLIKE';
+    if (o.blocked === 'totem') { var vb = villainOf(o.target), pb = screenOf(vb.a.head); label('🗿 TOTEM: NO HEAL', '#4dff8c', pb.x, pb.y - 90, 1500, 0.8); return; }
+    if (o.clone) { setTimeout(popClone, 380); return; }
+    if (strong && r) megaphone(r, col);
+    var target = villainOf(o.target), tp = screenOf(target.a.head);
+    if (o.over) {
+      stamp('OVERCHARGE', '#ffd84d', W() / 2, header() + 150, 1);
+      S.boost.twin = now() + 4000;
+      var fp = S.twin ? screenOf(S.twin.a.rA) : { x: W() / 2, y: floor() - 60 };
+      for (var i = 1; i <= 2; i++) (function (i) { setTimeout(function () { projectile('beam', fp.x + i * 8, fp.y, tp.x + rand(-20, 20), tp.y + rand(-14, 14), 260); }, 120 * i); })(i);
+      setTimeout(function () { speedLines(tp.x, tp.y, '#ffd84d', 400); }, 300);
+    }
+    if (o.crit) { setTimeout(function () { stamp('CRIT ×2', '#ff2442', tp.x, tp.y - 80, 0.8); speedLines(tp.x, tp.y, '#ff2442', 380); }, 340); }
+    if (o.grade === 'GODLIKE') { stamp('GODLIKE', '#ff2e9a', W() / 2, header() + 190, 1.15); Audio.sub808(0.25, 60, 28, 0.9); setTimeout(function () { supplyDrop(2); }, 600); }
+    else if (o.grade === 'SAVAGE' && !o.over) stamp('SAVAGE', '#ff4d6d', W() / 2, header() + 190, 0.9);
+    else if (o.grade === 'REAL' && rnd() < 0.3) setTimeout(function () { supplyDrop(1); }, 500);
   }
 
   // ------------------------------------------------------------------ per-frame
@@ -458,6 +1002,7 @@
     }
     stepLabels(t);
     stepBoxes(dt);
+    stepPhase2(t, dt);
     var fy = floor();
     // villains hover + crackle + recoil + kneel
     var hb = S.villains.herobrine;
@@ -530,9 +1075,21 @@
         if (fq >= 1) { scene.remove(f.g); S.fx.splice(j, 1); if (f.done) f.done(); }
         continue;
       }
+      if (f.k === 'line') {
+        if (fq < 0) { f.g.visible = false; continue; }
+        f.g.visible = true; f.g.material.opacity = 0.85 * (1 - fq);
+        if (fq >= 1) { scene.remove(f.g); linePool.push(f.g); S.fx.splice(j, 1); }
+        continue;
+      }
+      if (f.k === 'stamp') {
+        stepStamp(f, t);
+        if (fq >= 1) { scene.remove(f.g); f.mesh.dispose && f.mesh.dispose(); S.fx.splice(j, 1); }
+        continue;
+      }
+      if (f.k === 'cone') { f.g.material.opacity = 0.32 * (1 - fq); f.g.scale.x *= 1 + 0.01; f.g.scale.z = f.g.scale.x; }
       if (f.k === 'beam') { f.g.material.opacity = 0.5 * (1 - fq); f.g.scale.x = 1 + fq; }
       if (f.k === 'bolt') f.g.visible = Math.floor((t - f.born) / 45) % 3 !== 2;
-      if (fq >= 1) { scene.remove(f.g); S.fx.splice(j, 1); }
+      if (fq >= 1) { scene.remove(f.g); if (f.k === 'cone') f.g.material.dispose(); S.fx.splice(j, 1); }
     }
   }
 
@@ -544,11 +1101,15 @@
         switch (o.op) {
           case 'ambush': return ambush(o);
           case 'sync': sync(o); break;
-          case 'hit': hit(o); break;
+          case 'hit': hit(o); hitExtras(o); break;
+          case 'ability': ability(o); break;
+          case 'enrage': enrage(o); break;
+          case 'ultimate': ultimate(o); break;
+          case 'taunt': taunt(o); break;
           case 'heal': heal(o); break;
           case 'attack': attack(o); break;
           case 'hp': if (o.herobrine != null) S.hp.herobrine = o.herobrine; if (o.e303 != null) S.hp.e303 = o.e303; break;
-          case 'forfeit': forfeit(); break;
+          case 'forfeit': forfeit(o); break;
           case 'slain': slain(o); break;
           case 'twin': S.twinProfile = o.twin || null; rebuildTwin(); break;
           case 'end': end(); break;
@@ -558,9 +1119,9 @@
       return 0;
     },
     step: step,
-    busy: function () { return S.on || S.fx.length > 0 || S.labels.length > 0 || !!S.dragonFly; },
+    busy: function () { return S.on || S.fx.length > 0 || S.labels.length > 0 || !!S.dragonFly || S.crates.length > 0 || S.heroes.length > 0; },
     active: function () { return S.on; },
     hidesResident: function (kind) { return kind === 'skeleton' && !!K.Slain.skeleton; },
-    state: function () { return { on: S.on, phase: S.phase, tier: S.tier, hp: S.hp, slain: { skeleton: !!K.Slain.skeleton, dragon: !!K.Slain.dragon } }; }
+    state: function () { return { on: S.on, phase: S.phase, tier: S.tier, hp: S.hp, slain: { skeleton: !!K.Slain.skeleton, dragon: !!K.Slain.dragon }, crates: S.crates.length, crateList: S.crates.map(function (c) { return { x: Math.round(c.x), bottom: Math.round(c.y + c.s / 2), on: c.on, sleep: c.sleep }; }), clones: S.clones.length, shield: !!S.shield, enrH: S.enrH, enrE: S.enrE, fx: S.fx.length }; }
   };
 })();

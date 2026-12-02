@@ -96,4 +96,74 @@ internal object Lines {
         "Cool cool. Real question, best song this week?",
         "Smooth pivot time. What's the plan for the weekend?"
     )
+
+    // ---------------------------------------------------------------- phase 2 (ultimate edition)
+    val OVERCHARGE = listOf(
+        "Overcharge! Three in a row. Triple beam, fire!",
+        "Combo locked. Overcharge online.",
+        "Three hits, no mercy. Overcharge!",
+        "You're on fire. Overcharging the cannon."
+    )
+    val ENRAGE_HB = listOf(
+        "Enough games. Null Form.",
+        "You made me bleed light. Now you see my true form.",
+        "The sky inverts. So will your luck.",
+        "Half my strength was a courtesy. No more."
+    )
+    val ENRAGE_E3 = listOf(
+        "Shadow clones, deploy. Good luck finding the real me.",
+        "Three of me. Zero of your chances.",
+        "Copy, paste, destroy.",
+        "Mirror protocol online. Hit the wrong one, idiot."
+    )
+    val CLONE_POP = listOf(
+        "Ha! That was a clone.",
+        "Wrong one. Try again.",
+        "You hit a copy. Embarrassing."
+    )
+    val TAUNT = listOf(
+        "Counter-roast me in twenty seconds. I dare you.",
+        "Go on, clap back. You've got twenty seconds.",
+        "Silence means I win. Twenty seconds."
+    )
+    val COUNTER_CRIT = listOf(
+        "Counter-roast! Critical hit, double damage!",
+        "They took the bait and bit back. Crit!",
+        "Clapped back on time. Double damage!"
+    )
+    val MID_LAUGH = listOf(
+        "That's it? That message did zero to my hair.",
+        "Mid. Truly, deeply mid.",
+        "I've been hit harder by a loading screen.",
+        "Was that an attack or a weather report?"
+    )
+    val MAGIN_ROAST_VILLAIN = listOf(
+        "Look at the great Herobrine, losing to a group chat.",
+        "Entity 303, you're lagging worse than school Wi-Fi.",
+        "Villains with HP bars that short shouldn't talk this much.",
+        "I've seen scarier error messages."
+    )
+    val ULTIMATE = listOf(
+        "Last stand. Golem, Warden, give everything to the Twin. Ultimate!",
+        "One player against two gods? Fine. Ultimate unleashed.",
+        "Alone? Never. Aura Nova!"
+    )
+    val ABILITY = mapOf(
+        "golem" to listOf("Crate incoming!", "Catch this, villain.", "Protect the player!"),
+        "warden" to listOf("Sonic boom.", "I feel your fear. Boom.", "Silence, intruders."),
+        "creeper" to listOf("Tee en tee, baby!", "Kaboom time!", "Ssssurprise!"),
+        "allay" to listOf("Shield up! I've got you.", "Nothing gets through my bubble.", "I'll guard the Twin."),
+        "villager" to listOf("Hrmm! Totem of Undying, no more cap healing!", "Trade accepted. Totem active.", "Hrmm. Emeralds well spent."),
+        "shades" to listOf("Drive-by distraction. Hit them now!", "Rolling through. Damage window open.", "Too cool to miss. Times one point five.")
+    )
+    val SHIELD_BLOCK = listOf(
+        "Blocked! Not today.",
+        "Allay shield says no.",
+        "Bounced right off."
+    )
+    val MVP = listOf(
+        "And the crown goes to the MVP. Plus five hundred aura.",
+        "MVP of the siege. Bow down, everyone.",
+        "Most damage, most aura. Crown them."
+    )
 }

@@ -385,6 +385,20 @@ headless and checks the timeline beats.
 
 ---
 
+## 14b. Status
+
+- **Phase 1 (Build #131):** ambush, permadeath, grading, hits, villain attacks, forfeit and resurrection.
+- **Phase 2 "Ultimate edition" (Build #135):**
+  - **HUD:** Compose boss bars with a damage trail, hit shake, floating damage numbers, and NULL FORM / CLONES tags.
+  - **Buff chips:** Allay shield, Villager totem, Sunglasses drive-by ×1.5, my Overcharge combo pips, the damage leader 👑, and the counter-roast timer.
+  - **Combat:** 3 strong hits in 60 s give an **Overcharge** (×1.5, triple beam). Each villain enrages at 50 %: Herobrine takes **Null Form** (sky zaps), Entity 303 summons **3 shadow clones** that soak hits (GODLIKE pierces them).
+  - **Taunt bait:** reply REAL or better within 20 s for a ×2 crit.
+  - **Last Stand ULTIMATE:** a solo fighter at 3 min gets −250 on both villains. The **MVP** gets +500 Aura.
+  - **Squad abilities:** Golem crate hurl, Warden Sonic Boom (shoves crates and bubbles), Wild Creeper TNT, Allay shield (blocks one attack), Villager Totem (blocks one CAP heal), Sunglasses drive-by.
+  - **3D:** physical supply crates (AABB physics landing on the chat bubbles, which then bounce), megaphone wave, additive aura flames, voxel InstancedMesh grade stamps, speed lines, and voxel corner studs on the 3D chat boxes.
+  - **Emotion-gated:** MAGIN-X's savage level sets villain attack frequency (every 2nd, 3rd or 4th beat) and taunt tone. MAGIN-X roasts the villains when savage, and villains only laugh at MID messages when MAGIN-X is savage.
+  - **Tests:** `SiegePhase2Test` covers the pure rules in `SiegeMath`.
+
 ## 15. Decisions needed from you
 
 1. **Sync scope**: should the siege be room-wide (everyone sees the same battle, my
