@@ -1,4 +1,8 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Properties
+import java.util.TimeZone
 
 plugins {
   alias(libs.plugins.android.application)
@@ -10,14 +14,14 @@ plugins {
 }
 
 // Absolution v-MAJOR:MINOR · DATE, read from /version.properties (shared with CI).
-val absVersion = java.util.Properties().apply {
+val absVersion = Properties().apply {
   rootProject.file("version.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 val absMajor = absVersion.getProperty("major", "2").trim().toInt()
 val absMinor = absVersion.getProperty("minor", "0").trim().toInt()
 // CI passes BUILD_DATE=yyyy-MM-dd; local builds stamp today (UTC).
 val absDate = System.getenv("BUILD_DATE")?.takeIf { Regex("""\d{4}-\d{2}-\d{2}""").matches(it) }
-  ?: java.text.SimpleDateFormat("yyyy-MM-dd").apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date())
+  ?: SimpleDateFormat("yyyy-MM-dd").apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
 
 android {
   namespace = "com.example"
