@@ -120,8 +120,9 @@ object ChatImpact {
 
     fun haptic(h: Haptic, delayMs: Long = 0) {
         if (!hapticsEnabled) return
+        if (com.example.ui.cinema.Trailer.showing != null) return // no vibrations while the trailer plays
         val ctx = app ?: return
-        main.postDelayed({ vibrate(ctx, h) }, delayMs)
+        main.postDelayed({ if (com.example.ui.cinema.Trailer.showing == null) vibrate(ctx, h) }, delayMs)
     }
 
     @Suppress("DEPRECATION")

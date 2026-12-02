@@ -179,6 +179,7 @@ object ProceduralAmbientMixer {
 
 fun triggerHapticPulse(context: Context?, durationMs: Long = 15L) {
     if (context == null) return
+    if (com.example.ui.cinema.Trailer.showing != null) return // no vibrations while the trailer plays
     runCatching {
         val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val mgr = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
