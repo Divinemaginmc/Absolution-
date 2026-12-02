@@ -4,7 +4,8 @@ import kotlin.random.Random
 
 /** Offline line banks: instant openers and the fallback whenever a brain is unreachable. */
 internal object Lines {
-    fun pick(bank: List<String>): String = bank[Random.nextInt(bank.size)]
+    /** No-repeat shuffle-bag pick (every line once before any repeats). */
+    fun pick(bank: List<String>): String = com.example.ai.brains.Variety.pick(bank)
 
     val AMBUSH_HB = listOf(
         "Did you think the sky was empty? Look up.",

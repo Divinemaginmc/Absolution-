@@ -71,11 +71,18 @@ object EdgeTts {
         timeoutMs: Long = 9_000L
     ): ByteArray? {
         if (text.isBlank() || isBenched) return null
-        val first = attempt(text, voice, rate, pitch, volume, timeoutMs)
-        val out = when {
+        val hq = !hqRejected
+        val first = attempt(text, voice, rate, pitch, volume, timeoutMs, hq)
+        var out = when {
             first.audio != null -> first.audio
-            first.skewFixed -> attempt(text, voice, rate, pitch, volume, timeoutMs).audio
+            first.skewFixed -> attempt(text, voice, rate, pitch, volume, timeoutMs, hq).audio
             else -> null
+        }
+        // 🔊 96 kbps is crisper (48 kbps MP3 smears consonants into a crackly hiss). If the endpoint
+        // refuses it, remember and use the classic 48 kbps stream from now on.
+        if (out == null && hq) {
+            out = attempt(text, voice, rate, pitch, volume, minOf(timeoutMs, 6_000L), hq = false).audio
+            if (out != null) { hqRejected = true; Log.d(TAG, "edge: 96 kbps refused, using 48 kbps") }
         }
         if (out == null) {
             failStreak++
@@ -86,7 +93,12 @@ object EdgeTts {
 
     private class Outcome(val audio: ByteArray?, val skewFixed: Boolean = false)
 
-    private suspend fun attempt(text: String, voice: String, rate: String, pitch: String, volume: String, timeoutMs: Long): Outcome {
+    @Volatile private var hqRejected = false
+    private const val FORMAT_HQ = "audio-24khz-96kbitrate-mono-mp3"
+    private const val FORMAT_STD = "audio-24khz-48kbitrate-mono-mp3"
+
+    private suspend fun attempt(text: String, voice: String, rate: String, pitch: String, volume: String, timeoutMs: Long, hq: Boolean = false): Outcome {
+        val format = if (hq) FORMAT_HQ else FORMAT_STD
         val connId = UUID.randomUUID().toString().replace("-", "")
         val url = "$WSS&ConnectionId=$connId&Sec-MS-GEC=${EdgeTtsDrm.token()}&Sec-MS-GEC-Version=${EdgeTtsDrm.SEC_MS_GEC_VERSION}"
         val req = Request.Builder()
@@ -111,7 +123,7 @@ object EdgeTts {
                 webSocket.send(
                     "X-Timestamp:$ts\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n" +
                         "{\"context\":{\"synthesis\":{\"audio\":{\"metadataoptions\":{\"sentenceBoundaryEnabled\":\"false\",\"wordBoundaryEnabled\":\"false\"}," +
-                        "\"outputFormat\":\"audio-24khz-48kbitrate-mono-mp3\"}}}}\r\n"
+                        "\"outputFormat\":\"$format\"}}}}\r\n"
                 )
                 webSocket.send(
                     "X-RequestId:${UUID.randomUUID().toString().replace("-", "")}\r\nContent-Type:application/ssml+xml\r\n" +

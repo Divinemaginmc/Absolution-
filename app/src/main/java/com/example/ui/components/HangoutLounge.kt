@@ -269,7 +269,7 @@ private fun LoungeYouTube(np: Lounge.NowPlaying, modifier: Modifier) {
                         settings.loadWithOverviewMode = false
                         val web: WebView = this
                         runCatching { CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(web, true) } }
-                        webViewClient = WebViewClient()
+                        webViewClient = com.example.util.WebViewSafety.CrashSafeClient()
                         loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "UTF-8", null)
                     }
                 },

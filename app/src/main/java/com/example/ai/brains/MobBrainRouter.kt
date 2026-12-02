@@ -152,16 +152,28 @@ object MobBrainRouter {
         val sys = "${b.persona}\n$AWARE\n$SOCIAL_EQ\n$roast\n$FORMAT"
         val user = buildString {
             if (recent.isNotEmpty()) { append("Recent chat:\n"); recent.takeLast(8).forEach { append("- ").append(it.take(140)).append('\n') } }
-            append("Moment: ").append(situation.take(300))
+            append("Moment: ").append(situation.take(300)).append('\n')
+            // 🎲 Anti-repetition: own last lines + other mobs' lines + a rotating creative direction.
+            append(Variety.promptBlock(ch.id))
         }
         val msgs = listOf(MaginMsg("system", sys), MaginMsg("user", user))
         val online = MaginConnectivity.isOnline
+        var staleTries = 0
         for (raw in routesFor(b)) {
             if ((benched[raw.label] ?: 0L) > System.currentTimeMillis()) continue
             if (raw.kind != Kind.ON_DEVICE && !online) continue
-            val text = withTimeoutOrNull(if (raw.kind == Kind.ON_DEVICE) 25_000L else 9_000L) { call(raw, msgs, b.temperature) }
+            // Small per-call temperature jitter; hotter after a rerun was rejected.
+            val temp = (b.temperature + Math.random() * 0.12 + staleTries * 0.15).coerceAtMost(1.25)
+            val text = withTimeoutOrNull(if (raw.kind == Kind.ON_DEVICE) 25_000L else 9_000L) { call(raw, msgs, temp) }
             val clean = text?.let { tidy(it) }
+            if (!clean.isNullOrBlank() && Variety.isStale(ch.id, clean) && staleTries < 1) {
+                // A rerun of something said recently: let the next brain route rewrite it.
+                staleTries++
+                Log.d(TAG, "${ch.id}: stale line rejected (${clean.take(40)})")
+                continue
+            }
             if (!clean.isNullOrBlank()) {
+                Variety.remember(ch.id, clean)
                 val label = if (raw.kind == Kind.NVIDIA) "NVIDIA · " + (lastNvidiaModel ?: raw.model).substringAfter('/')
                 else if (raw.kind == Kind.ON_DEVICE) app?.let { "On-device · ${TransformersJsCore.selectedModel(it).label}" } ?: raw.label else raw.label
                 _active.value = _active.value + (ch.id to label)
@@ -170,7 +182,11 @@ object MobBrainRouter {
             benched[raw.label] = System.currentTimeMillis() + 45_000L
         }
         _active.value = _active.value + (ch.id to "Line bank (offline)")
-        return Line(fallback(), "Line bank (offline)", true)
+        // Bank fallbacks are shuffle-bags already; still skip one that was just said if we can.
+        var fb = fallback()
+        repeat(2) { if (Variety.isStale(ch.id, fb)) fb = fallback() }
+        Variety.remember(ch.id, fb)
+        return Line(fb, "Line bank (offline)", true)
     }
 
     private fun routesFor(b: Brain): List<Route> {

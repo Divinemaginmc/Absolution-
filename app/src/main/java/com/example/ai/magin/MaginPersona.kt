@@ -61,7 +61,7 @@ Rules:
 
     fun styleNote(recentOpeners: List<String>): String = buildString {
         append("[THIS TURN] Flavour: ")
-        append(STYLE_FLAVOURS.random())
+        append(com.example.ai.brains.Variety.pick(STYLE_FLAVOURS, "magin_style"))
         append(".")
         if (recentOpeners.isNotEmpty()) {
             append(" Your last replies opened with: ")

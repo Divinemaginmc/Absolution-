@@ -88,7 +88,7 @@ object NeuralVoice {
         var clip: Clip? = null
         if (online && GroqTts.hasKey) {
             clip = runCatching { GroqTts.synthesize(ch, tagged, priority) }.getOrNull()
-                ?.let { Clip(it, "audio/wav", "Groq Orpheus · ${ch.groqVoice}", ch.groqRate, ch.groqFx) }
+                ?.let { Clip(it, "audio/wav", "Groq Orpheus · ${ch.groqVoice}", com.example.ai.brains.Variety.rateJitter(ch.groqRate), ch.groqFx) }
         }
         if (clip == null && online) {
             clip = runCatching { EdgeTts.synthesize(clean, ch.edgeVoice, ch.rate, ch.pitch) }.getOrNull()

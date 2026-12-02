@@ -221,6 +221,8 @@ class MaginRefereeController internal constructor(
     }
 
     private fun recomputeElection() {
+        // The MAGIN-X AI channel is local-only: this phone always directs its battles.
+        if (conversationId == ChatEngine.MAGIN_CONVERSATION_ID) { isElected = enabled; return }
         val me = engine.currentUserId
         val now = System.currentTimeMillis()
         val live = heartbeats.filter { now - it.value < 45_000L }.keys.toMutableSet()
@@ -271,10 +273,13 @@ class MaginRefereeController internal constructor(
         val rawBeat = runCatching { scanner.feed(messages) }.getOrNull()
         // ⚔️ The siege director sees every update (it grades each human message silently).
         runCatching { com.example.siege.SiegeEngine.onBeat(conversationId, rawBeat, messages, isElected) }
+        // 🔥 A savage roast flips the mood pill instantly (no need to wait for a full scanner beat).
+        val lastSavage = humanMsgs.maxOf { RoastMeter.score(it.text) }
+        if (lastSavage >= 0.45f) mood = ChatMood.MENACE
         val beat = rawBeat ?: return
         pushHud()
         mood = when {
-            beat.reading.tension >= 0.45f -> ChatMood.MENACE
+            lastSavage >= 0.45f || beat.reading.tension >= 0.45f -> ChatMood.MENACE
             beat.reading.humor >= 0.35f -> ChatMood.HYPED
             beat.reading.tension >= 0.25f -> ChatMood.SUS
             else -> ChatMood.CHILL

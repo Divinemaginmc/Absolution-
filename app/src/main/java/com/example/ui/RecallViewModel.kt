@@ -2450,7 +2450,9 @@ class RecallViewModel(
                 }
 
                 if (finalAnswer.isNotBlank()) {
-                    val parsed = MaginActions.parse(finalAnswer)
+                    val parsed0 = MaginActions.parse(finalAnswer)
+                    // Intent gate: only run app actions the user actually asked for.
+                    val parsed = parsed0.copy(actions = com.example.ai.magin.MaginIntentGate.filter(parsed0.actions, question))
                     val imageQuery = parsed.actions.filterIsInstance<MaginAction.Image>().firstOrNull()?.query
                     val replyId = UUID.randomUUID().toString()
                     val chips = parsed.actions.mapNotNull { actionChip(it) }

@@ -131,10 +131,10 @@ object GroqTts {
     fun allows(priority: VoiceQueueManager.Priority, requests: Int, now: Long = System.currentTimeMillis()): Boolean {
         if (now < benchedUntil) return false
         val reserve = when (priority) {
-            VoiceQueueManager.Priority.CHEER -> 35
-            VoiceQueueManager.Priority.BANTER -> 25
-            VoiceQueueManager.Priority.REPLY -> 5
-            VoiceQueueManager.Priority.CINEMATIC -> 0
+            VoiceQueueManager.Priority.CHEER -> 40
+            VoiceQueueManager.Priority.BANTER -> 30
+            VoiceQueueManager.Priority.REPLY -> 15 // regular battle banter
+            VoiceQueueManager.Priority.CINEMATIC -> 0 // ambush, rage forms, godlike hits, MVP
         }
         return remaining(now) - requests >= reserve
     }
@@ -156,10 +156,10 @@ object GroqTts {
         LEAD_TAG.find(text)?.let { m -> return "[${m.groupValues[1]}] " to stripTags(text.substring(m.range.last + 1)) }
         val body = stripTags(text)
         val tag = when {
-            ch.groqTag.isBlank() -> ""
             LAUGHY.containsMatchIn(body) -> "[laugh] "
             SIGHY.containsMatchIn(body) && ch.villain.not() -> "[sigh] "
-            else -> ch.groqTag
+            // 🎭 Rotating acted delivery per character (no more "[sigh]" before every Herobrine line).
+            else -> com.example.ai.brains.Variety.deliveryTag(ch)
         }
         return tag to body
     }

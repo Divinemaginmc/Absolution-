@@ -8,6 +8,7 @@ import com.example.chat.ChatEngine
 import com.example.chat.ChatMessage
 import com.example.ui.chat.MaginInstinct
 import com.example.ui.chat.MobStage
+import com.example.ui.chat.RoastMeter
 import com.example.ui.chat.VibeScanner
 import com.example.ui.chat.isImageMessage
 import com.example.voice.VoiceCharacter
@@ -34,10 +35,17 @@ import kotlin.random.Random
  *    active chat, or 30 min of silence). Then the golden resurrection. No 24 h cap.
  *  - Social EQ: sad / awkward / serious moments freeze ambushes and attacks, and the Allay or the
  *    Sunglasses Creeper changes the subject gracefully.
+ *  - 🔥 Savage meter: every roast pumps a 0–100 meter ([RoastMeter] scores the message); savage
+ *    roasts send the Ender Dragon strafing with a beam + screen pulse, and a full meter starts the
+ *    ambush right away (also in the MAGIN-X AI channel, where you can roast the AI itself).
  */
 object SiegeEngine {
     private const val TAG = "SiegeEngine"
     private const val HP_MAX = 1000
+    /** 🔥 Savage meter: drains ~0.7/s when nobody roasts; a full meter may re-ambush after 90 s. */
+    const val METER_DECAY_PER_S = 0.7f
+    const val METER_REAMBUSH_MS = 90_000L
+    const val STRAFE_GAP_MS = 20_000L
 
     enum class Grade(val dmg: Int) { MID(10), CAP(0), COOL(40), REAL(70), SAVAGE(90), GODLIKE(200) }
 
@@ -90,6 +98,14 @@ object SiegeEngine {
         var armorUntil = 0L
         var lastPatternBeat = 0
 
+        // ---- 🔥 savage meter (peace phase): 0..100, full = instant ambush
+        var meter = 0f
+        var meterAt = 0L
+        var meterSent = -100f
+        var lastStrafeAt = 0L
+        /** 🪄 /godmode: every human message lands GODLIKE until then. */
+        var godUntil = 0L
+
         fun toJson(): JSONObject = JSONObject().put("phase", phase).put("seed", seed).put("startedAt", startedAt)
             .put("hpH", hpH).put("hpE", hpE).put("sk", slainSk).put("dr", slainDr).put("lastAmbushAt", lastAmbushAt)
             .put("lastMsgAt", lastMsgAt).put("lowSince", lowSince)
@@ -141,7 +157,9 @@ object SiegeEngine {
         /** Herobrine's lightning wall is shielding Entity 303 (absorbs one hit; Warden pierces it). */
         val wall: Boolean = false,
         /** Villain storm armour: human hits do half damage until then. */
-        val armorUntil: Long = 0L
+        val armorUntil: Long = 0L,
+        /** 🔥 Savage meter 0..100 (peace only; full = the villains ambush). */
+        val meter: Int = 0
     )
 
     private val _hud = MutableStateFlow<Hud?>(null)
@@ -236,6 +254,7 @@ object SiegeEngine {
         val last = fresh.last()
         val cues = MaginInstinct.cues(last.text)
         if (cues.sad || isAwkward(last.text, humans)) {
+            if (r.meter > 0f) { r.meter = 0f; publishApply(conv, r, sig("meter").put("v", 0)) }
             val wasFrozen = r.freezeUntil > now
             r.freezeUntil = now + 3 * 60_000L
             if (!wasFrozen) smoothChange(conv, r, sad = cues.sad, humans)
@@ -245,18 +264,157 @@ object SiegeEngine {
 
         if (r.phase == "battle") {
             battleBeat(conv, r, fresh, humans, beat, reading, now)
-        } else if (intensity > SiegePrefs.OFF && now - r.lastAmbushAt >= SiegePrefs.ambushGapMs(intensity)) {
-            if (shouldAmbush(beat, reading)) startAmbush(conv, r, humans, now)
+        } else if (intensity > SiegePrefs.OFF) {
+            // 🔥 Savage meter: roasts pump it fast, chill messages drain it.
+            val reads = fresh.map { it to MaginInstinct.cues(it.text) }
+            val gain = reads.sumOf { (_, c) -> RoastMeter.meterGain(c.savage, c.argue, c.laugh).toDouble() }.toFloat()
+            bumpMeter(conv, r, gain, now)
+            // 🐉 A savage roast: the Ender Dragon strafes the message with its beam + screen pulse.
+            val top = reads.maxByOrNull { it.second.savage }
+            if (top != null && top.second.savage >= 0.65f && now - r.lastStrafeAt >= STRAFE_GAP_MS && !r.slainDr && r.meter < 100f) {
+                r.lastStrafeAt = now
+                publishApply(conv, r, sig("strafe").put("id", top.first.id).put("tier", RoastMeter.tierOf(top.second.savage).label))
+            }
+            val meterFull = r.meter >= 100f && now - r.lastAmbushAt >= METER_REAMBUSH_MS
+            if (meterFull || (now - r.lastAmbushAt >= SiegePrefs.ambushGapMs(intensity) && shouldAmbush(beat, reading))) {
+                startAmbush(conv, r, humans, now)
+            }
         }
         save(r)
+    }
+
+    /** Meter maths (decay since the last change + [gain]) and a throttled room broadcast. */
+    private fun bumpMeter(conv: String, r: Room, gain: Float, now: Long) {
+        val decay = if (r.meterAt > 0L) (now - r.meterAt) / 1000f * METER_DECAY_PER_S else 0f
+        r.meter = (r.meter - decay + gain).coerceIn(0f, 100f)
+        r.meterAt = now
+        if (kotlin.math.abs(r.meter - r.meterSent) >= 4f || (r.meter <= 0f && r.meterSent > 0f) || r.meter >= 100f) {
+            r.meterSent = r.meter
+            publishApply(conv, r, sig("meter").put("v", r.meter.toInt()))
+        }
+    }
+
+    /** `/roastbattle` in the MAGIN-X channel (or any manual trigger): the villains arrive now. */
+    fun forceAmbush(conv: String, lead: String = "herobrine"): Boolean {
+        val r = room(conv)
+        if (r.phase == "battle" || app == null) return false
+        startAmbush(conv, r, emptyList(), System.currentTimeMillis(), lead)
+        save(r)
+        return true
+    }
+
+    // ================================================================== 🪄 cheat codes (see CheatCodes)
+
+    /** The siege is wired to this chat (the referee is on and the thread is open). */
+    fun isLive(conv: String): Boolean = app != null && current == conv
+    fun inBattle(conv: String): Boolean = room(conv).phase == "battle"
+    fun dragonSlain(conv: String): Boolean = room(conv).slainDr
+
+    /** A squad hero acts on demand (golem, warden, creeper, shades, allay, villager). Null = done, else why not. */
+    fun cheatAbility(conv: String, who: String): String? {
+        val r = room(conv)
+        if (r.phase != "battle") return "No battle yet. Type /battle first"
+        val alive = aliveVillains(r)
+        if (alive.isEmpty()) return "Both villains are already down"
+        val target = if (alive.size == 2) (if (r.hpH >= r.hpE) "herobrine" else "e303") else alive.first()
+        val dmg = SiegeMath.abilityDamage(who)
+        publishApply(conv, r, sig("ability").put("who", who).put("target", target).put("dmg", dmg))
+        r.events += SiegeDirector.Event(SiegeDirector.Ev.ABILITY, actor = who, target = target, dmg = dmg)
+        enrageCheck(conv, r)
+        endIfDead(conv, r)
+        save(r)
+        return null
+    }
+
+    /** ☢️ /nuke: the squad ultimate hits both villains (cheats never count towards MVP). */
+    fun cheatUltimate(conv: String): String? {
+        val r = room(conv)
+        if (r.phase != "battle") return "No battle yet. Type /battle first"
+        publishApply(conv, r, sig("ultimate").put("dmg", SiegeMath.ULTIMATE_DMG))
+        r.events += SiegeDirector.Event(SiegeDirector.Ev.ULTIMATE, actor = "squad")
+        enrageCheck(conv, r)
+        endIfDead(conv, r)
+        save(r)
+        return null
+    }
+
+    /** ⚔️ /smite <villain> [dmg]: a direct hit (no MVP credit). */
+    fun cheatSmite(conv: String, target: String, dmg: Int): String? {
+        val r = room(conv)
+        if (r.phase != "battle") return "No battle yet. Type /battle first"
+        val t = if (target == "e303") "e303" else "herobrine"
+        if ((t == "e303" && r.hpE <= 0) || (t == "herobrine" && r.hpH <= 0)) return "${if (t == "e303") "Entity 303" else "Herobrine"} is already down"
+        publishApply(conv, r, sig("hit").put("grade", "GODLIKE").put("dmg", dmg.coerceIn(1, HP_MAX)).put("id", "cheat").put("target", t).put("crit", true))
+        r.events += SiegeDirector.Event(SiegeDirector.Ev.CRIT, actor = "cheat", target = t, dmg = dmg)
+        enrageCheck(conv, r)
+        endIfDead(conv, r)
+        save(r)
+        return null
+    }
+
+    /** 😈 /enrage: both villains jump straight to their rage forms. */
+    fun cheatEnrage(conv: String): String? {
+        val r = room(conv)
+        if (r.phase != "battle") return "No battle yet. Type /battle first"
+        if (!r.enrH && r.hpH > 0) { publishApply(conv, r, sig("enrage").put("who", "herobrine")); r.events += SiegeDirector.Event(SiegeDirector.Ev.ENRAGE_H, actor = "herobrine") }
+        if (!r.enrE && r.hpE > 0) { publishApply(conv, r, sig("enrage").put("who", "e303")); r.events += SiegeDirector.Event(SiegeDirector.Ev.ENRAGE_E, actor = "e303") }
+        say(conv, r, VoiceCharacter.HEROBRINE, Lines.pick(Lines.AMBUSH_HB), big = true)
+        save(r)
+        return null
+    }
+
+    /** ✨ /godmode [sec]: your messages land GODLIKE for a while. */
+    fun cheatGodmode(conv: String, ms: Long): String? {
+        val r = room(conv)
+        if (r.phase != "battle") return "No battle yet. Type /battle first"
+        r.godUntil = System.currentTimeMillis() + ms.coerceIn(10_000L, 120_000L)
+        say(conv, r, VoiceCharacter.MAGIN_X, "God mode engaged. Every word you type is a war crime now.", big = true)
+        return null
+    }
+
+    /** 🏳️ /surrender: the villains forfeit now (the slain squad resurrects). */
+    fun cheatForfeit(conv: String): String? {
+        val r = room(conv)
+        if (r.phase != "battle") return "No battle to end"
+        forfeitNow(conv, r, "cheat")
+        save(r)
+        return null
+    }
+
+    /** 🔥 /meter <0-100>: set the savage meter (100 = instant ambush on the next message). */
+    fun cheatMeter(conv: String, v: Int): String? {
+        val r = room(conv)
+        if (r.phase == "battle") return "The battle is already on"
+        r.meter = v.coerceIn(0, 100).toFloat(); r.meterAt = System.currentTimeMillis(); r.meterSent = r.meter
+        publishApply(conv, r, sig("meter").put("v", r.meter.toInt()))
+        if (r.meter >= 100f) { startAmbush(conv, r, emptyList(), System.currentTimeMillis()); }
+        save(r)
+        return null
+    }
+
+    /** One line about the war, for /status. */
+    fun status(conv: String): String {
+        val r = room(conv)
+        return if (r.phase == "battle") {
+            val god = if (System.currentTimeMillis() < r.godUntil) " · ✨ GOD MODE" else ""
+            "⚔️ WAR · Herobrine ${r.hpH}/$HP_MAX${if (r.enrH) " 😈" else ""} · Entity 303 ${r.hpE}/$HP_MAX${if (r.enrE) " 😈" else ""}$god"
+        } else "🕊️ Peace · 🔥 Savage meter ${r.meter.toInt()}/100${if (r.mvpName.isNotBlank()) " · last MVP ${r.mvpName}" else ""}"
+    }
+
+    /** Both villains at 0 HP → they forfeit (cheats can finish a war). */
+    private fun endIfDead(conv: String, r: Room) {
+        if (r.phase == "battle" && r.hpH <= 0 && r.hpE <= 0) forfeitNow(conv, r, "defeated")
     }
 
     /** 15 s heartbeat from the controller: cool-down / idle forfeit checks. */
     fun tick(conv: String, elected: Boolean) {
         if (!elected) return
         val r = room(conv)
-        if (r.phase != "battle") return
         val now = System.currentTimeMillis()
+        if (r.phase != "battle") {
+            if (r.meter > 0f) { bumpMeter(conv, r, 0f, now); if (current == conv) pushHud(r) }
+            return
+        }
         val idle = r.lastMsgAt > 0 && now - r.lastMsgAt > 30 * 60_000L
         val bored = r.lowSince > 0 && now - r.lowSince > 4 * 60_000L
         if (idle || bored) forfeitNow(conv, r, if (idle) "idle" else "bored")
@@ -272,14 +430,21 @@ object SiegeEngine {
         return meter >= 80f || hypeMode || peakHit || beat?.tier == VibeScanner.Tier.FIVE_STAR
     }
 
-    private fun startAmbush(conv: String, r: Room, humans: List<ChatMessage>, now: Long) {
+    private fun startAmbush(conv: String, r: Room, humans: List<ChatMessage>, now: Long, lead: String = "herobrine") {
+        r.meter = 0f; r.meterSent = 0f; r.meterAt = now; r.godUntil = 0L
         val o = sig("ambush").put("seed", Random.nextInt(1, 1_000_000)).put("at", now)
         publishApply(conv, r, o)
         val recent = humans.takeLast(6).map { "${it.senderName}: ${it.text}" }
         // Instant bank lines (no waiting on a network), then the brains upgrade the follow-ups.
-        say(conv, r, VoiceCharacter.HEROBRINE, Lines.pick(Lines.AMBUSH_HB), ai = false)
-        brainSay(conv, r, VoiceCharacter.ENTITY_303, "You just ambushed this chat and slashed the Skeleton to bones. Taunt them.", recent, Lines.SLAY_SK)
-        brainSay(conv, r, VoiceCharacter.MAGIN_X, "Herobrine and Entity 303 just invaded and killed the Skeleton and the Ender Dragon. Rally the humans: every great message damages the villains.", recent, Lines.MAGIN_RALLY)
+        if (lead == "e303") {
+            // 🩸 /summon entity303: Entity 303 answers the call first and drags Herobrine in.
+            say(conv, r, VoiceCharacter.ENTITY_303, "You typed my name. Bad idea. I brought Herobrine.", ai = false, big = true)
+            brainSay(conv, r, VoiceCharacter.HEROBRINE, "A human just summoned Entity 303 into this chat and you came with him. Announce yourself, menacing, one line.", recent, Lines.AMBUSH_HB, big = true)
+        } else {
+            say(conv, r, VoiceCharacter.HEROBRINE, Lines.pick(Lines.AMBUSH_HB), ai = false, big = true)
+            brainSay(conv, r, VoiceCharacter.ENTITY_303, "You just ambushed this chat and slashed the Skeleton to bones. Taunt them.", recent, Lines.SLAY_SK, big = true)
+        }
+        brainSay(conv, r, VoiceCharacter.MAGIN_X, "Herobrine and Entity 303 just invaded and killed the Skeleton and the Ender Dragon. Rally the humans: every great message damages the villains.", recent, Lines.MAGIN_RALLY, big = true)
     }
 
     private fun battleBeat(
@@ -293,7 +458,7 @@ object SiegeEngine {
         val recent = humans.takeLast(6).map { "${it.senderName}: ${it.text}" }
         val savage = runCatching { MaginEmotion.currentSnapshot().savage }.getOrDefault(0.6f)
         for (m in fresh) {
-            val g = grade(m, humans, beat?.peak)
+            val g = if (now < r.godUntil) Grade.GODLIKE else grade(m, humans, beat?.peak)
             val alive = aliveVillains(r)
             if (alive.isEmpty()) break
             if (g == Grade.CAP) {
@@ -427,6 +592,7 @@ object SiegeEngine {
      */
     private fun direct(conv: String, r: Room, recent: List<String>, now: Long, savage: Float) {
         val ctx = app ?: return
+        val bigBeat = r.events.any { it.kind.priority >= 80 }
         val cues = SiegeDirector.plan(r.events.toList(), r.dmem, now, SiegePrefs.intensity(ctx), r.slainSk, r.slainDr, savage)
         r.events.clear()
         if (cues.isEmpty()) return
@@ -439,7 +605,7 @@ object SiegeEngine {
                 val line = runCatching { MobBrainRouter.line(c.ch, situation, recent) { Lines.pick(c.bank) } }
                     .onFailure { Log.d(TAG, "director ${c.ch.id}: ${it.message}") }
                     .getOrNull()?.text ?: Lines.pick(c.bank)
-                say(conv, r, c.ch, line, ai = true)
+                say(conv, r, c.ch, line, ai = true, big = bigBeat && c === cues.first())
                 prev = c.ch to line
             }
         }
@@ -476,7 +642,7 @@ object SiegeEngine {
         val options = mutableListOf("golem", "warden", "creeper", "shades")
         if (!r.shield) options += "allay"
         if (!r.totem) options += "villager"
-        val who = options.random()
+        val who = com.example.ai.brains.Variety.pick(options, "ability:" + options.size)
         val target = if (alive.size == 2) (if (r.hpH >= r.hpE) "herobrine" else "e303") else alive.first()
         val dmg = SiegeMath.abilityDamage(who)
         publishApply(conv, r, sig("ability").put("who", who).put("target", target).put("dmg", dmg))
@@ -494,13 +660,19 @@ object SiegeEngine {
 
     // ================================================================== grading (deterministic per message)
 
-    private val AWKWARD = Regex("(^|\\s)(awkward|cringe|not funny|that's not funny|bro what|wtf\\?|uhh+|umm+|😐|😬|🫤|\\.\\.\\.)(\\s|$)", RegexOption.IGNORE_CASE)
+    private val AWKWARD = Regex("(^|\\s)(awkward|not funny|that's not funny|bro what|wtf\\?|uhh+|umm+|😐|😬|🫤)(\\s|$)", RegexOption.IGNORE_CASE)
+    private val DOTS_ONLY = Regex("^\\s*(\\.{2,}|…+)\\s*$")
+    /** Truly heavy topics (always freeze, even mid-roast). */
+    private val GRAVE = Regex("\\b(passed away|funeral|cancer|suicid|self harm|abuse|emergency|depress)", RegexOption.IGNORE_CASE)
     private val SERIOUS = Regex("\\b(died|passed away|funeral|hospital|cancer|divorce|suicid|self harm|abuse|emergency|depress)", RegexOption.IGNORE_CASE)
 
     fun isAwkward(text: String, recent: List<ChatMessage>): Boolean {
         val t = text.trim()
+        if (GRAVE.containsMatchIn(t)) return true
+        // A roast in progress is heat, not awkwardness ("you look like you died in 2009..." is a roast).
+        if (RoastMeter.score(t) >= 0.4f) return false
         if (SERIOUS.containsMatchIn(t)) return true
-        if (AWKWARD.containsMatchIn(" $t ")) return true
+        if (DOTS_ONLY.matches(t) || AWKWARD.containsMatchIn(" $t ")) return true
         // A bombed joke: a joke attempt followed by two dry one-word replies from others.
         val tail = recent.takeLast(3)
         return tail.size == 3 && MaginInstinct.cues(tail[0].text).let { it.laugh || it.roast } &&
@@ -514,6 +686,8 @@ object SiegeEngine {
         val t = m.text.trim()
         val words = t.split(Regex("\\s+")).size
         return when {
+            c.savage >= 0.85f && words >= 8 -> Grade.GODLIKE // a nuclear, crafted roast
+            c.savage >= 0.62f -> Grade.SAVAGE
             c.cap -> Grade.CAP
             peak?.kind == VibeScanner.PeakKind.KNOCKOUT && peak.targetId == m.id -> Grade.GODLIKE
             c.roast && words >= 12 && (c.laugh || c.hype) -> Grade.GODLIKE
@@ -630,7 +804,20 @@ object SiegeEngine {
             "say" -> if (onScreen) {
                 val ch = VoiceCharacter.entries.firstOrNull { it.id == o.optString("who") } ?: return
                 val text = o.optString("text").take(240)
-                if (text.isNotBlank()) VoiceQueueManager.say(ch, text, VoiceQueueManager.Priority.CINEMATIC)
+                // Set pieces are CINEMATIC; regular battle banter is REPLY (keeps Groq's daily budget alive).
+                val pri = if (o.optBoolean("big", true)) VoiceQueueManager.Priority.CINEMATIC else VoiceQueueManager.Priority.REPLY
+                if (text.isNotBlank()) VoiceQueueManager.say(ch, text, pri)
+            }
+            "meter" -> {
+                r.meter = o.optInt("v").toFloat().coerceIn(0f, 100f)
+                r.meterAt = System.currentTimeMillis()
+            }
+            "strafe" -> if (onScreen && !r.slainDr) {
+                val tier = o.optString("tier").ifBlank { "SAVAGE" }
+                MobStage.play(
+                    "DRAGON_STRAFE", messageId = o.optString("id"), headerPx = MobStage.headerPx, inputPx = MobStage.inputPx,
+                    sign = "🔥 $tier ROAST", savage = true, sound = MobStage.soundOn
+                )
             }
         }
         save(r)
@@ -663,7 +850,8 @@ object SiegeEngine {
 
     private fun pushHud(r: Room) {
         val battle = r.phase == "battle"
-        if (!(battle || r.slainSk || r.slainDr)) { _hud.value = null; return }
+        val meter = if (battle) 0 else r.meter.toInt()
+        if (!(battle || r.slainSk || r.slainDr || meter > 0)) { _hud.value = null; return }
         val me = myId()
         val lead = SiegeMath.mvp(r.dmgBy)
         _hud.value = Hud(
@@ -676,7 +864,8 @@ object SiegeEngine {
             tauntName = r.tauntName, tauntUntil = r.tauntUntil,
             hitNonce = r.hitNonce, lastHitTarget = r.lastHitTarget, lastHitDmg = r.lastHitDmg, lastGrade = r.lastGrade,
             mvpName = r.mvpName, mvpDmg = r.mvpDmg,
-            wall = r.wall, armorUntil = r.armorUntil
+            wall = r.wall, armorUntil = r.armorUntil,
+            meter = meter
         )
     }
 
@@ -694,18 +883,18 @@ object SiegeEngine {
 
     // ================================================================== voices
 
-    private fun say(conv: String, r: Room, ch: VoiceCharacter, text: String, ai: Boolean = false) {
+    private fun say(conv: String, r: Room, ch: VoiceCharacter, text: String, ai: Boolean = false, big: Boolean = false) {
         if (text.isBlank()) return
-        publishApply(conv, r, sig("say").put("who", ch.id).put("text", text).put("ai", ai))
+        publishApply(conv, r, sig("say").put("who", ch.id).put("text", text).put("ai", ai).put("big", big))
     }
 
     /** Director AI line from the character's OWN brain (bank fallback), broadcast so everyone hears it. */
-    private fun brainSay(conv: String, r: Room, ch: VoiceCharacter, situation: String, recent: List<String>, bank: List<String>) {
+    private fun brainSay(conv: String, r: Room, ch: VoiceCharacter, situation: String, recent: List<String>, bank: List<String>, big: Boolean = false) {
         bg.launch {
             val line = runCatching { MobBrainRouter.line(ch, situation, recent) { Lines.pick(bank) } }
                 .onFailure { Log.d(TAG, "brain ${ch.id}: ${it.message}") }
                 .getOrNull()?.text ?: Lines.pick(bank)
-            say(conv, r, ch, line, ai = true)
+            say(conv, r, ch, line, ai = true, big = big)
         }
     }
 

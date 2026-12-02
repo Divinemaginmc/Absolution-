@@ -306,7 +306,7 @@ fun YouTubeAuthFallbackHost() {
                             settings.userAgentString = settings.userAgentString.replace("; wv", "").replace(Regex("Version/[0-9.]+ "), "")
                             val web: WebView = this
                             runCatching { CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(web, true) } }
-                            webViewClient = object : WebViewClient() {
+                            webViewClient = object : com.example.util.WebViewSafety.CrashSafeClient() {
                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                     val target = request.url
                                     if (YouTubeAuth.isCallback(target)) {

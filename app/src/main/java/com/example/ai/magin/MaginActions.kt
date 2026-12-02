@@ -97,3 +97,46 @@ object MaginActions {
         return if (open >= 0 && cleaned.indexOf(']', open) < 0 && cleaned.length - open < 90) cleaned.substring(0, open).trimEnd() else cleaned
     }
 }
+
+/**
+ * Intent gate: MAGIN-X may only fire an app action the user actually asked for in their message.
+ * Models love to tack `[ACTION:OPEN_TAB:plus]` onto random replies, which used to yank the user
+ * out of Messages mid-chat (telemetry: ai_reply → tab change 96 ms later, no tap). Chat-only
+ * actions (remember, image, reminder) always pass — they never move the user anywhere.
+ */
+object MaginIntentGate {
+    private val NAV = Regex("\\b(open|go( back)?( to)?|take me|switch( to)?|show( me)?|bring( me)?|navigate|jump( to)?|head( to)?|launch)\\b", RegexOption.IGNORE_CASE)
+    private val TAB_WORDS = mapOf(
+        MaginAction.Tab.PLUS to Regex("\\b(plus|add|home|new memory|\\+)\\b|\\+", RegexOption.IGNORE_CASE),
+        MaginAction.Tab.MEMORY to Regex("\\b(memor(y|ies)|saved|gallery|library)\\b", RegexOption.IGNORE_CASE),
+        MaginAction.Tab.WATCH to Regex("\\b(watch|youtube|yt|videos?)\\b", RegexOption.IGNORE_CASE),
+        MaginAction.Tab.MESSAGES to Regex("\\b(messages?|chats?|inbox|dms?)\\b", RegexOption.IGNORE_CASE)
+    )
+    private val THEME = Regex("\\b(theme|dark mode|sculk|cyber|colou?rs?|look)\\b", RegexOption.IGNORE_CASE)
+    private val DRAGON = Regex("\\b(dragon|ender)\\b", RegexOption.IGNORE_CASE)
+    private val SOUND = Regex("\\b(sound|sounds|mute|unmute|audio|volume|quiet|sfx)\\b", RegexOption.IGNORE_CASE)
+    private val MUSIC = Regex("\\b(music|song|track|play|pause|skip|next|previous|prev)\\b", RegexOption.IGNORE_CASE)
+    private val HAPTIC = Regex("\\b(vibrat\\w*|haptics?|buzz)\\b", RegexOption.IGNORE_CASE)
+    private val CLEAR = Regex("\\b(clear|wipe|delete|erase|reset|clean)\\b", RegexOption.IGNORE_CASE)
+    private val FORGET = Regex("\\b(forget|delete|erase|remove|wipe)\\b", RegexOption.IGNORE_CASE)
+    private val SIGNOUT = Regex("\\b(sign|log)\\s?(me\\s)?out\\b|\\blogout\\b|\\bsignout\\b", RegexOption.IGNORE_CASE)
+
+    fun allowed(action: MaginAction, userText: String): Boolean {
+        val t = userText.take(500)
+        return when (action) {
+            is MaginAction.OpenTab -> NAV.containsMatchIn(t) && TAB_WORDS[action.tab]?.containsMatchIn(t) == true
+            is MaginAction.Theme -> THEME.containsMatchIn(t)
+            MaginAction.SpawnDragon -> DRAGON.containsMatchIn(t)
+            is MaginAction.Sound -> SOUND.containsMatchIn(t)
+            is MaginAction.Music -> MUSIC.containsMatchIn(t)
+            is MaginAction.Haptics -> HAPTIC.containsMatchIn(t)
+            MaginAction.ClearChat -> CLEAR.containsMatchIn(t)
+            is MaginAction.Forget -> FORGET.containsMatchIn(t)
+            MaginAction.SignOut -> SIGNOUT.containsMatchIn(t)
+            is MaginAction.Remember, is MaginAction.Image, is MaginAction.Reminder -> true
+        }
+    }
+
+    fun filter(actions: List<MaginAction>, userText: String): List<MaginAction> =
+        actions.filter { allowed(it, userText) }
+}

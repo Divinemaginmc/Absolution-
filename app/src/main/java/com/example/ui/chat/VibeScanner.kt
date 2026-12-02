@@ -100,7 +100,7 @@ class VibeScanner(private val clock: () -> Long = { System.currentTimeMillis() }
             val c = MaginInstinct.cues(m.text)
             // ⭐ heat in, slow cool-down on chill messages.
             var dw = 0f
-            if (c.roast) dw += 0.42f
+            if (c.roast) dw += 0.42f + c.savage * 0.5f
             if (c.argue) dw += 0.34f
             if (c.cap) dw += 0.18f
             if (c.betray) dw += 0.7f
@@ -169,7 +169,8 @@ class VibeScanner(private val clock: () -> Long = { System.currentTimeMillis() }
         val momentum = (n / spanMin / 8f).coerceIn(0f, 1f)
         var switches = 0
         for (i in 1 until w.size) if (cues[i].heat && cues[i - 1].heat && w[i].senderId != w[i - 1].senderId) switches++
-        val tension = ((cues.count { it.heat } + 1.5f * cues.count { it.betray } + switches) / n).coerceIn(0f, 1f)
+        // 🔥 Savage roasts weigh more than a stray "cope" (crafted roasts used to read as chill).
+        val tension = ((cues.count { it.heat } + 1.5f * cues.count { it.betray } + switches + cues.sumOf { it.savage.toDouble() }.toFloat()) / n).coerceIn(0f, 1f)
         val laughSenders = w.filterIndexed { i, _ -> cues[i].laugh || cues[i].hype }.map { it.senderId }.toSet().size
         val humor = ((cues.count { it.laugh } + 0.5f * cues.count { it.hype }) / n * (if (laughSenders >= 2) 1.3f else 0.8f)).coerceIn(0f, 1f)
         val loyalty = ((cues.count { it.respect } + 0.6f * cues.count { it.cool }) / n).coerceIn(0f, 1f)

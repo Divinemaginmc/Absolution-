@@ -9,10 +9,20 @@
  * window.getActiveSpeakerAmplitude() → 0..1 from bins 4–32, window.activeSpeakerId → who is talking.
  * Pitch layers (sub / shimmer) are rendered OFFLINE on the decoded buffer (granular OLA), so they
  * stay sample-locked to the voice with zero AudioWorklet cost on weak phones.
+ *
+ * 🔊 Anti-crackle mastering (v2):
+ *  - AudioContext opened with latencyHint 'playback' → bigger audio buffers, so the 3D stage
+ *    rendering at 60 fps can't starve the audio thread (the "crackle like lag" on weak phones).
+ *  - Reverb tails capped (shorter convolutions) and one convolver per line on weak devices.
+ *  - Gain staging: lower loudness target + headroom trim, soft knee limiter, then a gentle tanh
+ *    safety clipper (4× oversampled) instead of hard digital clipping.
+ *  - 6 ms fade-in / 18 ms fade-out on every line (no clicks on start / interrupt), smooth ramps in
+ *    the Entity 303 glitch, milder metal drive + comb feedback.
  */
 (function () {
   'use strict';
-  var ctx = null, bus = null, limiter = null, analyser = null, bins = null;
+  var ctx = null, bus = null, limiter = null, analyser = null, bins = null, safety = null;
+  var WEAK = (navigator.hardwareConcurrency || 4) <= 4 || (navigator.deviceMemory || 4) <= 3;
   var cur = null, irCache = {}, seq = 0;
   var V = window.MaginNeuralVoice = { speaking: false, who: null, text: '', startedAt: 0, locate: null };
   window.activeSpeakerId = null;
@@ -23,13 +33,17 @@
   function ac() {
     if (ctx) { if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) {} } return ctx; }
     var C = window.AudioContext || window.webkitAudioContext; if (!C) return null;
-    ctx = new C();
-    bus = ctx.createGain(); bus.gain.value = 1;
+    try { ctx = new C({ latencyHint: 'playback' }); } catch (e) { ctx = new C(); }
+    bus = ctx.createGain(); bus.gain.value = 0.72; // headroom: the FX sends sum on top of the dry voice
     limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -3; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.002; limiter.release.value = 0.08;
+    limiter.threshold.value = -6; limiter.knee.value = 6; limiter.ratio.value = 12; limiter.attack.value = 0.003; limiter.release.value = 0.22;
+    // Safety clipper: rounds off anything the limiter's look-ahead misses (no hard digital clip = no crackle).
+    safety = ctx.createWaveShaper();
+    var sc = new Float32Array(2048); for (var i = 0; i < 2048; i++) { var x = i / 1024 - 1; sc[i] = Math.abs(x) < 0.7 ? x : Math.sign(x) * (0.7 + 0.3 * Math.tanh((Math.abs(x) - 0.7) / 0.3)); }
+    safety.curve = sc; safety.oversample = '4x';
     analyser = ctx.createAnalyser(); analyser.fftSize = 256; analyser.smoothingTimeConstant = 0.65;
     bins = new Uint8Array(analyser.frequencyBinCount);
-    bus.connect(limiter); limiter.connect(analyser); analyser.connect(ctx.destination);
+    bus.connect(limiter); limiter.connect(safety); safety.connect(analyser); analyser.connect(ctx.destination);
     return ctx;
   }
 
@@ -107,7 +121,7 @@
     // 🎭 Groq Orpheus filters — acted voices need no octave layers (those made MAGIN robotic).
     cave: { bass: 8, bassF: 130, verb: 0.3, verbSec: 3.0, verbTone: 'dark', presence: 1.5, air: -2 },
     hollow: { hollow: 7, verb: 0.36, verbSec: 3.6, verbTone: 'hollow', preDelay: 0.045, air: 2 },
-    metal: { comb: 0.42, combMs: 4.2, drive: 2.2, presence: 5, presenceF: 4200, slap: 0.18, stutter: true },
+    metal: { comb: 0.3, combMs: 4.2, combFb: 0.45, drive: 1.4, presence: 4, presenceF: 4200, slap: 0.16, stutter: true },
     drama: { comp: { t: -30, k: 6, r: 6, a: 0.002, rel: 0.12 }, presence: 4, bass: 2.5, bassF: 160, verb: 0.08, verbSec: 1.1 },
     cathedral: { bass: 7, bassF: 120, verb: 0.4, verbSec: 5.2, verbTone: 'neutral', preDelay: 0.06, chorus: 0.12 },
     highpass: { hp: 320, presence: 3.5, air: 2.5 },
@@ -135,12 +149,13 @@
     if (P.drive) {
       var drv = ctx.createWaveShaper(), dc = new Float32Array(512);
       for (var q = 0; q < 512; q++) { var xx = q / 256 - 1; dc[q] = Math.tanh(xx * P.drive) / Math.tanh(P.drive); }
-      drv.curve = dc; drv.oversample = '2x'; eq.push(drv);
+      drv.curve = dc; drv.oversample = '4x'; eq.push(drv);
     }
     eq.push(deEss);
     var level = ctx.createGain();
     var r = rms(buf.getChannelData(0));
-    level.gain.value = clamp(0.13 / Math.max(0.005, r), 0.5, 4.5); // ≈ loudness normalisation
+    var norm = clamp(0.1 / Math.max(0.005, r), 0.5, 3.2); // ≈ loudness normalisation (with headroom)
+    level.gain.value = 0;
     var out = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
     if (out.pan) out.pan.value = pan;
     main.connect(eq[0]);
@@ -151,7 +166,7 @@
     if (P.comb) {
       // Metallic resonance: a very short feedback delay (comb filter) blended in parallel.
       var cd = ctx.createDelay(0.05); cd.delayTime.value = (P.combMs || 4) / 1000;
-      var cf = ctx.createGain(); cf.gain.value = 0.62; var cg = ctx.createGain(); cg.gain.value = P.comb;
+      var cf = ctx.createGain(); cf.gain.value = P.combFb != null ? P.combFb : 0.5; var cg = ctx.createGain(); cg.gain.value = P.comb;
       level.connect(cd); cd.connect(cf); cf.connect(cd); cd.connect(cg); cg.connect(out); nodes.push(cd, cf, cg);
     }
     var dry = buf.getChannelData(0);
@@ -163,7 +178,7 @@
     }
     if (P.verb) {
       var tone = P.verbTone || (fxName === 'shimmer' ? 'bright' : 'dark');
-      var cv2 = ctx.createConvolver(); cv2.buffer = impulse(P.verbSec || 2.6, 3.2, tone === 'hollow' ? 'bright' : tone);
+      var cv2 = ctx.createConvolver(); cv2.buffer = impulse(Math.min(P.verbSec || 2.6, WEAK ? 2.2 : 3.4), 3.2, tone === 'hollow' ? 'bright' : tone);
       var vs = ctx.createGain(); vs.gain.value = P.verb; level.connect(vs);
       var vin = vs;
       if (P.preDelay) { var pd = ctx.createDelay(0.2); pd.delayTime.value = P.preDelay; vs.connect(pd); vin = pd; nodes.push(pd); }
@@ -185,27 +200,40 @@
         level.connect(d); d.connect(g); g.connect(pn); pn.connect(bus); lfo.start(); srcs.push(lfo); nodes.push(d, depth, g, pn);
       });
     }
-    if (P.shimmer) {
+    if (P.shimmer && !(WEAK && P.verb)) { // weak phones: one convolver per line, max
       var up = ctx.createBufferSource(); up.buffer = layer(buf, pitchShift(dry, 2)); srcs.push(up);
-      var uh = biquad('highpass', 1400, 0.7), uv = ctx.createConvolver(); uv.buffer = impulse(3.4, 2.4, 'bright');
+      var uh = biquad('highpass', 1400, 0.7), uv = ctx.createConvolver(); uv.buffer = impulse(WEAK ? 2.0 : 2.8, 2.4, 'bright');
       var ug = ctx.createGain(); ug.gain.value = P.shimmer; up.connect(uh); uh.connect(uv); uv.connect(ug); ug.connect(out); nodes.push(uh, uv, ug);
     }
-    return { main: main, srcs: srcs, nodes: nodes, out: out, level: level, P: P };
+    return { main: main, srcs: srcs, nodes: nodes, out: out, level: level, P: P, norm: norm };
   }
 
   /** Entity 303 glitch: a few tiny digital dropouts scheduled across the line. */
   function stutter(g, t0, dur) {
-    var gain = g.level.gain, base = gain.value, n = Math.max(1, Math.floor(dur * 0.7));
-    for (var i = 0; i < n; i++) {
-      var at = t0 + 0.25 + Math.random() * Math.max(0.1, dur - 0.5), len = 0.025 + Math.random() * 0.03;
-      gain.setValueAtTime(base, at); gain.setValueAtTime(base * 0.06, at + 0.004); gain.setValueAtTime(base, at + len);
-    }
+    var gain = g.level.gain, base = g.norm, n = Math.max(1, Math.floor(dur * 0.6)), ats = [];
+    for (var i = 0; i < n; i++) ats.push(t0 + 0.3 + Math.random() * Math.max(0.1, dur - 0.6));
+    ats.sort(function (a, b) { return a - b; });
+    var last = 0;
+    ats.forEach(function (at) {
+      if (at - last < 0.12) return; last = at;
+      var len = 0.03 + Math.random() * 0.03;
+      // short ramps (4 ms) instead of instant steps → a digital "glitch", not a click
+      gain.setValueAtTime(base, at); gain.linearRampToValueAtTime(base * 0.1, at + 0.004);
+      gain.setValueAtTime(base * 0.1, at + len); gain.linearRampToValueAtTime(base, at + len + 0.004);
+    });
   }
 
   function teardown(c) {
     if (!c) return;
-    c.srcs.forEach(function (s) { try { s.onended = null; s.stop(); } catch (e) {} try { s.disconnect(); } catch (e) {} });
-    c.nodes.forEach(function (n) { try { n.disconnect(); } catch (e) {} });
+    // 18 ms fade-out before stopping (cutting a waveform mid-cycle = an audible click).
+    var t = ctx ? ctx.currentTime : 0, fadeEnd = t + 0.018;
+    try { var g = c.level.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, fadeEnd); } catch (e) {}
+    try { var og = c.out.gain || null; if (og) { og.cancelScheduledValues(t); og.setValueAtTime(og.value, t); og.linearRampToValueAtTime(0, fadeEnd); } } catch (e) {}
+    c.srcs.forEach(function (s) { try { s.onended = null; s.stop(fadeEnd + 0.004); } catch (e) {} });
+    setTimeout(function () {
+      c.srcs.forEach(function (s) { try { s.disconnect(); } catch (e) {} });
+      c.nodes.forEach(function (n) { try { n.disconnect(); } catch (e) {} });
+    }, 60);
   }
 
   function finish(c, kind) {
@@ -236,7 +264,9 @@
       window.activeSpeakerId = o.who;
       try { if (window.Mobs && Mobs._duck) Mobs._duck(true); } catch (e) {}
       try { if (window.Mobs && Mobs._speak) Mobs._speak(o.who, o.text || ''); } catch (e) {}
-      var t = ctx.currentTime + 0.03;
+      var t = ctx.currentTime + 0.04;
+      // 6 ms fade-in (MP3 decoders can start mid-waveform)
+      var lg = c.graph.level.gain; lg.setValueAtTime(0, t); lg.linearRampToValueAtTime(c.graph.norm, t + 0.006);
       c.graph.srcs.forEach(function (s) { if (s.buffer) s.start(t); });
       if (c.graph.P.stutter) { try { stutter(c.graph, t, buf.duration / rate); } catch (e) {} }
       bridge('voiceStart', o.id);

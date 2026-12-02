@@ -199,7 +199,7 @@ private fun ArcadeGameDialog(launch: ArcadeHub.Launch) {
                                 return true
                             }
                         }
-                        webViewClient = object : WebViewClient() {
+                        webViewClient = object : com.example.util.WebViewSafety.CrashSafeClient() {
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 // Fallback boot in case ready() fired before the bridge was attached.
                                 main.postDelayed({
@@ -325,10 +325,10 @@ private val STAKES = listOf(50, 100, 250)
  * open a live lobby in this chat, play MAGIN-X bots, or pass-and-play on one phone.
  */
 @Composable
-fun ArcadeLauncherSheet(conversationId: String, onDismiss: () -> Unit) {
+fun ArcadeLauncherSheet(conversationId: String, onDismiss: () -> Unit, initialGameId: String? = null) {
     val context = LocalContext.current
     val liveOk = remember(conversationId) { runCatching { ChatEngine.get(context).sharedTopic(conversationId) != null }.getOrDefault(false) }
-    var selected by remember { mutableStateOf(ArcadeGames.ALL.first()) }
+    var selected by remember { mutableStateOf(ArcadeGames.byId(initialGameId) ?: ArcadeGames.ALL.first()) }
     var stake by remember { mutableIntStateOf(100) }
     val myAura = remember { Identity.lifetimeAura(context) }
 

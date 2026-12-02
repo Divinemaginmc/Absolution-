@@ -334,6 +334,9 @@ class ChatEngine private constructor(
         if (hash == myAccountHash) return@launch
         myAccountHash = hash
         publishPresenceCards()
+        // Sweep ghosts of this account that arrived before we knew the hash.
+        directoryMap.values.filter { isMyGhost(it) }.map { it.id }.forEach { clearRetainedCard(it); directoryMap.remove(it) }
+        refreshDirectory()
     }
 
     /** Creates a public room in the directory (retained card) and joins it. */
@@ -1060,10 +1063,61 @@ class ChatEngine private constructor(
                 )
             }.getOrNull() ?: return
             directoryMap[user] = card
-            if (user != myId) store.upsertContact(user, card.name)
+            if (isMyGhost(card)) {
+                // An older install of MY account left this retained card behind — clear it for everyone.
+                clearRetainedCard(user)
+                directoryMap.remove(user)
+            } else if (user != myId) store.upsertContact(user, card.name)
         }
-        _directory.value = directoryMap.values.sortedByDescending { it.lastSeenMillis }
+        refreshDirectory()
     }
+
+    // ------------------------------------------------------------------ directory hygiene
+
+    private val hiddenPeople: MutableSet<String> by lazy {
+        java.util.Collections.synchronizedSet(
+            appContext.getSharedPreferences("absolution_chat", Context.MODE_PRIVATE)
+                .getStringSet("hidden_people", emptySet()).orEmpty().toMutableSet()
+        )
+    }
+
+    /** A card published by an older chat id of the same Google account (reinstall / data clear). */
+    private fun isMyGhost(card: DirectoryUser): Boolean =
+        card.id != myId && myId.isNotBlank() && myAccountHash != null && card.accountHash == myAccountHash
+
+    private fun clearRetainedCard(id: String) {
+        val s = session ?: return
+        // An empty retained payload deletes the retained message on the broker.
+        runCatching { s.publish(ChatProtocol.userCardTopic(id), ByteArray(0), qos = 0, retain = true) }
+    }
+
+    private fun refreshDirectory() {
+        val list = runCatching { directoryMap.values.toList() }.getOrNull() ?: return
+        _directory.value = list
+            .filter { it.id !in hiddenPeople && !isMyGhost(it) }
+            .sortedByDescending { it.lastSeenMillis }
+            // One circle per person: same account (or same name + badge when signed out) = same human.
+            .distinctBy { it.accountHash ?: ("n:" + it.name.trim().lowercase() + "|" + (it.badge ?: "")) }
+    }
+
+    /** Long-press → Remove on the "On Absolution Chat" strip. Survives restarts; [unhideAllPeople] undoes it. */
+    fun hidePerson(id: String) = scope.launch {
+        val clean = ChatProtocol.normalizeId(id)
+        if (clean.isBlank() || clean == myId) return@launch
+        hiddenPeople.add(clean)
+        appContext.getSharedPreferences("absolution_chat", Context.MODE_PRIVATE).edit()
+            .putStringSet("hidden_people", HashSet(hiddenPeople)).apply()
+        directoryMap[clean]?.let { if (isMyGhost(it)) clearRetainedCard(clean) }
+        refreshDirectory()
+    }
+
+    fun unhideAllPeople() = scope.launch {
+        hiddenPeople.clear()
+        appContext.getSharedPreferences("absolution_chat", Context.MODE_PRIVATE).edit().remove("hidden_people").apply()
+        refreshDirectory()
+    }
+
+    fun hiddenPeopleCount(): Int = hiddenPeople.size
 
     private fun refreshRooms() {
         val now = System.currentTimeMillis()

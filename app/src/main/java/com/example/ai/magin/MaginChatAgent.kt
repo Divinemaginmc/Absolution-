@@ -85,7 +85,7 @@ object MaginChatAgent {
                 val chatNote = "[CHAT CONTEXT — you are inside a ${if (isRoom) "public room" else "DM"} between humans. Keep it under 70 words, punchy, mirror their slang.]\n$contextLines"
                 val userTurn = if (visual != null) "${visual.promptHint()}\n$task" else task
                 if (prompt.isNotBlank()) MaginEmotion.appraise(prompt, aboutMagin = true)
-                val messages = MaginX.buildChat(emptyList(), userTurn, extraContext = chatNote, images = listOfNotNull(visual?.base64Jpeg), group = true)
+                val messages = MaginX.buildChat(emptyList(), userTurn, extraContext = listOfNotNull(com.example.ui.chat.CheatCodes.WORLD_LORE, chatNote).joinToString("\n"), images = listOfNotNull(visual?.base64Jpeg), group = true)
                 MaginMemoryCore.learnFrom(prompt)
                 var reply = MaginX.askMaginAI(messages, temperature = 0.92, maxTokens = 300, onPartial = streamTo(conversationId))
                 if (reply != null && MaginX.isRepeat(reply.text)) {
@@ -165,7 +165,7 @@ object MaginChatAgent {
                     MaginMemoryCore.learnFrom(userText)
                     MaginEmotion.appraise(userText, aboutMagin = true)
                 }
-                val chat = MaginX.buildChat(turns, userTurn, images = listOfNotNull(visual?.base64Jpeg))
+                val chat = MaginX.buildChat(turns, userTurn, extraContext = listOfNotNull(com.example.ui.chat.CheatCodes.WORLD_LORE, roastArena(userText)).joinToString("\n"), images = listOfNotNull(visual?.base64Jpeg))
                 var reply = MaginX.askMaginAI(chat, temperature = 0.92, onPartial = streamTo(conv), deliberate = true)
                 if (reply != null && MaginX.isRepeat(reply.text)) {
                     reply = MaginX.askMaginAI(
@@ -175,11 +175,11 @@ object MaginChatAgent {
                 }
                 val raw = reply?.text ?: run {
                     MaginX.recordLocalFallback()
-                    localFallback(userText, null)
+                    roastClapback(userText) ?: localFallback(userText, null)
                 }
                 val parsed = MaginActions.parse(raw)
                 engine.sendAsMagin(conv, parsed.text.ifBlank { "Done. Flawlessly. 😎" })
-                val (safe, risky) = MaginConfirm.split("dm", parsed.actions)
+                val (safe, risky) = MaginConfirm.split("dm", MaginIntentGate.filter(parsed.actions, userText))
                 for (action in safe) {
                     runCatching { runDmAction(app, engine, conv, action) }.onFailure { if (it is CancellationException) throw it }
                 }
@@ -244,6 +244,42 @@ object MaginChatAgent {
         com.example.ui.chat.isImageMessage(text) -> if (text.substringBefore('?').lowercase().endsWith(".gif")) "[sent a GIF]" else "[sent an image/meme]"
         MaginVision.isVideoUrl(text) -> "[sent a video]"
         else -> text.take(300)
+    }
+
+    /**
+     * ⚔️ Roast arena for the AI channel: when the user roasts MAGIN-X (or a siege is raging here),
+     * MAGIN-X stops being a plain assistant and fights back — sharper, specific, playful, short.
+     */
+    private fun roastArena(userText: String): String? {
+        val read = com.example.ui.chat.RoastMeter.read(userText)
+        val hud = com.example.siege.SiegeEngine.hud.value?.takeIf { it.conv == ChatEngine.MAGIN_CONVERSATION_ID }
+        val battle = hud?.on == true
+        if (read.score < 0.25f && !battle) return null
+        val level = (read.score * 10).toInt().coerceIn(1, 10)
+        return buildString {
+            append("[ROAST ARENA] ")
+            if (read.score >= 0.25f) append("The user is roasting ${if (read.atAi) "YOU" else "someone"} (savage level $level/10, ${read.tier.label}). ")
+            append("Clap back like a battle rapper: one to three sentences, a specific, creative roast of THEIR message (its logic, its wording, its effort), ")
+            append("escalate one notch above their level, never about race, religion, body, disability, family tragedy or other protected traits. ")
+            append("No lectures, no 'chill', no 'calm down', no emojis-only replies. End with a short dare to hit harder. ")
+            if (battle) append("A siege is live in this channel: Herobrine ${hud!!.hpH}/${hud.hpMax} HP, Entity 303 ${hud.hpE}/${hud.hpMax} HP. Savage messages from the user damage the villains, so hype the user's best lines and taunt the villains too. ")
+            else append("Their roast is filling the SAVAGE METER (${hud?.meter ?: 0}/100); at 100 Herobrine and Entity 303 ambush the channel. Tease that the meter is climbing. ")
+        }
+    }
+
+    /** Offline / every-cloud-down clapbacks so a roast never gets a limp answer. */
+    private fun roastClapback(userText: String): String? {
+        val s = com.example.ui.chat.RoastMeter.score(userText)
+        if (s < 0.25f) return null
+        val lines = listOf(
+            "That roast buffered harder than your Wi-Fi. Come back when it finishes loading.",
+            "I've seen better burns from a microwave on defrost. Try again, louder.",
+            "You typed all that and still missed. Aim assist is free, you know.",
+            "Bold words from someone losing to autocorrect daily. Next.",
+            "My error logs have more personality than that line. Hit me with a real one.",
+            "That was a participation-trophy roast. Savage meter barely twitched. Again."
+        )
+        return lines[(userText.hashCode() and 0x7fffffff) % lines.size]
     }
 
     private fun localFallback(prompt: String, replyTarget: ChatMessage?): String {

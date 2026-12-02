@@ -119,6 +119,7 @@ class MainActivity : ComponentActivity() {
         }
         // Gun.js mesh: account-bound sync of chats, profile, Aura, XP, Vault + MAGIN-X memory.
         runCatching { com.example.mesh.MeshSync.start(this) }
+        runCatching { com.example.ai.magin.MaginMemoryCloud.start(this) }
         com.example.util.NotificationHelper.createNotificationChannels(this)
         try {
             CookieManager.getInstance().setAcceptCookie(true)

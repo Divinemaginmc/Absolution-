@@ -499,10 +499,20 @@ private fun ChatInbox(
     val roomUnread = roomConversations.sumOf { it.unread }
     val now = System.currentTimeMillis()
     val activePeople = remember(directory, myChatId, presence) {
+        val t = System.currentTimeMillis()
         directory.filter { it.id != myChatId }
+            .filter { u ->
+                val online = presence[u.id]?.online == true
+                val age = t - u.lastSeenMillis
+                // Ghost hygiene: nobody unseen for 30 days, and nameless default "Shadow_01" cards
+                // (old/test installs that never set a name) only while they're actually around.
+                online || (age < 30L * 24 * 3600_000L && !(u.name == "Shadow_01" && u.accountHash == null && age > 48L * 3600_000L))
+            }
             .sortedByDescending { if (presence[it.id]?.online == true) Long.MAX_VALUE else it.lastSeenMillis }
             .take(20)
     }
+    var personMenu by remember { mutableStateOf<DirectoryUser?>(null) }
+    var hiddenCount by remember { mutableStateOf(ChatEngine.get(inboxContext).hiddenPeopleCount()) }
 
     Box(modifier = Modifier.fillMaxSize().testTag("messages_inbox")) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -577,7 +587,23 @@ private fun ChatInbox(
                         }
                         if (activePeople.isNotEmpty()) {
                             item(key = "active_people") {
-                                ActivePeopleStrip(people = activePeople, presence = presence, now = now, onStartDm = onStartDm)
+                                ActivePeopleStrip(
+                                    people = activePeople, presence = presence, now = now, onStartDm = onStartDm,
+                                    onLongPress = { personMenu = it },
+                                    hiddenCount = hiddenCount,
+                                    onRestoreHidden = {
+                                        ChatEngine.get(inboxContext).unhideAllPeople()
+                                        hiddenCount = 0
+                                        onShowToast("Restored hidden people")
+                                    }
+                                )
+                            }
+                        } else if (hiddenCount > 0) {
+                            item(key = "active_people_restore") {
+                                TextButton(onClick = {
+                                    ChatEngine.get(inboxContext).unhideAllPeople()
+                                    hiddenCount = 0
+                                }) { Text("Restore $hiddenCount hidden people", color = Sky.TextLow, fontSize = 11.sp) }
                             }
                         }
                         if (dms.isEmpty()) {
@@ -635,6 +661,28 @@ private fun ChatInbox(
                 Text(if (roomsTab) "Create Room" else "New Chat", color = Sky.OnAccent, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp)
             }
         }
+    }
+
+    personMenu?.let { user ->
+        AlertDialog(
+            onDismissRequest = { personMenu = null },
+            containerColor = Sky.Plum,
+            titleContentColor = Sky.White,
+            textContentColor = Sky.TextMid,
+            title = { Text(user.name) },
+            text = { Text("Remove ${user.name} from “On Absolution Chat”? You can restore hidden people any time from the strip.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    ChatEngine.get(inboxContext).hidePerson(user.id)
+                    hiddenCount += 1
+                    personMenu = null
+                    onShowToast("Removed ${user.name}")
+                }) { Text("Remove", color = Sky.Danger, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { personMenu = null; onStartDm(user.id) }) { Text("Message", color = Sky.TextMid) }
+            }
+        )
     }
 
     pendingDelete?.let { conversation ->
@@ -789,14 +837,30 @@ private fun UnreadBadge(count: Int, color: Color = Sky.Cyan) {
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun ActivePeopleStrip(
     people: List<DirectoryUser>,
     presence: Map<String, PeerPresence>,
     now: Long,
-    onStartDm: (String) -> Unit
+    onStartDm: (String) -> Unit,
+    onLongPress: (DirectoryUser) -> Unit = {},
+    hiddenCount: Int = 0,
+    onRestoreHidden: () -> Unit = {}
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("ON ABSOLUTION CHAT", color = Sky.TextLow, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("ON ABSOLUTION CHAT", color = Sky.TextLow, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
+            Spacer(Modifier.weight(1f))
+            Text(
+                if (hiddenCount > 0) "Restore $hiddenCount" else "Hold to remove",
+                color = Sky.TextLow.copy(alpha = 0.7f),
+                fontSize = 10.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .then(if (hiddenCount > 0) Modifier.clickable { onRestoreHidden() } else Modifier)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(people, key = { "p_${it.id}" }) { user ->
                 val online = presence[user.id]?.online == true || now - user.lastSeenMillis < ChatProtocol.LIVE_WINDOW_MS
@@ -805,7 +869,7 @@ private fun ActivePeopleStrip(
                     modifier = Modifier
                         .width(62.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable { onStartDm(user.id) }
+                        .combinedClickable(onClick = { onStartDm(user.id) }, onLongClick = { onLongPress(user) })
                         .padding(vertical = 2.dp)
                         .testTag("active_person_${user.id}")
                 ) {
@@ -1167,6 +1231,8 @@ private fun ChatThread(
     var replyTo by remember(conversationId) { mutableStateOf<ChatMessage?>(null) }
     var showMemes by rememberSaveable { mutableStateOf(false) }
     var showArcade by rememberSaveable { mutableStateOf(false) }
+    var arcadeGame by rememberSaveable { mutableStateOf<String?>(null) }
+    var showCheats by rememberSaveable { mutableStateOf(false) }
     var showVault by rememberSaveable { mutableStateOf(false) }
     val title = if (conversationId == ChatEngine.MAGIN_CONVERSATION_ID) ChatEngine.MAGIN_NAME
         else conversation?.title ?: conversationId.substringAfter(':').let { if (conversationId.startsWith("room:")) "#$it" else it }
@@ -1190,7 +1256,8 @@ private fun ChatThread(
     // ── MAGIN-X: AI DM, live referee, @ai and ✨ AI Reply
     val threadContext = LocalContext.current
     val isMaginDm = conversationId == ChatEngine.MAGIN_CONVERSATION_ID
-    val referee = if (!isMaginDm) rememberMaginReferee(conversationId, messages) else null
+    // ⚔️ The MAGIN-X AI channel gets the full show too: savage meter, ambushes, heroes, voices.
+    val referee: com.example.ui.chat.MaginRefereeController? = rememberMaginReferee(conversationId, messages)
     val bubbleBounds = remember(conversationId) { HashMap<String, Rect>() }
     val maginThinking by MaginChatAgent.thinking.collectAsState()
     val maginBusy = conversationId in maginThinking
@@ -1295,24 +1362,51 @@ private fun ChatThread(
         lastDragonTotal = dragonTotal
     }
 
+    fun cheatCtx(): com.example.ui.chat.CheatCodes.Ctx {
+        val last = messages.lastOrNull { it.text.isNotBlank() && !isImageMessage(it.text) }
+        return com.example.ui.chat.CheatCodes.Ctx(
+            context = threadContext,
+            conversationId = conversationId,
+            isMaginDm = isMaginDm,
+            isRoom = isRoom,
+            myName = ChatEngine.get(threadContext).currentUserName.ifBlank { myChatId },
+            lastMessageId = last?.id,
+            lastRect = last?.let { bubbleBounds[it.id] },
+            lastSide = if (last?.outgoing == true) "right" else "left",
+            headerPx = fx.headerBottomPx,
+            inputPx = fx.inputTopPx,
+            soundOn = soundOn,
+            toast = onShowToast,
+            post = { t -> if (myChatId.isNotBlank()) onSend(conversationId, t, null) },
+            toggleSound = onToggleSound,
+            openArcade = { id -> arcadeGame = id; showArcade = true },
+            openVault = { showVault = true },
+            openAr = { com.example.ui.chat.ArBattle.open(conversationId) },
+            openHelp = { showCheats = true },
+            startTrivia = {
+                if (com.example.social.ChatGames.busy(conversationId)) onShowToast("A chat game is already running here")
+                else { com.example.social.ChatGames.startTrivia(threadContext, conversationId); sfx(Sfx.AMETHYST_CHIME, 0.8f) }
+            },
+            impact = { ChatImpact.wardenBoom() }
+        )
+    }
+
     fun send(text: String) {
-        val clean = text.trim()
+        var clean = text.trim()
         if (clean.isEmpty() || myChatId.isBlank()) return
         aiChips = emptyList()
         aiChipsLoading = false
         chipsDismissedFor = lastIncoming?.id
         val lower = clean.lowercase()
-        if (lower == "/arcade" || lower == "/games") { showArcade = true; return }
-        if (lower == "/vault") { showVault = true; return }
-        if (lower == "/ar" || lower == "/battle" || lower == "/arbattle") { com.example.ui.chat.ArBattle.open(conversationId); return }
-        if (lower == "/trivia" || lower.startsWith("/trivia ")) {
-            if (com.example.social.ChatGames.busy(conversationId)) { onShowToast("A chat game is already running here"); return }
-            com.example.social.ChatGames.startTrivia(threadContext, conversationId)
-            sfx(Sfx.AMETHYST_CHIME, 0.8f)
-            return
-        }
         if (lower.startsWith("/roastbattle")) {
-            if (isMaginDm) { onShowToast("Roast battles need a real opponent — use a DM or room"); return }
+            if (isMaginDm) {
+                // Roast the AI: the villains ambush the MAGIN-X channel right now.
+                if (com.example.siege.SiegeEngine.forceAmbush(conversationId)) {
+                    ChatImpact.wardenBoom()
+                    onShowToast("⚔️ Battle on! Roast hard: savage messages hit the villains")
+                } else onShowToast("A battle is already raging here")
+                return
+            }
             if (com.example.social.ChatGames.busy(conversationId)) { onShowToast("A chat game is already running here"); return }
             val arg = clean.substringAfter(' ', "").trim().removePrefix("@").trim()
             val opponent: Pair<String, String>? = when {
@@ -1328,6 +1422,18 @@ private fun ChatThread(
             com.example.social.ChatGames.startRoastBattle(threadContext, conversationId, opponent.first, opponent.second)
             ChatImpact.wardenBoom()
             return
+        }
+        // 🪄 Cheat codes (/battle, /summon entity303, /nuke, /dragon, /game…) + plain-words summons in the MAGIN-X DM.
+        val cheatCtx = cheatCtx()
+        if (clean.startsWith("/")) {
+            when (val r = com.example.ui.chat.CheatCodes.run(cheatCtx, clean)) {
+                is com.example.ui.chat.CheatCodes.Result.Handled -> { sfx(Sfx.AMETHYST_CHIME, 0.6f); return }
+                is com.example.ui.chat.CheatCodes.Result.Rewrite -> clean = r.text
+                is com.example.ui.chat.CheatCodes.Result.NotCheat -> Unit
+            }
+        } else if (isMaginDm) {
+            // "summon entity 303", "I want team fight": MAGIN-X makes it happen, then reacts in character.
+            com.example.ui.chat.CheatCodes.natural(clean)?.let { line -> com.example.ui.chat.CheatCodes.run(cheatCtx, line) }
         }
         com.example.social.XpLedger.onChatMessage(clean)
         when {
@@ -1751,6 +1857,12 @@ private fun ChatThread(
                 }
             }
 
+            // 🪄 cheat-code autocomplete while typing "/…"
+            com.example.ui.chat.CheatSuggestStrip(
+                draft = draft,
+                onFill = { draft = it },
+                onRun = { code -> send(code); draft = "" }
+            )
             // Input bar
             Row(
                 verticalAlignment = Alignment.Bottom,
@@ -2006,8 +2118,17 @@ private fun ChatThread(
             onDismiss = { showMemes = false }
         )
     }
+    if (showCheats) {
+        com.example.ui.chat.CheatSheetDialog(
+            onPick = { code ->
+                showCheats = false
+                if (code.endsWith(" ")) draft = code else send(code)
+            },
+            onDismiss = { showCheats = false }
+        )
+    }
     if (showArcade) {
-        com.example.ui.components.ArcadeLauncherSheet(conversationId = conversationId, onDismiss = { showArcade = false })
+        com.example.ui.components.ArcadeLauncherSheet(conversationId = conversationId, initialGameId = arcadeGame, onDismiss = { showArcade = false; arcadeGame = null })
     }
     if (showVault) {
         com.example.ui.components.VaultSheet(

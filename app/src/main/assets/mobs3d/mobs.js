@@ -1544,8 +1544,51 @@
     rim.color.set(0xb04dff); at(0, 3000, function (p) { rim.intensity = E.bump(p) * 1.1; });
     Audio.roar(0.2, 1.6);
     once(800, function () { cue('roar', ''); shake(2, 700, 18); });
-    at(0, 3000, function (p) { place(d, lerp(W + 300, -320, p), y + Math.sin(p * PI * 2) * 26, -80); d.parts.jaw.rotation.x = 0.4 * E.bump(clamp((p - 0.25) * 3, 0, 1)); }, function () { hide(d); d.parts.flapSound = false; });
+    var lastP = 0;
+    at(0, 3000, function (p, t) {
+      place(d, lerp(W + 300, -320, p), y + Math.sin(p * PI * 2) * 26, -80);
+      d.parts.jaw.rotation.x = 0.4 * E.bump(clamp((p - 0.25) * 3, 0, 1));
+      if (t - lastP > 40) { lastP = t; var m = screenOf(d.parts.mouth); addPart({ k: 'px', x: m.x + rand(-8, 8), y: m.y + rand(-5, 5), vx: rand(20, 70), vy: rand(-20, 20), g: 0, life: rand(400, 800), s: pick([3, 4]), c: pick(['#c04dff', '#e7b6ff', '#ff7ac1']), drag: 0.97 }); }
+    }, function () { hide(d); d.parts.flapSound = false; });
+    // 🐉 mid-flight: head dips, jaw wide, a full-width plasma beam rakes the chat + the screen pulses
+    at(1050, 650, function (p) { d.parts.neckDip = 0.45 * E.bump(p); d.parts.jaw.rotation.x = 0.65 * E.bump(p); d.parts.glow.intensity = 3 * E.bump(p); });
+    once(1200, function () {
+      var m = screenOf(d.parts.mouth);
+      addFx({ k: 'beam', x: clamp(m.x, 0, W), y: clamp(m.y + 70, (o.header || 90) + 40, H - (o.input || 80) - 40), w: 14, life: 1400 });
+      addFx({ k: 'pulse', c: 'rgba(150,40,255,0.55)', period: 520, life: 1600 });
+      shake(3.5, 650, 22);
+      Audio.sub808(0, 90, 40, 0.8); Audio.shing(0.04);
+      cue('beam', '');
+    });
     return 3200;
+  };
+
+  /** 🔥 SAVAGE ROAST: the Ender Dragon swoops at the roast itself, beams across it, the screen pulses red-purple and a sign rates it. */
+  Events.DRAGON_STRAFE = function (o) {
+    var hit = null; for (var pi = 0; pi < Plat.list.length; pi++) if (Plat.list[pi].id === String(o.id)) hit = Plat.list[pi];
+    var r = hit || rectOr(o), header = o.header || 90, fromRight = o.side !== 'right';
+    var d = mob('dragon'), y = clamp(r.t - 120, header + 50, H * 0.55), beamY = clamp((r.t + r.b) / 2, header + 30, H - 60);
+    var x0 = fromRight ? W + 300 : -320, x1 = fromRight ? -320 : W + 300;
+    show(d, x0, y, -60); d.parts.flapSound = !!o.sound;
+    d.body.rotation.y = (fromRight ? -1 : 1) * (PI / 2 - 0.38); d.body.rotation.x = 0.14;
+    rim.color.set(0xff2e6a); at(0, 2600, function (p) { rim.intensity = E.bump(p) * 1.4; });
+    Audio.roar(0.05, 2.1);
+    var lastP = 0;
+    at(0, 2600, function (p, t) {
+      place(d, lerp(x0, x1, E.inOutCubic ? E.inOutCubic(p) : p), y + Math.sin(p * PI) * 40, -60);
+      d.body.rotation.z = (fromRight ? 1 : -1) * Math.sin(p * PI) * 0.18;
+      if (t - lastP > 30) { lastP = t; var m = screenOf(d.parts.mouth); addPart({ k: 'px', x: m.x + rand(-10, 10), y: m.y + rand(-6, 6), vx: rand(-40, 40), vy: rand(-30, 30), g: 0, life: rand(400, 800), s: pick([3, 4, 5]), c: pick(['#ff2e6a', '#ffb02e', '#c04dff', '#ffffff']), drag: 0.96 }); }
+    }, function () { hide(d); d.parts.flapSound = false; });
+    at(700, 700, function (p) { d.parts.neckDip = 0.55 * E.bump(p); d.parts.jaw.rotation.x = 0.7 * E.bump(p); d.parts.glow.intensity = 3.4 * E.bump(p); });
+    once(860, function () {
+      addFx({ k: 'beam', x: (r.l + r.r) / 2, y: beamY, w: 18, life: 1500 });
+      addFx({ k: 'pulse', c: 'rgba(255,40,90,0.5)', period: 430, life: 1900 });
+      shake(5, 800, 24);
+      Audio.sub808(0, 80, 36, 1); Audio.shing(0.02);
+      cue('beam', o.id); cue('roar', o.id);
+    });
+    riseSign(o.sign || '🔥 SAVAGE ROAST', clamp((r.l + r.r) / 2, 70, W - 70), clamp(r.b + 60, header + 120, H - 90), 1100, 1300);
+    return 2900;
   };
 
   Events.CAP_DETECTED = function (o) {
@@ -3597,7 +3640,7 @@
     var JAWED = { warden: 1, skeleton: 1, dragon: 1, enderman: 1, magin: 1, herobrine: 1, e303: 1, twin: 1 };
     var COLOR = { magin: 0xb04dff, herobrine: 0xe8fbff, e303: 0xff1a2e, twin: 0x45e6e0, warden: 0x2ef2e2, skeleton: 0xffffff, dragon: 0xc04dff, villager: 0x4dff8c, golem: 0xff6a3a, allay: 0x63d3ff, creeper_s: 0x9bff8a, creeper_w: 0x9bff8a, enderman: 0xd070ff };
     var reg = {}; // external rigs (siege.js): id → { root, head, jaw, body, glow:[materials] }
-    var st = { who: null, env: 0, jaw: 0, prev: 0, onAt: 0, nodK: 0, dir: 1, frame: 0 };
+    var st = { who: null, text: '', env: 0, jaw: 0, prev: 0, onAt: 0, nodK: 0, dir: 1, frame: 0 };
     var light = new THREE.PointLight(0xffffff, 0, 320, 2); scene.add(light);
     var _hp = new THREE.Vector3();
     // speech bubble: canvas text sprite + five 3D wave bars
@@ -3611,6 +3654,12 @@
     bs.scale.set(224, 224 * BH / BW, 1); bub.add(bs);
     var bars = [], barMat = new THREE.MeshBasicMaterial({ color: 0xff2e9a, depthTest: false });
     for (var i = 0; i < 5; i++) { var bm = new THREE.Mesh(new THREE.BoxGeometry(4, 18, 4), barMat); bm.position.set(-94 + i * 7, 8, 2); bm.renderOrder = 21; bub.add(bm); bars.push(bm); }
+    // 🪧 Sign post: when the speaker is off-stage (cheer toasts, a slain/hidden mob, the AI channel…)
+    // the plate is RAISED on a wooden post from the screen edge, so you always see who says what.
+    var postMat = new THREE.MeshBasicMaterial({ color: 0x8f6f40, depthTest: false });
+    var post = new THREE.Mesh(new THREE.BoxGeometry(9, 150, 6), postMat); post.position.set(0, -125, -2); post.renderOrder = 19; post.visible = false; bub.add(post);
+    var postCap = new THREE.Mesh(new THREE.BoxGeometry(15, 8, 7), new THREE.MeshBasicMaterial({ color: 0x6b4e2c, depthTest: false })); postCap.position.set(0, -52, -1); postCap.renderOrder = 19; postCap.visible = false; bub.add(postCap);
+    var signSt = { on: false, rise: 0, side: 1, n: 0 };
     function wrapLines(g, text, maxW, maxLines) {
       var words = String(text || '').replace(/\s+/g, ' ').trim().split(' '), lines = [], cur = '';
       for (var i = 0; i < words.length; i++) {
@@ -3661,8 +3710,12 @@
     }
     function step(t, dt) {
       var V = window.MaginNeuralVoice, who = V && V.speaking ? window.activeSpeakerId : null;
-      if (who !== st.who) { st.who = who; st.env = 0; st.jaw = 0; st.nodK = 0; if (who) drawBubble(who, V.text); }
-      if (!who) { st.env *= 0.8; st.jaw *= 0.7; light.intensity = Math.max(0, light.intensity - dt * 4); bub.visible = false; return; }
+      var txt = V && V.speaking ? V.text : '';
+      if (who !== st.who || txt !== st.text) {
+        if (who !== st.who) { st.env = 0; st.jaw = 0; st.nodK = 0; signSt.rise = 0; signSt.side = (signSt.n++ % 2) ? 1 : -1; }
+        st.who = who; st.text = txt; if (who) drawBubble(who, txt);
+      }
+      if (!who) { st.env *= 0.8; st.jaw *= 0.7; light.intensity = Math.max(0, light.intensity - dt * 4); bub.visible = false; post.visible = postCap.visible = false; return; }
       var amp = window.getActiveSpeakerAmplitude ? window.getActiveSpeakerAmplitude() : 0;
       st.env += (amp - st.env) * 0.38;
       st.jaw += (st.env * 0.55 - st.jaw) * 0.38;
@@ -3675,9 +3728,20 @@
         light.position.set(_hp.x + 30, _hp.y + 40, _hp.z + 90); light.color.setHex(COLOR[who] || 0xffffff);
         light.intensity = 0.5 + st.env * 2.4;
         bub.visible = true; bub.position.set(clamp(_hp.x, -W / 2 + 116, W / 2 - 116), Math.min(_hp.y + 100, H / 2 - 50), 60);
+        bub.rotation.z = 0; post.visible = postCap.visible = false;
         bub.scale.setScalar(1 + st.env * 0.06);
-        for (var i = 0; i < bars.length; i++) bars[i].scale.y = 0.25 + st.env * (0.55 + 0.45 * Math.abs(Math.sin(t / 85 + i * 1.3)));
-      } else { bub.visible = false; light.intensity = 0; }
+      } else {
+        // raised sign: springs up from above the input bar, sways with the voice
+        light.intensity = 0;
+        signSt.rise = Math.min(1, signSt.rise + dt * 2.6);
+        var e = E.spring(signSt.rise), bottom = -H / 2 + (Res.input || 70) + 175, wob = Math.sin(t / 260) * 0.03 + st.nodK * 0.05 * st.dir;
+        var sx = clamp(signSt.side * (W / 2 - 128), -W / 2 + 116, W / 2 - 116);
+        bub.visible = true; post.visible = postCap.visible = true;
+        bub.position.set(sx, bottom - 200 * (1 - e), 60);
+        bub.rotation.z = wob + (1 - e) * 0.25 * signSt.side;
+        bub.scale.setScalar(clamp(e, 0.05, 1.2) * (1 + st.env * 0.05));
+      }
+      if (bub.visible) for (var i = 0; i < bars.length; i++) bars[i].scale.y = 0.25 + st.env * (0.55 + 0.45 * Math.abs(Math.sin(t / 85 + i * 1.3)));
       // external rigs (Herobrine, Entity 303, MAGIN-X, Twin…) are driven directly
       var r = reg[who];
       if (r && r.root && r.root.visible) {

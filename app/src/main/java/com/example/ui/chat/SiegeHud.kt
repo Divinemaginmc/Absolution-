@@ -121,6 +121,10 @@ fun SiegeHud(conversationId: String, modifier: Modifier = Modifier) {
                 if (now < h.tauntUntil && h.tauntName.isNotBlank()) TauntTimer(h.tauntName, h.tauntUntil, now)
             }
         }
+        // 🔥 Savage meter (peace): roasts fill it, a full meter = the villains ambush.
+        AnimatedVisibility(visible = !h.on && h.meter > 0, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            SavageMeter(h.meter)
+        }
         if (h.slainSk || h.slainDr) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (h.slainSk) Chip("💀 Skeleton slain", Color(0xFFD9D9D9))
@@ -307,4 +311,64 @@ private fun Chip(text: String, color: Color) {
             .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(50))
             .padding(horizontal = 7.dp, vertical = 2.dp)
     )
+}
+
+private val MeterFill = listOf(Color(0xFFFFD84D), Color(0xFFFF8A1F), Color(0xFFFF2442), Color(0xFFFF2E9A))
+
+/**
+ * 🔥 SAVAGE METER: a flame bar that jumps with every roast (spring), glows and throbs as it
+ * nears the top, and reads MILD → SPICY → SAVAGE → NUCLEAR → "VILLAINS INCOMING".
+ */
+@Composable
+private fun SavageMeter(value: Int) {
+    val frac = (value / 100f).coerceIn(0f, 1f)
+    val live by animateFloatAsState(frac, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium), label = "meter_live")
+    val throb = rememberInfiniteTransition(label = "meter").animateFloat(0.55f, 1f, infiniteRepeatable(tween(if (value >= 75) 320 else 700, easing = LinearEasing), RepeatMode.Reverse), label = "meter_a")
+    val tier = when {
+        value >= 85 -> "VILLAINS INCOMING"
+        value >= 65 -> "SAVAGE"
+        value >= 45 -> "SPICY"
+        value >= 25 -> "MILD"
+        else -> "WARMING UP"
+    }
+    val hot = value >= 65
+    Column(
+        modifier = Modifier
+            .widthIn(max = 230.dp)
+            .background(HudPlate, RoundedCornerShape(12.dp))
+            .border(1.dp, if (hot) Color(0xCCFF2442).copy(alpha = throb.value) else HudBorder, RoundedCornerShape(12.dp))
+            .padding(horizontal = 9.dp, vertical = 6.dp)
+            .testTag("siege_savage_meter")
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("🔥 SAVAGE METER", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.1.sp, maxLines = 1)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                tier,
+                color = if (hot) Color(0xFFFF5A6E) else Gold,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 1.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.graphicsLayer { alpha = if (hot) throb.value else 1f }
+            )
+        }
+        Spacer(Modifier.height(3.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(7.dp)
+                .graphicsLayer { scaleY = if (value >= 85) 0.9f + throb.value * 0.2f else 1f }
+                .drawBehind {
+                    val r = CornerRadius(3.dp.toPx())
+                    drawRoundRect(Color(0xFF1A1024), cornerRadius = r)
+                    drawRoundRect(Brush.horizontalGradient(MeterFill, endX = size.width), size = Size(size.width * live, size.height), cornerRadius = r)
+                    drawRect(Color.White.copy(alpha = 0.25f), size = Size(size.width * live, size.height * 0.35f))
+                    // the hot tip
+                    if (live > 0.02f) drawCircle(Color(0xFFFFF3C4).copy(alpha = 0.6f * throb.value), radius = size.height * 0.9f, center = Offset(size.width * live, size.height / 2))
+                }
+                .border(1.dp, Color(0x55FFFFFF), RoundedCornerShape(3.dp))
+        )
+    }
 }

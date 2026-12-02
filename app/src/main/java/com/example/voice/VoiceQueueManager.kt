@@ -83,7 +83,8 @@ object VoiceQueueManager {
         val clean = VoiceText.clean(text)
         if (clean.isBlank()) return null
         val n = seq.incrementAndGet()
-        val line = Line("v$n", ch, clean, text.take(90), priority, System.currentTimeMillis(), n)
+        // The talking mob raises a sign with the whole line (Orpheus [tags] are performed, not shown).
+        val line = Line("v$n", ch, clean, GroqTts.stripTags(text).take(240), priority, System.currentTimeMillis(), n)
         synchronized(lock) {
             if (priority == Priority.CINEMATIC) queue.removeAll { it.priority == Priority.CHEER }
             queue.add(line)

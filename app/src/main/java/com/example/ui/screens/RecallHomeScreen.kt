@@ -236,8 +236,27 @@ fun RecallHomeScreen(
         wasDeviceOnline = isDeviceOnline
     }
 
-    var currentTab by rememberSaveable { mutableStateOf(RecallTab.ADD) }
-    androidx.compose.runtime.LaunchedEffect(currentTab) { com.example.core.telemetry.Telemetry.screen(currentTab.name.lowercase()) }
+    // Restore Messages after the OS / a renderer death kills the process mid-chat (low-RAM phones
+    // do this when the camera or gallery opens). Only Messages, only within 10 minutes.
+    val tabPrefs = remember { context.getSharedPreferences("absolution_shell", android.content.Context.MODE_PRIVATE) }
+    var currentTab by rememberSaveable {
+        val last = tabPrefs.getString("last_tab", null)
+        val fresh = System.currentTimeMillis() - tabPrefs.getLong("last_tab_at", 0L) < 10 * 60_000L
+        mutableStateOf(if (fresh && last == RecallTab.MESSAGES.name) RecallTab.MESSAGES else RecallTab.ADD)
+    }
+    androidx.compose.runtime.LaunchedEffect(currentTab) {
+        com.example.core.telemetry.Telemetry.screen(currentTab.name.lowercase())
+        tabPrefs.edit().putString("last_tab", currentTab.name).putLong("last_tab_at", System.currentTimeMillis()).apply()
+    }
+    // Keep the timestamp fresh while the user sits in a chat, so "10 minutes" means 10 min since last seen.
+    if (currentTab == RecallTab.MESSAGES) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(60_000L)
+                tabPrefs.edit().putLong("last_tab_at", System.currentTimeMillis()).apply()
+            }
+        }
+    }
     // MAGIN-X admin actions that need the app shell (tabs, music, reminders, sign-out).
     LaunchedEffect(Unit) {
         com.example.ai.magin.MaginX.uiEvents.collect { action ->

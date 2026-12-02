@@ -163,6 +163,11 @@ object MobStage {
     private var layoutHeaderPx = 0f
     private var layoutInputPx = 0f
     private var layoutSound = true
+    /** The open chat's sound toggle (siege-driven stage events must respect it). */
+    val soundOn: Boolean get() = layoutSound
+    /** Last header / input edges in px (for stage events fired from outside the composable). */
+    val headerPx: Float get() = layoutHeaderPx
+    val inputPx: Float get() = layoutInputPx
     private var pushedKey = ""
 
     /**
@@ -270,7 +275,7 @@ object MobStage {
     fun speak(lineId: String, who: String, b64: String, mime: String, fx: String, text: String, rate: Float = 1f): Boolean {
         if (!canSpeak) return false
         val o = JSONObject().put("id", lineId).put("who", who).put("b64", b64).put("mime", mime).put("fx", fx)
-            .put("rate", rate.toDouble()).put("text", text.take(200))
+            .put("rate", rate.toDouble()).put("text", text.take(240))
         eval("window.MaginNeuralVoice && window.MaginNeuralVoice.play(${JSONObject.quote(o.toString())})")
         return true
     }

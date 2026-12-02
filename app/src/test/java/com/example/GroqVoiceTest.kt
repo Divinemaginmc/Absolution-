@@ -39,8 +39,9 @@ class GroqVoiceTest {
     fun `emotion tag comes from the brain first, then mood, then the signature tag`() {
         assertEquals("[whisper] " to "come closer", GroqTts.performance(VoiceCharacter.WARDEN, "[whisper] come closer"))
         assertEquals("[laugh] ", GroqTts.performance(VoiceCharacter.WARDEN, "hahaha you fell").first)
-        assertEquals("[groan] ", GroqTts.performance(VoiceCharacter.WARDEN, "You dare enter.").first)
-        assertEquals("", GroqTts.performance(VoiceCharacter.TWIN, "Range mode ready.").first)
+        // Neutral lines rotate through the character's acted delivery pool (anti-repetition).
+        assertTrue(GroqTts.performance(VoiceCharacter.WARDEN, "You dare enter.").first in com.example.ai.brains.Variety.deliveryPool(VoiceCharacter.WARDEN))
+        assertTrue(GroqTts.performance(VoiceCharacter.TWIN, "Range mode ready.").first in com.example.ai.brains.Variety.deliveryPool(VoiceCharacter.TWIN))
         assertEquals("hello there", GroqTts.stripTags("[sigh] hello [dark chuckle] there"))
     }
 
