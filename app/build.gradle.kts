@@ -21,6 +21,26 @@ android {
     versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    ndk {
+      // Keep modern 64-bit phones (arm64-v8a) and 64-bit emulators (x86_64); drops ~50 MB of legacy 32-bit .so libs.
+      abiFilters += listOf("arm64-v8a", "x86_64")
+    }
+  }
+
+  packaging {
+    jniLibs {
+      // Compress large native .so libs inside the APK (cuts ~54 MB -> ~18 MB).
+      useLegacyPackaging = true
+    }
+    resources {
+      excludes += setOf(
+        "META-INF/*.kotlin_module",
+        "META-INF/LICENSE*",
+        "META-INF/NOTICE*",
+        "META-INF/AL2.0",
+        "META-INF/LGPL2.1"
+      )
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -44,7 +64,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -58,13 +79,14 @@ android {
       buildConfigField("boolean", "APPCHECK_DEBUG_FALLBACK", "true")
     }
     // CI build shipped as the GitHub release APK. Same package and debug signing as `debug`, so it
-    // installs over earlier builds, but it is NOT debuggable. A debuggable Compose app runs with
-    // most ART optimisations off and does not install the Compose baseline profiles, which made tab
-    // switches, scrolling and animations noticeably laggy.
+    // installs over earlier builds, but it is NOT debuggable.
     create("optimized") {
       initWith(getByName("debug"))
       isDebuggable = false
       isJniDebuggable = false
+      isMinifyEnabled = true
+      isShrinkResources = true
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       matchingFallbacks += listOf("release", "debug")
       buildConfigField("boolean", "APPCHECK_DEBUG_FALLBACK", "true")
     }
