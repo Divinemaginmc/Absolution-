@@ -37,6 +37,6 @@ class VarietyTest {
         val tags = (1..12).map { Variety.deliveryTag(VoiceCharacter.HEROBRINE) }
         assertTrue(tags.zipWithNext().none { it.first == it.second })
         assertTrue(tags.toSet().size >= 5)
-        (1..500).map { Variety.rateJitter(1f) }.forEach { assertTrue(it in 0.96f..1.04f) }
+        (1..500).map { Variety.rateJitter(1f) }.forEach { assertTrue(it in 0.985f..1.015f) }
     }
 }

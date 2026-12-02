@@ -95,6 +95,8 @@ internal object SiegeLineBank {
         "creeper" -> "You charge in, explode with TNT and launch a crate into $villain for $dmg damage. Hyper and chaotic."
         "allay" -> "You raise a glowing shield bubble around the Player Twin; it will block the next villain attack. Sweet and brave."
         "villager" -> "You trade emeralds for a Totem of Undying: the villains' next cap heal is blocked. Hrmm, comic."
+        "dragon" -> "You circle the sky above the chat, then dive and breathe an End beam at $villain for $dmg damage. Ancient, regal, fighting for the humans."
+        "skeleton" -> "You nock three arrows from the lane and rattle a volley into $villain for $dmg damage. Cocky, bony jokes."
         else -> "You roll through in a lowrider drive-by: villains look away and every hit does one and a half times damage for 30 seconds. Smooth."
     }
 

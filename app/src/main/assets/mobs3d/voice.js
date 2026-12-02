@@ -18,6 +18,16 @@
  *    safety clipper (4× oversampled) instead of hard digital clipping.
  *  - 6 ms fade-in / 18 ms fade-out on every line (no clicks on start / interrupt), smooth ramps in
  *    the Entity 303 glitch, milder metal drive + comb feedback.
+ *
+ * 🎙️ Human-first mastering (v3, "laggy / scratchy / robot" fix):
+ *  - NO granular octave layers any more (sub / shimmer pitchShift = the robot sound). Depth now comes
+ *    from EQ shelves and short dark rooms instead.
+ *  - playbackRate (moves pitch AND speed together) is clamped to 0.92..1.08, so 0.85 / 1.25 can never
+ *    make Herobrine slur or Entity 303 chipmunk again. Smooth mode plays at exactly 1.0.
+ *  - Entity 303's gain-dropout stutter is gone (it sounded like network lag), and its comb is softer.
+ *  - Herobrine's HOLLOW no longer boosts 2.6 kHz (the scratch / squeak) and its tail is short + dark.
+ *  - Reverb tails capped at 2.0 s (1.4 s on weak phones); impulse responses cached per shape.
+ *  - V.smooth (Voice Lab → Smooth mode): studio EQ + light room only, no comb / drive / slap / chorus.
  */
 (function () {
   'use strict';
@@ -112,26 +122,34 @@
   // ------------------------------------------------------------------ the per-character chain
   var FX = {
     studio: {},
-    bone: { presence: 4.5, air: 2 },
-    cavern: { verb: 0.26, verbSec: 2.8, sub: 0.42 },
-    abyss: { verb: 0.38, verbSec: 3.6, sub: 0.6, rumble: true },
-    glitch: { presence: 5, presenceF: 4000, slap: 0.34 },
-    shimmer: { chorus: 0.38, shimmer: 0.22, verb: 0.14, verbSec: 2.2 },
-    dragon: { chorus: 0.3, shimmer: 0.16, verb: 0.3, verbSec: 3.2, sub: 0.28 },
-    // 🎭 Groq Orpheus filters — acted voices need no octave layers (those made MAGIN robotic).
-    cave: { bass: 8, bassF: 130, verb: 0.3, verbSec: 3.0, verbTone: 'dark', presence: 1.5, air: -2 },
-    hollow: { hollow: 7, verb: 0.36, verbSec: 3.6, verbTone: 'hollow', preDelay: 0.045, air: 2 },
-    metal: { comb: 0.3, combMs: 4.2, combFb: 0.45, drive: 1.4, presence: 4, presenceF: 4200, slap: 0.16, stutter: true },
-    drama: { comp: { t: -30, k: 6, r: 6, a: 0.002, rel: 0.12 }, presence: 4, bass: 2.5, bassF: 160, verb: 0.08, verbSec: 1.1 },
-    cathedral: { bass: 7, bassF: 120, verb: 0.4, verbSec: 5.2, verbTone: 'neutral', preDelay: 0.06, chorus: 0.12 },
-    highpass: { hp: 320, presence: 3.5, air: 2.5 },
-    treble: { treble: 6.5, presence: 3.5, air: 3 },
-    bouncy: { mid: 5.5, presence: 2.5, slap: 0.1, slapTime: 0.07 },
-    echo: { slap: 0.2, slapTime: 0.19, slapFb: 0.18, slapHp: 300, verb: 0.08, verbSec: 1.4 }
+    bone: { presence: 4, air: 1.5 },
+    // Edge / Kokoro presets (fallback engines): EQ depth, no octave layers.
+    cavern: { bass: 4.5, bassF: 140, verb: 0.16, verbSec: 1.6, verbTone: 'dark' },
+    abyss: { bass: 7, bassF: 120, verb: 0.22, verbSec: 2.0, verbTone: 'dark', air: -2 },
+    glitch: { presence: 4, presenceF: 4000, slap: 0.18 },
+    shimmer: { chorus: 0.22, verb: 0.12, verbSec: 1.5, verbTone: 'bright', air: 2 },
+    dragon: { chorus: 0.16, verb: 0.2, verbSec: 2.0, bass: 4, bassF: 130, verbTone: 'dark' },
+    // 🎭 Groq Orpheus filters — acted voices: keep them human, add only colour.
+    cave: { bass: 6, bassF: 130, verb: 0.2, verbSec: 1.8, verbTone: 'dark', presence: 1.5, air: -2 },
+    hollow: { hollow: 3, verb: 0.16, verbSec: 1.5, verbTone: 'dark', preDelay: 0.03, bass: 2, bassF: 150, air: -1 },
+    metal: { comb: 0.1, combMs: 3.4, combFb: 0.22, drive: 1.12, presence: 3, presenceF: 4000, slap: 0.1 },
+    drama: { comp: { t: -26, k: 6, r: 4, a: 0.003, rel: 0.14 }, presence: 3, bass: 2, bassF: 160, verb: 0.06, verbSec: 0.9 },
+    cathedral: { bass: 5, bassF: 120, verb: 0.24, verbSec: 2.0, verbTone: 'dark', preDelay: 0.04, chorus: 0.08 },
+    highpass: { hp: 220, presence: 2.5, air: 1.5 },
+    treble: { treble: 4, presence: 2.5, air: 2 },
+    bouncy: { mid: 4, presence: 2, slap: 0.08, slapTime: 0.07 },
+    echo: { slap: 0.16, slapTime: 0.17, slapFb: 0.14, slapHp: 300, verb: 0.06, verbSec: 1.0 }
   };
+  /** Smooth mode: the same character EQ, but no comb / drive / slap / chorus and a very light room. */
+  function smoothed(P) {
+    return { hp: P.hp, bass: P.bass, bassF: P.bassF, presence: P.presence, presenceF: P.presenceF, air: P.air,
+      treble: P.treble, mid: P.mid, hollow: P.hollow, comp: P.comp,
+      verb: P.verb ? Math.min(P.verb, 0.08) : 0, verbSec: 1.0, verbTone: 'dark' };
+  }
 
   function build(buf, fxName, pan) {
     var P = FX[fxName] || FX.studio, nodes = [], srcs = [];
+    if (V.smooth) P = smoothed(P);
     var main = ctx.createBufferSource(); main.buffer = buf; srcs.push(main);
     var hp = biquad('highpass', P.hp || 80, 0.7);
     var warm = biquad('peaking', 170, 0.9, 2.5);
@@ -139,11 +157,11 @@
     var air = biquad('highshelf', 9000, null, P.air != null ? P.air : 1);
     var deEss = biquad('peaking', 6800, 3.2, -4.5);
     var comp = ctx.createDynamicsCompressor();
-    var C = P.comp || { t: -20, k: 8, r: 3.5, a: 0.004, rel: 0.14 };
+    var C = P.comp || { t: -20, k: 8, r: 3, a: 0.005, rel: 0.16 };
     comp.threshold.value = C.t; comp.knee.value = C.k; comp.ratio.value = C.r; comp.attack.value = C.a; comp.release.value = C.rel;
     var eq = [hp, warm, pres, air];
     if (P.bass) eq.push(biquad('lowshelf', P.bassF || 140, null, P.bass));
-    if (P.hollow) { eq.push(biquad('peaking', 850, 1.3, -P.hollow)); eq.push(biquad('peaking', 2600, 2.2, P.hollow * 0.45)); }
+    if (P.hollow) eq.push(biquad('peaking', 900, 1.0, -P.hollow)); // scooped mids only; NO 2.6 kHz boost (that was the scratch)
     if (P.mid) eq.push(biquad('peaking', 1250, 0.8, P.mid));
     if (P.treble) eq.push(biquad('highshelf', 4800, null, P.treble));
     if (P.drive) {
@@ -178,7 +196,7 @@
     }
     if (P.verb) {
       var tone = P.verbTone || (fxName === 'shimmer' ? 'bright' : 'dark');
-      var cv2 = ctx.createConvolver(); cv2.buffer = impulse(Math.min(P.verbSec || 2.6, WEAK ? 2.2 : 3.4), 3.2, tone === 'hollow' ? 'bright' : tone);
+      var cv2 = ctx.createConvolver(); cv2.buffer = impulse(Math.min(P.verbSec || 1.6, WEAK ? 1.4 : 2.0), 3.6, tone === 'hollow' ? 'dark' : tone);
       var vs = ctx.createGain(); vs.gain.value = P.verb; level.connect(vs);
       var vin = vs;
       if (P.preDelay) { var pd = ctx.createDelay(0.2); pd.delayTime.value = P.preDelay; vs.connect(pd); vin = pd; nodes.push(pd); }
@@ -257,10 +275,12 @@
       var pan = 0;
       try { var x = V.locate ? V.locate(o.who) : null; if (x != null) pan = clamp((x / (window.innerWidth || 400)) * 2 - 1, -1, 1) * 0.55; } catch (e) {}
       c.graph = build(buf, o.fx, pan);
-      var rate = clamp(+o.rate || 1, 0.5, 2);
+      if (o.smooth != null) V.smooth = !!o.smooth;
+      // Gentle only: playbackRate moves pitch AND speed (0.85 = slurred lag, 1.25 = chipmunk).
+      var rate = V.smooth ? 1 : clamp(+o.rate || 1, 0.92, 1.08);
       if (rate !== 1) c.graph.srcs.forEach(function (s) { if (s.buffer && s.playbackRate) s.playbackRate.value = rate; });
       c.graph.main.onended = function () { setTimeout(function () { finish(c, 'voiceEnd'); }, 260); };
-      V.speaking = true; V.who = o.who; V.text = o.text || ''; V.startedAt = performance.now();
+      V.speaking = true; V.who = o.who; V.text = o.text || ''; V.startedAt = performance.now(); V.duration = buf.duration / rate; // 🎬 cinema lip-sync + subtitles
       window.activeSpeakerId = o.who;
       try { if (window.Mobs && Mobs._duck) Mobs._duck(true); } catch (e) {}
       try { if (window.Mobs && Mobs._speak) Mobs._speak(o.who, o.text || ''); } catch (e) {}

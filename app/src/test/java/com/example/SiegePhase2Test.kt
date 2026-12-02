@@ -91,5 +91,8 @@ class SiegePhase2Test {
         assertTrue(SiegeMath.abilityDamage("golem") > 0)
         assertTrue(SiegeMath.abilityDamage("warden") > 0)
         assertTrue(SiegeMath.abilityDamage("creeper") > 0)
+        // 🐉🏹 the Dragon and the Skeleton fight first (they die later, mid-battle)
+        assertTrue(SiegeMath.abilityDamage("dragon") > 0)
+        assertTrue(SiegeMath.abilityDamage("skeleton") > 0)
     }
 }

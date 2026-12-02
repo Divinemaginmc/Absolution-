@@ -179,6 +179,7 @@ import com.example.ui.chat.MaginCheerBanner
 import com.example.ui.chat.AuraBoardPill
 import com.example.ui.chat.findActivity
 import com.example.ui.chat.mobKick
+import com.example.ui.chat.mobGlow
 import com.example.ui.chat.ArrowNote
 import com.example.ui.chat.ArrowNoteCard
 import com.example.ui.chat.MaginAiBadge
@@ -1208,6 +1209,7 @@ private fun ChatThread(
         // (Re)attach first: if the 3D layer was dropped (renderer reset, activity recreated) the cast comes back.
         mobHostContext.findActivity()?.let { MobStage.attach(it) }
         MobStage.setActive(true)
+        com.example.ui.cinema.CutsceneRuntime.init(mobHostContext)
         onDispose {
             latestUnmounted(conversationId)
             fx.typing = false
@@ -1228,6 +1230,9 @@ private fun ChatThread(
     val messages by messagesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val listState = rememberLazyListState()
     var draft by rememberSaveable(conversationId) { mutableStateOf("") }
+    // 🎬 Keyboard rule: no cutscene steals the screen mid-sentence; sending (draft cleared) lets it through.
+    val typingNow = draft.isNotBlank()
+    LaunchedEffect(typingNow) { com.example.ui.cinema.CutsceneRuntime.setKeyboard(typingNow) }
     var replyTo by remember(conversationId) { mutableStateOf<ChatMessage?>(null) }
     var showMemes by rememberSaveable { mutableStateOf(false) }
     var showArcade by rememberSaveable { mutableStateOf(false) }
@@ -1240,7 +1245,10 @@ private fun ChatThread(
     val peerId = conversation?.targetId ?: conversationId.substringAfter(':')
     val peerPresence = if (!isRoom) presence[peerId] else null
     val peerBadge = if (!isRoom) directory.firstOrNull { it.id == peerId }?.badge else null
-    val rows = remember(messages) { buildThreadRows(messages) }
+    // 💬 Battle lines from every mob (own brain, own logo) are woven into the thread by time.
+    val mobLog by com.example.siege.SiegeChatLog.lines.collectAsStateWithLifecycle()
+    val mobLines = mobLog[conversationId].orEmpty()
+    val rows = remember(messages, mobLines) { buildThreadRows(messages, mobLines) }
     val activeIds = remember(roomInfo) { roomInfo?.activeMembers?.map { it.userId }?.toSet() ?: emptySet() }
     val badgeOf = remember(directory) { directory.associate { it.id to it.badge } }
     val isOnline: (String) -> Boolean = { id -> id in activeIds || presence[id]?.online == true }
@@ -1659,6 +1667,8 @@ private fun ChatThread(
                 items(rows, key = { it.key }) { row ->
                     when (row) {
                         is ThreadRow.DayHeader -> DayChip(row.label)
+                        is ThreadRow.Mob -> com.example.ui.chat.MobChatLine(row.line, row.firstInGroup, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null))
+                        is ThreadRow.Council -> com.example.ui.chat.VillainCouncilCard(row.lines, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null))
                         is ThreadRow.Bubble -> Column(modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) {
                             if (referee != null && referee.topicDividers.containsKey(row.message.id)) TopicShiftDivider()
                             MessageBubble(
@@ -1913,6 +1923,10 @@ private fun ChatThread(
                         Text("✨", fontSize = 18.sp)
                     }
                 }
+                // ⚡ In a siege the composer is your weapon: lightning outline + "Strike Herobrine…"
+                // (the 3D Herobrine stands in the lane right above it).
+                val composerHud by com.example.siege.SiegeEngine.hud.collectAsStateWithLifecycle()
+                val composerSiege = composerHud?.let { it.conv == conversationId && it.on } == true
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { value ->
@@ -1921,12 +1935,12 @@ private fun ChatThread(
                         com.example.ui.chat.MobStage.typing(value.length)
                     },
                     enabled = postLock == null,
-                    placeholder = { Text(if (postLock != null) postLock else if (myChatId.isBlank()) "Setting up your chat ID…" else if (isMaginDm) "Ask MAGIN-X anything…" else "Message $title · @ai to summon", color = Sky.TextLow, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    placeholder = { Text(if (postLock != null) postLock else if (myChatId.isBlank()) "Setting up your chat ID…" else if (composerSiege) "⚡ Strike Herobrine… savage = damage" else if (isMaginDm) "Ask MAGIN-X anything…" else "Message $title · @ai to summon", color = Sky.TextLow, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     minLines = 1,
                     maxLines = 6,
                     shape = if (minecraftMode) RoundedCornerShape(15.dp) else RoundedCornerShape(22.dp),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
-                    colors = neonFieldColors(if (minecraftMode) Sky.SculkGlow else Sky.Pink),
+                    colors = neonFieldColors(if (composerSiege) Color(0xFF7FE9FF) else if (minecraftMode) Sky.SculkGlow else Sky.Pink),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -2011,6 +2025,9 @@ private fun ChatThread(
                 val headerLine = fx.headerBottomPx + top
                 val inputLine = fx.inputTopPx + top
                 if (inputLine <= headerLine + 10f) continue
+                // Forget rects of bubbles that scrolled off (stale rects = boxes / mobs on nothing).
+                val onScreen = listState.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key.toString() }
+                if (onScreen.isNotEmpty()) bubbleBounds.keys.retainAll(onScreen)
                 val vis = ArrayList<Pair<String, Rect>>()
                 for ((id, r) in bubbleBounds) {
                     val rr = Rect(r.left, r.top + top, r.right, r.bottom + top)
@@ -2027,7 +2044,10 @@ private fun ChatThread(
         val directorOpen by WorldDirector.open.collectAsStateWithLifecycle()
         val hudOn = remember(directorOpen) { GtaHud.hudOn(threadContext) }
         val headerDp = with(hudDensity) { fx.headerBottomPx.coerceAtLeast(0f).toDp() }
-        if (referee != null && referee.enabled && hudOn) {
+        // During a siege the battle strip owns the top: the GTA stars step aside (no stacked widgets).
+        val siegeHud by com.example.siege.SiegeEngine.hud.collectAsStateWithLifecycle()
+        val siegeOn = siegeHud?.let { it.conv == conversationId && it.on } == true
+        if (referee != null && referee.enabled && hudOn && !siegeOn) {
             GtaWantedHud(
                 Modifier
                     .align(Alignment.TopEnd)
@@ -2039,7 +2059,7 @@ private fun ChatThread(
             conversationId = conversationId,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(top = headerDp + 4.dp, start = 10.dp, end = if (referee != null && referee.enabled && hudOn) 124.dp else 10.dp)
+                .padding(top = headerDp + 2.dp, start = 8.dp, end = if (referee != null && referee.enabled && hudOn && !siegeOn) 124.dp else 8.dp)
         )
         MaginCheerBanner(
             Modifier
@@ -2168,13 +2188,39 @@ private fun neonFieldColors(accent: Color): TextFieldColors = OutlinedTextFieldD
 private sealed class ThreadRow(val key: String) {
     class DayHeader(val label: String) : ThreadRow("day_$label")
     class Bubble(val message: ChatMessage, val firstInGroup: Boolean) : ThreadRow(message.id)
+    /** A mob / villain battle line with its logo + name tag. */
+    class Mob(val line: com.example.siege.SiegeChatLog.Line, val firstInGroup: Boolean) : ThreadRow(line.id)
+    /** FINAL BATTLE: Herobrine + Entity 303 + MAGIN-X lines merged into one Villain Council card. */
+    class Council(val lines: List<com.example.siege.SiegeChatLog.Line>) : ThreadRow("council_" + lines.first().id)
 }
 
-private fun buildThreadRows(messages: List<ChatMessage>): List<ThreadRow> {
-    val rows = ArrayList<ThreadRow>(messages.size + 4)
+private fun buildThreadRows(messages: List<ChatMessage>, mobLines: List<com.example.siege.SiegeChatLog.Line> = emptyList()): List<ThreadRow> {
+    val rows = ArrayList<ThreadRow>(messages.size + mobLines.size + 4)
     var lastDay = ""
     var previous: ChatMessage? = null
+    var mi = 0
+    var lastMobWho = ""
+    fun emitMobs(until: Long) {
+        while (mi < mobLines.size && mobLines[mi].at <= until) {
+            val l = mobLines[mi]
+            if (l.council) {
+                // Group consecutive council lines (≤ 25 s apart) into one card.
+                val group = ArrayList<com.example.siege.SiegeChatLog.Line>()
+                while (mi < mobLines.size && mobLines[mi].council && mobLines[mi].at <= until &&
+                    (group.isEmpty() || mobLines[mi].at - group.last().at <= 25_000L)) { group += mobLines[mi]; mi++ }
+                rows += ThreadRow.Council(group)
+                lastMobWho = ""
+            } else {
+                rows += ThreadRow.Mob(l, l.who != lastMobWho)
+                lastMobWho = l.who
+                mi++
+            }
+            previous = null
+        }
+    }
     messages.forEach { m ->
+        emitMobs(m.timestampMillis)
+        lastMobWho = ""
         val day = formatDay(m.timestampMillis)
         var newDay = false
         if (day != lastDay) {
@@ -2187,6 +2233,7 @@ private fun buildThreadRows(messages: List<ChatMessage>): List<ThreadRow> {
         rows += ThreadRow.Bubble(m, first)
         previous = m
     }
+    emitMobs(Long.MAX_VALUE)
     return rows
 }
 
@@ -2366,6 +2413,7 @@ private fun MessageBubble(
                         modifier = Modifier
                             .onGloballyPositioned { onBounds(it.boundsInRoot()) }
                             .mobKick(message.id)
+                            .mobGlow(message.id)
                             .then(if (isMagin && token == null) Modifier.maginGlow(shape) else Modifier)
                             .clip(shape)
                             .then(
@@ -2407,7 +2455,7 @@ private fun MessageBubble(
                             } else if (image) {
                                 ChatImage(url = message.text.trim())
                             } else {
-                                Text(text = message.text, color = textColor, fontSize = 15.sp, lineHeight = 20.sp)
+                                Text(text = remember(message.text) { com.example.ui.chat.ChatMarkdown.render(message.text) }, color = textColor, fontSize = 15.sp, lineHeight = 20.sp)
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,

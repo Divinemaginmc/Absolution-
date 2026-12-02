@@ -183,12 +183,21 @@ internal object Lines {
         "creeper" to listOf("Tee en tee, baby!", "Kaboom time!", "Ssssurprise!"),
         "allay" to listOf("Shield up! I've got you.", "Nothing gets through my bubble.", "I'll guard the Twin."),
         "villager" to listOf("Hrmm! Totem of Undying, no more cap healing!", "Trade accepted. Totem active.", "Hrmm. Emeralds well spent."),
-        "shades" to listOf("Drive-by distraction. Hit them now!", "Rolling through. Damage window open.", "Too cool to miss. Times one point five.")
+        "shades" to listOf("Drive-by distraction. Hit them now!", "Rolling through. Damage window open.", "Too cool to miss. Times one point five."),
+        "dragon" to listOf("Feel the End, villain.", "From the sky, for the humans!", "My beam, your doom."),
+        "skeleton" to listOf("Three arrows, zero misses.", "Rattle rattle, take that!", "Headshot. Bone-afide.")
     )
     val SHIELD_BLOCK = listOf(
         "Blocked! Not today.",
         "Allay shield says no.",
         "Bounced right off."
+    )
+    /** You dropped to 0 HP: your Player Twin covers you until you revive. */
+    val TWIN_COVER = listOf(
+        "You're down! I've got you, hold the line.",
+        "Stay back, I'll cover you. Thirty seconds.",
+        "They got you? Not on my watch.",
+        "Breathe. I'm tanking for both of us."
     )
     val MVP = listOf(
         "And the crown goes to the MVP. Plus five hundred aura.",

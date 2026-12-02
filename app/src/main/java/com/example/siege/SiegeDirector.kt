@@ -90,6 +90,8 @@ object SiegeDirector {
         "creeper" -> VoiceCharacter.CREEPER_W
         "allay" -> VoiceCharacter.ALLAY
         "villager" -> VoiceCharacter.VILLAGER
+        "dragon" -> VoiceCharacter.DRAGON
+        "skeleton" -> VoiceCharacter.SKELETON
         else -> VoiceCharacter.CREEPER_S
     }
 

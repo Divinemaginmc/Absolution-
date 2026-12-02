@@ -32,6 +32,13 @@ enum class BubbleKickKind { PULSE, RECOIL_LEFT, RECOIL_RIGHT, BOUNCE }
 data class BubbleKick(val kind: BubbleKickKind, val nonce: Long)
 
 /**
+ * ✨ A battle hit drawn ON the real Compose bubble (soft glow ring + a floating number) instead of a
+ * 3D crate floating somewhere near it. [label] = "-40" etc. (null = glow only), [color] = ARGB.
+ */
+@Immutable
+data class BubbleGlow(val label: String?, val color: Long, val nonce: Long)
+
+/**
  * MOBS-3D stage: one transparent, touch-through WebView running the bundled three.js mob engine
  * (assets/mobs3d), laid over the whole activity above the Compose UI. It is created once (warm,
  * every model + shader pre-built) so a reaction starts on the very next frame.
@@ -54,6 +61,17 @@ object MobStage {
 
     /** messageId → latest physical kick (MessageBubble animates it). */
     val kicks = mutableStateMapOf<String, BubbleKick>()
+    val glows = mutableStateMapOf<String, BubbleGlow>()
+
+    /** Pulse bubble [id]; a newer label wins, a bare glow keeps the current label. */
+    fun glow(id: String, label: String? = null, color: Long = 0xFFFF4FA3) {
+        if (id.isBlank() || id == "cheat") return
+        val prev = glows[id]
+        val now = System.nanoTime()
+        val keepLabel = label == null && prev != null && (now - prev.nonce) < 900_000_000L
+        glows[id] = BubbleGlow(if (keepLabel) prev?.label else label, if (keepLabel) prev!!.color else color, now)
+        if (glows.size > 24) glows.keys.toList().take(glows.size - 24).forEach { glows.remove(it) }
+    }
 
     /** Called from any screen that may show mobs soon (warms the engine in the background). */
     fun attach(activity: Activity) {
@@ -154,7 +172,7 @@ object MobStage {
         active = on
         val wv = webView ?: return
         wv.visibility = if (on) View.VISIBLE else View.INVISIBLE
-        if (!on) eval("window.Mobs && window.Mobs.clear()")
+        if (!on) { eval("window.Mobs && window.Mobs.clear()"); runCatching { com.example.ui.cinema.CutsceneRuntime.stop() } }
         pushLayout(force = true)
         if (on && ready) runCatching { com.example.siege.SiegeEngine.onStageReady() }
     }
@@ -276,6 +294,7 @@ object MobStage {
         if (!canSpeak) return false
         val o = JSONObject().put("id", lineId).put("who", who).put("b64", b64).put("mime", mime).put("fx", fx)
             .put("rate", rate.toDouble()).put("text", text.take(240))
+            .put("smooth", com.example.voice.NeuralVoice.smooth)
         eval("window.MaginNeuralVoice && window.MaginNeuralVoice.play(${JSONObject.quote(o.toString())})")
         return true
     }
@@ -290,6 +309,14 @@ object MobStage {
         if (webView == null) return
         val js = "window.Siege && window.Siege.cmd(${JSONObject.quote(cmd.toString())})"
         if (!ready) { if (pending.size < 24) pending.addLast(js); return }
+        eval(js)
+    }
+
+    /** 🎬 Cutscene commands (play / skip / stop / reset / twin) → `assets/cinema/cutscene.js`. */
+    fun cinema(cmd: JSONObject) {
+        if (webView == null) return
+        val js = "window.Cinema && window.Cinema.cmd(${JSONObject.quote(cmd.toString())})"
+        if (!ready) { if (cmd.optString("op") == "play" && pending.size < 24) pending.addLast(js); return }
         eval(js)
     }
 
@@ -477,6 +504,7 @@ object MobStage {
             }
             "siren" -> GtaHud.sirenPulse()
             "voiceStart", "voiceEnd", "voiceErr" -> com.example.voice.VoiceQueueManager.onStageCue(kind, id)
+            "cinemaStart", "cinemaEnd" -> com.example.ui.cinema.CutsceneRuntime.onCue(kind, id)
             else -> if (kind.startsWith("siege")) com.example.siege.SiegeBridge.onCue(kind, id)
         }
     }
@@ -536,6 +564,12 @@ class MobWebView(context: Context) : WebView(context) {
         val d = resources.displayMetrics.density.coerceAtLeast(0.5f)
         val x = e.x / d
         val y = e.y / d
+        // 🎬 A cutscene owns the screen: every touch is swallowed, a tap skips it (this phone only).
+        if (com.example.ui.cinema.CutsceneRuntime.playing.value) {
+            if (e.actionMasked == MotionEvent.ACTION_UP) com.example.ui.cinema.CutsceneRuntime.skip()
+            captured = false
+            return true
+        }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 captured = MobStage.hitTest(x, y)

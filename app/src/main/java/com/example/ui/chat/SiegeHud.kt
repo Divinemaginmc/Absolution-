@@ -85,39 +85,48 @@ fun SiegeHud(conversationId: String, modifier: Modifier = Modifier) {
         }
     }
 
-    Column(modifier = modifier.widthIn(max = 380.dp).testTag("siege_hud"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    // 🧊 Compact glass strip (was a tall card + chips that covered the header and the messages):
+    //   line 1 = both boss bars side by side, line 2 = MY health (wider with more Aura) + buffs.
+    Column(modifier = modifier.widthIn(max = 420.dp).testTag("siege_hud"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         AnimatedVisibility(visible = h.on, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(HudPlate, RoundedCornerShape(12.dp))
-                    .border(1.dp, if (h.enragedH || h.enragedE) Color(0xAAFF2442) else HudBorder, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 9.dp, vertical = 7.dp)
+                    .background(HudPlate, RoundedCornerShape(10.dp))
+                    .border(1.dp, if (h.enragedH || h.enragedE) Color(0x66C04DFF) else Color(0x332EF2FF), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
             ) {
-                BossBar(
-                    name = "⚡ HEROBRINE",
-                    hp = h.hpH, max = h.hpMax,
-                    fill = if (h.enragedH) HbNull else HbFill,
-                    tag = if (h.enragedH) "NULL FORM" else null,
-                    hitNonce = if (h.lastHitTarget == "herobrine") h.hitNonce else 0L,
-                    lastDmg = h.lastHitDmg,
-                    testTag = "siege_bar_herobrine"
-                )
-                BossBar(
-                    name = "🩸 ENTITY 303",
-                    hp = h.hpE, max = h.hpMax,
-                    fill = if (h.enragedE) E3Rage else E3Fill,
-                    tag = when {
-                        h.clones > 0 -> "CLONES " + "◆".repeat(h.clones)
-                        h.enragedE -> "ENRAGED"
-                        else -> null
-                    },
-                    hitNonce = if (h.lastHitTarget == "e303") h.hitNonce else 0L,
-                    lastDmg = h.lastHitDmg,
-                    testTag = "siege_bar_e303"
-                )
-                BuffRow(h, now)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BossBar(
+                        name = "⚡ HEROBRINE",
+                        hp = h.hpH, max = h.hpMax,
+                        fill = if (h.enragedH) HbNull else HbFill,
+                        tag = if (h.enragedH) "NULL" else null,
+                        hitNonce = if (h.lastHitTarget == "herobrine") h.hitNonce else 0L,
+                        lastDmg = h.lastHitDmg,
+                        testTag = "siege_bar_herobrine",
+                        modifier = Modifier.weight(1f)
+                    )
+                    BossBar(
+                        name = "🩸 E303",
+                        hp = h.hpE, max = h.hpMax,
+                        fill = if (h.enragedE) E3Rage else E3Fill,
+                        tag = when {
+                            h.clones > 0 -> "◆".repeat(h.clones)
+                            h.enragedE -> "RAGE"
+                            else -> null
+                        },
+                        hitNonce = if (h.lastHitTarget == "e303") h.hitNonce else 0L,
+                        lastDmg = h.lastHitDmg,
+                        testTag = "siege_bar_e303",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PlayerBar(h, now, Modifier.weight(1f))
+                    BuffRow(h, now)
+                }
                 if (now < h.tauntUntil && h.tauntName.isNotBlank()) TauntTimer(h.tauntName, h.tauntUntil, now)
             }
         }
@@ -125,12 +134,57 @@ fun SiegeHud(conversationId: String, modifier: Modifier = Modifier) {
         AnimatedVisibility(visible = !h.on && h.meter > 0, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             SavageMeter(h.meter)
         }
-        if (h.slainSk || h.slainDr) {
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (h.slainSk) Chip("💀 Skeleton slain", Color(0xFFD9D9D9))
-                if (h.slainDr) Chip("🥚 Dragon · relic", Color(0xFFC04DFF))
-            }
+    }
+}
+
+/**
+ * 🛡️ MY health. The bar's length AND max HP grow with lifetime Aura (100 → 500 HP), so a legend's bar
+ * spans the strip and a newcomer's is short. At 0 HP: DOWN, the Player Twin covers, revive in 30 s.
+ */
+@Composable
+private fun PlayerBar(h: SiegeEngine.Hud, now: Long, modifier: Modifier = Modifier) {
+    val width = com.example.siege.SiegeMath.playerBarWidth(h.meMax)
+    val frac = (h.meHp.toFloat() / h.meMax.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val live by animateFloatAsState(frac, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), label = "me_live")
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(h.meNonce) {
+        if (h.meNonce == 0L) return@LaunchedEffect
+        shake.snapTo(1f); shake.animateTo(0f, spring(dampingRatio = 0.25f, stiffness = Spring.StiffnessHigh))
+    }
+    var tick by remember { mutableLongStateOf(now) }
+    LaunchedEffect(h.meDownUntil) {
+        while (h.meDownUntil > System.currentTimeMillis()) { tick = System.currentTimeMillis(); delay(500) }
+    }
+    val down = h.meHp <= 0 && h.meDownUntil > 0L
+    val col = when {
+        frac > 0.5f -> listOf(Color(0xFF7DFF3A), Color(0xFF2ED47A))
+        frac > 0.25f -> listOf(Color(0xFFFFD84D), Color(0xFFFF9F1F))
+        else -> listOf(Color(0xFFFF7A8A), Color(0xFFFF2E5A))
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.graphicsLayer { translationX = shake.value * 5.dp.toPx() }.testTag("siege_bar_me")
+    ) {
+        Text("🛡️ YOU", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 0.8.sp, maxLines = 1)
+        Spacer(Modifier.width(5.dp))
+        Box(Modifier.weight(1f)) {
+            Box(
+                Modifier
+                    .fillMaxWidth(width)
+                    .height(5.dp)
+                    .drawBehind {
+                        val r = CornerRadius(3.dp.toPx())
+                        drawRoundRect(Color(0xFF1A1024), cornerRadius = r)
+                        drawRoundRect(Brush.horizontalGradient(col), size = Size(size.width * live, size.height), cornerRadius = r)
+                    }
+            )
         }
+        Spacer(Modifier.width(5.dp))
+        Text(
+            if (down) "DOWN ${((h.meDownUntil - tick) / 1000L).coerceAtLeast(0L)}s" else "${h.meHp}/${h.meMax}",
+            color = if (down) Color(0xFFFF7A8A) else Color(0xCCFFFFFF),
+            fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, maxLines = 1
+        )
     }
 }
 
@@ -143,7 +197,8 @@ private fun BossBar(
     tag: String?,
     hitNonce: Long,
     lastDmg: Int,
-    testTag: String
+    testTag: String,
+    modifier: Modifier = Modifier
 ) {
     val frac = (hp.toFloat() / max.coerceAtLeast(1)).coerceIn(0f, 1f)
     val live by animateFloatAsState(frac, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), label = "bar_live")
@@ -163,22 +218,22 @@ private fun BossBar(
     }
     val pulse = rememberInfiniteTransition(label = "rage").animateFloat(0.45f, 1f, infiniteRepeatable(tween(520, easing = LinearEasing), RepeatMode.Reverse), label = "rage_a")
     val dead = hp <= 0
-    Column(modifier = Modifier.fillMaxWidth().graphicsLayer { translationX = shake.value * 7.dp.toPx() }.testTag(testTag)) {
+    Column(modifier = modifier.graphicsLayer { translationX = shake.value * 5.dp.toPx() }.testTag(testTag)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 name,
                 color = if (dead) Color(0xFF7A7A8A) else Color.White,
-                fontSize = 11.sp,
+                fontSize = 9.sp,
                 fontWeight = FontWeight.Black,
-                letterSpacing = 1.2.sp,
+                letterSpacing = 0.8.sp,
                 maxLines = 1
             )
             if (tag != null && !dead) {
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(4.dp))
                 Text(
                     tag,
                     color = fill.last(),
-                    fontSize = 9.sp,
+                    fontSize = 8.sp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = 1.sp,
                     maxLines = 1,
@@ -190,25 +245,25 @@ private fun BossBar(
                 Text(
                     "-$lastDmg",
                     color = Gold,
-                    fontSize = 11.sp,
+                    fontSize = 9.sp,
                     fontWeight = FontWeight.Black,
                     modifier = Modifier.graphicsLayer { alpha = pop.value; translationY = -(1f - pop.value) * 10.dp.toPx() }
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(4.dp))
             }
             Text(
-                if (dead) "DEFEATED" else "$hp",
+                if (dead) "KO" else "$hp",
                 color = if (dead) Color(0xFF7A7A8A) else Color(0xCCFFFFFF),
-                fontSize = 10.sp,
+                fontSize = 9.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold
             )
         }
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(2.dp))
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(8.dp)
+                .height(6.dp)
                 .drawBehind {
                     val r = CornerRadius(2.dp.toPx())
                     drawRoundRect(Color(0xFF1A1024), cornerRadius = r)
@@ -230,25 +285,25 @@ private fun BossBar(
 private fun BuffRow(h: SiegeEngine.Hud, now: Long) {
     val drive = ((h.driveByUntil - now) / 1000L).coerceAtLeast(0L)
     val armor = ((h.armorUntil - now) / 1000L).coerceAtLeast(0L)
-    val any = h.shield || h.totem || drive > 0 || h.myCombo > 0 || h.leaderName.isNotBlank() || h.wall || armor > 0
-    if (!any) return
-    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (h.myCombo > 0) ComboPips(h.myCombo)
-        if (h.shield) Chip("🛡️ Shield", Color(0xFF7FD8FF))
-        if (h.totem) Chip("🗿 Totem", Color(0xFF4DFF8C))
-        if (drive > 0) Chip("😎 ×1.5 ${drive}s", Gold)
-        // 🤝 Villain teamwork (phase 3): lightning wall on Entity 303, storm armour halves your hits.
-        if (h.wall) Chip("⚡ Wall", Color(0xFFFFE066))
-        if (armor > 0) Chip("🌩️ ½ dmg ${armor}s", Color(0xFFB39DFF))
+        if (h.shield) Chip("🛡️", Color(0xFF7FD8FF))
+        if (h.totem) Chip("🗿", Color(0xFF4DFF8C))
+        if (drive > 0) Chip("😎×1.5", Gold)
+        // 🤝 Villain teamwork: lightning wall on Entity 303, storm armour halves your hits.
+        if (h.wall) Chip("⚡wall", Color(0xFFFFE066))
+        if (armor > 0) Chip("🌩️½", Color(0xFFB39DFF))
+        if (h.slainSk) Text("💀", fontSize = 10.sp)
+        if (h.slainDr) Text("🥚", fontSize = 10.sp)
         if (h.leaderName.isNotBlank()) {
-            Spacer(Modifier.weight(1f))
             Text(
-                "👑 ${h.leaderName} · ${h.leaderDmg}",
+                "👑 ${h.leaderName.take(10)}",
                 color = Gold,
-                fontSize = 10.sp,
+                fontSize = 9.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 96.dp)
             )
         }
     }
@@ -268,13 +323,13 @@ private fun ComboPips(n: Int) {
             Box(
                 Modifier
                     .padding(horizontal = 1.5.dp)
-                    .size(7.dp)
+                    .size(5.dp)
                     .graphicsLayer { alpha = if (full) glow.value else 1f }
                     .background(if (i < n) Gold else Color(0x55FFFFFF), CircleShape)
             )
         }
         Spacer(Modifier.width(4.dp))
-        Text(if (full) "OVERCHARGE" else "COMBO", color = Gold, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+        Text(if (full) "OC" else "x$n", color = Gold, fontSize = 8.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
     }
 }
 
@@ -303,13 +358,13 @@ private fun Chip(text: String, color: Color) {
     Text(
         text,
         color = color,
-        fontSize = 10.sp,
+        fontSize = 9.sp,
         fontWeight = FontWeight.ExtraBold,
         maxLines = 1,
         modifier = Modifier
             .background(HudPlate, RoundedCornerShape(50))
             .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(50))
-            .padding(horizontal = 7.dp, vertical = 2.dp)
+            .padding(horizontal = 5.dp, vertical = 1.dp)
     )
 }
 

@@ -236,6 +236,7 @@ fun SiegeVoiceCard() {
     var voices by remember { mutableStateOf(com.example.voice.NeuralVoice.enabled(context)) }
     var intensity by remember { mutableIntStateOf(com.example.siege.SiegePrefs.intensity(context)) }
     var twin by remember { mutableStateOf(com.example.siege.TwinProfile.load(context)) }
+    var cinema: com.example.ui.cinema.CutsceneDirector.Mode by remember { mutableStateOf(com.example.ui.cinema.CinemaPrefs.mode(context)) }
     var showBrains by remember { mutableStateOf(false) }
     val pack by com.example.voice.KokoroVoiceCore.state.collectAsState()
     LaunchedEffect(Unit) { com.example.voice.KokoroVoiceCore.init(context) }
@@ -286,6 +287,24 @@ fun SiegeVoiceCard() {
                 1 -> "Low: rare ambushes, at most one every 20 minutes."
                 2 -> "Medium: ambushes on big peaks, one every 8 minutes max."
                 else -> "Full GTA Chaos: the instant hype or beef peaks, they strike."
+            },
+            color = CardLow, fontSize = 11.sp
+        )
+
+        Spacer(Modifier.height(6.dp))
+        Text("🎬 CINEMA", color = CardPink, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("settings_cinema_row")) {
+            com.example.ui.cinema.CutsceneDirector.Mode.entries.forEach { m ->
+                Chip(com.example.ui.cinema.CinemaPrefs.LABELS[m.ordinal], selected = cinema == m, color = CardPink) {
+                    cinema = m; com.example.ui.cinema.CinemaPrefs.setMode(context, m)
+                }
+            }
+        }
+        Text(
+            when (cinema) {
+                com.example.ui.cinema.CutsceneDirector.Mode.OFF -> "Off: battles stay in the chat, no 3D cutscenes."
+                com.example.ui.cinema.CutsceneDirector.Mode.BIG -> "Big moments (kills, beatdowns, MVP) + a mob cutscene every 45 s at most. Tap to skip."
+                com.example.ui.cinema.CutsceneDirector.Mode.MAX -> "Max: every big moment + mob cutscenes every 20 s. Tap to skip."
             },
             color = CardLow, fontSize = 11.sp
         )

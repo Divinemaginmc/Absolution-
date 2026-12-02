@@ -2352,5 +2352,69 @@ private fun GroqVoiceCard() {
                 modifier = Modifier.fillMaxWidth()
             )
         }
+        Spacer(Modifier.height(14.dp))
+        VoiceLab(remaining = status.remaining)
+    }
+}
+
+/**
+ * 🎚️ Voice Lab: Smooth mode, today's Groq budget, and every character with its logo, the engine that
+ * voiced its last line and a Play button. Smooth mode = studio EQ + light room only at 1.0× speed, the
+ * "no lag, no scratch" setting for weak phones and earphones.
+ */
+@Composable
+private fun VoiceLab(remaining: Int) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val smooth by com.example.voice.NeuralVoice.smoothFlow.collectAsStateWithLifecycle()
+    val engines by com.example.voice.NeuralVoice.engines.collectAsStateWithLifecycle()
+    val cast = remember { com.example.voice.VoiceCharacter.ranked }
+    NexusKicker("Voice Lab")
+    Spacer(Modifier.height(6.dp))
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f)) {
+            Text("Smooth mode", style = MaterialTheme.typography.labelLarge, color = NeonInk.TextHigh)
+            Text(
+                "Natural voices: no echo tricks, normal speed. Turn this on if any voice sounds laggy or scratchy.",
+                style = MaterialTheme.typography.bodySmall, color = NeonInk.TextLow
+            )
+        }
+        Switch(checked = smooth, onCheckedChange = { com.example.voice.NeuralVoice.setSmooth(context, it) })
+    }
+    Spacer(Modifier.height(10.dp))
+    val frac = (remaining.coerceIn(0, 100) / 100f)
+    Text("Groq voices left today: $remaining / 100", style = MaterialTheme.typography.bodySmall, color = NeonInk.TextLow)
+    Spacer(Modifier.height(4.dp))
+    Box(
+        Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+            .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f))
+    ) {
+        Box(
+            Modifier.fillMaxWidth(frac).height(6.dp).clip(RoundedCornerShape(3.dp))
+                .background(if (frac > 0.25f) NeonInk.Cyan else NeonInk.Magenta)
+        )
+    }
+    Spacer(Modifier.height(10.dp))
+    cast.forEach { ch ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+        ) {
+            com.example.ui.chat.MobLogo(ch.id, 30.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(ch.displayName, style = MaterialTheme.typography.labelLarge, color = NeonInk.TextHigh)
+                Text(
+                    engines[ch.id] ?: "Groq · ${ch.groqVoice}",
+                    style = MaterialTheme.typography.bodySmall, color = NeonInk.TextLow, maxLines = 1
+                )
+            }
+            TextButton(onClick = {
+                com.example.voice.VoiceQueueManager.attach(context)
+                com.example.voice.VoiceQueueManager.stopAll()
+                com.example.voice.VoiceQueueManager.say(
+                    ch, com.example.voice.VoiceSamples.line(ch), com.example.voice.VoiceQueueManager.Priority.CINEMATIC, force = true
+                )
+            }) { Text("▶ Play") }
+        }
     }
 }

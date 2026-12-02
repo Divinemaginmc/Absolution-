@@ -85,7 +85,7 @@ object MaginChatAgent {
                 val chatNote = "[CHAT CONTEXT — you are inside a ${if (isRoom) "public room" else "DM"} between humans. Keep it under 70 words, punchy, mirror their slang.]\n$contextLines"
                 val userTurn = if (visual != null) "${visual.promptHint()}\n$task" else task
                 if (prompt.isNotBlank()) MaginEmotion.appraise(prompt, aboutMagin = true)
-                val messages = MaginX.buildChat(emptyList(), userTurn, extraContext = listOfNotNull(com.example.ui.chat.CheatCodes.WORLD_LORE, chatNote).joinToString("\n"), images = listOfNotNull(visual?.base64Jpeg), group = true)
+                val messages = MaginX.buildChat(emptyList(), userTurn, extraContext = listOfNotNull(com.example.ui.chat.CheatCodes.WORLD_LORE, chatNote, battleFacts(conversationId)).joinToString("\n"), images = listOfNotNull(visual?.base64Jpeg), group = true)
                 MaginMemoryCore.learnFrom(prompt)
                 var reply = MaginX.askMaginAI(messages, temperature = 0.92, maxTokens = 300, onPartial = streamTo(conversationId))
                 if (reply != null && MaginX.isRepeat(reply.text)) {
@@ -263,8 +263,22 @@ object MaginChatAgent {
             append("escalate one notch above their level, never about race, religion, body, disability, family tragedy or other protected traits. ")
             append("No lectures, no 'chill', no 'calm down', no emojis-only replies. End with a short dare to hit harder. ")
             if (battle) append("A siege is live in this channel: Herobrine ${hud!!.hpH}/${hud.hpMax} HP, Entity 303 ${hud.hpE}/${hud.hpMax} HP. Savage messages from the user damage the villains, so hype the user's best lines and taunt the villains too. ")
+            if (battle) append(BATTLE_NUMBERS_RULE)
             else append("Their roast is filling the SAVAGE METER (${hud?.meter ?: 0}/100); at 100 Herobrine and Entity 303 ambush the channel. Tease that the meter is climbing. ")
         }
+    }
+
+    /** The HUD owns the numbers: AI text that invents "480 → 465" contradicts the bars on screen. */
+    private const val BATTLE_NUMBERS_RULE =
+        "NEVER write HP numbers, damage maths or arrows like '480 → 465': the on-screen HUD shows the real HP. Describe hits with words (crushed, chipped, staggered). "
+
+    /** Live siege facts for any chat (group rooms included), or null when no battle is on there. */
+    private fun battleFacts(conversationId: String): String? {
+        val hud = com.example.siege.SiegeEngine.hud.value?.takeIf { it.conv == conversationId && it.on } ?: return null
+        val finalBattle = hud.enragedH && hud.enragedE
+        return "[SIEGE LIVE] Herobrine ${hud.hpH}/${hud.hpMax}, Entity 303 ${hud.hpE}/${hud.hpMax}" +
+            (if (finalBattle) ". FINAL BATTLE: you, Herobrine and Entity 303 speak as one Villain Council, each with your own mind. " else ". ") +
+            BATTLE_NUMBERS_RULE
     }
 
     /** Offline / every-cloud-down clapbacks so a roast never gets a limp answer. */

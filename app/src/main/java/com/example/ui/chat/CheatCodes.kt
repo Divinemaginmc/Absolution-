@@ -83,6 +83,7 @@ object CheatCodes {
         Code("dragon", "", "Ender Dragon flyby: full-width beam + screen pulse", Cat.FX, listOf("flyby", "beam")),
         Code("strafe", "", "The Dragon beams the last message (savage roast FX)", Cat.FX, listOf("roasted")),
         Code("wasted", "", "GTA WASTED on the last message", Cat.FX),
+        Code("cutscene", "[kind]", "Play a 3D cutscene now (killSkeleton, beatTwin, mvp, golem… blank = random)", Cat.FX, listOf("cut", "cinema", "movie")),
         Code("missionpassed", "", "MISSION PASSED + respect", Cat.FX, listOf("passed", "mission")),
         Code("wanted", "", "5-star police chase", Cat.FX, listOf("police", "chase", "pursuit")),
         Code("sirens", "", "Red-blue sirens wash the chat", Cat.FX, listOf("siren", "cops")),
@@ -312,6 +313,14 @@ object CheatCodes {
             "dragon" -> if (SiegeEngine.dragonSlain(conv)) done("🐉 The Dragon is slain until the villains forfeit") else fx("DRAGON_FLYBY", onLast = false)
             "strafe" -> if (SiegeEngine.dragonSlain(conv)) done("🐉 The Dragon is slain until the villains forfeit") else fx("DRAGON_STRAFE", sign = "🔥 ROASTED", savage = true)
             "wasted" -> fx("GTA_WASTED", sign = "💀 WASTED", savage = true)
+            "cutscene" -> {
+                val all = com.example.ui.cinema.CutsceneDirector.BIG_KINDS + com.example.ui.cinema.CutsceneDirector.MICRO_KINDS
+                val want = arg.split(' ').firstOrNull().orEmpty()
+                val kind = if (want.isBlank()) all.random() else all.firstOrNull { it.equals(want, ignoreCase = true) }
+                    ?: return done("🎬 Cutscenes: " + all.joinToString(", "))
+                val villain = if (arg.contains("303") || arg.contains("e303", true)) "e303" else if (kind == "killSkeleton") "e303" else "herobrine"
+                if (com.example.ui.cinema.CutsceneRuntime.force(kind, villain, ctx.myName)) done(null) else done("🎬 Cinema is off (Settings → Cinema)")
+            }
             "missionpassed" -> fx("MISSION_PASSED", sign = "MISSION PASSED", aura = 100)
             "wanted" -> fx("GTA_PURSUIT", sign = "⭐⭐⭐⭐⭐")
             "sirens" -> fx("SIRENS", onLast = false)
@@ -465,9 +474,14 @@ object CheatCodes {
             "villager" -> if (battle) ability("villager", "🧑‍🌾 The Villager (totem up)") else { MobStage.skit("hrmm"); Result.Handled }
             "dragon" -> when {
                 SiegeEngine.dragonSlain(conv) -> { ctx.toast("🐉 The Dragon is slain until the villains forfeit (/surrender)"); Result.Handled }
+                battle -> ability("dragon", "🐉 The Ender Dragon (sky beam)")
                 else -> fx("DRAGON_FLYBY", null, false, false, 0)
             }
-            "skeleton" -> if (battle) { ctx.toast("💀 The Skeleton fell in the ambush. It returns when the villains forfeit"); Result.Handled } else { MobStage.skit("xp"); Result.Handled }
+            "skeleton" -> when {
+                battle && !SiegeEngine.canAct(conv, "skeleton") -> { ctx.toast("💀 Entity 303 slew the Skeleton. It returns when the villains forfeit"); Result.Handled }
+                battle -> ability("skeleton", "💀 The Skeleton (arrow volley)")
+                else -> { MobStage.skit("xp"); Result.Handled }
+            }
             "enderman" -> { MobStage.skit("ender"); Result.Handled }
             "wolf" -> { MobStage.skit("sniff"); Result.Handled }
             "twin" -> {

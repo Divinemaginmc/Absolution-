@@ -451,9 +451,10 @@
         }
         case 'siren': {
           var son = Math.floor(age / 170) % 2, sfade = (q < 0.08 ? q / 0.08 : 1) * (q > 0.85 ? 1 - (q - 0.85) / 0.15 : 1);
-          var th = Math.max(26, W * 0.09);
-          var cA = son ? 'rgba(255,30,60,' : 'rgba(40,110,255,', cB = son ? 'rgba(40,110,255,' : 'rgba(255,30,60,';
-          var a1 = 0.55 * sfade, a2 = 0.32 * sfade;
+          // Thin + faint: the thick red bars used to read as "red panels" boxing the chat.
+          var th = Math.max(10, W * 0.035);
+          var cA = son ? 'rgba(255,60,110,' : 'rgba(60,140,255,', cB = son ? 'rgba(60,140,255,' : 'rgba(255,60,110,';
+          var a1 = 0.22 * sfade, a2 = 0.1 * sfade;
           bx.fillStyle = sirenEdge(0, 0, th, 0, cA, a1); bx.fillRect(0, 0, th, H);
           bx.fillStyle = sirenEdge(W, 0, W - th, 0, cB, a1); bx.fillRect(W - th, 0, th, H);
           bx.fillStyle = sirenEdge(0, 0, 0, th, cA, a2); bx.fillRect(0, 0, W, th);
@@ -462,7 +463,7 @@
         }
         case 'searchlight': {
           var lf = (q < 0.1 ? q / 0.1 : 1) * (q > 0.88 ? 1 - (q - 0.88) / 0.12 : 1), L = SEARCH;
-          bx.globalAlpha = 0.42 * lf; bx.fillStyle = '#020611'; bx.fillRect(0, 0, W, H);
+          bx.globalAlpha = 0.24 * lf; bx.fillStyle = '#020611'; bx.fillRect(0, 0, W, H);
           bx.globalCompositeOperation = 'destination-out';
           var lg1 = bx.createRadialGradient(L.x, L.y, L.r * 0.35, L.x, L.y, L.r * 1.1);
           lg1.addColorStop(0, 'rgba(0,0,0,1)'); lg1.addColorStop(1, 'rgba(0,0,0,0)');
@@ -487,7 +488,7 @@
           var pw = Math.pow(Math.max(0, Math.sin((age / f.period) * PI)), 6);
           var vg = bx.createRadialGradient(W / 2, H, 10, W / 2, H, Math.max(W, H));
           vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(0.6, f.c); vg.addColorStop(1, f.c);
-          bx.globalAlpha = (0.15 + pw * 0.45) * (q > 0.85 ? 1 - (q - 0.85) / 0.15 : 1); bx.fillStyle = vg; bx.fillRect(0, 0, W, H);
+          bx.globalAlpha = (0.05 + pw * 0.16) * (q > 0.85 ? 1 - (q - 0.85) / 0.15 : 1); bx.fillStyle = vg; bx.fillRect(0, 0, W, H);
           break;
         }
       }
@@ -532,6 +533,7 @@
 
   function resize() {
     W = window.innerWidth || W; H = window.innerHeight || H;
+    try { if (window.Cinema && window.Cinema.resize) window.Cinema.resize(); } catch (e) {}
     camera.aspect = W / H;
     var d = (H / 2) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     camera.position.set(0, 0, d); camera.near = d * 0.25; camera.far = d * 4; camera.lookAt(0, 0, 0);
@@ -1905,6 +1907,8 @@
   var Res = { on: false, built: false, header: 90, input: 0, duck: 0, sk: null, wolf: null, arrow: null, cams: null, cam: null, nextCameo: 0, lastShot: -1e9 };
   var RS = { sk: 0.68, wolf: 0.62, warden: 0.52, allay: 0.8, villager: 0.6, golem: 0.5, creeper: 0.62, enderman: 0.6, dragon: 0.34 };
   function approach(a, b, k) { return a + (b - a) * Math.min(1, Math.max(0, k)); }
+  /** The wolf keeps to the far-left corner of the lane (8 %), clear of MAGIN-X and the Twin in battles. */
+  function wolfHome() { return Plat.lane ? Math.max(28, W * 0.08) : 36; }
   function resFloor() {
     var f = Res.input > 0 ? Res.input : H - 76;
     return clamp(f, (Res.header || 80) + 140, H - 4) - 1;
@@ -2146,7 +2150,7 @@
     if (reacting && (Int.held || Res.sk.pose || Res.wolf.pose)) intReset();
     if (reacting && Skit) endSkit(true);
     if (!interact(Res.sk, t, dt, fy) && !Res.sk.skit) { stepSkeleton(Res.sk, t, dt, fy); stepGag(Res.sk, t); }
-    if (Int.held !== Res.wolf && !Res.wolf.ph && !Res.wolf.pose && Math.abs(Res.wolf.x - 36) > 2) Res.wolf.x = approach(Res.wolf.x, 36, dt * 1.6);
+    if (Int.held !== Res.wolf && !Res.wolf.ph && !Res.wolf.pose && Math.abs(Res.wolf.x - wolfHome()) > 2) Res.wolf.x = approach(Res.wolf.x, wolfHome(), dt * 1.6);
     if (!interact(Res.wolf, t, dt, fy)) stepWolf(Res.wolf, t, dt, fy);
     stepSkit(t, dt, fy);
     dizzy(Res.sk, t); dizzy(Res.wolf, t);
@@ -2446,7 +2450,7 @@
   var Chaos = { lv: 1 };
   var Focus = { x: 0, y: 0, t: -1e9 };
   var Typing = { len: 0, at: -1e9, start: 0, back: 0, backAt: 0, x: 0 };
-  var Plat = { list: [] };
+  var Plat = { list: [], lane: false };
   var Quiet = { at: 0, slept: false };
   var Lives = [];
   var CAM = { cam: true };
@@ -2665,7 +2669,9 @@
 
   // ------------------------------------------------------------------ bubble platforms + skeleton parkour
   function platById(id) { for (var i = 0; i < Plat.list.length; i++) if (Plat.list[i].id === id) return Plat.list[i]; return null; }
-  function platOk(p, fy) { return !!p && p.t > (Res.header || 80) + 46 && p.t < fy - 36 && p.r - p.l > 56 && p.l > -20 && p.r < W + 20; }
+  // Plat.lane (set by siege.js during a battle): nobody perches on message text, the cast stands in
+  // the lane right above the composer instead (the chat stays readable).
+  function platOk(p, fy) { return !Plat.lane && !!p && p.t > (Res.header || 80) + 46 && p.t < fy - 36 && p.r - p.l > 56 && p.l > -20 && p.r < W + 20; }
   function pickPlat(x, fy, exclude, maxRise) {
     var best = null, bd = 1e9;
     for (var i = 0; i < Plat.list.length; i++) {
@@ -3808,8 +3814,11 @@
     try { lifeApply(tn, dt); } catch (e) { log('life: ' + e); }
     if (window.Siege && window.Siege.step) { try { window.Siege.step(tn, dt); } catch (e) { log('siege: ' + e); } }
     stepFx(tn); stepParts(tn, dt); stepShake(tn);
-    if (ok3d) renderer.render(scene, camera);
-    var busy = tasks.length || parts.length || fxs.length || shakes.length || active.size || resLive || JawSync.busy() || !!(window.Siege && window.Siege.busy && window.Siege.busy());
+    // 🎬 a cutscene owns the whole screen while it plays (same renderer, its own 3D set + camera)
+    var cine = !!(window.Cinema && window.Cinema.active && window.Cinema.active());
+    if (cine) { try { window.Cinema.step(tn, dt); } catch (e) { log('cinema: ' + e); } cine = !!window.Cinema.active(); }
+    if (ok3d) { if (cine) window.Cinema.render(renderer); else renderer.render(scene, camera); }
+    var busy = cine || tasks.length || parts.length || fxs.length || shakes.length || active.size || resLive || JawSync.busy() || !!(window.Siege && window.Siege.busy && window.Siege.busy());
     if (busy) { idleSince = tn; requestAnimationFrame(frame); return; }
     if (tn - idleSince < 250) { requestAnimationFrame(frame); return; }
     running = false;

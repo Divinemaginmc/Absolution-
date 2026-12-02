@@ -38,7 +38,10 @@
     flashes: [], fx: [], boxes: [], bonePile: null, egg: null, labels: [],
     villains: {}, twin: null, magin: null, twinProfile: null
   };
-  var TIERS = { S: { parts: 1.0, bolts: 7, boxes: 16 }, A: { parts: 0.7, bolts: 5, boxes: 12 }, B: { parts: 0.45, bolts: 3, boxes: 8 }, C: { parts: 0.25, bolts: 2, boxes: 5 } };
+  // boxes: 0 everywhere. The 3D crates floated at z −14, so perspective drew them OFFSET from the bubbles
+  // (the grey / pink "glitch panels" with yellow studs). Hits now glow on the real Compose bubble instead.
+  // back: how many squad mobs patrol the background row (weak phones show fewer).
+  var TIERS = { S: { parts: 1.0, bolts: 7, boxes: 0, back: 6 }, A: { parts: 0.7, bolts: 5, boxes: 0, back: 4 }, B: { parts: 0.45, bolts: 3, boxes: 0, back: 3 }, C: { parts: 0.25, bolts: 2, boxes: 0, back: 2 } };
   function Q() { return TIERS[S.tier] || TIERS.A; }
   function cue(kind, id) { K.cue(kind, id || ''); }
 
@@ -88,6 +91,14 @@
   }
   function floor() { return K.resFloor(); }
   function header() { return K.Res.header || 90; }
+  // 🧍 Battle lane: villains stand on the strip right above the composer (Herobrine left, Entity 303
+  // right), never over the messages at the top.
+  //   Fighting-game arrangement (fractions of screen width), so nobody stacks on anybody:
+  //   [wolf .08] [MAGIN-X .19] [Twin .32] [heroes summon .40-.50] · battlefield · [Herobrine .72] [Entity 303 .88]
+  //   Final battle: MAGIN-X walks over to .60 and joins the Villain Council beside Herobrine.
+  var LANE = { magin: 0.19, maginCouncil: 0.60, twin: 0.32, golem: 0.42, warden: 0.46, villager: 0.50, relic: 0.55 };
+  var LANE_HB = 0.72, LANE_E3 = 0.88;
+  function lane() { return floor() - 2; }
 
   // ------------------------------------------------------------------ cast (VoxKit rigs, px scale)
   var PX = 46; // 1.95 units tall ≈ 90 px
@@ -102,25 +113,31 @@
   function herobrine() {
     if (!S.villains.herobrine) {
       var a = addRig(VK.herobrine(PX), 'herobrine');
-      S.villains.herobrine = { a: a, x: W() * 0.24, y: header() + 150, bob: 0, recoil: 0, kneel: 0 };
+      S.villains.herobrine = { a: a, x: W() * LANE_HB, y: lane(), bob: 0, recoil: 0, kneel: 0 };
     }
     return S.villains.herobrine;
   }
   function e303() {
     if (!S.villains.e303) {
       var a = addRig(VK.entity303(PX), 'e303');
-      S.villains.e303 = { a: a, x: W() * 0.78, y: header() + 170, bob: 0, recoil: 0, kneel: 0 };
+      S.villains.e303 = { a: a, x: W() * LANE_E3, y: lane(), bob: 0, recoil: 0, kneel: 0 };
     }
     return S.villains.e303;
   }
   function magin() {
-    if (!S.magin) S.magin = { a: addRig(VK.maginx(PX * 0.9), 'magin'), x: 52, y: floor() - 6 };
+    if (!S.magin) S.magin = { a: addRig(VK.maginx(PX * 0.9), 'magin'), x: W() * LANE.magin, y: floor() - 6 };
     return S.magin;
   }
   function twinRig(p) {
     p = p || {};
     var a = VK.humanoid({ kind: 'twin', s: PX, skin: p.skin || 0xC8946E, hair: p.hair || 0x2B1B10, shirt: p.shirt || 0x45E6E0, sleeve: p.shirt || 0x45E6E0, pants: p.pants || 0x1C3C9F, shoes: 0x333333, hand: p.skin || 0xC8946E });
     VK.face(a.head, PX, VK.mat(0xffffff), VK.mat(p.eyes || 0x3B4CC0), 0.22, 0.1);
+    // 👩 the Twin is a she: long hair to the shoulder blades, side strands, a fringe (same as the cutscene rig)
+    var hm = VK.mat(p.hair || 0x2B1B10);
+    a.head.add(VK.box(0.5 * PX, 0.95 * PX, 0.1 * PX, hm, 0, -0.02 * PX, -0.24 * PX));
+    a.head.add(VK.box(0.08 * PX, 0.62 * PX, 0.36 * PX, hm, -0.25 * PX, 0.12 * PX, -0.04 * PX, true));
+    a.head.add(VK.box(0.08 * PX, 0.62 * PX, 0.36 * PX, hm, 0.25 * PX, 0.12 * PX, -0.04 * PX, true));
+    a.head.add(VK.box(0.5 * PX, 0.08 * PX, 0.1 * PX, hm, 0, 0.44 * PX, 0.2 * PX, true));
     var hand = VK.hand(a.rA, PX), wpn = new T.Group(); hand.add(wpn);
     var weapon = p.weapon || 'bow';
     if (weapon === 'bow') {
@@ -137,7 +154,7 @@
     return addRig(a, 'twin');
   }
   function twin() {
-    if (!S.twin) S.twin = { a: twinRig(S.twinProfile), x: W() * 0.5, y: floor() - 4, range: !S.twinProfile || S.twinProfile.range !== false, lunge: null };
+    if (!S.twin) S.twin = { a: twinRig(S.twinProfile), x: W() * LANE.twin, y: floor() - 4, range: !S.twinProfile || S.twinProfile.range !== false, lunge: null };
     return S.twin;
   }
   function rebuildTwin() {
@@ -210,7 +227,7 @@
       var m = new T.Mesh(VK.boltGeo, new T.MeshBasicMaterial({ color: 0x2EF2FF, transparent: true, opacity: 0.9, blending: T.AdditiveBlending, depthWrite: false }));
       g.add(m); g.userData.beam = m;
     } else {
-      g.add(new T.Mesh(new T.BoxGeometry(14, 14, 14), new T.MeshBasicMaterial({ color: 0xFF2442, transparent: true, opacity: 0.9, blending: T.AdditiveBlending })));
+      g.add(new T.Mesh(new T.BoxGeometry(7, 7, 7), new T.MeshBasicMaterial({ color: 0xff5a7a, transparent: true, opacity: 0.55, blending: T.AdditiveBlending, depthWrite: false })));
     }
     scene.add(g);
     S.fx.push({ k: 'proj', kind: kind, g: g, born: now(), life: ms || 360, x0: x0, y0: y0, x1: x1, y1: y1, onHit: onHit });
@@ -234,6 +251,7 @@
   }
   function stepBoxes(dt) {
     var P = K.Plat.list, max = S.on ? Q().boxes : 0;
+    if (!max) { for (var z = 0; z < S.boxes.length; z++) { S.boxes[z].g.visible = false; S.boxes[z].id = null; } return; }
     while (S.boxes.length < Math.min(max, P.length)) S.boxes.push(makeBox());
     for (var i = 0; i < S.boxes.length; i++) {
       var B = S.boxes[i], r = P[P.length - 1 - i];
@@ -256,6 +274,7 @@
     boxEdge.opacity = 0.45 + Math.max.apply(null, S.boxes.map(function (b) { return b.glow; }).concat([0])) * 0.5;
   }
   function knockBox(id, power) {
+    if (id) cue('siegeGlow', id); // Compose pulses the real bubble (pink glow), no 3D crate
     for (var i = 0; i < S.boxes.length; i++) if (S.boxes[i].id === id) { var B = S.boxes[i]; B.vz += (rand(0, 1) < 0.5 ? -1 : 1) * 6 * power; B.vx += 4 * power; B.glow = 1; }
   }
 
@@ -271,7 +290,7 @@
     Audio.siren(0, 1.2); Audio.heartbeat(0.2);
     label('⚠ SIEGE INCOMING', '#ff2442', W() / 2, header() + 90, 1700, 1.15);
 
-    // ① Entity 303 slays the Skeleton on the input bar
+    // ① Entity 303 lunges at the Skeleton on the input bar, which DODGES (it fights first, dies later)
     var sk = K.Res.sk, sx = sk ? sk.x : W() * 0.6;
     var v3 = e303(); v3.a.root.visible = false;
     setTimeout(function () {
@@ -280,51 +299,42 @@
       burst(v3.x, v3.y - 40, 40, ['#ff2442', '#1a0008', '#ff7a8a'], 220, 120); Audio.vwoop(0);
     }, 450);
     setTimeout(function () {
-      // blade slash arc
-      bolt(sx + 50, fy - 80, sx - 30, fy - 10, boltMatR, 180); Audio.shing(0); flash('#ff2442', 0.3);
-      v3.a.rA.rotation.x = -2.2;
-      K.shake(0.6, 380);
+      bolt(sx + 50, fy - 80, sx - 30, fy - 10, boltMatR, 180); Audio.shing(0); flash('#ff2442', 0.22);
+      v3.a.rA.rotation.x = -2.2; K.shake(0.4, 300);
     }, 1050);
     setTimeout(function () {
-      K.Slain.skeleton = true; cue('siegeSlain', 'skeleton');
-      burst(sx, fy - 40, 70, ['#d9d9d9', '#ffffff', '#8a8a8a'], 260, 160); Audio.crunch(0); Audio.thud(0.05);
-      var bp = bonePile(sx); bp.g.position.copy(world(sx, fy, 18));
-      label('💀 SLAIN', '#ffffff', sx, fy - 120, 2600, 1.05);
+      if (!K.Slain.skeleton) { burst(sx - 30, fy - 30, 20, ['#d9d9d9', '#ffffff'], 160, 80); label('💀 DODGED!', '#ffffff', sx, fy - 120, 1600, 0.9); }
       v3.a.rA.rotation.x = 0;
     }, 1250);
 
-    // ② Herobrine kills the Ender Dragon in a lightning storm (Egg relic)
+    // ② Herobrine strikes at the Ender Dragon; it shrugs off the lightning and takes YOUR side
     var dragon = K.Slain.dragon ? null : K.mob('dragon');
     var hb = herobrine();
     setTimeout(function () {
-      hb.x = W() * 0.26; hb.y = header() + 150; hb.a.root.visible = true; place(hb.a, hb.x, hb.y, 30);
+      hb.x = W() * LANE_HB; hb.y = lane(); hb.a.root.visible = true; place(hb.a, hb.x, hb.y, 30);
       storm(4, hb.x, hb.y + 40); label('⚡ HEROBRINE', '#e8fbff', hb.x, hb.y - 110, 1500, 0.9);
       if (dragon) { K.show(dragon, W() + 120, header() + 120, -40); dragon.root.rotation.y = -Math.PI / 2; S.dragonFly = { s: now(), m: dragon }; }
     }, 1600);
     setTimeout(function () {
       if (!dragon) return;
       var dp = screenOf(dragon.root);
-      for (var i = 0; i < Math.min(5, Q().bolts); i++) setTimeout(function () { bolt(hb.x, hb.y - 40, dp.x + rand(-40, 40), dp.y + rand(-20, 20)); }, i * 90);
-      flash('#dff6ff', 0.4); Audio.roar(0.05, 1.1); K.shake(0.8, 700);
+      for (var i = 0; i < Math.min(3, Q().bolts); i++) setTimeout(function () { bolt(hb.x, hb.y - 40, dp.x + rand(-60, 60), dp.y + rand(-40, 40)); }, i * 90);
+      Audio.roar(0.05, 1.1); K.shake(0.5, 500);
     }, 3300);
     setTimeout(function () {
-      if (!dragon) return;
-      var dp = screenOf(dragon.root);
-      S.dragonFly = null; K.hide(dragon);
-      K.Slain.dragon = true; cue('siegeSlain', 'dragon');
-      burst(dp.x, dp.y, 120, ['#c04dff', '#7a2bd8', '#e7b6ff', '#14081e'], 320, 140); Audio.boom(0); Audio.firework(0.2);
-      var ex = clamp(dp.x, 60, W() - 60), ey = header() + 56;
-      var egg = dragonEgg(ex, ey); egg.g.position.copy(world(ex, ey, 10));
-      label('🐉 DRAGON DOWN · 🥚 RELIC', '#c04dff', W() / 2, header() + 130, 2600, 0.95);
+      if (!dragon || K.Slain.dragon) return;
+      S.dragonFly = null; allyOn(dragon);
+      label('🐉 THE DRAGON FIGHTS FOR YOU', '#c04dff', W() / 2, header() + 120, 2200, 0.9);
     }, 3800);
 
     // ③ battle stations: villains take position, MAGIN-X + the Player Twin answer
     setTimeout(function () {
       v3.a.body.rotation.y = -0.4;
-      var mg = magin(); mg.x = 52; mg.y = floor() - 4; mg.a.root.visible = true;
-      var tw = twin(); tw.x = W() * 0.5; tw.y = floor() - 4; tw.a.root.visible = true;
+      var mg = magin(); mg.x = W() * LANE.magin; mg.y = floor() - 4; mg.a.root.visible = true;
+      var tw = twin(); tw.x = W() * LANE.twin; tw.y = floor() - 4; tw.a.root.visible = true;
       burst(tw.x, tw.y - 40, 40, ['#45e6e0', '#ffffff', '#1c9c9f'], 180, 120);
       S.phase = 'battle';
+      backOn();
       label('⚔️ DEFEND THE CHAT', '#ffd84d', W() / 2, header() + 90, 2200, 1.05);
       cue('siegeBattle', '');
     }, 4700);
@@ -338,8 +348,10 @@
     if (o.hp) { S.hp.herobrine = o.hp.herobrine; S.hp.e303 = o.hp.e303; }
     slain(o);
     var hb = herobrine(); hb.a.root.visible = S.hp.herobrine > 0;
-    var v3 = e303(); v3.a.root.visible = S.hp.e303 > 0; v3.x = W() * 0.78; v3.y = header() + 170;
+    var v3 = e303(); v3.a.root.visible = S.hp.e303 > 0; v3.x = W() * LANE_E3; v3.y = lane();
     magin().a.root.visible = true; twin().a.root.visible = true;
+    if (!o.dragon && !S.ally) { try { allyOn(K.mob('dragon')); } catch (e) {} }
+    backOn();
     S.enrH = !!o.enrH; S.enrE = !!o.enrE;
     if (o.clones > 0 && S.clones.length !== o.clones) makeClones(o.clones); else if (!o.clones) clearClones();
     if (o.shield) shieldOn(); else if (S.shield) { scene.remove(S.shield.m); S.shield = null; }
@@ -349,9 +361,9 @@
 
   function slain(o) {
     K.Slain.skeleton = !!o.skeleton; K.Slain.dragon = !!o.dragon;
-    if (o.skeleton && !S.bonePile) { var sx = K.Res.sk ? K.Res.sk.x : W() * 0.6, bp = bonePile(sx); bp.g.position.copy(world(sx, floor(), 18)); }
+    if (o.skeleton && !S.bonePile) { var sx = W() * LANE.relic - 22, bp = bonePile(sx); /* relics rest in the middle of the lane */ bp.g.position.copy(world(sx, floor(), 18)); }
     if (!o.skeleton && S.bonePile) { scene.remove(S.bonePile.g); S.bonePile = null; }
-    if (o.dragon && !S.egg) { var eg = dragonEgg(W() * 0.82, header() + 56); eg.g.position.copy(world(eg.x, eg.y, 10)); }
+    if (o.dragon && !S.egg) { var eg = dragonEgg(W() * LANE.relic + 18, floor() - 8); /* on the lane, not up by the HUD */ eg.g.position.copy(world(eg.x, eg.y, 10)); }
     if (!o.dragon && S.egg) { scene.remove(S.egg.g); S.egg = null; }
     K.kick();
   }
@@ -474,6 +486,7 @@
     if (S.magin) S.magin.a.root.visible = false;
     if (S.twin) S.twin.a.root.visible = false;
     if (S.dragonFly && !S.dragonFly.out) { K.hide(S.dragonFly.m); S.dragonFly = null; }
+    allyOff(true); backOff();
     cue('siegeEnded', '');
     K.kick();
   }
@@ -528,11 +541,11 @@
       f.sp.visible = true;
       var q = ((t / 950) + f.ph) % 1;
       var x = p.x + f.sx * 24 * (1 - q * 0.6) + Math.sin(t / 190 + f.ph * 9) * 5;
-      var y = p.y - 8 - q * 118 * power;
+      var y = p.y - 8 - q * 64 * power; // short flames: they used to paint a red column over the header
       f.sp.position.copy(world(x, y, 22));
-      var s = (38 - q * 24) * power;
+      var s = (24 - q * 14) * power;
       f.sp.scale.set(s, s * 1.4, 1);
-      f.sp.material.opacity = Math.sin(q * Math.PI) * 0.5 * Math.min(1.4, power);
+      f.sp.material.opacity = Math.sin(q * Math.PI) * 0.22 * Math.min(1.2, power);
     }
   }
 
@@ -738,14 +751,131 @@
     }
   }
 
+  // ---------------------------------------------------------------- 🐉 ally dragon (sky band, on YOUR side)
+  // Small and far away (deep z) so it reads as "in the sky", looping under the HUD strip; it swoops
+  // down to breathe a beam on a villain when its ability fires, and dies later (Herobrine's Null Form).
+  S.ally = null;
+  function allyOn(m) {
+    if (!m || S.ally) return;
+    var o = m.root || m;
+    if (o.userData.s0 == null) o.userData.s0 = o.scale.x;
+    K.show(m, W() * 0.8, header() + 100, -70);
+    S.ally = { m: m, s: now(), swoop: 0, x: W() * 0.8, y: header() + 100, dir: -1 };
+  }
+  function allyOff(fly) {
+    var A = S.ally; if (!A) return; S.ally = null;
+    if (fly) S.dragonFly = { s: now(), m: A.m, out: true, x0: A.x, y0: A.y }; else K.hide(A.m);
+  }
+  function stepAlly(t, dt) {
+    var A = S.ally; if (!A) return;
+    var ph = (t - A.s) / 5200, hd = header();
+    var tx = W() * (0.5 + Math.sin(ph * Math.PI * 2) * 0.36);
+    var ty = hd + 92 + Math.sin(t / 700) * 10;
+    if (A.swoop && t - A.swoop < 900) { var q = (t - A.swoop) / 900; ty += Math.sin(q * Math.PI) * 70; }
+    A.dir = tx < A.x ? -1 : 1;
+    A.x = tx; A.y = ty;
+    K.place(A.m, A.x, A.y, -70);
+    (A.m.root || A.m).rotation.y = A.dir < 0 ? -Math.PI / 2 : Math.PI / 2;
+  }
+
+  // ---------------------------------------------------------------- 🧱 background squad (back row)
+  // Golem, Warden, Villager, Allay and both Creepers stroll in a smaller, dimmer back row behind the
+  // lane. When their event fires they JUMP forward into the chat (full size), act, then hop back and
+  // shrink into the background again. One rig per mob, shared with hero(); fewer on weak phones.
+  var BACK_ORDER = ['golem', 'allay', 'warden', 'villager', 'creeper', 'shades'];
+  var BACK_Z = -34, BACK_S = 0.58;
+  S.back = [];
+  function rigScale(m, k) { var o = m.root || m; if (o.userData.s0 == null) o.userData.s0 = o.scale.x; o.scale.setScalar(o.userData.s0 * k); }
+  function backOn() {
+    if (S.back.length) return;
+    var n = Math.min(BACK_ORDER.length, Q().back || 0);
+    for (var i = 0; i < n; i++) {
+      var name = BACK_ORDER[i], m;
+      try { m = K.mob(name); } catch (e) { m = null; }
+      if (!m) continue;
+      var x0 = W() * (0.06 + rand(0, 0.5));
+      K.show(m, x0, floor() - 26, BACK_Z); rigScale(m, BACK_S);
+      S.back.push({ name: name, m: m, x: x0, v: rand(14, 26) * (rnd() < 0.5 ? -1 : 1), out: false, ret: 0, rx: 0, ry: 0, ph: rand(0, 6) });
+    }
+  }
+  function backOff() {
+    S.back.forEach(function (B) { rigScale(B.m, 1); if (!heroActive(B.m)) K.hide(B.m); });
+    S.back = [];
+  }
+  function backOf(name) { for (var i = 0; i < S.back.length; i++) if (S.back[i].name === name) return S.back[i]; return null; }
+  function heroActive(m) { for (var i = 0; i < S.heroes.length; i++) if (S.heroes[i].m === m) return true; return false; }
+  function stepBack(t, dt) {
+    var by = floor() - 26, lo = W() * 0.05, hi = W() * 0.58;
+    for (var i = 0; i < S.back.length; i++) {
+      var B = S.back[i];
+      if (B.out) continue; // in the chat right now (hero() owns it)
+      var o = B.m.root || B.m, fly = B.name === 'allay';
+      if (B.ret && !o.visible) {
+        // blew up (creeper): respawn straight into the back row with a pop
+        B.ret = 0; o.visible = true; o.position.copy(world(B.x, by - (fly ? 50 : 0), BACK_Z)); rigScale(B.m, BACK_S); K.pop(B.m, 1);
+        continue;
+      }
+      if (B.ret) {
+        // hop back + shrink into the back row
+        var q = clamp((t - B.ret) / 380, 0, 1);
+        var x = lerp(B.rx, B.x, q), y = lerp(B.ry, by - (fly ? 50 : 0), q) - Math.sin(q * Math.PI) * 46;
+        o.position.copy(world(x, y, lerp(36, BACK_Z, q))); rigScale(B.m, lerp(1, BACK_S, q));
+        if (q >= 1) B.ret = 0;
+        continue;
+      }
+      B.x += B.v * dt;
+      if (B.x < lo) { B.x = lo; B.v = Math.abs(B.v); } else if (B.x > hi) { B.x = hi; B.v = -Math.abs(B.v); }
+      var bob = fly ? Math.sin(t / 380 + B.ph) * 8 : Math.abs(Math.sin(t / 170 + B.ph)) * -2.5;
+      o.position.copy(world(B.x, by + bob - (fly ? 50 : 0), BACK_Z));
+      o.rotation.y = B.v < 0 ? -1.1 : 1.1;
+      var P = B.m.parts || {};
+      if (P.legL && P.legR) { var sw = Math.sin(t / 150 + B.ph) * 0.5; P.legL.rotation.x = sw; P.legR.rotation.x = -sw; }
+    }
+  }
+
+  // ---------------------------------------------------------------- 💀 delayed deaths (mid-battle)
+  // The Skeleton and the Dragon fight first. Entity 303's rage kills the Skeleton; Herobrine's Null Form
+  // brings the Dragon down (bone pile / egg relic as before).
+  function slay(o) {
+    if (o.who === 'skeleton' && !K.Slain.skeleton) {
+      var fy = floor(), sk = K.Res.sk, sx = sk ? sk.x : W() * 0.5, v3 = e303();
+      label('🩸 ENTITY 303 HUNTS THE SKELETON', '#ff5a6e', W() / 2, header() + 110, 1600, 0.85);
+      setTimeout(function () { v3.x = clamp(sx + 50, 60, W() - 40); burst(v3.x, fy - 40, 30, ['#ff2442', '#1a0008'], 200, 100); Audio.vwoop(0); }, 200);
+      setTimeout(function () { bolt(sx + 50, fy - 80, sx - 30, fy - 10, boltMatR, 180); Audio.shing(0); v3.a.rA.rotation.x = -2.2; K.shake(0.5, 340); }, 700);
+      setTimeout(function () {
+        K.Slain.skeleton = true; cue('siegeSlain', 'skeleton');
+        burst(sx, fy - 40, 60, ['#d9d9d9', '#ffffff', '#8a8a8a'], 240, 140); Audio.crunch(0);
+        if (!S.bonePile) { var bp = bonePile(W() * LANE.relic - 22); bp.g.position.copy(world(bp.x, fy, 18)); }
+        label('💀 SKELETON SLAIN', '#ffffff', sx, fy - 120, 2200, 0.95);
+        v3.a.rA.rotation.x = 0;
+      }, 900);
+    }
+    if (o.who === 'dragon' && !K.Slain.dragon) {
+      var A = S.ally, hb = herobrine();
+      var dp = A ? { x: A.x, y: A.y } : { x: W() * 0.6, y: header() + 100 };
+      label('⚡ NULL FORM · THE SKY FALLS', '#b04dff', W() / 2, header() + 110, 1600, 0.85);
+      for (var i = 0; i < Math.min(5, Q().bolts); i++) setTimeout(function () { bolt(hb.x, hb.y - 40, dp.x + rand(-30, 30), dp.y + rand(-20, 20)); }, 250 + i * 90);
+      setTimeout(function () { Audio.roar(0, 1.1); K.shake(0.7, 600); }, 400);
+      setTimeout(function () {
+        allyOff(false); K.Slain.dragon = true; cue('siegeSlain', 'dragon');
+        burst(dp.x, dp.y, 100, ['#c04dff', '#7a2bd8', '#e7b6ff', '#14081e'], 300, 140); Audio.boom(0);
+        if (!S.egg) { var eg = dragonEgg(W() * LANE.relic + 18, floor() - 8); eg.g.position.copy(world(eg.x, eg.y, 10)); }
+        label('🐉 DRAGON DOWN · 🥚 RELIC', '#c04dff', W() / 2, header() + 130, 2400, 0.9);
+      }, 1100);
+    }
+  }
+
   // ---------------------------------------------------------------- squad heroes (resident rigs from mobs.js)
   function hero(name, x, y, ms, face) {
     var m;
     try { m = K.mob(name); } catch (e) { return null; }
     if (!m) return null;
-    K.show(m, x, y, 36);
+    var B = backOf(name), jump = null;
+    if (B && !B.out) { var bp = screenOf(m.root || m); jump = { s: now(), fx: bp.x, fy: bp.y }; B.out = true; B.ret = 0; }
+    K.show(m, x, y, 36); rigScale(m, 1);
+    if (jump) { (m.root || m).position.copy(world(jump.fx, jump.fy, BACK_Z)); rigScale(m, BACK_S); }
     (m.root || m).rotation.y = face == null ? (x < W() / 2 ? 0.8 : -0.8) : face;
-    S.heroes.push({ m: m, until: now() + (ms || 2000), x: x, y: y, path: null });
+    S.heroes.push({ m: m, until: now() + (ms || 2000), x: x, y: y, path: null, jump: jump, back: B });
     burst(x, y - 30, 18, ['#ffffff', '#45e6e0'], 140, 80);
     return m;
   }
@@ -755,11 +885,23 @@
   function stepHeroes(t) {
     for (var i = S.heroes.length - 1; i >= 0; i--) {
       var h = S.heroes[i];
-      if (h.path) {
+      if (h.jump && !h.path) {
+        // 🦘 jump from the back row into the chat, growing to full size
+        var jq = clamp((t - h.jump.s) / 280, 0, 1), o = h.m.root || h.m;
+        o.position.copy(world(lerp(h.jump.fx, h.x, jq), lerp(h.jump.fy, h.y, jq) - Math.sin(jq * Math.PI) * 40, lerp(BACK_Z, 36, jq)));
+        rigScale(h.m, lerp(BACK_S, 1, jq));
+        if (jq >= 1) h.jump = null;
+      } else if (h.path) {
         var q = clamp((t - h.path.s) / h.path.ms, 0, 1);
         K.place(h.m, lerp(h.path.x0, h.path.x1, q), h.path.y + Math.abs(Math.sin(q * 18)) * -4, 36);
       }
-      if (t > h.until) { K.hide(h.m); S.heroes.splice(i, 1); }
+      if (t > h.until) {
+        S.heroes.splice(i, 1);
+        if (h.back && S.back.indexOf(h.back) >= 0) {
+          // hop back + shrink into the background row
+          var sp = screenOf(h.m.root || h.m); h.back.out = false; h.back.ret = t; h.back.rx = sp.x; h.back.ry = sp.y;
+        } else K.hide(h.m);
+      }
     }
   }
   function villainOf(key) { return key === 'e303' ? e303() : herobrine(); }
@@ -777,8 +919,30 @@
     if (!S.on) return;
     var fy = floor() - 4, tgt = villainOf(o.target), tp = screenOf(tgt.a.head), dmg = o.dmg || 0;
     switch (o.who) {
+      case 'dragon': {
+        // 🐉 swoop from the sky band and breathe an End beam
+        var A = S.ally; if (!A) { landDamage(o.target, dmg, '#c04dff'); break; }
+        A.swoop = now(); Audio.roar(0, 0.8);
+        setTimeout(function () {
+          if (!S.ally) return;
+          projectile('beam', S.ally.x, S.ally.y + 30, tp.x, tp.y, 420, function () { landDamage(o.target, dmg, '#c04dff'); });
+          label('🐉 DRAGON BEAM · ' + dmg, '#e7b6ff', tp.x, tp.y - 90, 1300, 0.8);
+        }, 420);
+        break;
+      }
+      case 'skeleton': {
+        // 🏹 three arrows from the Skeleton on the lane
+        var sk2 = K.Res.sk, ax0 = sk2 ? sk2.x : W() * 0.5, ay0 = fy - 60;
+        for (var ai = 0; ai < 3; ai++) (function (k) {
+          setTimeout(function () {
+            projectile('arrow', ax0, ay0, tp.x + rand(-14, 14), tp.y + rand(-10, 10), 320, k === 2 ? function () { landDamage(o.target, dmg, '#e6e6e6'); } : null);
+          }, k * 140);
+        })(ai);
+        label('🏹 VOLLEY · ' + dmg, '#ffffff', ax0, ay0 - 70, 1200, 0.75);
+        break;
+      }
       case 'golem': {
-        var gx = clamp(W() * 0.16, 50, W() - 50), g = hero('golem', gx, fy, 2400);
+        var gx = clamp(W() * LANE.golem, 50, W() - 50), g = hero('golem', gx, fy, 2400);
         Audio.pound ? Audio.pound(0) : Audio.thud(0);
         if (!S.crates.length) spawnCrate(gx + 30, header() + 20, 'crate', 0, 0);
         setTimeout(function () {
@@ -788,7 +952,7 @@
         break;
       }
       case 'warden': {
-        var wx = clamp(W() * 0.3, 60, W() - 60); hero('warden', wx, fy, 2600);
+        var wx = clamp(W() * LANE.warden, 60, W() - 60); hero('warden', wx, fy, 2600);
         setTimeout(function () {
           var wy = fy - 70;
           for (var i = 0; i < 4; i++) K.addFx({ k: 'ring', x: wx, y: wy, maxR: Math.hypot(W(), H()) * (0.5 + i * 0.12), w: 6 - i, c: i % 2 ? '#7ffbff' : '#2ef2ff', life: 800 + i * 120, delay: i * 80 });
@@ -802,7 +966,8 @@
         break;
       }
       case 'creeper': {
-        var cx = clamp(W() * 0.72, 60, W() - 60); var cm = hero('creeper', cx, fy, 900);
+        /* run up to the target, stopping just short of it (never inside Herobrine) */
+        var cx = clamp(tp.x - 54, 60, W() - 60); var cm = hero('creeper', cx, fy, 900);
         Audio.hiss(0);
         setTimeout(function () {
           if (cm) K.hide(cm);
@@ -820,7 +985,7 @@
         break;
       }
       case 'villager': {
-        var vx = clamp(W() * 0.82, 60, W() - 60); hero('villager', vx, fy, 2400);
+        var vx = clamp(W() * LANE.villager, 60, W() - 60); hero('villager', vx, fy, 2400);
         Audio.hrmm ? Audio.hrmm(0) : Audio.chime(0);
         setTimeout(function () {
           for (var i = 0; i < 16; i++) K.addPart({ k: 'spark', x: vx + rand(-20, 20), y: fy - 60, vx: rand(-120, 120), vy: rand(-260, -120), g: 420, life: rand(700, 1100), s: 5, c: pick(['#4dff8c', '#17c964', '#b6ffcf']), drag: 0.99 });
@@ -859,7 +1024,7 @@
   }
 
   // ---------------------------------------------------------------- enrage forms + shadow clones
-  var cloneMat = new T.MeshBasicMaterial({ color: 0xff2442, transparent: true, opacity: 0.38, blending: T.AdditiveBlending, depthWrite: false });
+  var cloneMat = new T.MeshBasicMaterial({ color: 0xc8324e, transparent: true, opacity: 0.16, blending: T.AdditiveBlending, depthWrite: false });
   function makeClones(n) {
     clearClones();
     var v = e303();
@@ -1000,7 +1165,7 @@
   // armour shells, the DOUBLE TEAM strike, and soul wisps rising from the fallen heroes' relics.
   // ==================================================================================================
   var wallMat = new T.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.22, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
-  var armorMat = new T.MeshBasicMaterial({ color: 0xb39dff, wireframe: true, transparent: true, opacity: 0.5, blending: T.AdditiveBlending, depthWrite: false });
+  var armorMat = new T.MeshBasicMaterial({ color: 0xb39dff, wireframe: true, transparent: true, opacity: 0.26, blending: T.AdditiveBlending, depthWrite: false });
   function wallOn(quiet) {
     if (S.wall) return;
     var m = new T.Mesh(new T.PlaneGeometry(1, 1), wallMat);
@@ -1105,6 +1270,7 @@
       else if (S.dtAvg < 15 && i > 0 && !S.lockTier) { S.tier = order[i - 1]; S.tierAt = t; }
     }
     stepLabels(t);
+    K.Plat.lane = !!S.on;
     stepBoxes(dt);
     stepPhase2(t, dt);
     stepPhase3(t);
@@ -1113,7 +1279,9 @@
     var hb = S.villains.herobrine;
     if (hb && hb.a.root.visible) {
       hb.recoil = Math.max(0, hb.recoil - dt * 3);
-      var hy = hb.y + Math.sin(t / 600) * 8 - (hb.kneel ? 0 : 0);
+      // follow the lane (the keyboard opening moves the composer up)
+      if (S.phase === 'battle' || S.phase === 'forfeit') { hb.x = lerp(hb.x, W() * LANE_HB, Math.min(1, dt * 2.5)); hb.y = lerp(hb.y, lane(), Math.min(1, dt * 2.5)); }
+      var hy = hb.y + Math.sin(t / 600) * 4;
       place(hb.a, hb.x - hb.recoil * 24, hy, 30);
       hb.a.body.rotation.z = hb.recoil * 0.3;
       VK.crackle(hb.a, t / 1000, hb.kneel ? 0.1 : 0.6 + 0.4 * Math.sin(t / 300));
@@ -1124,9 +1292,8 @@
     if (v3 && v3.a.root.visible) {
       v3.recoil = Math.max(0, v3.recoil - dt * 3);
       if (S.phase === 'battle' || S.phase === 'forfeit') {
-        // perch on the top-most bubble on the right, else hover upper right
-        var tx = W() * 0.78, ty = header() + 170, P = K.Plat.list;
-        for (var pi = 0; pi < P.length; pi++) { var pr = P[pi]; if (pr.r > W() * 0.55 && pr.t > header() + 40) { tx = clamp((pr.l + pr.r) / 2 + 20, 60, W() - 40); ty = pr.t; break; } }
+        // stand in the lane above the composer (right side); no more perching on message text
+        var tx = W() * LANE_E3, ty = lane();
         v3.x = lerp(v3.x, tx, Math.min(1, dt * 2.5)); v3.y = lerp(v3.y, ty, Math.min(1, dt * 2.5));
       }
       place(v3.a, v3.x + v3.recoil * 22, v3.y, 26);
@@ -1136,9 +1303,11 @@
     }
     if (S.magin && S.magin.a.root.visible) {
       var mg = S.magin; mg.y = fy - 4;
+      // 👁️ Final battle: MAGIN-X crosses the battlefield and stands with the villains.
+      var mgx = W() * (S.on && S.enrH && S.enrE ? LANE.maginCouncil : LANE.magin);
+      mg.x = lerp(mg.x, mgx, Math.min(1, dt * 1.6)); mg.a.body.rotation.y = mg.x > W() * 0.5 ? -0.5 : 0.5;
       place(mg.a, mg.x, mg.y - 10 - Math.sin(t / 700) * 5, 40);
       if (mg.a.halo) mg.a.halo.rotation.y = t / 600;
-      mg.a.body.rotation.y = 0.5;
     }
     if (S.twin && S.twin.a.root.visible) {
       var tw = S.twin; tw.y = fy - 4;
@@ -1151,6 +1320,7 @@
       tw.a.body.rotation.y = Math.sin(t / 1400) * 0.25;
       tw.a.rA.rotation.x = tw.range ? -1.3 : -0.4 + Math.sin(t / 500) * 0.1;
     }
+    if (S.on) { stepAlly(t, dt); stepBack(t, dt); }
     // dragon fly-in / fly-out
     if (S.dragonFly) {
       var df = S.dragonFly, q = (t - df.s) / 1700;
@@ -1222,6 +1392,7 @@
           case 'hp': if (o.herobrine != null) S.hp.herobrine = o.herobrine; if (o.e303 != null) S.hp.e303 = o.e303; break;
           case 'forfeit': forfeit(o); break;
           case 'slain': slain(o); break;
+          case 'slay': slay(o); break;
           case 'twin': S.twinProfile = o.twin || null; rebuildTwin(); break;
           case 'end': end(); break;
         }

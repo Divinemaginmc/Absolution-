@@ -53,6 +53,7 @@ object NeuralVoice {
         val c = context.applicationContext
         app = c
         _enabled.value = enabled(c)
+        _smooth.value = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("smooth_mode", false)
         KokoroVoiceCore.init(c)
         GroqTts.attach(c)
     }
@@ -67,6 +68,16 @@ object NeuralVoice {
     }
 
     fun toggle(context: Context): Boolean { val n = !enabled(context); setEnabled(context, n); return n }
+
+    // ---- 🎚️ Voice Lab: Smooth mode (studio EQ + light room only, playback at exactly 1.0×)
+    private val _smooth = MutableStateFlow(false)
+    val smoothFlow: StateFlow<Boolean> = _smooth.asStateFlow()
+    val smooth: Boolean get() = _smooth.value
+
+    fun setSmooth(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("smooth_mode", on).apply()
+        _smooth.value = on
+    }
 
     fun unlock() { unlocked = true }
 

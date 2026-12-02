@@ -14,7 +14,7 @@ import kotlin.random.Random
  *    line from ANY mob (same opener, ≥ 60% word overlap) gets rejected and rewritten.
  *  - [direction]: a rotating creative direction per line (a fresh angle, a callback, a pun,
  *    ultra-short, a question…), so the same moment never gets the same shape of answer twice.
- *  - [deliveryTag] / [rateJitter]: a pool of acted Orpheus tags per character plus a ±4% playback
+ *  - [deliveryTag] / [rateJitter]: a pool of acted Orpheus tags per character plus a ±1.5% playback
  *    nudge, so even a line that repeats is delivered differently.
  *
  * Pure Kotlin, no Android types: unit-testable on the JVM.
@@ -163,7 +163,7 @@ object Variety {
     fun deliveryPool(ch: VoiceCharacter): List<String> = TAGS[ch].orEmpty().map { if (it.isBlank()) "" else "$it " }
 
     /** ±4% playback-speed nudge per take (keeps the character, kills the copy-paste feel). */
-    fun rateJitter(base: Float, rnd: Random = Random.Default): Float = base * (0.96f + rnd.nextFloat() * 0.08f)
+    fun rateJitter(base: Float, rnd: Random = Random.Default): Float = base * (0.985f + rnd.nextFloat() * 0.03f)
 
     /** Test hook. */
     @Synchronized

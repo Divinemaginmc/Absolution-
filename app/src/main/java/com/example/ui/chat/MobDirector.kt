@@ -14,6 +14,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -230,6 +232,54 @@ fun Modifier.mobKick(messageId: String): Modifier = composed {
         }
     }
 }
+
+/**
+ * ✨ Battle hit ON the real bubble: a soft glow ring that fades in ~0.9 s plus the damage number
+ * floating up off the top corner. Replaces the 3D crates that drifted off the bubbles.
+ */
+fun Modifier.mobGlow(messageId: String): Modifier = composed {
+    val glow = MobStage.glows[messageId]
+    val anim = remember(messageId) { Animatable(0f) }
+    LaunchedEffect(glow?.nonce) {
+        if (glow != null) {
+            anim.snapTo(1f)
+            anim.animateTo(0f, androidx.compose.animation.core.tween(900))
+        }
+    }
+    val k = anim.value
+    if (glow == null || k <= 0.01f) return@composed this
+    val density = LocalDensity.current
+    val col = Color(glow.color.toInt())
+    val paint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { isFakeBoldText = true } }
+    this.drawWithContent {
+        drawContent()
+        val r = androidx.compose.ui.geometry.CornerRadius(18.dp.toPx())
+        // 3 widening strokes = a cheap soft glow (no blur shader on weak phones)
+        for (i in 0 until 3) {
+            val grow = (i * 2.5f).dp.toPx()
+            drawRoundRect(
+                col.copy(alpha = (0.55f - i * 0.17f) * k),
+                topLeft = androidx.compose.ui.geometry.Offset(-grow, -grow),
+                size = androidx.compose.ui.geometry.Size(size.width + grow * 2, size.height + grow * 2),
+                cornerRadius = r,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = (2f - i * 0.5f).dp.toPx())
+            )
+        }
+        val label = glow.label
+        if (!label.isNullOrBlank()) {
+            paint.color = col.copy(alpha = k.coerceIn(0f, 1f)).toArgbCompat()
+            paint.textSize = with(density) { 14.sp.toPx() }
+            paint.setShadowLayer(6f, 0f, 0f, android.graphics.Color.argb((180 * k).toInt(), 0, 0, 0))
+            val w = paint.measureText(label)
+            val y = -6.dp.toPx() - (1f - k) * 22.dp.toPx()
+            drawContext.canvas.nativeCanvas.drawText(label, size.width - w - 4.dp.toPx(), y, paint)
+        }
+    }
+}
+
+private fun Color.toArgbCompat(): Int = android.graphics.Color.argb(
+    (alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt()
+)
 
 // ============================================================================ emotion meter
 

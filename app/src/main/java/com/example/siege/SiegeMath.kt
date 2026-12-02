@@ -68,6 +68,8 @@ object SiegeMath {
         "warden" -> 60
         "creeper" -> 40
         "shades" -> 15
+        "dragon" -> 45   // 🐉 sky beam (alive until Herobrine's Null Form)
+        "skeleton" -> 30 // 🏹 arrow volley from the lane (alive until Entity 303 enrages)
         else -> 0
     }
 
@@ -85,4 +87,28 @@ object SiegeMath {
         savage >= 0.4f -> 7
         else -> 9
     }
+
+    // ---------------------------------------------------------------- 🛡️ the player's own health
+
+    /** Player HP cap at the top of the Aura curve. */
+    const val PLAYER_HP_CAP = 500
+
+    /** Revive delay after the player drops to 0 HP. */
+    const val PLAYER_REVIVE_MS = 30_000L
+
+    /** More lifetime Aura = more HP (and a longer bar): 100 HP base, +1 per 5 Aura, capped at 500. */
+    fun playerMaxHp(lifetimeAura: Int): Int = (100 + lifetimeAura.coerceAtLeast(0) / 5).coerceIn(100, PLAYER_HP_CAP)
+
+    /** HUD bar width share (0.4..1): a legend's bar spans the strip, a newcomer's is short. */
+    fun playerBarWidth(maxHp: Int): Float = (maxHp.toFloat() / PLAYER_HP_CAP).coerceIn(0.4f, 1f)
+
+    /** Villain strike on the player's message. Double-team hurts most. */
+    fun villainHit(who: String, double: Boolean): Int = when {
+        double -> 32
+        who == "herobrine" -> 22
+        else -> 16
+    }
+
+    /** Lifesteal: a strong hit (≥ 70 dmg) patches you up a little. */
+    fun lifesteal(dmg: Int): Int = if (dmg >= 70) 8 else 0
 }

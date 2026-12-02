@@ -86,6 +86,12 @@ object SiegeEngine {
         val comboCount = HashMap<String, Int>()
         var mvpName = ""
         var mvpDmg = 0
+        // ---- 🛡️ my own health (local to this phone; max from my lifetime Aura)
+        var meHp = -1
+        var meMax = 100
+        var meDownUntil = 0L
+        var meNonce = 0L
+        var meLastDmg = 0
         var hitNonce = 0L
         var lastHitTarget = ""
         var lastHitDmg = 0
@@ -159,7 +165,13 @@ object SiegeEngine {
         /** Villain storm armour: human hits do half damage until then. */
         val armorUntil: Long = 0L,
         /** 🔥 Savage meter 0..100 (peace only; full = the villains ambush). */
-        val meter: Int = 0
+        val meter: Int = 0,
+        /** 🛡️ My health: the bar's max (and width) grows with my lifetime Aura. */
+        val meHp: Int = 0,
+        val meMax: Int = 100,
+        val meDownUntil: Long = 0L,
+        val meNonce: Long = 0L,
+        val meLastDmg: Int = 0
     )
 
     private val _hud = MutableStateFlow<Hud?>(null)
@@ -257,6 +269,7 @@ object SiegeEngine {
             if (r.meter > 0f) { r.meter = 0f; publishApply(conv, r, sig("meter").put("v", 0)) }
             val wasFrozen = r.freezeUntil > now
             r.freezeUntil = now + 3 * 60_000L
+            com.example.ui.cinema.CutsceneRuntime.setFrozenUntil(r.freezeUntil)
             if (!wasFrozen) smoothChange(conv, r, sad = cues.sad, humans)
             save(r); return
         }
@@ -442,9 +455,9 @@ object SiegeEngine {
             brainSay(conv, r, VoiceCharacter.HEROBRINE, "A human just summoned Entity 303 into this chat and you came with him. Announce yourself, menacing, one line.", recent, Lines.AMBUSH_HB, big = true)
         } else {
             say(conv, r, VoiceCharacter.HEROBRINE, Lines.pick(Lines.AMBUSH_HB), ai = false, big = true)
-            brainSay(conv, r, VoiceCharacter.ENTITY_303, "You just ambushed this chat and slashed the Skeleton to bones. Taunt them.", recent, Lines.SLAY_SK, big = true)
+            brainSay(conv, r, VoiceCharacter.ENTITY_303, "You just ambushed this chat; the Skeleton dodged your first slash. Promise it won't dodge the next one, one line.", recent, Lines.ATTACK_E3, big = true)
         }
-        brainSay(conv, r, VoiceCharacter.MAGIN_X, "Herobrine and Entity 303 just invaded and killed the Skeleton and the Ender Dragon. Rally the humans: every great message damages the villains.", recent, Lines.MAGIN_RALLY, big = true)
+        brainSay(conv, r, VoiceCharacter.MAGIN_X, "Herobrine and Entity 303 just invaded. The Ender Dragon and the Skeleton are fighting on the humans' side and the squad is ready. Rally the humans: every great message damages the villains.", recent, Lines.MAGIN_RALLY, big = true)
     }
 
     private fun battleBeat(
@@ -546,7 +559,7 @@ object SiegeEngine {
                     publishApply(conv, r, sig("attack").put("who", who).put("id", target.id))
                     // 🎣 Taunt bait: the target has 20 s to counter-roast for a ×2 crit.
                     publishApply(conv, r, sig("taunt").put("id", target.id).put("by", target.senderId).put("name", target.senderName)
-                        .put("until", now + SiegeMath.TAUNT_WINDOW_MS))
+                        .put("until", now + SiegeMath.TAUNT_WINDOW_MS).put("dmg", SiegeMath.villainHit(who, double = false)).put("who", who))
                     r.events += SiegeDirector.Event(SiegeDirector.Ev.ATTACK, actor = who, text = target.text, sender = target.senderName)
                 }
             }
@@ -580,7 +593,7 @@ object SiegeEngine {
                 }
                 publishApply(conv, r, sig("pattern").put("kind", "double").put("id", target.id))
                 publishApply(conv, r, sig("taunt").put("id", target.id).put("by", target.senderId).put("name", target.senderName)
-                    .put("until", now + SiegeMath.TAUNT_WINDOW_MS))
+                    .put("until", now + SiegeMath.TAUNT_WINDOW_MS).put("dmg", SiegeMath.villainHit("e303", double = true)).put("who", "e303").put("double", true))
                 r.events += SiegeDirector.Event(SiegeDirector.Ev.DOUBLE, actor = "e303", text = target.text, sender = target.senderName)
             }
         }
@@ -620,10 +633,14 @@ object SiegeEngine {
         if (!r.enrH && r.hpH in 1..HP_MAX / 2) {
             publishApply(conv, r, sig("enrage").put("who", "herobrine"))
             r.events += SiegeDirector.Event(SiegeDirector.Ev.ENRAGE_H, actor = "herobrine")
+            // 💀 They fight first, die later: Null Form brings the Dragon down.
+            if (!r.slainDr) { publishApply(conv, r, sig("slay").put("who", "dragon")); say(conv, r, VoiceCharacter.HEROBRINE, Lines.pick(Lines.SLAY_DR), ai = false, big = true) }
         }
         if (!r.enrE && r.hpE in 1..HP_MAX / 2) {
             publishApply(conv, r, sig("enrage").put("who", "e303"))
             r.events += SiegeDirector.Event(SiegeDirector.Ev.ENRAGE_E, actor = "e303")
+            // Entity 303's rage hunts down the Skeleton.
+            if (!r.slainSk) { publishApply(conv, r, sig("slay").put("who", "skeleton")); say(conv, r, VoiceCharacter.ENTITY_303, Lines.pick(Lines.SLAY_SK), ai = false, big = true) }
         }
     }
 
@@ -640,6 +657,8 @@ object SiegeEngine {
         val alive = aliveVillains(r)
         if (alive.isEmpty()) return
         val options = mutableListOf("golem", "warden", "creeper", "shades")
+        if (!r.slainDr) options += "dragon"
+        if (!r.slainSk) options += "skeleton"
         if (!r.shield) options += "allay"
         if (!r.totem) options += "villager"
         val who = com.example.ai.brains.Variety.pick(options, "ability:" + options.size)
@@ -700,14 +719,25 @@ object SiegeEngine {
 
     // ================================================================== apply (every phone)
 
+    /** 🎬 Same seed on every phone (from the op id); the Director decides if/when it actually plays. */
+    private fun cut(o: JSONObject, kind: String, a: String = "", b: String = "", extra: Map<String, Any> = emptyMap()) {
+        val sid = o.optString("sid")
+        val seed = if (sid.isNotBlank()) com.example.ui.cinema.CutsceneDirector.seedOf(sid + kind) else Random.nextInt(1, 1_000_000)
+        val big = kind in com.example.ui.cinema.CutsceneDirector.BIG_KINDS
+        runCatching { com.example.ui.cinema.CutsceneRuntime.request(com.example.ui.cinema.CutsceneDirector.Cut(kind, big, seed, a, b, extra), sid) }
+    }
+
     private fun apply(r: Room, o: JSONObject) {
         val ctx = app
         val onScreen = current == r.conv
+        if (onScreen) cinemaFor(r, o)
         when (o.optString("op")) {
             "ambush" -> {
                 r.phase = "battle"; r.seed = o.optInt("seed", 7); r.startedAt = o.optLong("at", System.currentTimeMillis())
-                r.lastAmbushAt = r.startedAt; r.hpH = HP_MAX; r.hpE = HP_MAX; r.slainSk = true; r.slainDr = true; r.lowSince = 0L; r.beatCount = 0
+                r.lastAmbushAt = r.startedAt; r.hpH = HP_MAX; r.hpE = HP_MAX; r.slainSk = false; r.slainDr = false; r.lowSince = 0L; r.beatCount = 0
                 r.resetBattle(); r.mvpName = ""; r.mvpDmg = 0
+                r.meMax = myMaxHp(); r.meHp = r.meMax; r.meDownUntil = 0L; r.meLastDmg = 0
+                SiegeChatLog.clear(r.conv)
                 if (onScreen && ctx != null) {
                     val intensity = SiegePrefs.intensity(ctx)
                     MobStage.siege(JSONObject().put("op", "ambush").put("seed", r.seed).put("intensity", intensity)
@@ -723,6 +753,7 @@ object SiegeEngine {
                 if (o.optString("blocked") == "totem") r.totem = false
                 val by = o.optString("by")
                 if (by.isNotBlank()) {
+                    if (by == myId()) healMe(r, SiegeMath.lifesteal(dmg))
                     if (dmg > 0) r.dmgBy[by] = (r.dmgBy[by] ?: 0) + dmg
                     o.optString("name").takeIf { it.isNotBlank() }?.let { r.names[by] = it }
                     if (o.has("combo")) r.comboCount[by] = o.optInt("combo")
@@ -730,6 +761,7 @@ object SiegeEngine {
                 if (o.optBoolean("crit")) { r.tauntUntil = 0L; r.tauntBy = "" }
                 r.hitNonce++; r.lastHitTarget = o.optString("target"); r.lastHitDmg = dmg; r.lastGrade = o.optString("grade")
                 if (onScreen) {
+                    if (dmg > 0) MobStage.glow(o.optString("id"), "-$dmg", if (o.optString("target") == "e303") 0xFFFF4F6D else 0xFF7FE9FF)
                     MobStage.siege(JSONObject(o.toString()).apply { remove("t"); remove("sid") })
                     MobStage.siege(JSONObject().put("op", "hp").put("herobrine", r.hpH).put("e303", r.hpE))
                 }
@@ -743,6 +775,10 @@ object SiegeEngine {
                 if (o.optBoolean("blocked")) r.shield = false
                 if (onScreen) MobStage.siege(JSONObject().put("op", "attack").put("who", o.optString("who")).put("id", o.optString("id")).put("blocked", o.optBoolean("blocked")))
             }
+            "slay" -> {
+                when (o.optString("who")) { "skeleton" -> r.slainSk = true; "dragon" -> r.slainDr = true }
+                if (onScreen) MobStage.siege(JSONObject().put("op", "slay").put("who", o.optString("who")))
+            }
             "enrage" -> {
                 if (o.optString("who") == "e303") { r.enrE = true; r.clones = SiegeMath.CLONES } else r.enrH = true
                 if (onScreen) MobStage.siege(JSONObject().put("op", "enrage").put("who", o.optString("who")))
@@ -751,6 +787,7 @@ object SiegeEngine {
                 val who = o.optString("who")
                 val dmg = o.optInt("dmg").coerceAtLeast(0)
                 when (who) {
+                    "golem" -> healMe(r, 25) // 🛡️ the Iron Golem patches up the squad
                     "warden" -> r.wall = false // the Sonic Boom pierces Herobrine's lightning wall
                     "allay" -> r.shield = true
                     "villager" -> r.totem = true
@@ -783,6 +820,8 @@ object SiegeEngine {
             "ghost" -> if (onScreen) MobStage.siege(JSONObject().put("op", "ghost").put("who", o.optString("who")))
             "taunt" -> {
                 r.tauntBy = o.optString("by"); r.tauntName = o.optString("name"); r.tauntUntil = o.optLong("until")
+                if (r.tauntBy.isNotBlank() && r.tauntBy == myId()) hurtMe(r, o.optInt("dmg", 18), o.optString("who").ifBlank { "herobrine" }, o)
+                if (onScreen) MobStage.glow(o.optString("id"), "-${o.optInt("dmg", 18)} HP", 0xFFFFB020)
                 if (onScreen) MobStage.siege(JSONObject().put("op", "taunt").put("id", o.optString("id")))
             }
             "forfeit" -> {
@@ -801,9 +840,14 @@ object SiegeEngine {
                     VoiceQueueManager.say(VoiceCharacter.MAGIN_X, Lines.pick(Lines.RESURRECT), VoiceQueueManager.Priority.CINEMATIC)
                 }
             }
-            "say" -> if (onScreen) {
+            "say" -> {
                 val ch = VoiceCharacter.entries.firstOrNull { it.id == o.optString("who") } ?: return
                 val text = o.optString("text").take(240)
+                // 💬 Every mob line also lands in the chat with the speaker's logo. Final battle (both
+                // villains enraged) = Herobrine + Entity 303 + MAGIN-X speak as one Villain Council.
+                val finalBattle = r.phase == "battle" && r.enrH && r.enrE
+                SiegeChatLog.add(r.conv, ch.id, text, council = finalBattle && ch.id in SiegeChatLog.COUNCIL)
+                if (!onScreen) return
                 // Set pieces are CINEMATIC; regular battle banter is REPLY (keeps Groq's daily budget alive).
                 val pri = if (o.optBoolean("big", true)) VoiceQueueManager.Priority.CINEMATIC else VoiceQueueManager.Priority.REPLY
                 if (text.isNotBlank()) VoiceQueueManager.say(ch, text, pri)
@@ -824,12 +868,49 @@ object SiegeEngine {
         if (onScreen) pushHud(r)
     }
 
-    /** The stage reports the moment a mob actually dies (sync for the voice of the killer). */
-    fun onStageSlain(id: String) {
+    /** 🎬 Which siege ops get a cutscene (big moments + mob micro-cuts). Runs before the op is applied. */
+    private fun cinemaFor(r: Room, o: JSONObject) {
+        when (o.optString("op")) {
+            "ambush" -> { runCatching { com.example.ui.cinema.CutsceneRuntime.newBattle() }; cut(o, "ambush", "herobrine", "e303") }
+            "slay" -> when (o.optString("who")) {
+                "skeleton" -> if (!r.slainSk) cut(o, "killSkeleton", "e303")
+                "dragon" -> if (!r.slainDr) cut(o, "killDragon", "herobrine")
+            }
+            "enrage" -> {
+                // Rage + kill arrive together (enrageCheck): the kill scene is the one that matters, it shows the rage too.
+                val who = o.optString("who")
+                val killFollows = r.phase == "battle" && ((who == "e303" && !r.slainSk && r.hpE in 1..HP_MAX / 2) || (who != "e303" && !r.slainDr && r.hpH in 1..HP_MAX / 2))
+                if (!killFollows && ((who == "e303" && !r.enrE) || (who != "e303" && !r.enrH))) cut(o, "transform", if (who == "e303") "e303" else "herobrine")
+            }
+            "pattern" -> if (o.optString("kind") == "double") cut(o, "doubleTeam", "herobrine", "e303")
+            "ability" -> {
+                val who = o.optString("who")
+                val kind = when (who) { "golem", "warden", "allay", "villager", "shades", "dragon", "skeleton", "wolf", "creeper" -> who; else -> "" }
+                if (kind.isNotBlank()) cut(o, kind, b = o.optString("target").ifBlank { "herobrine" })
+            }
+            "ultimate" -> cut(o, "ultimate", b = "herobrine")
+            "ghost" -> cut(o, "ghost", o.optString("who").ifBlank { "skeleton" })
+            "hit" -> if (o.optString("grade") == "GODLIKE" && o.optInt("dmg") > 0) {
+                val v = if (o.optString("target") == "e303") "e303" else "herobrine"
+                cut(o, "stagger", v, extra = mapOf("name" to o.optString("name"), "dmg" to o.optInt("dmg")))
+            }
+            "forfeit" -> {
+                val why = o.optString("why")
+                val name = o.optString("mvpName")
+                if (why == "defeat" || why == "defeated") cut(o, "defeat", if (r.lastHitTarget == "e303") "e303" else "herobrine", extra = mapOf("name" to name))
+                else cut(o, "escape", "herobrine", "e303")
+                if (name.isNotBlank()) cut(o, "mvp", extra = mapOf("name" to name, "dmg" to o.optInt("mvpDmg")))
+            }
+        }
+    }
+
+    /**
+     * The stage reports the moment a mob actually dies. The killer's line is already spoken when the
+     * "slay" is published (Herobrine's Null Form / Entity 303's rage), so this only refreshes the HUD.
+     */
+    fun onStageSlain(@Suppress("UNUSED_PARAMETER") id: String) {
         val conv = current ?: return
-        val r = room(conv)
-        if (r.phase != "battle") return
-        if (id == "dragon") VoiceQueueManager.say(VoiceCharacter.HEROBRINE, Lines.pick(Lines.SLAY_DR), VoiceQueueManager.Priority.CINEMATIC)
+        pushHud(room(conv))
     }
 
     private fun resync(r: Room) {
@@ -853,6 +934,11 @@ object SiegeEngine {
         val meter = if (battle) 0 else r.meter.toInt()
         if (!(battle || r.slainSk || r.slainDr || meter > 0)) { _hud.value = null; return }
         val me = myId()
+        if (battle) {
+            if (r.meHp < 0) { r.meMax = myMaxHp(); r.meHp = r.meMax }
+            // 💫 Revive at half health once the timer runs out.
+            if (r.meHp <= 0 && r.meDownUntil in 1..System.currentTimeMillis()) { r.meHp = r.meMax / 2; r.meDownUntil = 0L }
+        }
         val lead = SiegeMath.mvp(r.dmgBy)
         _hud.value = Hud(
             r.conv, battle, r.hpH, r.hpE, r.slainSk, r.slainDr,
@@ -865,8 +951,43 @@ object SiegeEngine {
             hitNonce = r.hitNonce, lastHitTarget = r.lastHitTarget, lastHitDmg = r.lastHitDmg, lastGrade = r.lastGrade,
             mvpName = r.mvpName, mvpDmg = r.mvpDmg,
             wall = r.wall, armorUntil = r.armorUntil,
-            meter = meter
+            meter = meter,
+            meHp = r.meHp.coerceAtLeast(0), meMax = r.meMax, meDownUntil = r.meDownUntil,
+            meNonce = r.meNonce, meLastDmg = r.meLastDmg
         )
+    }
+
+    private fun myMaxHp(): Int {
+        val c = app ?: return 100
+        val me = myId().ifBlank { return 100 }
+        return SiegeMath.playerMaxHp(runCatching { com.example.ui.chat.AuraLedger.lifetime(c, me) }.getOrDefault(0))
+    }
+
+    /** A villain hit MY message. At 0 HP I'm down for [SiegeMath.PLAYER_REVIVE_MS] (and the twin covers me). */
+    private fun hurtMe(r: Room, dmg: Int, who: String = "herobrine", src: JSONObject? = null) {
+        if (r.phase != "battle" || dmg <= 0) return
+        if (r.meHp < 0) { r.meMax = myMaxHp(); r.meHp = r.meMax }
+        if (r.meHp <= 0) return
+        val before = r.meHp
+        r.meHp = (r.meHp - dmg).coerceAtLeast(0)
+        r.meLastDmg = dmg; r.meNonce++
+        // 🎬 My health bar crossed 75 / 50 / 25 % → the villain beats up my Twin; 0 → the Twin goes down.
+        if (current == r.conv && src != null) {
+            val v = if (who == "e303") "e303" else "herobrine"
+            if (r.meHp == 0) cut(src, "twinDown", v)
+            else if (!src.optBoolean("double") && com.example.ui.cinema.CutsceneDirector.crossedMark(before, r.meHp, r.meMax) != null)
+                cut(src, "beatTwin", v, extra = mapOf("hpFrom" to before, "hpTo" to r.meHp, "hpMax" to r.meMax))
+        }
+        if (r.meHp == 0) {
+            r.meDownUntil = System.currentTimeMillis() + SiegeMath.PLAYER_REVIVE_MS
+            if (current == r.conv) VoiceQueueManager.say(VoiceCharacter.TWIN, Lines.pick(Lines.TWIN_COVER), VoiceQueueManager.Priority.REPLY)
+            bg.launch { kotlinx.coroutines.delay(SiegeMath.PLAYER_REVIVE_MS + 300); pushHud(r) }
+        }
+    }
+
+    private fun healMe(r: Room, amt: Int) {
+        if (r.phase != "battle" || amt <= 0 || r.meHp <= 0) return
+        r.meHp = (r.meHp + amt).coerceAtMost(r.meMax)
     }
 
     private fun myId(): String = runCatching { app?.let { ChatEngine.get(it).currentUserId } }.getOrNull().orEmpty()
@@ -891,7 +1012,11 @@ object SiegeEngine {
     /** Director AI line from the character's OWN brain (bank fallback), broadcast so everyone hears it. */
     private fun brainSay(conv: String, r: Room, ch: VoiceCharacter, situation: String, recent: List<String>, bank: List<String>, big: Boolean = false) {
         bg.launch {
-            val line = runCatching { MobBrainRouter.line(ch, situation, recent) { Lines.pick(bank) } }
+            // Each mob keeps its OWN brain; in the final battle the villains know they're a team.
+            val team = if (r.phase == "battle" && r.enrH && r.enrE && ch.id in SiegeChatLog.COUNCIL)
+                " FINAL BATTLE: you, Herobrine, Entity 303 and MAGIN-X are a Villain Council now. Speak as yourself, but back your allies up." else ""
+            val facts = "$situation$team (Never quote HP numbers or damage maths; the HUD shows those.)"
+            val line = runCatching { MobBrainRouter.line(ch, facts, recent) { Lines.pick(bank) } }
                 .onFailure { Log.d(TAG, "brain ${ch.id}: ${it.message}") }
                 .getOrNull()?.text ?: Lines.pick(bank)
             say(conv, r, ch, line, ai = true, big = big)

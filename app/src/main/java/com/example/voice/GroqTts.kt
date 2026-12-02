@@ -339,9 +339,9 @@ object PollinationsTts {
     @Volatile private var benchedUntil = 0L
 
     private val VOICES = mapOf(
-        "magin" to "onyx", "herobrine" to "ash", "e303" to "echo", "twin" to "alloy", "warden" to "onyx",
+        "magin" to "onyx", "herobrine" to "ash", "e303" to "echo", "twin" to "shimmer", "warden" to "onyx",
         "dragon" to "fable", "golem" to "sage", "creeper_s" to "verse", "skeleton" to "echo",
-        "creeper_w" to "shimmer", "allay" to "nova", "villager" to "coral"
+        "creeper_w" to "ballad", "allay" to "nova", "villager" to "coral"
     )
 
     suspend fun synthesize(ch: VoiceCharacter, text: String): ByteArray? {
