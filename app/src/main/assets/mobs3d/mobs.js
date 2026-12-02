@@ -2868,55 +2868,230 @@
   }
 
   var SK = {};
-  // 😴 8 s of silence: the Skeleton tucks into a red bed (Zzz); the Warden yawns cyan smoke rings.
+  // 😴 8 s of silence: the Skeleton climbs INTO a red bed and lies on its back, head on the pillow,
+  // tucked under a duvet. More mobs join the slumber: the Villager dozes leaning on the bed's foot,
+  // then the Creeper shuffles in (😴). On activity it waits 2 s more, then wakes up SLOWLY:
+  // stir → yawn + stretch → sit up → hop out → standing stretch. The Warden may yawn rings too.
+  var SLP = null;
+  function slp() {
+    if (!SLP) SLP = { qa: new THREE.Quaternion(), qb: new THREE.Quaternion(), q: new THREE.Quaternion(), e: new THREE.Euler(), v: new THREE.Vector3(), hip: new THREE.Vector3(), hipA: new THREE.Vector3(), hipB: new THREE.Vector3() };
+    return SLP;
+  }
+  function eulQ(out, x, y, z) { return out.setFromEuler(slp().e.set(x, y, z, 'XYZ')); }
+  /** Lean a mob forward (towards where it faces) around its feet without touching its Euler order. */
+  function leanQ(m, yaw, pitch) { m.body.quaternion.setFromEuler(slp().e.set(pitch, yaw, 0, 'YXZ')); }
+  var BED_LX = 1.35, BED_LZ = 1.15;           // the sleep bed is stretched to fit a 32-tall skeleton
+  var LIE_TILT = 0.45;                         // lying face-up but rolled towards the camera so we see the skull
+  var LIE_O = { x: -14.5, y: 8.6 };            // body origin (feet) when lying: head lands on the pillow
+  var HIP_Y = 12;                              // skeleton hip height in model units
   SK.sleep = {
-    max: 120000,
+    max: 140000,
     start: function (c, t, fy) {
-      var sk = actor(c, 'skeleton');
-      c.d.bx = clamp(sk.x, 140, W - 90);
-      c.d.bed = prop(c, propBed(), sk.m.S * sk.k * 0.001); c.d.bed.position.copy(world(c.d.bx, fy, -6));
-      c.d.wardenAt = Chaos.lv > 0 && Math.random() < 0.6 ? t + rand(2500, 4500) : 0;
+      var sk = actor(c, 'skeleton'), S = sk.m.S * sk.k;
+      c.d.bx = clamp(sk.x, 60 + 24 * S, W - 18 * S - 20);
+      c.d.bed = prop(c, propBed(), 0.001); c.d.bed.position.copy(world(c.d.bx, fy, 20));
+      // a puffy duvet that tucks over the skeleton (lives inside the bed so it scales with it)
+      var duvet = box(19, 5.6, 11, { all: function (gg, w, h, r) { noiseFill(gg, w, h, ['#c8262c', '#b01f25', '#d8343a'], r); px(gg, 0, 0, '#e8e0d0', w, 1); } }, { key: 'bedDuvet' });
+      duvet.position.set(-3, 9.6, 0); duvet.scale.y = 0.01; duvet.visible = false; c.d.bed.add(duvet); c.d.duvet = duvet;
+      c.d.wardenAt = Chaos.lv > 0 && Math.random() < 0.35 ? t + rand(9000, 14000) : 0;
     },
     step: function (c, t, dt, e, fy) {
-      var sk = c.a.skeleton, m = sk.m, P = m.parts, b = m.body, d = c.d, S = m.S * sk.k;
-      d.bedK = approach(d.bedK || 0, d.wake && t - d.wake > 500 ? 0 : 1, dt * 8);
-      d.bed.scale.setScalar(S * Math.max(0.001, E.outBack(clamp(d.bedK, 0, 1)))); d.bed.position.copy(world(d.bx, fy, -6));
-      if (d.wake) {
-        var we = t - d.wake;
-        if (!d.woke) { d.woke = true; feel(m, 'shocked', 900); pop(m, 1); Audio.snoreWake(0); b.rotation.z = 0; b.position.y = 0; sk.y = fy; sk.hop = t; var hp = headPt(sk); glyph('!', hp.x, hp.y - 20, '#ffd84d', 22); }
-        if (d.w) { d.w.show = 0; }
-        return we > 800;
-      }
-      if (!d.inBed) {
-        if (stride(sk, d.bx - 17 * S, dt, 46)) {
-          d.inBed = t; Audio.thud(0); pop(m, 0.6);
+      var sk = c.a.skeleton, m = sk.m, P = m.parts, b = m.body, d = c.d, S = m.S * sk.k, L = slp();
+      if (!d.wake && e > 120000) d.wake = t;      // never time out mid-snore: wake up properly instead
+      // bed: pops in, leaves once we're up
+      d.bedK = approach(d.bedK || 0, d.gone ? 0 : 1, dt * (d.gone ? 6 : 8));
+      var bk = Math.max(0.001, E.outBack(clamp(d.bedK, 0, 1)));
+      d.bed.scale.set(S * BED_LX * bk, S * bk, S * BED_LZ * bk); d.bed.position.copy(world(d.bx, fy, 20));
+      sk.y = fy;
+
+      // ---- not in bed yet: walk over, then climb in
+      if (!d.lieAt) {
+        if (d.wake) { if (!d.woke) { d.woke = true; feel(m, 'shocked', 700); sk.hop = t; } d.gone = true; return t - d.wake > 700; }
+        if (!d.climb) {
+          if (stride(sk, d.bx - 24 * S, dt, 46)) { d.climb = t; d.yaw0 = b.rotation.y; sk.x = d.bx; b.position.x = -24; Audio.thud(0); }
+          return false;
         }
-        sk.y = fy; return false;
+        var cq = clamp((t - d.climb) / 900, 0, 1), f = E.inOut(cq);
+        eulQ(L.qa, 0.16, d.yaw0, 0); eulQ(L.qb, -(PI / 2 - LIE_TILT), 0, -PI / 2);
+        b.quaternion.copy(L.qa).slerp(L.qb, f);
+        b.position.set(lerp(-24, LIE_O.x, f), LIE_O.y * f + E.bump(cq) * 7, 0);
+        P.armL.rotation.x = -0.9 * E.bump(cq); P.armR.rotation.x = P.armL.rotation.x;
+        P.legL.rotation.x = 0.5 * E.bump(cq); P.legR.rotation.x = -0.3 * E.bump(cq);
+        if (cq >= 1) { d.lieAt = t; pop(m, 0.5); Audio.thud(0); d.duvet.visible = true; }
+        return false;
       }
-      var q = clamp((t - d.inBed) / 500, 0, 1);
-      b.rotation.y = approach(b.rotation.y, 0, dt * 8); b.rotation.z = -PI / 2 * E.outCubic(q); b.position.y = 6.5 * E.outCubic(q);
-      sk.x = d.bx - 17 * S; sk.y = fy;
-      P.armL.rotation.x = 0; P.armR.rotation.x = 0;
-      feel(m, 'sleep', 600); lookAt(m, CAM, 0, 600);
-      if (t - (d.z || 0) > 1300 && q >= 1) { d.z = t; var hp2 = headPt(sk); glyph(pick(['Z', 'z', 'Z']), hp2.x + 6, hp2.y - 10, '#9fd8ff', rand(14, 20), -30); }
-      if (t - (d.sn || 0) > 2800 && q >= 1) { d.sn = t; Audio.snore(0); }
-      if (d.wardenAt && t > d.wardenAt) {
-        if (!d.w) { d.w = actor(c, 'warden', W + 70, fy, -30); }
-        var w = d.w, we2 = t - d.wardenAt;
-        if (we2 < 2400) stride(w, W - 70, dt, 50);
-        else {
-          turnTo(w, -0.3, dt);
-          if (!d.yawn && we2 > 2800) { d.yawn = t; feel(w.m, 'yawn', 1800); Audio.yawn(0); }
-          if (d.yawn && t - d.yawn > 600 && (d.rings || 0) < 3 && t - (d.ringAt || 0) > 420) {
-            d.rings = (d.rings || 0) + 1; d.ringAt = t; var hp3 = headPt(w);
-            addFx({ k: 'ring', x: hp3.x - 4, y: hp3.y + 4 - d.rings * 18, maxR: 16 + d.rings * 6, w: 3, c: '#7ffbff', life: 1400 });
-          }
-          if (d.yawn && t - d.yawn > 2200) feel(w.m, 'sleep', 800);
+
+      var lieQ = eulQ(L.qb, -(PI / 2 - LIE_TILT), 0, -PI / 2);
+      // hip in body space → where the hip sits when lying (the sit-up pivots around it)
+      L.hipA.set(0, HIP_Y, 0).applyQuaternion(lieQ).add(L.v.set(LIE_O.x, LIE_O.y, 0));
+
+      // ---- asleep (and the first 2 s after the wake-up nudge)
+      var we = d.wake ? t - d.wake : -1;
+      if (we < 2000) {
+        var breathe = Math.sin(t / 900);
+        b.quaternion.copy(lieQ);
+        b.position.set(LIE_O.x, LIE_O.y + breathe * 0.25, 0);
+        P.armL.rotation.x = 0; P.armR.rotation.x = 0; P.legL.rotation.x = 0; P.legR.rotation.x = 0;
+        P.head.rotation.y = 0;
+        d.duvetK = approach(d.duvetK || 0, 1, dt * 3);
+        d.duvet.scale.y = Math.max(0.01, d.duvetK * (1 + breathe * 0.04));
+        feel(m, 'sleep', 600);
+        var asleepFor = t - d.lieAt;
+        if (we < 0) {
+          if (t - (d.z || 0) > 1400 && asleepFor > 600) { d.z = t; var hp2 = headPt(sk); glyph(pick(['Z', 'z', 'Z']), hp2.x + 6, hp2.y - 14, '#9fd8ff', rand(14, 20), -30); }
+          if (t - (d.sn || 0) > 3000 && asleepFor > 900) { d.sn = t; Audio.snore(0); }
+        } else {
+          // stirring: a mumble and a little roll, eyes still closed
+          if (!d.stir && we > 500) { d.stir = t; var hs = headPt(sk); glyph('…', hs.x + 8, hs.y - 16, '#ffffff', 18, -20); }
+          if (d.stir) { var rq = clamp((t - d.stir) / 1200, 0, 1); b.quaternion.multiply(L.q.setFromAxisAngle(L.v.set(1, 0, 0), -0.22 * E.bump(rq))); }
+        }
+        stepSlumberMates(c, t, dt, fy, S);
+        return false;
+      }
+
+      // ---- slow wake-up
+      var ws = we - 2000;
+      d.duvet.scale.y = Math.max(0.01, (d.duvetK || 1) * (ws < 2600 ? 1 : 1 - 0.55 * clamp((ws - 2600) / 900, 0, 1)));
+      if (ws < 1900) {
+        // eyes open, big yawn, arms stretch over the head (still lying)
+        b.quaternion.copy(lieQ); b.position.set(LIE_O.x, LIE_O.y, 0);
+        if (!d.yawned) { d.yawned = true; feel(m, 'yawn', 1700); Audio.yawn(0); }
+        var st = E.bump(clamp(ws / 1700, 0, 1));
+        P.armL.rotation.x = -2.9 * st; P.armR.rotation.x = -2.75 * st;
+        P.legL.rotation.x = 0.12 * st; P.legR.rotation.x = -0.12 * st;
+      } else if (ws < 3200) {
+        // sit up, pivoting at the hip, legs stay flat under the duvet
+        var sq = clamp((ws - 1900) / 1300, 0, 1), f2 = E.inOut(sq);
+        eulQ(L.qa, 0, -1.15, 0);
+        L.hipB.set(L.hipA.x, 7.8, 0);
+        b.quaternion.copy(lieQ).slerp(L.qa, f2);
+        L.hip.copy(L.hipA).lerp(L.hipB, f2);
+        L.v.set(0, HIP_Y, 0).applyQuaternion(b.quaternion);
+        b.position.copy(L.hip).sub(L.v);
+        P.legL.rotation.x = -PI / 2 * f2; P.legR.rotation.x = P.legL.rotation.x;
+        P.armL.rotation.x = -0.25 * f2; P.armR.rotation.x = -0.25 * f2;
+        feel(m, 'neutral', 600);
+      } else if (ws < 4300) {
+        // sitting: rub the eyes, slow head shake, glance at the camera
+        eulQ(L.qa, 0, -1.15, 0); b.quaternion.copy(L.qa);
+        L.v.set(0, HIP_Y, 0).applyQuaternion(b.quaternion);
+        b.position.set(L.hipA.x, 7.8, 0).sub(L.v);
+        P.legL.rotation.x = -PI / 2; P.legR.rotation.x = -PI / 2;
+        P.armR.rotation.x = -2.3 * E.bump(clamp((ws - 3200) / 800, 0, 1)); P.armL.rotation.x = -0.25;
+        P.head.rotation.y = Math.sin((ws - 3200) / 160) * 0.18 * (1 - clamp((ws - 3200) / 1100, 0, 1));
+        lookAt(m, CAM, 0, 500);
+      } else if (ws < 5300) {
+        // hop out of bed onto the floor in front of it
+        var hq = clamp((ws - 4300) / 1000, 0, 1), f3 = E.inOut(hq);
+        eulQ(L.qa, 0, -1.15, 0); eulQ(L.qb, 0.16, 0, 0);
+        b.quaternion.copy(L.qa).slerp(L.qb, f3);
+        L.v.set(0, HIP_Y, 0).applyQuaternion(L.qa);
+        var sx = L.hipA.x - L.v.x, sy = 7.8 - L.v.y, sz = -L.v.z;
+        b.position.set(lerp(sx, L.hipA.x, f3), lerp(sy, 0, f3) + E.bump(hq) * 10, lerp(sz, 12, f3));
+        P.legL.rotation.x = -PI / 2 * (1 - f3); P.legR.rotation.x = P.legL.rotation.x;
+        P.head.rotation.y = 0;
+        if (!d.landed && hq >= 1) { d.landed = true; Audio.thud(0); pop(m, 0.7); sk.squash = t; }
+      } else {
+        // standing stretch, then the bed vanishes and we're back to normal
+        var fe = ws - 5300;
+        b.rotation.set(0.16, 0, 0);
+        var bz = clamp(fe / 900, 0, 1);
+        b.position.set(L.hipA.x * (1 - bz), 0, 12 * (1 - bz));
+        P.legL.rotation.x = 0; P.legR.rotation.x = 0;
+        var up = E.bump(clamp(fe / 1100, 0, 1));
+        P.armL.rotation.x = -3.0 * up; P.armR.rotation.x = -3.0 * up;
+        if (!d.happy) { d.happy = true; feel(m, 'smug', 1400); d.gone = true; d.duvet.visible = false; }
+        if (fe > 1300) {
+          // hand back to the resident loop without a jump
+          sk.x = clamp(d.bx, 100, W - 56); b.position.set(0, 0, 0);
+          if (slumberMatesGone(c)) return true;
         }
       }
-      return false;
+      stepSlumberMates(c, t, dt, fy, S);
+      return ws > 12000;
+    },
+    end: function (c) {
+      Quiet.at = now(); Quiet.slept = false;   // the wake-up itself isn't "silence"
+      ['villager', 'creeper'].forEach(function (k) { var a = c.a[k]; if (a) a.m.body.rotation.set(0.16, 0, 0); });
     }
   };
+  /** Villager leans on the bed's foot and dozes; the Creeper follows a little later (😴). */
+  function stepSlumberMates(c, t, dt, fy, S) {
+    var d = c.d, waking = d.wake ? t - d.wake : -1;
+    var footX = d.bx - 13 * BED_LX * S;
+    // --- Villager: arrives ~2.5 s after the Skeleton is tucked in
+    if (!d.v && waking < 0 && d.lieAt && t - d.lieAt > 2500) { d.v = actor(c, 'villager', -70, fy, 20); d.v.zz = 0; }
+    var v = d.v;
+    if (v) {
+      var Sv = v.m.S * v.k, vb = v.m.body, VP = v.m.parts;
+      v.y = fy;
+      var lean = 0.5, vTarget = footX + 3 * S - Math.sin(lean) * 26 * Sv;
+      if (waking < 0 || waking < 2600) {
+        if (!v.settled) {
+          if (stride(v, vTarget, dt, 40)) { v.settled = t; Audio.thud(0); }
+        } else {
+          var lq = clamp((t - v.settled) / 900, 0, 1);
+          leanQ(v.m, 1.3, 0.16 + (lean - 0.16) * E.inOut(lq));
+          VP.arms.rotation.x = lerp(-0.6, -1.25, lq);
+          if (lq >= 1) {
+            feel(v.m, 'sleep', 700);
+            VP.head.rotation.x = 0.28 + Math.sin(t / 1100) * 0.05;
+            if (t - (v.zz || 0) > 1700) { v.zz = t; var vh = headPt(v); glyph(pick(['z', 'Z']), vh.x + 4, vh.y - 12, '#c9b6ff', rand(12, 17), -26); }
+            if (!v.mumble && t - v.settled > 1600) { v.mumble = true; Audio.hrmm(0); }
+          }
+        }
+      } else if (!v.left) {
+        // jolted awake by the Skeleton's stretch: "!" → straighten → wander off
+        if (!v.jolt) { v.jolt = t; feel(v.m, 'shocked', 900); v.hop = t; VP.head.rotation.x = 0; var vh2 = headPt(v); glyph('!', vh2.x, vh2.y - 18, '#ffd84d', 22); Audio.hrmm(0); }
+        var jq = clamp((t - v.jolt) / 500, 0, 1);
+        if (jq < 1) { leanQ(v.m, 1.3, lerp(lean, 0.16, jq)); VP.arms.rotation.x = lerp(-1.25, -0.6, jq); }
+        else if (t - v.jolt > 1500) { if (!v.fix) { v.fix = true; vb.rotation.set(0.16, 1.3, 0); } if (stride(v, -80, dt, 60)) { v.left = true; v.show = 0; } }
+      }
+    }
+    // --- Creeper: shuffles in ~3.5 s after the Villager settles
+    if (!d.cr && waking < 0 && v && v.settled && t - v.settled > 3500) { d.cr = actor(c, 'creeper', -70, fy, 8); d.cr.zz = 0; }
+    var cr = d.cr;
+    if (cr) {
+      var Sc = cr.m.S * cr.k, CP = cr.m.parts;
+      cr.y = fy;
+      var cTarget = (v ? v.x : footX) - 15 * Sc;
+      if (waking < 0 || waking < 3300) {
+        if (!cr.settled) {
+          if (stride(cr, cTarget, dt, 32)) { cr.settled = t; popEmoji('😴', cr.x, fy - 26 * Sc, 0, 30); }
+        } else {
+          var dq = clamp((t - cr.settled) / 1100, 0, 1);
+          leanQ(cr.m, 1.1, 0.16 + 0.22 * E.inOut(dq));
+          feel(cr.m, 'sleep', 700);
+          if (CP.head) CP.head.rotation.x = 0.18 + Math.sin(t / 820) * 0.07;
+          if (t - (cr.zz || 0) > 2900 && dq >= 1) { cr.zz = t; var ch = headPt(cr); if (Math.random() < 0.4) popEmoji('😴', ch.x, ch.y - 22, 0, 26); else glyph(pick(['z', 'Z']), ch.x + 4, ch.y - 12, '#9dff9d', rand(12, 16), -24); }
+        }
+      } else if (!cr.left) {
+        if (!cr.jolt) { cr.jolt = t; feel(cr.m, 'shocked', 900); cr.hop = t; if (CP.head) CP.head.rotation.x = 0; var ch2 = headPt(cr); glyph('?', ch2.x, ch2.y - 16, '#9dff9d', 20); }
+        var cq2 = clamp((t - cr.jolt) / 500, 0, 1);
+        if (cq2 < 1) leanQ(cr.m, 1.1, lerp(0.38, 0.16, cq2));
+        else if (t - cr.jolt > 1400) { if (!cr.fix) { cr.fix = true; cr.m.body.rotation.set(0.16, 1.1, 0); } if (stride(cr, -80, dt, 55)) { cr.left = true; cr.show = 0; } }
+      }
+    }
+    // --- the Warden sometimes wanders by and yawns cyan smoke rings (only while everyone sleeps)
+    if (d.wardenAt && t > d.wardenAt && waking < 0) {
+      if (!d.w) { d.w = actor(c, 'warden', W + 70, fy, -30); }
+      var w = d.w, we2 = t - d.wardenAt;
+      if (we2 < 2400) stride(w, W - 70, dt, 50);
+      else {
+        turnTo(w, -0.3, dt);
+        if (!d.yawn && we2 > 2800) { d.yawn = t; feel(w.m, 'yawn', 1800); Audio.yawn(0); }
+        if (d.yawn && t - d.yawn > 600 && (d.rings || 0) < 3 && t - (d.ringAt || 0) > 420) {
+          d.rings = (d.rings || 0) + 1; d.ringAt = t; var hp3 = headPt(w);
+          addFx({ k: 'ring', x: hp3.x - 4, y: hp3.y + 4 - d.rings * 18, maxR: 16 + d.rings * 6, w: 3, c: '#7ffbff', life: 1400 });
+        }
+        if (d.yawn && t - d.yawn > 2200) feel(w.m, 'sleep', 800);
+      }
+    } else if (d.w && waking >= 0) { d.w.show = 0; }
+  }
+  function slumberMatesGone(c) {
+    var d = c.d;
+    return (!d.v || d.v.left) && (!d.cr || d.cr.left);
+  }
   // 🎯 Foam arrow bonks the Warden — then the chase is on.
   SK.foam = {
     min: 1, max: 15000,
@@ -3387,7 +3562,7 @@
   function contextReact(o, t, r) {
     var why = o.why || '';
     if (!why) return false;
-    if (Skit && Skit.name === 'sleep') endSkit();
+    if (Skit && Skit.name === 'sleep') { if (!Skit.d.wake) Skit.d.wake = t; }
     switch (why) {
       case 'typo': case 'weak':
         if (o.k !== 'mine' || Chaos.lv === 0 || !r || Skit || Res.sk.shoot || Res.sk.perch || Res.sk.jump) return false;

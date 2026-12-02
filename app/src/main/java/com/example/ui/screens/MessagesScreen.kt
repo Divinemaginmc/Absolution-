@@ -145,6 +145,8 @@ import com.example.chat.MessageStatus
 import com.example.chat.MqttConnectionState
 import com.example.chat.PeerPresence
 import com.example.chat.PublicRoomInfo
+import com.example.chat.abs.AbsolutionHub
+import com.example.ui.abs.AbsolutionsPane
 import com.example.ui.chat.ChatFxPrefs
 import com.example.ui.chat.ChatImages
 import com.example.ui.chat.ChatNeon
@@ -296,6 +298,11 @@ fun MessagesScreen(
     var soundOn by remember { mutableStateOf(ChatFxPrefs.sound(context)) }
 
     LaunchedEffect(Unit) { MinecraftSounds.init(context) }
+    // 🏰 Absolutions (Discord-style servers): start syncing + surface their toasts.
+    LaunchedEffect(Unit) {
+        AbsolutionHub.start(context)
+        AbsolutionHub.toasts.collect { onShowToast(it) }
+    }
     val latestSound by rememberUpdatedState(soundOn)
     val sfx: (Sfx, Float) -> Unit = remember(context) {
         { s, vol -> if (latestSound) MinecraftSounds.play(context, s, vol) }
@@ -376,10 +383,13 @@ fun MessagesScreen(
                 val roomInfo = if (conversationId.startsWith("room:")) {
                     publicRooms.firstOrNull { ChatProtocol.roomConversationId(it.room.id) == conversationId }
                 } else null
+                val absServers by AbsolutionHub.servers.collectAsState()
+                val absLock = if (conversationId.startsWith("room:")) remember(absServers, conversationId) { AbsolutionHub.postLock(conversationId.removePrefix("room:")) } else null
                 ChatThread(
                     conversationId = conversationId,
                     conversation = conversation,
                     roomInfo = roomInfo,
+                    postLock = absLock,
                     myChatId = myChatId,
                     connectionState = connectionState,
                     typingName = typing[conversationId],
@@ -517,7 +527,7 @@ private fun ChatInbox(
                         fontSize = 28.sp,
                         letterSpacing = (-0.5).sp
                     )
-                    Text("your chats, rooms & MAGIN-X", color = Sky.TextLow, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text("your chats, Absolutions & MAGIN-X", color = Sky.TextLow, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
                 // 🎬 Replay the 5-minute ABSOLUTION anime trailer any time.
                 com.example.ui.cinema.WatchTrailerBadge(modifier = Modifier.padding(end = 8.dp))
@@ -592,20 +602,19 @@ private fun ChatInbox(
                         }
                     }
                 } else {
-                    PublicRoomsList(
-                        publicRooms = publicRooms,
-                        roomConversations = roomConversations,
-                        typing = typing,
-                        onJoinRoom = onJoinRoom,
-                        onOpen = onOpen,
-                        onLongPress = { pendingDelete = it }
+                    // 🏰 Discord-style Absolutions (Public Rooms now live inside "Absolution HQ").
+                    AbsolutionsPane(
+                        conversations = conversations,
+                        onOpenConversation = onOpen,
+                        onStartDm = onStartDm,
+                        onShowToast = onShowToast
                     )
                 }
             }
         }
 
-        // FAB
-        Surface(
+        // FAB (the Absolutions tab has its own ＋ in the server rail)
+        if (!roomsTab) Surface(
             onClick = if (roomsTab) onCreateRoom else onNewChat,
             shape = RoundedCornerShape(18.dp),
             color = Color.Transparent,
@@ -735,7 +744,7 @@ private fun NeonSegmentedTabs(
         )
         Row(modifier = Modifier.fillMaxSize()) {
             SegmentLabel("Direct Messages", selected = !roomsSelected, badge = dmBadge, onClick = { onSelect(false) }, modifier = Modifier.weight(1f).testTag("messages_tab_dm"))
-            SegmentLabel("Public Rooms", selected = roomsSelected, badge = roomBadge, onClick = { onSelect(true) }, modifier = Modifier.weight(1f).testTag("messages_tab_rooms"))
+            SegmentLabel("Absolutions", selected = roomsSelected, badge = roomBadge, onClick = { onSelect(true) }, modifier = Modifier.weight(1f).testTag("messages_tab_rooms"))
         }
     }
 }
@@ -1123,7 +1132,9 @@ private fun ChatThread(
     soundOn: Boolean,
     onToggleSound: () -> Unit,
     sfx: (Sfx, Float) -> Unit,
-    onDeleteMessage: (conversationId: String, messageId: String, forEveryone: Boolean) -> Unit = { _, _, _ -> }
+    onDeleteMessage: (conversationId: String, messageId: String, forEveryone: Boolean) -> Unit = { _, _, _ -> },
+    /** Non-null = read-only for me (📣 announcement chambers): the reason shown in the composer. */
+    postLock: String? = null
 ) {
     val latestMounted by rememberUpdatedState(onMounted)
     val latestUnmounted by rememberUpdatedState(onUnmounted)
@@ -1797,7 +1808,8 @@ private fun ChatThread(
                         onTyping(conversationId, value.isNotBlank())
                         com.example.ui.chat.MobStage.typing(value.length)
                     },
-                    placeholder = { Text(if (myChatId.isBlank()) "Setting up your chat ID…" else if (isMaginDm) "Ask MAGIN-X anything…" else "Message $title · @ai to summon", color = Sky.TextLow, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    enabled = postLock == null,
+                    placeholder = { Text(if (postLock != null) postLock else if (myChatId.isBlank()) "Setting up your chat ID…" else if (isMaginDm) "Ask MAGIN-X anything…" else "Message $title · @ai to summon", color = Sky.TextLow, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     minLines = 1,
                     maxLines = 6,
                     shape = if (minecraftMode) RoundedCornerShape(15.dp) else RoundedCornerShape(22.dp),
@@ -1810,7 +1822,7 @@ private fun ChatThread(
                         .testTag("chat_input_field")
                 )
                 Spacer(Modifier.width(8.dp))
-                val canSend = draft.isNotBlank() && myChatId.isNotBlank()
+                val canSend = draft.isNotBlank() && myChatId.isNotBlank() && postLock == null
                 val sendScale by animateFloatAsStateCompat(if (canSend) 1f else 0.86f)
                 Box(
                     contentAlignment = Alignment.Center,

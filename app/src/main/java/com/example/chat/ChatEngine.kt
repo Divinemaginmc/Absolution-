@@ -572,6 +572,71 @@ class ChatEngine private constructor(
         return MAGIN_CONVERSATION_ID
     }
 
+    // ================================================================== 🏰 Absolutions extension
+    // Discord-style servers (chat/abs/AbsolutionHub) ride the same MQTT session: generic retained
+    // topics under app_chat_v1/abs/ plus ordinary room conversations for every chamber.
+
+    /** Receives every message on app_chat_v1/abs/… (called on the engine thread). */
+    @Volatile var absListener: ((topic: String, raw: String, retained: Boolean) -> Unit)? = null
+    private val extraSubs = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /** My normalized chat id ("" until configured). */
+    val me: String get() = myId
+    val meName: String get() = myName
+    val meBadge: String? get() = myBadge
+
+    fun subscribeExtra(topics: Map<String, Int>) {
+        extraSubs.putAll(topics)
+        scope.launch { session?.subscribe(topics) }
+    }
+
+    fun unsubscribeExtra(topics: List<String>) {
+        topics.forEach { extraSubs.remove(it) }
+        scope.launch { session?.unsubscribe(topics) }
+    }
+
+    /** Returns false when offline (the caller keeps it in its own outbox). */
+    fun publishExtra(topic: String, payload: String, retain: Boolean, qos: Int = 1): Boolean {
+        if (_connectionState.value != MqttConnectionState.CONNECTED) return false
+        scope.launch { session?.publish(topic, payload.toByteArray(Charsets.UTF_8), qos = qos, retain = retain) }
+        return true
+    }
+
+    /** Joins (or refreshes) a chamber's room conversation with a friendly title. */
+    fun joinChamber(roomRaw: String, title: String, beat: Boolean = true): String {
+        val room = ChatProtocol.normalizeId(roomRaw)
+        val conversationId = ChatProtocol.roomConversationId(room)
+        scope.launch {
+            if (room.isBlank()) return@launch
+            store.ensureConversation(conversationId, ChatKind.ROOM, room, title)
+            if (store.conversation(conversationId)?.title != title) store.updateConversationTitle(conversationId, title)
+            subscribeConversation(conversationId)
+            if (beat) publishRoomBeat(room, present = true)
+            refresh()
+        }
+        return conversationId
+    }
+
+    /** Leaves chamber rooms (server deleted / left / kicked) and wipes their history. */
+    fun leaveChambers(rooms: List<String>) = scope.launch {
+        for (r in rooms) {
+            val room = ChatProtocol.normalizeId(r)
+            val id = ChatProtocol.roomConversationId(room)
+            topicFor(id)?.let { session?.unsubscribe(listOf(it)) }
+            publishRoomBeat(room, present = false)
+            store.deleteConversation(id)
+        }
+        refresh()
+    }
+
+    /** People active in a room right now (heartbeats inside the live window). */
+    fun activeIn(roomRaw: String): Int {
+        val now = System.currentTimeMillis()
+        return runCatching {
+            roomLive[ChatProtocol.normalizeId(roomRaw)]?.values?.toList().orEmpty().count { now - it.lastBeatMillis < ChatProtocol.LIVE_WINDOW_MS }
+        }.getOrDefault(0)
+    }
+
     /** Wipes the MAGIN-X DM (CLEAR_CHAT) and re-seeds the greeting. */
     fun clearMaginDm() = scope.launch {
         runCatching { cloudSink?.onMaginCleared() }
@@ -752,6 +817,7 @@ class ChatEngine private constructor(
         store.conversations().forEach { c -> topicFor(c.id)?.let { topics[it] = 1 } }
         activeThread?.let { id -> threadTopics[id]?.forEach { topics[it] = 0 } }
         sideWatches.forEach { (_, list) -> list.forEach { topics[it] = 1 } }
+        extraSubs.forEach { (t, q) -> topics[t] = q }
         return topics
     }
 
@@ -814,6 +880,7 @@ class ChatEngine private constructor(
 
     private fun handleIncoming(topic: String, raw: String, retained: Boolean) {
         when {
+            topic.startsWith("${ChatProtocol.ROOT}/abs/") -> { runCatching { absListener?.invoke(topic, raw, retained) } }
             topic.endsWith("/magin") -> handleMaginSignal(topic.removeSuffix("/magin"), raw)
             isSideTopic(topic) -> {
                 val channel = topic.substringAfterLast('/')
