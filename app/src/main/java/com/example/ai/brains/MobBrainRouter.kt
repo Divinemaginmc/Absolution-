@@ -56,6 +56,15 @@ object MobBrainRouter {
     private const val SOCIAL_EQ = "Social EQ rules: be smart by default. Never roast randomly. Never pile on when the chat is " +
         "awkward, dry, sad or serious; in those moments be kind or change the subject smoothly. Never mock real " +
         "pain, identity, looks or family. Keep it PG-13."
+    private const val AWARE = "You are aware of this chat: you read the recent messages, remember who said what, and " +
+        "react to the actual people and words, never with generic filler."
+
+    /** Characters whose lines may roast (strength from MaginEmotion.roastBlock). */
+    private val ROASTERS = setOf(
+        VoiceCharacter.MAGIN_X, VoiceCharacter.HEROBRINE, VoiceCharacter.ENTITY_303, VoiceCharacter.TWIN,
+        VoiceCharacter.CREEPER_S, VoiceCharacter.SKELETON, VoiceCharacter.CREEPER_W, VoiceCharacter.DRAGON
+    )
+
     private const val FORMAT = "Reply with ONE spoken line, max 18 words, plain words only: no emoji, no hashtags, no " +
         "markdown, no stage directions, no quotes, no name prefix."
 
@@ -137,9 +146,12 @@ object MobBrainRouter {
      */
     suspend fun line(ch: VoiceCharacter, situation: String, recent: List<String> = emptyList(), fallback: () -> String): Line {
         val b = brain(ch)
-        val sys = "${b.persona}\n$SOCIAL_EQ\n$FORMAT"
+        // 🔥 Roast strength follows MAGIN-X's live emotions (the room's mood leaks in); sad → off.
+        val sensitive = recent.takeLast(4).any { com.example.ui.chat.MaginInstinct.cues(it).sad }
+        val roast = if (ch in ROASTERS) runCatching { com.example.ai.magin.MaginEmotion.roastBlock(sensitive) }.getOrDefault("") else ""
+        val sys = "${b.persona}\n$AWARE\n$SOCIAL_EQ\n$roast\n$FORMAT"
         val user = buildString {
-            if (recent.isNotEmpty()) { append("Recent chat:\n"); recent.takeLast(6).forEach { append("- ").append(it.take(140)).append('\n') } }
+            if (recent.isNotEmpty()) { append("Recent chat:\n"); recent.takeLast(8).forEach { append("- ").append(it.take(140)).append('\n') } }
             append("Moment: ").append(situation.take(300))
         }
         val msgs = listOf(MaginMsg("system", sys), MaginMsg("user", user))

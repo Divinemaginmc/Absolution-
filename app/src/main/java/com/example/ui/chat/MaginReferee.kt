@@ -402,8 +402,11 @@ class MaginRefereeController internal constructor(
                 window.forEach { m -> put(JSONObject().put("id", m.id).put("sender", m.senderName).put("text", m.text.take(200))) }
             })
             .toString()
+        // 🧠 Aware of the room: the last messages + MAGIN-X's own feelings decide how savage it gets.
+        val sensitive = window.takeLast(4).any { MaginInstinct.cues(it.text).sad } || peak.kind == VibeScanner.PeakKind.SUPPORT
+        val feel = runCatching { com.example.ai.magin.MaginEmotion.roastBlock(sensitive) }.getOrDefault("")
         val messages = listOf(
-            MaginMsg("system", REFEREE_PROMPT),
+            MaginMsg("system", REFEREE_PROMPT + "\n" + feel),
             MaginMsg("user", transcript)
         )
         val raw = MaginX.askFast(messages, maxTokens = 90, temperature = 0.8, timeoutMs = 3_000L) ?: return null

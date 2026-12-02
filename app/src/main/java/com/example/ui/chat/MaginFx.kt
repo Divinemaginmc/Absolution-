@@ -851,7 +851,7 @@ fun MoodPill(mood: ChatMood?, modifier: Modifier = Modifier) {
             ChatMood.HYPED -> listOf(Color(0xFFFF3D00), Color(0xFFFFB300)) to "🔥 Hyped"
             ChatMood.SUS -> listOf(Color(0xFF3A6BFF), Color(0xFF9B5CFF)) to "🧢 Sus"
             ChatMood.MENACE -> listOf(Color(0xFF3B0A2A), Color(0xFFFF2E9A)) to "💀 Menace"
-            null -> listOf(ChatNeon.GlassStrong, ChatNeon.Glass) to "✦ Vibe: scanning"
+            null -> listOf(Color(0xFF6E7FA3), Color(0xFF8E8CC9)) to "✦ Vibe: scanning"
         }
         Text(
             label,
@@ -876,8 +876,8 @@ fun RefereePill(enabled: Boolean, elected: Boolean, thinking: Boolean, onToggle:
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .background(if (enabled) ChatNeon.Cyan.copy(alpha = 0.16f) else ChatNeon.Glass)
-            .border(1.dp, if (enabled) ChatNeon.Cyan.copy(alpha = 0.7f) else ChatNeon.GlassBorder, RoundedCornerShape(50))
+            .background(if (enabled) Color(0xFF0098C9).copy(alpha = 0.16f) else Color(0x667A88A6))
+            .border(1.dp, if (enabled) ChatNeon.Cyan.copy(alpha = 0.7f) else Color(0x997A88A6), RoundedCornerShape(50))
             .clickable(onClick = onToggle)
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
@@ -885,7 +885,7 @@ fun RefereePill(enabled: Boolean, elected: Boolean, thinking: Boolean, onToggle:
         Spacer(Modifier.width(4.dp))
         Text(
             "AI Referee: ${if (enabled) "ON" else "OFF"}",
-            color = if (enabled) ChatNeon.Cyan else ChatNeon.TextLow,
+            color = if (enabled) Color(0xFF0098C9) else Color(0xFF3E4C6B),
             fontSize = 11.sp,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1,

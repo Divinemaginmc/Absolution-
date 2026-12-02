@@ -393,32 +393,7 @@ fun MemoriesScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
-                            IconButton(
-                                onClick = {
-                                    triggerHapticPulse(context, 12L)
-                                    onOpenMessages()
-                                },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("memories_open_messages_btn")
-                            ) {
-                                BadgedBox(
-                                    badge = {
-                                        if (unreadChatsCount > 0) {
-                                            Badge(containerColor = Color(0xFF00E5FF), contentColor = Color(0xFF002026)) {
-                                                Text(if (unreadChatsCount > 99) "99+" else "$unreadChatsCount", fontSize = 9.sp)
-                                            }
-                                        }
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Forum,
-                                        contentDescription = "Open Messages",
-                                        tint = MaterialTheme.colorScheme.onBackground,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
+                            // 💬 Messages lives in its own tab now (no shortcut inside Memory).
                             IconButton(
                                 onClick = onToggleTheme,
                                 modifier = Modifier

@@ -517,6 +517,7 @@ fun RecallHomeScreen(
             onJoinRoom = viewModel::joinChatRoom,
             onCreateRoom = viewModel::createPublicChatRoom,
             onDeleteConversation = viewModel::deleteChat,
+            onDeleteMessage = viewModel::deleteChatMessage,
             onRetryConnection = viewModel::retryChatConnection,
             onBackToHome = { navigateToTab(RecallTab.ADD) },
             onShowToast = viewModel::showMessage

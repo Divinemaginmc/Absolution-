@@ -132,6 +132,8 @@ class ChatEngine private constructor(
         fun onSent(message: ChatMessage, conversation: Conversation)
         fun onReact(conversation: Conversation, messageId: String, actorId: String, actorName: String, emoji: String)
         fun onMaginCleared() {}
+        /** "Delete for everyone": remove the message from the account mesh too. */
+        fun onUnsend(conversation: Conversation, messageId: String) {}
     }
 
     @Volatile var cloudSink: CloudSink? = null
@@ -234,7 +236,68 @@ class ChatEngine private constructor(
     }
 
     fun deleteMeshMessage(conversationId: String, messageId: String) = scope.launch {
-        if (store.deleteMessage(conversationId, messageId)) refreshSoon()
+        if (store.tombstoneMessage(conversationId, messageId)) refreshSoon()
+    }
+
+    /** 🗑️ Delete for me: removes one message from this phone only (it never comes back). */
+    fun deleteMessageForMe(conversationId: String, messageId: String) = scope.launch {
+        if (store.tombstoneMessage(conversationId, messageId)) refresh()
+    }
+
+    /** True when I may "delete for everyone" (my own message, or a MAGIN-X message in my AI DM). */
+    fun canUnsend(message: ChatMessage): Boolean =
+        message.outgoing || message.senderId == myId ||
+            (message.conversationId == MAGIN_CONVERSATION_ID)
+
+    /**
+     * 🗑️ Delete for everyone: removes my message here, tells every phone in the chat (type="delete",
+     * accepted only from the original sender) and removes it from the account mesh history.
+     */
+    fun unsendMessage(conversationId: String, messageId: String) = scope.launch {
+        if (myId.isBlank()) return@launch
+        val conversation = store.conversation(conversationId) ?: return@launch
+        val sender = store.messageSender(messageId)
+        if (sender != null && sender != myId && conversationId != MAGIN_CONVERSATION_ID) return@launch
+        store.tombstoneMessage(conversationId, messageId)
+        refresh()
+        runCatching { cloudSink?.onUnsend(conversation, messageId) }
+        if (conversationId == MAGIN_CONVERSATION_ID) return@launch
+        val s = session ?: return@launch
+        val topic = topicFor(conversationId) ?: return@launch
+        val wire = WireMessage(
+            id = UUID.randomUUID().toString(),
+            senderId = myId,
+            senderName = myName,
+            text = "",
+            timestamp = ChatProtocol.toIso(System.currentTimeMillis()),
+            status = MessageStatus.SENT.wire,
+            type = "delete",
+            kind = if (conversation.kind == ChatKind.DM) "dm" else "room",
+            recipientId = conversation.targetId.takeIf { conversation.kind == ChatKind.DM },
+            roomId = conversation.targetId.takeIf { conversation.kind == ChatKind.ROOM },
+            reactTo = messageId
+        )
+        val bytes = wire.toJson().toByteArray(Charsets.UTF_8)
+        s.publish(topic, bytes, qos = 1)
+        if (conversation.kind == ChatKind.DM) s.publish(ChatProtocol.inboxTopic(conversation.targetId), bytes, qos = 1)
+    }
+
+    private fun handleDelete(topic: String, wire: WireMessage) {
+        val target = wire.reactTo ?: return
+        val actor = wire.senderId
+        if (actor == myId) return
+        val roomPrefix = "${ChatProtocol.ROOT}/room/"
+        val conversationId = if (topic.startsWith(roomPrefix)) {
+            ChatProtocol.roomConversationId(topic.removePrefix(roomPrefix))
+        } else {
+            if (wire.recipientId != null && wire.recipientId != myId) return
+            ChatProtocol.dmConversationId(actor)
+        }
+        // Only the original sender can unsend, and only inside the conversation the topic belongs to.
+        val sender = store.messageSender(target)
+        if (sender != null && sender != actor) return
+        if (sender != null && store.messageConversation(target) != conversationId) return
+        if (store.tombstoneMessage(conversationId, target) || sender == null) refreshSoon()
     }
 
     /** Recent messages of a conversation (mesh history upload). */
@@ -773,6 +836,10 @@ class ChatEngine private constructor(
                     handleReceipt(wire)
                 } else if (wire.type == "reaction") {
                     handleReaction(topic, wire)
+                } else if (wire.type == "delete") {
+                    handleDelete(topic, wire)
+                } else if (wire.type != "msg" && wire.text.isBlank()) {
+                    Unit // unknown control message from a newer build: never show it as an empty bubble
                 } else {
                     handleChatMessage(topic, wire)
                 }

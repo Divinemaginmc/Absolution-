@@ -341,6 +341,11 @@ object MeshSync : ChatEngine.CloudSink {
         )
     }
 
+    override fun onUnsend(conversation: Conversation, messageId: String) {
+        val room = meshRoom(conversation, engine?.currentUserId.orEmpty()) ?: return
+        GunMesh.cmd("del", JSONObject().put("room", room).put("id", messageId))
+    }
+
     override fun onMaginCleared() {
         if (authed) GunMesh.cmd("maginClear")
     }

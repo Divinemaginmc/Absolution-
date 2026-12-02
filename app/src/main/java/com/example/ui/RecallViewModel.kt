@@ -273,6 +273,11 @@ class RecallViewModel(
         chatEngine?.closeThread(conversationId)
     }
 
+    fun deleteChatMessage(conversationId: String, messageId: String, forEveryone: Boolean) {
+        val eng = chatEngine ?: return
+        if (forEveryone) eng.unsendMessage(conversationId, messageId) else eng.deleteMessageForMe(conversationId, messageId)
+    }
+
     fun deleteChat(conversationId: String) {
         chatEngine?.deleteConversation(conversationId)
     }
