@@ -90,6 +90,8 @@ import com.example.engine.theme.ThemeEngine
 import com.example.engine.transition.CurvePreset
 import com.example.engine.transition.TColor
 import com.example.engine.ui.NotchCutShape
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -217,8 +219,8 @@ private fun EditorSurface() {
                 box.snapTo(from)
                 lastSel = sel
                 pop.snapTo(0f)
-                kotlinx.coroutines.coroutineScope {
-                    kotlinx.coroutines.launch { pop.animateTo(1f, spring(0.55f, Spring.StiffnessMediumLow)) }
+                coroutineScope {
+                    launch { pop.animateTo(1f, spring(0.55f, Spring.StiffnessMediumLow)) }
                     box.animateTo(target, spring(0.78f, Spring.StiffnessMedium))
                 }
             } else box.snapTo(target)
