@@ -8,6 +8,8 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -167,7 +169,7 @@ private fun scaledTypography(base: Typography, factor: Float): Typography {
 
 @Composable
 fun RecallTheme(
-    themeMode: AppThemeMode = AppThemeMode.ICHIGO_NEON,
+    themeMode: AppThemeMode = AppThemeMode.DELUXE,
     accentPalette: AccentPalette = AccentPalette.NEXUS_PINK,
     fontScalePreset: FontScalePreset = FontScalePreset.STANDARD,
     darkTheme: Boolean? = null,
@@ -177,20 +179,25 @@ fun RecallTheme(
     val useDark = darkTheme ?: when (themeMode) {
         AppThemeMode.CLEAN_LIGHT -> false
         AppThemeMode.SYSTEM -> systemDark
+        AppThemeMode.DELUXE,
         AppThemeMode.ICHIGO_NEON,
         AppThemeMode.YOUTUBE_DARK,
         AppThemeMode.AMOLED_BLACK -> true
     }
 
+    val deluxe = themeMode == AppThemeMode.DELUXE
+    val deluxePalette by com.example.engine.theme.ThemeEngine.palette.collectAsState()
     val baseScheme = when {
+        deluxe -> remember(deluxePalette) { com.example.engine.theme.deluxeColorScheme(deluxePalette) }
         !useDark -> CleanLightColorScheme
         themeMode == AppThemeMode.ICHIGO_NEON -> IchigoNeonColorScheme
         themeMode == AppThemeMode.AMOLED_BLACK -> AmoledDarkColorScheme
         else -> YouTubeDarkColorScheme
     }
 
-    val colorScheme = remember(baseScheme, accentPalette, useDark) {
-        when (accentPalette) {
+    val colorScheme = remember(baseScheme, accentPalette, useDark, deluxe) {
+        // Deluxe takes every colour from its palette; the accent picker applies to the classic themes.
+        if (deluxe) baseScheme else when (accentPalette) {
             AccentPalette.NEXUS_PINK -> baseScheme.copy(
                 primary = if (useDark) NexusHotPink else Color(0xFFD6177A),
                 onPrimary = Color.White,
@@ -219,8 +226,9 @@ fun RecallTheme(
         }
     }
 
-    val typography = remember(fontScalePreset) {
-        scaledTypography(RecallTypography, fontScalePreset.scaleFactor)
+    val typography = remember(fontScalePreset, deluxe) {
+        val t = scaledTypography(RecallTypography, fontScalePreset.scaleFactor)
+        if (deluxe) com.example.engine.theme.deluxeTypography(t) else t
     }
 
     MaterialTheme(

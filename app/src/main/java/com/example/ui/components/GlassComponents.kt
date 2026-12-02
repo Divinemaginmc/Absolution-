@@ -36,6 +36,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -111,6 +112,12 @@ fun AtmosphericBackdrop(
     val bgColor = MaterialTheme.colorScheme.background
     val isLight = bgColor.luminance() > 0.5f
 
+    // Deluxe Edition draws its own wallpaper in place of the default sky / plain surface.
+    // A custom photo or the Nexus anime wallpaper is kept: both suit Deluxe.
+    val deluxeBackdrop = settings.themeMode == com.example.model.AppThemeMode.DELUXE &&
+        (settings.backdropMode == BackdropMode.CAPCUT_SKY || settings.backdropMode == BackdropMode.CLEAN_SURFACE)
+    val deluxePalette by com.example.engine.theme.ThemeEngine.palette.collectAsState()
+
     val hasMediaBackdrop = settings.backdropMode == BackdropMode.ICHIGO_ARTWORK ||
         (settings.backdropMode == BackdropMode.CUSTOM_PHOTO && !settings.customBackdropUri.isNullOrBlank())
 
@@ -128,8 +135,9 @@ fun AtmosphericBackdrop(
     } else {
         settings.backdropDimAlpha.coerceIn(0.10f, 0.85f)
     }
-    val tone = remember(settings.backdropMode, artLuminance, photoLuminance, isLight, userDim, bgColor) {
+    val tone = remember(settings.backdropMode, artLuminance, photoLuminance, isLight, userDim, bgColor, deluxeBackdrop) {
         when {
+            deluxeBackdrop -> WallpaperContrast.resolve(bgColor.luminance(), !isLight, 0f)
             // Bright airy sky: dark text straight on it, no scrim needed (the dark Nexus cards stand out).
             settings.backdropMode == BackdropMode.CAPCUT_SKY -> WallpaperContrast.resolve(WallpaperContrast.CAPCUT_SKY_LUMINANCE, !isLight, 0f)
             settings.backdropMode == BackdropMode.ICHIGO_ARTWORK -> WallpaperContrast.resolve(artLuminance, !isLight, userDim)
@@ -148,7 +156,7 @@ fun AtmosphericBackdrop(
         label = "wallpaper_text"
     )
     val baseScheme = MaterialTheme.colorScheme
-    val applyTone = hasMediaBackdrop || settings.backdropMode == BackdropMode.CAPCUT_SKY
+    val applyTone = hasMediaBackdrop || (settings.backdropMode == BackdropMode.CAPCUT_SKY && !deluxeBackdrop)
     val toneScheme = remember(baseScheme, wallpaperText, tone.textMuted, applyTone) {
         if (applyTone) baseScheme.copy(onBackground = wallpaperText) else baseScheme
     }
@@ -165,7 +173,9 @@ fun AtmosphericBackdrop(
                 .fillMaxSize()
                 .background(bgColor)
         ) {
-            when (settings.backdropMode) {
+            if (deluxeBackdrop) {
+                com.example.engine.theme.DeluxeBackdrop(deluxePalette, Modifier.fillMaxSize())
+            } else when (settings.backdropMode) {
                 BackdropMode.CAPCUT_SKY -> {
                     CapCutSkyWallpaper(modifier = Modifier.fillMaxSize())
                 }

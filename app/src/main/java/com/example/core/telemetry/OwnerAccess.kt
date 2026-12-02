@@ -73,6 +73,13 @@ object OwnerAccess {
 
     suspend fun overview(): Result<Overview> = call("admin_overview").map { parseOverview(it) }
 
+    /** Absolution Director: make [pack] the design every user gets. @return null on success. */
+    suspend fun publishStudioPack(pack: String, note: String): String? =
+        call("admin_studio_publish") { put("p_pack", pack); put("p_note", note.take(120)) }.exceptionOrNull()?.message
+
+    /** Absolution Director: everyone goes back to the built-in design. @return null on success. */
+    suspend fun unpublishStudioPack(): String? = call("admin_studio_unpublish").exceptionOrNull()?.message
+
     suspend fun userEvents(uid: String): Result<List<UserEvent>> =
         call("admin_user_events") { put("p_uid", uid) }.map { o ->
             val arr = o.optJSONArray("events") ?: JSONArray()

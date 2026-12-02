@@ -305,6 +305,32 @@
     bx.imageSmoothingEnabled = false; fx.imageSmoothingEnabled = false;
   }
 
+  // ⚙ Quality tier from AbsoluteMagin's Animation engine: ultra / high / balanced / battery.
+  //   pixel ratio cap · shadows · frame cap (battery = ~30 fps). Cutscenes read Quality.pr too.
+  var Quality = { tier: '', pr: DPR, shadows: true, cap: 0, userCap: 0 };
+  function setQuality(t) {
+    var cfg = { ultra: [2, true, 0], high: [1.75, true, 0], balanced: [1.25, false, 0], battery: [1, false, 32] }[t];
+    if (!cfg || t === Quality.tier) return false;
+    Quality.tier = t; Quality.cap = cfg[2];
+    var pr = Math.min(window.devicePixelRatio || 1, cfg[0]), sh = cfg[1];
+    Quality.pr = pr; Quality.shadows = sh;
+    if (pr !== DPR) { DPR = pr; try { resize2d(); } catch (e) {} }
+    var cine = !!(window.Cinema && window.Cinema.active && window.Cinema.active());
+    if (renderer && !cine) {
+      try {
+        renderer.setPixelRatio(pr); renderer.setSize(W, H, false);
+        var want = sh && !LOW_END;
+        if (renderer.shadowMap.enabled !== want) {
+          renderer.shadowMap.enabled = want; if (key) key.castShadow = want;
+          if (scene) scene.traverse(function (o) { if (o.material) [].concat(o.material).forEach(function (m) { m.needsUpdate = true; }); });
+        }
+      } catch (e) { log('quality: ' + e); }
+    }
+    log('quality ' + t + ' pr ' + pr);
+    kick();
+    return true;
+  }
+
   function addPart(p) { p.born = now(); parts.push(p); kick(); return p; }
   function addFx(f) { f.born = now() + (f.delay || 0); fxs.push(f); kick(); return f; }
 
@@ -3796,6 +3822,9 @@
   var running = false, lastT = 0, idleSince = 0, idleTold = true;
   function kick() { if (!running) { running = true; lastT = now(); idleTold = false; requestAnimationFrame(frame); } }
   function frame(t) {
+    // Battery tier: skip vsyncs to hold ~30 fps (dt accumulates, so motion speed is unchanged).
+    var capMs = Math.max(Quality.cap, Quality.userCap);
+    if (capMs && t - lastT < capMs - 1) { requestAnimationFrame(frame); return; }
     var dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
     var tn = now();
     lifeUndo();
@@ -3878,6 +3907,9 @@
       if (o.input > 0) Res.input = o.input;
       if ('sound' in o) Audio.setOn(o.sound !== false);
       if ('chaos' in o) Chaos.lv = clamp(o.chaos | 0, 0, 2);
+      if (o.tier) setQuality(String(o.tier));
+      // Director ▸ Motion Lab stage frame cap (fps; 0 = follow tier). A 120 cap on a 60 Hz panel is a no-op.
+      if ('fps' in o) { var f = +o.fps || 0; Quality.userCap = f > 0 ? Math.floor(1000 / f) : 0; }
       if (o.bubbles && o.bubbles.length != null) {
         Plat.list = [];
         for (var bi = 0; bi < o.bubbles.length && bi < 24; bi++) { var q = o.bubbles[bi]; if (q && q.r > q.l && q.b > q.t) Plat.list.push({ id: String(q.id), l: +q.l, t: +q.t, r: +q.r, b: +q.b }); }
@@ -3891,6 +3923,8 @@
       var o = typeof json === 'string' ? JSON.parse(json) : json;
       try { residentPing(o); } catch (e) { log('ping: ' + e); }
     },
+    /** Quality tier: 'ultra' | 'high' | 'balanced' | 'battery'. */
+    quality: function (t) { return setQuality(String(t || '')); },
     cameo: function (kind) { if (Slain[kind]) return false; if (SK[kind]) return startSkit(kind, { force: true }); return startCameo(kind || 'allay', now(), 'manual'); },
     /** Run a living-mob skit right now: sleep, foam, coop, anvil, xp, selfie, gossip, tnt, dragonCircle, dragonPeek, ender, hrmm, kneel, orbit, boom, sniff, creeperHype, dance. */
     skit: function (name, json) { var o = json ? (typeof json === 'string' ? JSON.parse(json) : json) : {}; o.force = true; try { return startSkit(name, o); } catch (e) { log('skit: ' + e); return false; } },
@@ -3935,7 +3969,8 @@
       addFx: function (o) { return addFx(o); }, Audio: Audio, mob: mob, show: show, hide: hide, place: place, pop: pop, feel: feel, talk: talk,
       emojiSprite: emojiSprite, Res: Res, Plat: Plat, Slain: Slain, JawSync: JawSync, cue: cue, log: log, kick: kick, clearAll: clearAll,
       resFloor: resFloor, E: E, rand: rand, pick: pick, clamp: clamp, lerp: lerp, now: now, rim: function () { return rim; }, endSkit: function () { try { endSkit(true); } catch (e) {} },
-      renderer: function () { return renderer; }, lowEnd: function () { return !!LOW_END; }
+      renderer: function () { return renderer; }, lowEnd: function () { return !!LOW_END; },
+      qualityPr: function () { return Quality.pr; }, qualityShadows: function () { return Quality.shadows && !LOW_END; }
     }
   };
 

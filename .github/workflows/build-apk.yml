@@ -224,10 +224,21 @@ jobs:
             echo "::warning::absolution-film-v2 release asset not found - APK will use the real-time trailer."
           fi
 
+      - name: Absolution version (v-MAJOR:MINOR · date)
+        run: |
+          MAJOR=$(grep -E '^major=' version.properties | cut -d= -f2 | tr -d '[:space:]')
+          MINOR=$(grep -E '^minor=' version.properties | cut -d= -f2 | tr -d '[:space:]')
+          MAJOR=${MAJOR:-2}; MINOR=${MINOR:-0}
+          echo "ABS_MAJOR=$MAJOR" >> "$GITHUB_ENV"
+          echo "ABS_MINOR=$MINOR" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=$(date -u +%Y-%m-%d)" >> "$GITHUB_ENV"
+          echo "ABS_LABEL=Absolution v-$MAJOR:$MINOR · $(date -u '+%-d %b %Y')" >> "$GITHUB_ENV"
+
       - name: Run unit tests and build APK
         env:
+          # versionCode stays the run number: it only ever goes up, so every build installs over the last.
           VERSION_CODE: ${{ github.run_number }}
-          VERSION_NAME: "1.0.${{ github.run_number }}"
+          VERSION_NAME: "${{ env.ABS_MAJOR }}.${{ env.ABS_MINOR }}.${{ github.run_number }}"
         run: |
           set -o pipefail
           gradle :app:testDebugUnitTest :app:assembleOptimized 2>&1 | tee gradle-build.log
@@ -354,7 +365,7 @@ jobs:
             gh release upload "$TAG" "$APK_NAME" --clobber
           else
             gh release create "$TAG" "$APK_NAME" \
-              --title "Absolution APK (Build #${{ github.run_number }})" \
-              --notes "Direct installable signed APK (16KB-aligned, v2+v3 signed) built from commit ${{ github.sha }}." \
+              --title "${{ env.ABS_LABEL }} (Build #${{ github.run_number }})" \
+              --notes "${{ env.ABS_LABEL }}. Direct installable signed APK (16KB-aligned, v2+v3 signed) built from commit ${{ github.sha }}." \
               --latest
           fi

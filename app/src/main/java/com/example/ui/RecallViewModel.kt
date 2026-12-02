@@ -2580,6 +2580,7 @@ class RecallViewModel(
             MaginAction.ThemeKind.SCULK -> "🟦 Sculk theme"
             MaginAction.ThemeKind.CYBER -> "💗 Cyber theme"
             MaginAction.ThemeKind.DARK -> "🌑 Dark theme"
+            MaginAction.ThemeKind.DELUXE -> "💎 Deluxe Edition"
         }
         MaginAction.SpawnDragon -> "🐉 Dragon summoned"
         is MaginAction.Sound -> if (action.on) "🔊 Sounds on" else "🔇 Sounds off"
@@ -2603,6 +2604,7 @@ class RecallViewModel(
                     when (action) {
                         is MaginAction.Theme -> when (action.kind) {
                             MaginAction.ThemeKind.DARK -> settingsRepository.setThemeMode(AppThemeMode.AMOLED_BLACK)
+                            MaginAction.ThemeKind.DELUXE -> settingsRepository.setThemeMode(AppThemeMode.DELUXE)
                             MaginAction.ThemeKind.SCULK -> {
                                 settingsRepository.setThemeMode(AppThemeMode.AMOLED_BLACK)
                                 settingsRepository.setAccentPalette(AccentPalette.NEON_CYAN)
@@ -2654,12 +2656,24 @@ class RecallViewModel(
             q.contains("animation") || q.contains("watermark") || q.contains("music") ||
             q.contains("lofi") || q.contains("lo-fi") || q.contains("auto organize") ||
             q.contains("auto-organize") || q.contains("amoled") || q.contains("ichigo") ||
+            q.contains("deluxe") || q.contains("hot magenta") || q.contains("neon night") || q.contains("electric blue") ||
             q.contains("dark") || q.contains("light")
         if (!hasIntent) return null
 
         val changes = mutableListOf<String>()
 
         when {
+            q.contains("deluxe") || q.contains("hot magenta") || q.contains("neon night") || q.contains("electric blue") -> {
+                settingsRepository.setThemeMode(AppThemeMode.DELUXE)
+                val pal = when {
+                    q.contains("neon night") -> com.example.engine.theme.AbsPalettes.NEON_NIGHT
+                    q.contains("electric blue") -> com.example.engine.theme.AbsPalettes.ELECTRIC_BLUE
+                    q.contains("hot magenta") -> com.example.engine.theme.AbsPalettes.HOT_MAGENTA
+                    else -> null
+                }
+                pal?.let { com.example.engine.theme.ThemeEngine.setPalette(it) }
+                changes += "Theme set to Deluxe Edition" + (pal?.let { " · ${it.name}" } ?: "")
+            }
             q.contains("amoled") || q.contains("oled") || q.contains("pure black") -> {
                 settingsRepository.setThemeMode(AppThemeMode.AMOLED_BLACK)
                 changes += "Theme set to AMOLED Black"

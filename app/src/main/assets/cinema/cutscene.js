@@ -1115,7 +1115,7 @@
     if (!C.shots.length) { hideAll(); return false; }
     C.on = true; C.phase = 'in'; C.pt = 0; C.si = 0; C.sc = 0; C.t = 0; C.talkT = 0; C.linesSeen = 0; C.lastWho = null; C.lastSpeakAt = 0; C.frames = 0;
     var R = K.renderer && K.renderer();
-    if (R) { try { C.savedPR = R.getPixelRatio(); Q.pr = K.lowEnd() ? 1 : Math.min(1.25, window.devicePixelRatio || 1); R.setPixelRatio(Q.pr); R.shadowMap && (C.savedShadow = R.shadowMap.enabled, R.shadowMap.enabled = false); } catch (e) {} }
+    if (R) { try { C.savedPR = R.getPixelRatio(); Q.pr = Math.min(K.qualityPr ? K.qualityPr() : 2, K.lowEnd() ? 1 : Math.min(1.25, window.devicePixelRatio || 1)); R.setPixelRatio(Q.pr); R.shadowMap && (C.savedShadow = R.shadowMap.enabled, R.shadowMap.enabled = false); } catch (e) {} }
     Q.fx = K.lowEnd() ? 0.6 : 1;
     sizeOverlay(); seedPixels(false);
     ov.style.display = 'block';

@@ -9,6 +9,16 @@ plugins {
   alias(libs.plugins.firebase.crashlytics)
 }
 
+// Absolution v-MAJOR:MINOR · DATE, read from /version.properties (shared with CI).
+val absVersion = java.util.Properties().apply {
+  rootProject.file("version.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+val absMajor = absVersion.getProperty("major", "2").trim().toInt()
+val absMinor = absVersion.getProperty("minor", "0").trim().toInt()
+// CI passes BUILD_DATE=yyyy-MM-dd; local builds stamp today (UTC).
+val absDate = System.getenv("BUILD_DATE")?.takeIf { Regex("""\d{4}-\d{2}-\d{2}""").matches(it) }
+  ?: java.text.SimpleDateFormat("yyyy-MM-dd").apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date())
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -18,7 +28,11 @@ android {
     minSdk = 24
     targetSdk = 36
     versionCode = System.getenv("VERSION_CODE")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
-    versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0"
+    versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "$absMajor.$absMinor"
+    buildConfigField("int", "ABS_MAJOR", "$absMajor")
+    buildConfigField("int", "ABS_MINOR", "$absMinor")
+    buildConfigField("String", "ABS_BUILD_DATE", "\"$absDate\"")
+    buildConfigField("int", "ABS_BUILD_NUMBER", "${System.getenv("VERSION_CODE")?.toIntOrNull() ?: 0}")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

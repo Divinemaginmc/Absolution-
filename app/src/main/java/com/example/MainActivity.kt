@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -103,9 +104,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         configureAppCheck(this, intent)
+        // AbsoluteMagin: the root engine boots every branch (Theme/Text now, the rest after the first frame).
+        runCatching { com.example.engine.Experimental.init(this) }
+        runCatching { com.example.engine.AbsoluteMagin.boot(this) }
+        // Theme palette before the first frame (no colour flash); refresh-rate request + quality tier watcher.
+        runCatching { com.example.engine.theme.ThemeEngine.ensure(this) }
+        runCatching { com.example.engine.anim.AnimationEngine.attach(this) }
         com.example.core.telemetry.Telemetry.init(this)
         com.example.core.telemetry.Announcements.init(this)
         com.example.core.telemetry.OwnerAccess.init(this)
+        // Absolution Director (Theme engine admin level): published design + owner's working copy.
+        runCatching { com.example.engine.studio.StudioEngine.ensure(this) }
         com.example.ai.AiKeyStore.init(this)
         com.example.voice.GroqTts.attach(this)
         com.example.ai.magin.MaginX.init(this)
@@ -149,6 +158,18 @@ class MainActivity : ComponentActivity() {
                 com.example.auth.YouTubeAuth.connectAfterSignIn(this, allowUi = false)
             }
         }
+        // Motion Lab: one speed dial for every Compose animation (must be installed before setContent).
+        runCatching {
+            com.example.engine.anim.AbsMotionScale.app = com.example.engine.studio.StudioEngine.pack.value.motion.durationScale
+            com.example.engine.anim.AbsMotionScale.install(this)
+        }
+        lifecycleScope.launch {
+            com.example.engine.studio.StudioEngine.pack.collect { com.example.engine.anim.AbsMotionScale.app = it.motion.durationScale }
+        }
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(2500)
+            runCatching { com.example.engine.studio.StudioEngine.refreshPublished() }
+        }
         setContent {
             val pendingShare by incomingShareFlow.collectAsStateWithLifecycle()
             val pendingChatPeer by incomingChatPeerFlow.collectAsStateWithLifecycle()
@@ -161,6 +182,8 @@ class MainActivity : ComponentActivity() {
                 )
                 // Owner broadcasts ("📣 New update!") float over everything, shown once per phone.
                 com.example.core.telemetry.AnnouncementOverlay()
+                // Experimental → Performance HUD (renders nothing unless switched on).
+                com.example.engine.ui.PerfHud()
                 // ⚔️ Battle Arcade: a started match opens full-screen from anywhere in the app.
                 com.example.ui.components.ArcadeHost()
                 // ⚡ World & Emotion Director drawer (chat header + Settings open it).
@@ -184,6 +207,12 @@ class MainActivity : ComponentActivity() {
     private fun isPipSupported(): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    override fun onResume() {
+        super.onResume()
+        // Developer options "Animator duration scale" / Remove animations may have changed while away.
+        runCatching { com.example.engine.anim.AbsMotionScale.refreshSystem(this) }
+    }
 
     private fun setupPictureInPicture() {
         PipController.isSupported = isPipSupported()
@@ -253,9 +282,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        com.example.engine.AbsoluteMagin.trim(level)
+    }
+
     override fun onDestroy() {
         if (PipController.enterRequest === pipEnterRequest) PipController.enterRequest = null
         super.onDestroy()
+        runCatching { com.example.engine.anim.AnimationEngine.detach(this) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -372,6 +407,7 @@ fun AppContent(
     val isDarkTheme = when (appSettings.themeMode) {
         AppThemeMode.CLEAN_LIGHT -> false
         AppThemeMode.SYSTEM -> isSystemDark
+        AppThemeMode.DELUXE,
         AppThemeMode.ICHIGO_NEON,
         AppThemeMode.YOUTUBE_DARK,
         AppThemeMode.AMOLED_BLACK -> true
@@ -572,6 +608,18 @@ fun AppContent(
                         onComplete = { showLaunchWelcome = false }
                     )
                 }
+
+                // Director: replay the welcome intro on demand (owner preview), then the live editor on top of everything.
+                val welcomePreview by com.example.engine.studio.StudioEngine.welcomePreview.collectAsState()
+                if (welcomePreview && !showLaunchWelcome) {
+                    NeonInkWelcomeOverlay(
+                        displayName = activeName,
+                        avatarUri = activeAvatar,
+                        settings = appSettings,
+                        onComplete = { com.example.engine.studio.StudioEngine.previewWelcome(false) }
+                    )
+                }
+                com.example.engine.studio.StudioOverlay()
             }
         }
     }

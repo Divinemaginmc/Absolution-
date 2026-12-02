@@ -1,10 +1,12 @@
 package com.example.auth
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -19,56 +21,60 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.foundation.border
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import com.example.R
+import com.example.engine.AbsoluteMagin
+import com.example.engine.anim.AnimTier
+import com.example.engine.anim.AnimationEngine
+import com.example.engine.studio.EditableText
+import com.example.engine.studio.StudioEngine
+import com.example.engine.studio.absEditable
+import com.example.engine.text.AbsFonts
+import com.example.engine.text.AbsText
+import com.example.engine.text.TextTiming
+import com.example.engine.theme.ThemeEngine
+import com.example.engine.ui.NotchCutShape
 import com.example.model.AppSettings
 import com.example.ui.components.ProfileAvatar
-import com.example.ui.theme.IchigoCrimson
-import com.example.ui.theme.IchigoCyan
-import com.example.ui.theme.IchigoGold
-import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
 
 private val CURATED_ADVICE_POOL = listOf(
     "Absolution delivers raw speed, zero-distraction workflow, and frictionless memory recall.",
@@ -78,6 +84,17 @@ private val CURATED_ADVICE_POOL = listOf(
     "True focus means absolute execution. Keep your studio clean and your ideas instantly searchable."
 )
 
+/**
+ * The launch intro, cut like an edit: a video-editor shell (timecode, tracks, sweeping playhead)
+ * plays "the project" in its viewer — emblem impact with flash + light sweep, the ABSOLUTION title
+ * (Text engine), the greeting and the typed advice line — then a final cut zooms the viewer to full
+ * screen and fades into the app. ~7 s at normal length; the Director's Welcome settings change the
+ * effects, length and whether the editor shell is shown.
+ *
+ * Timing is a single clock `t` (timeline ms) advanced by one LaunchedEffect frame loop, so a tap
+ * can never cancel or restart the sequence (first tap = 4× fast-forward, tap after the advice is
+ * typed = cut to the end). Everything else is derived from `t`.
+ */
 @Composable
 fun NeonInkWelcomeOverlay(
     displayName: String,
@@ -86,35 +103,42 @@ fun NeonInkWelcomeOverlay(
     onComplete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val adviceText = remember {
-        CURATED_ADVICE_POOL.random()
-    }
+    val adviceText = remember { CURATED_ADVICE_POOL.random() }
+    val p by ThemeEngine.palette.collectAsState()
+    val pack by StudioEngine.pack.collectAsState()
+    val tier by AnimationEngine.tier.collectAsState()
+    val cfg = pack.welcome
+    val calm = settings.reducedMotion || tier == AnimTier.BATTERY
 
-    var displayedCharCount by remember { mutableIntStateOf(0) }
-    var isAccelerated by remember { mutableStateOf(false) }
+    // Timeline (ms). Beats scale with the configured length; typing speed does not.
+    val L = cfg.length.scale
+    val emblemAt = 250f * L
+    val impactAt = emblemAt + 520f
+    val titleAt = impactAt + 260f * L
+    val greetAt = titleAt + 900f * L
+    val typeAt = greetAt + 450f * L
+    val typeEnd = typeAt + adviceText.length * 26f
+    val cutAt = typeEnd + 1100f * L
+    val endAt = cutAt + 620f
+
+    var t by remember { mutableFloatStateOf(0f) }
+    var fastForward by remember { mutableStateOf(false) }
     var dismissRequested by remember { mutableStateOf(false) }
     var completed by remember { mutableStateOf(false) }
     val alphaAnim = remember { Animatable(1f) }
     val currentOnComplete by rememberUpdatedState(onComplete)
+    val speedNow by rememberUpdatedState(pack.motion.speed)
 
-    val typingDone = displayedCharCount >= adviceText.length
+    val typedCount = ((t - typeAt) / 26f).toInt().coerceIn(0, adviceText.length)
+    val typingDone = typedCount >= adviceText.length
 
-    // Ink typing loop. Startup-glitch fix: this used to be keyed on `isAccelerated`, so a tap restarted
-    // the effect — and a tap during the post-typing hold cancelled the fade without restarting it,
-    // leaving the overlay frozen on screen (or popping off abruptly). Now one effect drives the whole
-    // sequence and reads the speed flag live.
     LaunchedEffect(adviceText) {
-        while (displayedCharCount < adviceText.length && !dismissRequested) {
-            delay(if (isAccelerated) 6L else 28L)
-            displayedCharCount++
-        }
-        displayedCharCount = adviceText.length
-        // Hold 1 second after finishing typing (skipped when the user taps to dismiss)
-        var held = 0L
-        while (held < 1000L && !dismissRequested) {
-            delay(50L)
-            held += 50L
+        var last = withFrameMillis { it }
+        while (t < endAt && !dismissRequested) {
+            val now = withFrameMillis { it }
+            val dt = (now - last).coerceIn(0L, 64L).toFloat()
+            last = now
+            t = (t + dt * speedNow.coerceIn(0.25f, 3f) * (if (fastForward) 4f else 1f)).coerceAtMost(endAt)
         }
         alphaAnim.animateTo(0f, animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing))
         if (!completed) {
@@ -123,199 +147,299 @@ fun NeonInkWelcomeOverlay(
         }
     }
 
+    fun seg(a: Float, b: Float) = ((t - a) / (b - a)).coerceIn(0f, 1f)
+    val chromeIn = TextTiming.expoOut(seg(0f, 600f))
+    val cut = seg(cutAt, endAt)
+    val cutE = cut * cut * (3f - 2f * cut)
+    val showChrome = cfg.editorIntro
+    val chromeAlpha = if (showChrome) chromeIn * (1f - cutE) else 0f
+    // Impact: flash + tiny camera shake right as the emblem lands.
+    val sinceImpact = t - impactAt
+    val flash = if (calm || sinceImpact < 0f) 0f else (1f - sinceImpact / 260f).coerceIn(0f, 1f).let { it * it } * 0.55f
+    val shake = if (calm || sinceImpact < 0f || sinceImpact > 300f) 0f else sin(sinceImpact / 14f) * (1f - sinceImpact / 300f) * 5f
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer { alpha = alphaAnim.value }
-            .background(Color(0xFF14040D))
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() }
-            ) {
-                if (!typingDone) {
-                    isAccelerated = true
-                } else {
-                    // Fade out smoothly instead of popping away.
-                    dismissRequested = true
-                }
+            .background(p.bg)
+            .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {
+                if (!typingDone) fastForward = true else dismissRequested = true
             }
             .testTag("neon_ink_welcome_overlay"),
-        contentAlignment = Alignment.Center
     ) {
-        // Neon ambient glow background
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(IchigoCyan.copy(alpha = 0.18f), Color.Transparent),
-                    center = Offset(w * 0.2f, h * 0.25f),
-                    radius = w * 0.75f
-                )
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFFF2A5F).copy(alpha = 0.14f), Color.Transparent),
-                    center = Offset(w * 0.82f, h * 0.78f),
-                    radius = w * 0.7f
-                )
-            )
-        }
-
-        val haloSpin = if (settings.reducedMotion) 0f else {
-            val inf = rememberInfiniteTransition(label = "ink_welcome_halo")
-            inf.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(tween(4200, easing = FastOutSlowInEasing), RepeatMode.Restart),
-                label = "halo_rot"
-            ).value
+        // ── Ambient: drifting colour glows + scanlines ────────────────────────────────────────────
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width; val h = size.height
+            val drift = if (calm) 0f else sin(t / 1800f) * 0.05f
+            drawCircle(Brush.radialGradient(listOf(p.primary.copy(alpha = 0.32f), Color.Transparent), Offset(w * (0.18f + drift), h * 0.24f), w * 0.85f))
+            drawCircle(Brush.radialGradient(listOf(p.accent.copy(alpha = 0.18f), Color.Transparent), Offset(w * (0.86f - drift), h * 0.8f), w * 0.75f))
+            var y = 0f
+            while (y < h) { drawRect(Color.Black.copy(alpha = 0.10f), Offset(0f, y), Size(w, 1.5f)); y += 5f }
         }
 
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(28.dp),
-            contentAlignment = Alignment.Center
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier.widthIn(max = 440.dp)
+            // ── Editor shell: top bar ─────────────────────────────────────────────────────────────
+            if (showChrome) EditorTopBar(t, chromeIn, chromeAlpha, p.primary, p.accent, Modifier.align(Alignment.TopCenter))
+
+            // ── Viewer: the "project" being played ────────────────────────────────────────────────
+            val viewerScale = (if (showChrome) 0.94f + 0.06f * cutE else 1f) * (1f + 0.04f * cutE)
+            Box(
+                Modifier.fillMaxSize()
+                    .padding(top = if (showChrome) 64.dp else 0.dp, bottom = if (showChrome) 150.dp else 0.dp)
+                    .graphicsLayer { scaleX = viewerScale; scaleY = viewerScale; translationX = shake * density; translationY = -shake * 0.6f * density },
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier.size(110.dp),
-                    contentAlignment = Alignment.Center
+                if (showChrome) {
+                    // Viewer frame with safe-area corners, fading out on the final cut.
+                    Canvas(Modifier.fillMaxSize().padding(horizontal = 12.dp).graphicsLayer { alpha = chromeAlpha }) {
+                        drawRoundRect(Color.White.copy(alpha = 0.18f), style = Stroke(1.dp.toPx()), cornerRadius = CornerRadius(6.dp.toPx()))
+                        val c = 18.dp.toPx(); val i = 10.dp.toPx(); val sw = 2.dp.toPx()
+                        listOf(Offset(i, i) to Offset(1f, 1f), Offset(size.width - i, i) to Offset(-1f, 1f), Offset(i, size.height - i) to Offset(1f, -1f), Offset(size.width - i, size.height - i) to Offset(-1f, -1f))
+                            .forEach { (o, d) -> drawLine(p.primary, o, o + Offset(c * d.x, 0f), sw); drawLine(p.primary, o, o + Offset(0f, c * d.y), sw) }
+                    }
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.widthIn(max = 440.dp).padding(horizontal = 28.dp),
                 ) {
-                    Canvas(
+                    // Emblem: punch-in from big + blurred to crisp, overshoot settle, then a light sweep.
+                    val e = seg(emblemAt, impactAt)
+                    val eScale = if (calm) 1f else 1f + 0.9f * (1f - TextTiming.expoOut(e)) + 0.06f * sin(PI.toFloat() * seg(impactAt, impactAt + 260f))
+                    val sweep = seg(impactAt + 120f, impactAt + 900f)
+                    val idleBob = if (calm) 0f else sin(t / 700f) * 3f
+                    Image(
+                        painter = painterResource(R.drawable.abs_logo_emblem),
+                        contentDescription = "Absolution",
                         modifier = Modifier
-                            .fillMaxSize()
-                            .rotate(haloSpin)
-                    ) {
-                        drawCircle(
-                            brush = Brush.sweepGradient(
-                                colors = listOf(IchigoCyan, IchigoCrimson, IchigoGold, IchigoCyan)
-                            ),
-                            radius = size.minDimension * 0.48f,
-                            style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                    }
-                    ProfileAvatar(
-                        avatarUri = avatarUri,
-                        displayName = displayName,
-                        size = 92.dp,
-                        borderWidth = 1.8.dp,
-                        borderColor = IchigoCyan.copy(alpha = 0.85f),
-                        showBrandLogoFallback = false,
-                        contentDescription = "User profile picture"
+                            .size(150.dp, 140.dp)
+                            .absEditable("welcome.emblem", "Welcome emblem")
+                            .graphicsLayer {
+                                alpha = e.coerceAtLeast(0.001f); scaleX = eScale; scaleY = eScale; translationY = idleBob * density
+                                compositingStrategy = CompositingStrategy.Offscreen
+                            }
+                            .then(if (!calm && e < 1f) Modifier.blur((16f * (1f - e)).dp) else Modifier)
+                            .drawWithContent {
+                                drawContent()
+                                if (sweep in 0.001f..0.999f) {
+                                    val x = -size.width + sweep * size.width * 3f
+                                    drawRect(
+                                        Brush.linearGradient(
+                                            listOf(Color.Transparent, Color.White.copy(alpha = 0.75f), Color.Transparent),
+                                            start = Offset(x - size.width * 0.35f, 0f), end = Offset(x + size.width * 0.35f, size.height),
+                                        ),
+                                        blendMode = BlendMode.SrcAtop,
+                                    )
+                                }
+                            },
                     )
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = IchigoCyan.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, IchigoCyan.copy(alpha = 0.45f))
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = IchigoCyan,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "WELCOME BACK",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.6.sp,
-                            color = IchigoCyan
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = displayName.ifBlank { "Creator" },
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Black,
-                    color = Color.White,
-                    textAlign = TextAlign.Center
-                )
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                Surface(
-                    color = Color(0xFF0E1320).copy(alpha = 0.90f),
-                    shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(
-                        1.2.dp,
-                        Brush.linearGradient(listOf(IchigoCyan, IchigoCrimson.copy(alpha = 0.65f), IchigoGold))
-                    ),
-                    shadowElevation = 10.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(22.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = IchigoCyan,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Absolution · Memory Vault",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = IchigoCyan
+                    Spacer(Modifier.height(6.dp))
+                    Box(Modifier.height(54.dp), contentAlignment = Alignment.Center) {
+                        if (t >= titleAt) {
+                            EditableText(
+                                id = "welcome.title", label = "Welcome title", text = "ABSOLUTION",
+                                style = TextStyle(fontFamily = AbsFonts.Hero, fontSize = 40.sp, color = Color.White, letterSpacing = 1.sp),
+                                intro = if (calm) com.example.engine.text.TextEffect.NONE else cfg.titleIntro,
+                                loop = if (calm) com.example.engine.text.TextEffect.NONE else cfg.titleLoop,
                             )
                         }
+                    }
+                    Text(
+                        AbsoluteMagin.version.full().uppercase(),
+                        style = TextStyle(fontFamily = AbsFonts.Hud, fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 2.sp, color = p.accent),
+                        modifier = Modifier.graphicsLayer { alpha = seg(titleAt + 300f, titleAt + 700f) },
+                    )
+                    Spacer(Modifier.height(22.dp))
 
+                    // Greeting row: avatar ring + "WELCOME BACK / name".
+                    val g = TextTiming.expoOut(seg(greetAt, greetAt + 520f))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.absEditable("welcome.greet", "Welcome greeting")
+                            .graphicsLayer { alpha = g; translationY = (1f - g) * 28f * density },
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(54.dp)) {
+                            Canvas(Modifier.fillMaxSize()) {
+                                drawArc(
+                                    Brush.sweepGradient(listOf(p.primary, p.accent, p.accent2, p.primary)),
+                                    startAngle = -90f + (if (calm) 0f else t / 6f), sweepAngle = 360f * g, useCenter = false,
+                                    style = Stroke(2.4.dp.toPx()),
+                                )
+                            }
+                            ProfileAvatar(
+                                avatarUri = avatarUri, displayName = displayName, size = 44.dp, borderWidth = 0.dp,
+                                borderColor = Color.Transparent, showBrandLogoFallback = false, contentDescription = "User profile picture",
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text("WELCOME BACK", style = TextStyle(fontFamily = AbsFonts.Hud, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 2.sp, color = p.primary))
+                            if (t >= greetAt) {
+                                AbsText(
+                                    displayName.ifBlank { "Creator" },
+                                    TextStyle(fontFamily = AbsFonts.Block, fontSize = 22.sp, color = Color.White),
+                                    intro = if (calm) com.example.engine.text.TextEffect.NONE else cfg.greetFx,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(18.dp))
+
+                    // Advice card — typed line, cut-corner panel.
+                    val a = TextTiming.expoOut(seg(typeAt - 250f, typeAt + 250f))
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .absEditable("welcome.advice", "Welcome advice card")
+                            .graphicsLayer { alpha = a; scaleX = 0.96f + 0.04f * a; scaleY = 0.96f + 0.04f * a }
+                            .background(Color(0xE60B0B12), NotchCutShape(12.dp))
+                            .border(1.dp, Brush.linearGradient(listOf(p.primary, p.accent.copy(alpha = 0.6f))), NotchCutShape(12.dp))
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(6.dp).background(p.primary, CircleShape))
+                            Spacer(Modifier.width(8.dp))
+                            Text("ABSOLUTION · MEMORY VAULT", style = TextStyle(fontFamily = AbsFonts.Hud, fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 1.5.sp, color = p.primary))
+                        }
                         Text(
-                            text = adviceText.take(displayedCharCount) + if (!typingDone) "▌" else "",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                            color = Color(0xFFF4F7FC),
-                            lineHeight = 24.sp
+                            text = adviceText.take(typedCount) + if (!typingDone && t >= typeAt) "▌" else "",
+                            style = TextStyle(fontFamily = AbsFonts.Body, fontSize = 15.sp, lineHeight = 22.sp, color = Color(0xFFF4F7FC)),
                         )
-
                         if (!typingDone) {
                             Text(
-                                text = "Tap anywhere to speed up",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.45f),
-                                modifier = Modifier.align(Alignment.End)
+                                if (fastForward) "▶▶ 4×" else "Tap anywhere to speed up",
+                                style = TextStyle(fontFamily = AbsFonts.Hud, fontSize = 10.sp, color = Color.White.copy(alpha = 0.45f)),
+                                modifier = Modifier.align(Alignment.End),
                             )
                         }
                     }
                 }
             }
 
-            Text(
-                text = "made by absolution",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 2.5.sp,
-                color = Color.White.copy(alpha = 0.28f),
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 8.dp)
-            )
+            // ── Editor shell: timeline ────────────────────────────────────────────────────────────
+            if (showChrome) {
+                EditorTimeline(
+                    t = t, endAt = endAt,
+                    clips = listOf(
+                        Clip(0, emblemAt, titleAt, "EMBLEM"),
+                        Clip(0, titleAt, cutAt, "TITLE"),
+                        Clip(1, greetAt, typeAt, "GREET"),
+                        Clip(1, typeAt, typeEnd, "TYPE"),
+                        Clip(2, impactAt - 60f, impactAt + 400f, "FLASH"),
+                        Clip(2, cutAt, endAt, "CUT"),
+                    ),
+                    primary = p.primary, accent = p.accent, accent2 = p.accent2,
+                    enter = chromeIn, alpha = chromeAlpha,
+                    modifier = Modifier.align(Alignment.BottomCenter).absEditable("welcome.timeline", "Welcome timeline"),
+                )
+            } else {
+                Text(
+                    "made by absolution",
+                    style = TextStyle(fontFamily = AbsFonts.Hud, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 2.5.sp, color = Color.White.copy(alpha = 0.28f)),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+                )
+            }
         }
+
+        if (flash > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = flash }.background(Color.White))
     }
+}
+
+private data class Clip(val track: Int, val start: Float, val end: Float, val name: String)
+
+private fun timecode(ms: Float): String {
+    val total = ms.toInt().coerceAtLeast(0)
+    val s = total / 1000; val f = (total % 1000) * 30 / 1000
+    return "00:00:%02d:%02d".format(s, f)
+}
+
+@Composable
+private fun EditorTopBar(t: Float, enter: Float, alpha: Float, primary: Color, accent: Color, modifier: Modifier) {
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
+            .graphicsLayer { this.alpha = alpha; translationY = -(1f - enter) * 40f * density }
+            .background(Color(0xCC0A0A10), NotchCutShape(8.dp)).border(1.dp, Color.White.copy(alpha = 0.12f), NotchCutShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).graphicsLayer { this.alpha = if ((t / 450f).toInt() % 2 == 0) 1f else 0.3f }.background(Color(0xFFFF3B3B), CircleShape))
+        Spacer(Modifier.width(8.dp))
+        Text("ABSOLUTION.PROJ", style = TextStyle(fontFamily = AbsFonts.Hud, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.5.sp, color = Color.White))
+        Spacer(Modifier.weight(1f))
+        Text("4K · 120", style = TextStyle(fontFamily = AbsFonts.Hud, fontSize = 10.sp, color = accent), modifier = Modifier.padding(end = 10.dp))
+        Text(
+            timecode(t),
+            style = TextStyle(fontFamily = AbsFonts.Hud, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.Black),
+            modifier = Modifier.background(primary, NotchCutShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+}
+
+@Composable
+private fun EditorTimeline(
+    t: Float, endAt: Float, clips: List<Clip>,
+    primary: Color, accent: Color, accent2: Color,
+    enter: Float, alpha: Float, modifier: Modifier,
+) {
+    val measurer = rememberTextMeasurer()
+    val labelStyle = TextStyle(fontFamily = AbsFonts.Hud, fontWeight = FontWeight.Bold, fontSize = 8.sp, color = Color.Black)
+    val trackStyle = TextStyle(fontFamily = AbsFonts.Hud, fontWeight = FontWeight.Bold, fontSize = 8.sp, color = Color.White.copy(alpha = 0.55f))
+    Canvas(
+        modifier.fillMaxWidth().height(138.dp).padding(horizontal = 12.dp, vertical = 8.dp)
+            .graphicsLayer { this.alpha = alpha; translationY = (1f - enter) * 60f * density },
+    ) {
+        val w = size.width; val h = size.height
+        drawRoundRect(Color(0xCC0A0A10), cornerRadius = CornerRadius(8.dp.toPx()))
+        drawRoundRect(Color.White.copy(alpha = 0.12f), cornerRadius = CornerRadius(8.dp.toPx()), style = Stroke(1f))
+        val left = 44.dp.toPx(); val right = w - 8.dp.toPx(); val span = right - left
+        val rulerH = 16.dp.toPx(); val trackH = (h - rulerH - 8.dp.toPx()) / 4f
+        fun xOf(ms: Float) = left + span * (ms / endAt).coerceIn(0f, 1f)
+        // Ruler ticks every 250 ms, labels every second.
+        var ms = 0f
+        while (ms <= endAt) {
+            val x = xOf(ms); val major = (ms.toInt() % 1000) == 0
+            drawLine(Color.White.copy(alpha = if (major) 0.5f else 0.2f), Offset(x, rulerH - (if (major) 8f else 4f) * density), Offset(x, rulerH), 1f)
+            if (major) label(measurer, "${(ms / 1000).toInt()}s", Offset(x + 2f, 1f), trackStyle)
+            ms += 250f
+        }
+        val names = listOf("V1", "V2", "FX", "A1")
+        val colors = listOf(primary, accent, accent2)
+        for (i in 0 until 4) {
+            val top = rulerH + 4.dp.toPx() + i * trackH
+            label(measurer, names[i], Offset(8.dp.toPx(), top + trackH / 2f - 5.dp.toPx()), trackStyle)
+            drawLine(Color.White.copy(alpha = 0.06f), Offset(left, top + trackH), Offset(right, top + trackH), 1f)
+        }
+        // Clips light up as the playhead reaches them (dim ahead of it, like an editor in playback).
+        clips.forEach { c ->
+            val top = rulerH + 4.dp.toPx() + c.track * trackH + 2f
+            val x0 = xOf(c.start); val x1 = xOf(c.end).coerceAtLeast(x0 + 6f)
+            val lit = t >= c.start
+            val col = colors[c.track % colors.size]
+            drawRoundRect(col.copy(alpha = if (lit) 0.95f else 0.28f), Offset(x0, top), Size(x1 - x0, trackH - 4f), CornerRadius(3.dp.toPx()))
+            if (x1 - x0 > 30.dp.toPx()) label(measurer, c.name, Offset(x0 + 4f, top + 2f), labelStyle)
+        }
+        // Audio waveform on A1 (deterministic), brighter behind the playhead.
+        val aTop = rulerH + 4.dp.toPx() + 3 * trackH; val mid = aTop + trackH / 2f
+        var x = left
+        while (x < right) {
+            val k = (x - left) / span
+            val amp = (abs(sin(k * 53f)) * 0.6f + abs(sin(k * 17f + 1.3f)) * 0.4f) * (trackH * 0.42f)
+            drawLine(accent.copy(alpha = if (x < xOf(t)) 0.85f else 0.25f), Offset(x, mid - amp), Offset(x, mid + amp), 1.6f)
+            x += 3f
+        }
+        // Playhead.
+        val ph = xOf(t)
+        drawLine(Color.White, Offset(ph, 0f), Offset(ph, h), 2f)
+        drawCircle(primary, 5.dp.toPx(), Offset(ph, 5.dp.toPx()))
+    }
+}
+
+private fun DrawScope.label(measurer: androidx.compose.ui.text.TextMeasurer, text: String, at: Offset, style: TextStyle) {
+    val maxW = (size.width - at.x).toInt()
+    if (maxW <= 0) return
+    drawText(measurer, text, at, style)
 }

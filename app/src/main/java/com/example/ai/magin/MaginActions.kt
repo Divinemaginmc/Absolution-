@@ -4,7 +4,7 @@ import java.util.Locale
 
 /** App actions MAGIN-X can trigger with `[ACTION:…]` tags at the end of a reply. */
 sealed class MaginAction {
-    enum class ThemeKind { SCULK, CYBER, DARK }
+    enum class ThemeKind { SCULK, CYBER, DARK, DELUXE }
 
     data class Theme(val kind: ThemeKind) : MaginAction()
     data object SpawnDragon : MaginAction()
@@ -58,6 +58,7 @@ object MaginActions {
                 "THEME_SCULK" -> MaginAction.Theme(MaginAction.ThemeKind.SCULK)
                 "THEME_CYBER" -> MaginAction.Theme(MaginAction.ThemeKind.CYBER)
                 "THEME_DARK" -> MaginAction.Theme(MaginAction.ThemeKind.DARK)
+                "THEME_DELUXE" -> MaginAction.Theme(MaginAction.ThemeKind.DELUXE)
                 "SPAWN_DRAGON" -> MaginAction.SpawnDragon
                 "SOUND_ON" -> MaginAction.Sound(true)
                 "SOUND_OFF" -> MaginAction.Sound(false)

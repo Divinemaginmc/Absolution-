@@ -203,6 +203,7 @@ object MaginChatAgent {
                 val repo = com.example.data.SettingsRepository(app)
                 when (action.kind) {
                     MaginAction.ThemeKind.DARK -> repo.setThemeMode(com.example.model.AppThemeMode.AMOLED_BLACK)
+                    MaginAction.ThemeKind.DELUXE -> repo.setThemeMode(com.example.model.AppThemeMode.DELUXE)
                     MaginAction.ThemeKind.SCULK -> {
                         repo.setThemeMode(com.example.model.AppThemeMode.AMOLED_BLACK)
                         repo.setAccentPalette(com.example.model.AccentPalette.NEON_CYAN)

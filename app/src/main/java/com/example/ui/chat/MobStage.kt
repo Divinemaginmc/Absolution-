@@ -214,19 +214,27 @@ object MobStage {
         val header = layoutHeaderPx / d
         val input = layoutInputPx / d
         val chaos = appContext?.let { ChatFxPrefs.mobChaos(it) } ?: 1
-        val key = "${active}|${w.toInt()}|${h.toInt()}|${header.toInt()}|${input.toInt()}|$layoutSound|$chaos|${runCatching { com.example.social.Skins.arrowHex() }.getOrDefault("")}"
+        val tier = com.example.engine.anim.AnimationEngine.tier.value.name.lowercase()
+        // Director ▸ Motion Lab frame cap (0 = follow the tier).
+        val stageFps = com.example.engine.studio.StudioEngine.pack.value.motion.stageFps
+        val key = "${active}|${w.toInt()}|${h.toInt()}|${header.toInt()}|${input.toInt()}|$layoutSound|$chaos|$tier|$stageFps|${runCatching { com.example.social.Skins.arrowHex() }.getOrDefault("")}"
         if (!force && key == pushedKey) return
         pushedKey = key
         val o = JSONObject()
             .put("residents", active)
             .put("sound", layoutSound)
             .put("chaos", chaos)
+            .put("tier", tier)
+            .put("fps", stageFps)
             .put("arrow", runCatching { com.example.social.Skins.arrowHex() }.getOrDefault("#8ff7ff"))
         if (w > 1f && h > 1f) o.put("w", w.toDouble()).put("h", h.toDouble())
         if (header > 0f) o.put("header", header.toDouble())
         if (input > 0f) o.put("input", input.toDouble())
         eval("window.Mobs && window.Mobs.layout && window.Mobs.layout(${JSONObject.quote(o.toString())})")
     }
+
+    /** AbsoluteMagin Animation engine changed the quality tier: re-push the layout (it carries the tier). */
+    fun qualityChanged() = pushLayout(force = false)
 
     /** Settings → "Mob Chaos Level" changed (0 Chill · 1 Alive · 2 Full GTA Madness). */
     fun setChaos(level: Int) {

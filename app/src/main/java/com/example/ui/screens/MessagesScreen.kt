@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import com.example.engine.studio.absEditable
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import com.example.engine.transition.absTransition
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -285,7 +287,8 @@ fun MessagesScreen(
     onBackToHome: () -> Unit,
     onShowToast: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onDeleteMessage: (conversationId: String, messageId: String, forEveryone: Boolean) -> Unit = { _, _, _ -> }
+    onDeleteMessage: (conversationId: String, messageId: String, forEveryone: Boolean) -> Unit = { _, _, _ -> },
+    reducedMotion: Boolean = false
 ) {
     val context = LocalContext.current
     var showNewChat by rememberSaveable { mutableStateOf(false) }
@@ -343,18 +346,21 @@ fun MessagesScreen(
                 )
             }
     ) {
+        // Inbox ⇄ conversation: Transition Studio moments "Open chat" and "Back".
+        val chatStep = com.example.engine.transition.rememberNavStep(
+            openConversationId, com.example.engine.transition.NavStep(com.example.engine.transition.Moment.OPEN_CHAT, 1)
+        ) { _, to ->
+            if (to == null) com.example.engine.transition.NavStep(com.example.engine.transition.Moment.BACK, -1)
+            else com.example.engine.transition.NavStep(com.example.engine.transition.Moment.OPEN_CHAT, 1)
+        }
+        val chatFx = com.example.engine.transition.rememberResolvedTransition(chatStep, reducedMotion)
         AnimatedContent(
             targetState = openConversationId,
-            transitionSpec = {
-                if (targetState != null) {
-                    (slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) { it / 3 } + fadeIn(tween(200))) togetherWith fadeOut(tween(120))
-                } else {
-                    fadeIn(tween(200)) togetherWith (slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(160)))
-                }
-            },
+            transitionSpec = { com.example.engine.transition.absContentTransform(chatFx) },
             label = "messages_inbox_thread",
             modifier = Modifier.fillMaxSize()
         ) { conversationId ->
+          Box(Modifier.fillMaxSize().then(absTransition(chatFx))) {
             if (conversationId == null) {
                 ChatInbox(
                     myChatId = myChatId,
@@ -417,6 +423,7 @@ fun MessagesScreen(
                     onDeleteMessage = onDeleteMessage
                 )
             }
+          }
         }
     }
 
@@ -721,6 +728,7 @@ private fun MyIdCard(
             .skyGlass(RoundedCornerShape(18.dp), border = Sky.Pink.copy(alpha = 0.45f))
             .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
             .testTag("messages_my_id_card")
+            .absEditable("messages.idcard", "Messages ID card")
     ) {
         NeonAvatar(name = myChatId.ifBlank { "me" }, size = 40.dp, online = true)
         Spacer(Modifier.width(10.dp))
@@ -776,6 +784,7 @@ private fun NeonSegmentedTabs(
             .skyGlass(RoundedCornerShape(50))
             .padding(4.dp)
             .testTag("messages_segmented_tabs")
+            .absEditable("messages.tabs", "Messages tabs")
     ) {
         val half = maxWidth / 2
         val indicatorX by animateDpAsState(
@@ -1993,6 +2002,10 @@ private fun ChatThread(
         LaunchedEffect(fx.headerBottomPx, fx.inputTopPx, rootTop, soundOn) {
             MobStage.layout(fx.headerBottomPx + rootTop, fx.inputTopPx + rootTop, soundOn)
         }
+        // AbsoluteMagin quality tier → 3D stage pixel ratio / shadows / frame cap.
+        val animTier by com.example.engine.anim.AnimationEngine.tier.collectAsState()
+        val studioPack by com.example.engine.studio.StudioEngine.pack.collectAsState()
+        LaunchedEffect(animTier, studioPack.motion.stageFps) { MobStage.qualityChanged() }
         val openedAt = remember(conversationId) { android.os.SystemClock.uptimeMillis() }
         var mobSeenId by remember(conversationId) { mutableStateOf<String?>(null) }
         val newestMessage = messages.lastOrNull()

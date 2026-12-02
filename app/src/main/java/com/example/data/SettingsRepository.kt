@@ -39,6 +39,8 @@ class SettingsRepository(private val context: Context) {
         val BACKDROP_MODE = stringPreferencesKey("backdrop_mode")
         /** One-time switch of existing installs to the Nexus pink look (theme + accent + wallpaper). */
         val NEXUS_STYLE_V1 = booleanPreferencesKey("nexus_style_v1")
+        /** Absolution v-2:0: one-time switch of every install to the Deluxe Edition theme (still changeable after). */
+        val DELUXE_V2 = booleanPreferencesKey("deluxe_v2")
         /** One-time switch of existing installs to the CapCut Sky default wallpaper. */
         val CAPCUT_SKY_DEFAULT_V1 = booleanPreferencesKey("capcut_sky_default_v1")
         val CUSTOM_BACKDROP_URI = stringPreferencesKey("custom_backdrop_uri")
@@ -149,8 +151,11 @@ class SettingsRepository(private val context: Context) {
     // whatever was stored before (the old cyan/indigo look). The first edit persists them.
     private fun nexusApplied(prefs: Preferences) = prefs[Keys.NEXUS_STYLE_V1] == true
 
+    private fun deluxeApplied(prefs: Preferences) = prefs[Keys.DELUXE_V2] == true
+
+    // Deluxe is the default for everyone: until the one-time switch is saved, it wins over the stored theme.
     private fun effectiveThemeMode(prefs: Preferences): AppThemeMode =
-        if (nexusApplied(prefs)) AppThemeMode.fromRaw(prefs[Keys.THEME_MODE]) else AppThemeMode.ICHIGO_NEON
+        if (deluxeApplied(prefs)) AppThemeMode.fromRaw(prefs[Keys.THEME_MODE]) else AppThemeMode.DELUXE
 
     private fun effectiveAccent(prefs: Preferences): AccentPalette =
         if (nexusApplied(prefs)) AccentPalette.fromRaw(prefs[Keys.ACCENT_PALETTE]) else AccentPalette.NEXUS_PINK
@@ -167,6 +172,10 @@ class SettingsRepository(private val context: Context) {
         if (prefs[Keys.CAPCUT_SKY_DEFAULT_V1] != true) {
             prefs[Keys.BACKDROP_MODE] = effectiveBackdrop(prefs).name
             prefs[Keys.CAPCUT_SKY_DEFAULT_V1] = true
+        }
+        if (!deluxeApplied(prefs)) {
+            prefs[Keys.THEME_MODE] = AppThemeMode.DELUXE.name
+            prefs[Keys.DELUXE_V2] = true
         }
         if (nexusApplied(prefs)) return
         prefs[Keys.THEME_MODE] = effectiveThemeMode(prefs).name

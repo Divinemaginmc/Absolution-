@@ -49,6 +49,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MovieFilter
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.BrandingWatermark
@@ -56,6 +58,7 @@ import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDone
@@ -101,6 +104,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -162,7 +166,10 @@ private enum class SettingsBranch(val title: String, val subtitle: String) {
     MUSIC_STUDIO("Music & Start Sound", "Generated tracks, looping studio audio & phone startup chimes"),
     ALARMS("Alarm & Recall Chimes", "Self-reminder chimes & timer feedback"),
     ACCOUNT_VAULT("Account & Cloud Vault", "Profile photo, Google sync, friends & vault"),
-    CODEX("Absolution Codex", "The living architecture of arcane sovereignty")
+    CODEX("Absolution Codex", "The living architecture of arcane sovereignty"),
+    ENGINES("AbsoluteMagin Engines", "Engines, versions, storage cleanup & Experimental"),
+    TRANSITIONS("Transition Studio", "Edit every screen transition like a video editor"),
+    DIRECTOR("Absolution Director", "Admin: edit placement, looks, motion & text of the whole app")
 }
 
 private data class BranchTileSpec(
@@ -253,6 +260,27 @@ fun SettingsSheet(
     val branchTiles = remember {
         listOf(
             BranchTileSpec(
+                branch = SettingsBranch.DIRECTOR,
+                icon = Icons.Rounded.AutoFixHigh,
+                badgeBg = Color(0xFFFFD23F),
+                badgeTint = Color(0xFFFF1F8F),
+                keywords = "director admin owner editor edit capcut placement position move scale rotate layout composition animation motion speed welcome intro text effect publish"
+            ),
+            BranchTileSpec(
+                branch = SettingsBranch.ENGINES,
+                icon = Icons.Rounded.Memory,
+                badgeBg = Color(0xFFFF1F8F),
+                badgeTint = Color(0xFFFF7AC0),
+                keywords = "engine engines absolutemagin magin-x version update about experimental performance fps hud storage cache clean optimise animation text theme"
+            ),
+            BranchTileSpec(
+                branch = SettingsBranch.TRANSITIONS,
+                icon = Icons.Rounded.MovieFilter,
+                badgeBg = Color(0xFF2A2BFF),
+                badgeTint = Color(0xFF58FFD0),
+                keywords = "transition transitions studio animation motion swipe slide fade dissolve wipe glitch cube page curve easing spring preset editor video"
+            ),
+            BranchTileSpec(
                 branch = SettingsBranch.APPEARANCE,
                 icon = Icons.Rounded.Palette,
                 badgeBg = Color(0xFFFF3DA8),
@@ -304,12 +332,14 @@ fun SettingsSheet(
         )
     }
 
-    val filteredBranches = remember(searchQuery, branchTiles) {
+    val directorOn by com.example.core.telemetry.OwnerAccess.unlocked.collectAsState()
+    val filteredBranches = remember(searchQuery, branchTiles, directorOn) {
         val q = searchQuery.trim()
+        val visible = branchTiles.filter { directorOn || it.branch != SettingsBranch.DIRECTOR }
         if (q.isBlank()) {
-            branchTiles
+            visible
         } else {
-            branchTiles.filter {
+            visible.filter {
                 it.branch.title.contains(q, ignoreCase = true) ||
                     it.branch.subtitle.contains(q, ignoreCase = true) ||
                     it.keywords.contains(q, ignoreCase = true)
@@ -634,7 +664,7 @@ fun SettingsSheet(
                                         id = "visual_theme",
                                         title = "Visual Theme",
                                         summary = settings.themeMode.displayName,
-                                        description = "Shift the canvas from airy Clean Light to radiant Neon Anime, deep YouTube Dark, or pure AMOLED Black.",
+                                        description = "Deluxe Edition (default) re-colours everything from one palette: Hot Magenta, Neon Night or Electric Blue. Or pick a classic look: Clean Light, Neon Anime, YouTube Dark, AMOLED Black.",
                                         isExpanded = expandedItemId == "visual_theme",
                                         onToggleExpand = {
                                             expandedItemId = if (expandedItemId == "visual_theme") null else "visual_theme"
@@ -653,13 +683,24 @@ fun SettingsSheet(
                                                 )
                                             }
                                         }
+                                        Spacer(Modifier.height(12.dp))
+                                        Text(
+                                            "DELUXE PALETTE",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                        com.example.engine.ui.DeluxePalettePicker(onPicked = {
+                                            if (settings.themeMode != AppThemeMode.DELUXE) viewModel.setThemeMode(AppThemeMode.DELUXE)
+                                        })
                                     }
 
                                     ExpandableBranchCard(
                                         id = "accent_palette",
                                         title = "Accent Palette",
                                         summary = settings.accentPalette.displayName,
-                                        description = "Choose the primary luminous energy color for highlights, interactive pills, and active indicators.",
+                                        description = "Primary highlight colour for the classic themes. Deluxe Edition takes its colours from the Deluxe palette above.",
                                         isExpanded = expandedItemId == "accent_palette",
                                         onToggleExpand = {
                                             expandedItemId = if (expandedItemId == "accent_palette") null else "accent_palette"
@@ -1692,6 +1733,18 @@ fun SettingsSheet(
                                             Text(if (isGuestMode) "Switch Account" else "Sign Out", fontWeight = FontWeight.Bold)
                                         }
                                     }
+                                }
+
+                                SettingsBranch.ENGINES -> {
+                                    com.example.engine.ui.EnginesPanel()
+                                }
+
+                                SettingsBranch.TRANSITIONS -> {
+                                    com.example.engine.transition.TransitionStudio(reducedMotion = settings.reducedMotion)
+                                }
+
+                                SettingsBranch.DIRECTOR -> {
+                                    com.example.engine.studio.DirectorPanel(onStartEditing = onDismiss)
                                 }
 
                                 SettingsBranch.CODEX -> {

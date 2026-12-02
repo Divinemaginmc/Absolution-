@@ -138,6 +138,8 @@ enum class AppStartJingle(val displayName: String, val description: String) {
 }
 
 enum class AppThemeMode(val displayName: String) {
+    /** Absolution v-2:0 Deluxe Edition: palette-driven (Hot Magenta / Neon Night / Electric Blue), the default. */
+    DELUXE("Deluxe Edition"),
     CLEAN_LIGHT("Clean Light"),
     ICHIGO_NEON("Nexus Pink"),
     YOUTUBE_DARK("YouTube Dark"),
@@ -146,7 +148,7 @@ enum class AppThemeMode(val displayName: String) {
 
     companion object {
         fun fromRaw(raw: String?): AppThemeMode {
-            return entries.firstOrNull { it.name == raw } ?: ICHIGO_NEON
+            return entries.firstOrNull { it.name == raw } ?: DELUXE
         }
     }
 }
@@ -326,7 +328,7 @@ data class TrendingSuggestion(
 
 @Immutable
 data class AppSettings(
-    val themeMode: AppThemeMode = AppThemeMode.ICHIGO_NEON,
+    val themeMode: AppThemeMode = AppThemeMode.DELUXE,
     val accentPalette: AccentPalette = AccentPalette.NEXUS_PINK,
     val backdropMode: BackdropMode = BackdropMode.CAPCUT_SKY,
     val customBackdropUri: String? = null,

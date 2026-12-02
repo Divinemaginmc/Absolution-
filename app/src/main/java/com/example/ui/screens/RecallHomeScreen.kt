@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import com.example.engine.studio.absEditable
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import com.example.engine.transition.absTransition
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
@@ -403,6 +405,7 @@ fun RecallHomeScreen(
     val isDarkTheme = when (settings.themeMode) {
         AppThemeMode.CLEAN_LIGHT -> false
         AppThemeMode.SYSTEM -> isSystemDark
+        AppThemeMode.DELUXE,
         AppThemeMode.ICHIGO_NEON,
         AppThemeMode.YOUTUBE_DARK,
         AppThemeMode.AMOLED_BLACK -> true
@@ -515,6 +518,7 @@ fun RecallHomeScreen(
 
     val messagesContent: @Composable () -> Unit = {
         MessagesScreen(
+            reducedMotion = settings.reducedMotion,
             myChatId = ChatProtocol.normalizeId(absUid),
             connectionState = chatConnectionState,
             conversations = chatConversations,
@@ -748,30 +752,21 @@ fun RecallHomeScreen(
                                 }
                             )
                         } else {
-                            // Ink-drop tab switch: the new screen spreads over the old one like a drop of
-                            // ink from the nav bar (organic edge, eased settle, no bounce) while the old
-                            // screen dissolves underneath. The first screen at launch appears instantly.
-                            val initialTab = remember { currentTab }
-                            var leftInitialTab by remember { mutableStateOf(false) }
-                            LaunchedEffect(currentTab) { if (currentTab != initialTab) leftInitialTab = true }
+                            // Tab switch: played by the Theme engine's Transition Studio (Settings →
+                            // Transition Studio). Default "Deluxe" = liquid morph from the nav bar; the next
+                            // tab arrives from the right, the previous one from the left. The first screen
+                            // at launch appears instantly.
+                            val tabStep = com.example.engine.transition.rememberNavStep(
+                                currentTab, com.example.engine.transition.NavStep(com.example.engine.transition.Moment.TAB, 1)
+                            ) { from, to -> com.example.engine.transition.NavStep(com.example.engine.transition.Moment.TAB, if (to.ordinal >= from.ordinal) 1 else -1) }
+                            val tabFx = com.example.engine.transition.rememberResolvedTransition(tabStep, settings.reducedMotion)
                             AnimatedContent(
                                 targetState = currentTab,
-                                transitionSpec = {
-                                    val spec = if (settings.reducedMotion) {
-                                        fadeIn(tween(160)) togetherWith fadeOut(tween(120))
-                                    } else {
-                                        EnterTransition.None togetherWith
-                                            fadeOut(tween(durationMillis = 380, delayMillis = 140, easing = InkMotion.EaseIn))
-                                    }
-                                    spec using androidx.compose.animation.SizeTransform(clip = false)
-                                },
+                                transitionSpec = { com.example.engine.transition.absContentTransform(tabFx) },
                                 label = "tab_switch"
                             ) { tab ->
-                              InkRevealBox(
-                                key = tab,
-                                enabled = !settings.reducedMotion && (tab != initialTab || leftInitialTab),
-                                origin = androidx.compose.ui.geometry.Offset(0.5f, 0.96f),
-                                modifier = Modifier.fillMaxSize()
+                              Box(
+                                modifier = Modifier.fillMaxSize().then(absTransition(tabFx))
                               ) {
                                 TabContent(
                                     currentTab = tab,
@@ -872,7 +867,7 @@ fun RecallHomeScreen(
                             .navigationBarsPadding()
                             .padding(bottom = 10.dp)
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth().absEditable("home.dock", "Bottom dock")) {
                             FloatingMiniTimerBar(
                                 timerState = taskTimerState,
                                 onExpand = { showTimerSheet = true }
@@ -916,6 +911,7 @@ fun RecallHomeScreen(
                                 .let { mod ->
                                     if (currentTab == RecallTab.ADD) mod.registerGuideTarget(GuideTarget.DOCK_TOGGLE) else mod
                                 }
+                                .absEditable("home.corner", "Corner button")
                         )
                     }
                 }
@@ -1532,7 +1528,7 @@ private fun TabContent(
             activeReminderCount = activeReminderCount,
             isDarkTheme = isDarkTheme,
             onToggleTheme = {
-                val next = if (isDarkTheme) AppThemeMode.CLEAN_LIGHT else AppThemeMode.ICHIGO_NEON
+                val next = if (isDarkTheme) AppThemeMode.CLEAN_LIGHT else AppThemeMode.DELUXE
                 viewModel.setThemeMode(next)
             },
             onDeleteMemory = { viewModel.deleteMemory(it.id) },
