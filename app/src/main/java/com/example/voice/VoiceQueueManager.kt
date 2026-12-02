@@ -90,7 +90,7 @@ object VoiceQueueManager {
             queue.sortWith(compareByDescending<Line> { it.priority.level }.thenBy { it.seq })
             while (queue.size > 8) queue.removeAt(queue.lastIndex) // lowest priority / newest chatter goes first
         }
-        if (queue.size <= 2) prefetch.computeIfAbsent(line.id) { scope.async { NeuralVoice.render(line.ch, line.spoken) } }
+        if (queue.size <= 2) prefetch.computeIfAbsent(line.id) { scope.async { NeuralVoice.render(line.ch, line.spoken, line.priority) } }
         wake.trySend(Unit)
         return line.id
     }
@@ -131,9 +131,9 @@ object VoiceQueueManager {
             if (line == null) { wake.receive(); continue }
             val gen = generation
             try {
-                val clip = (prefetch.remove(line.id) ?: scope.async { NeuralVoice.render(line.ch, line.spoken) }).await()
+                val clip = (prefetch.remove(line.id) ?: scope.async { NeuralVoice.render(line.ch, line.spoken, line.priority) }).await()
                 // Pre-render whoever is next while this line plays.
-                peek()?.let { nx -> prefetch.computeIfAbsent(nx.id) { scope.async { NeuralVoice.render(nx.ch, nx.spoken) } } }
+                peek()?.let { nx -> prefetch.computeIfAbsent(nx.id) { scope.async { NeuralVoice.render(nx.ch, nx.spoken, nx.priority) } } }
                 if (gen != generation) continue
                 _speaking.value = Speaking(line.id, line.ch.id, line.display)
                 play(line, clip)
@@ -150,17 +150,18 @@ object VoiceQueueManager {
     private suspend fun play(line: Line, clip: NeuralVoice.Clip?) {
         val ctx = app ?: return
         if (clip == null) {
-            AndroidTtsFallback.speak(ctx, line.ch, line.spoken, line.id)
+            AndroidTtsFallback.speak(ctx, line.ch, GroqTts.stripTags(line.spoken), line.id)
             return
         }
-        val estMs = if (clip.mime.contains("wav")) clip.bytes.size / 48L else clip.bytes.size / 6L
+        val rawMs = if (clip.mime.contains("wav")) clip.bytes.size / 48L else clip.bytes.size / 6L
+        val estMs = (rawMs / clip.rate.coerceAtLeast(0.5f)).toLong()
         val budget = maxOf(estMs, line.spoken.length * 85L) + 3_000L
         // 1) The 3D stage: studio FX + jaw sync + speaker rim light.
         if (MobStage.canSpeak) {
             val d = CompletableDeferred<Boolean>()
             stageDone[line.id] = d
             val b64 = Base64.encodeToString(clip.bytes, Base64.NO_WRAP)
-            if (MobStage.speak(line.id, line.ch.id, b64, clip.mime, line.ch.fx, line.display)) {
+            if (MobStage.speak(line.id, line.ch.id, b64, clip.mime, clip.fx ?: line.ch.fx, line.display, clip.rate)) {
                 val ok = withTimeoutOrNull(budget) { d.await() }
                 stageDone.remove(line.id)
                 if (ok != null) return
@@ -184,7 +185,13 @@ object VoiceQueueManager {
                 mp.setDataSource(f.absolutePath)
                 mp.setOnCompletionListener { done.complete(Unit) }
                 mp.setOnErrorListener { _, _, _ -> done.complete(Unit); true }
-                mp.setOnPreparedListener { it.start() }
+                mp.setOnPreparedListener {
+                    // Keep the per-mob speed (and its pitch shift) off-stage too.
+                    if (clip.rate != 1f && android.os.Build.VERSION.SDK_INT >= 23) runCatching {
+                        it.playbackParams = android.media.PlaybackParams().setSpeed(clip.rate).setPitch(clip.rate)
+                    }
+                    it.start()
+                }
                 mp.prepareAsync()
                 player = mp
             }.onFailure { done.complete(Unit) }

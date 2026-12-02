@@ -4,92 +4,13 @@ on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
-    inputs:
-      key_test:
-        description: "TEMP: only test voice API keys (no build)"
-        required: false
-        default: "false"
-      groq_key:
-        description: "TEMP Groq key for the test"
-        required: false
-        default: ""
-      polli_key:
-        description: "TEMP Pollinations key for the test"
-        required: false
-        default: ""
 
 permissions:
   contents: write
 
 jobs:
-  key-test:
-    name: TEMP voice key test
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.key_test == 'true' }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Test Groq Orpheus + Pollinations keys
-        env:
-          GROQ_KEY: ${{ inputs.groq_key }}
-          POLLI_KEY: ${{ inputs.polli_key }}
-        run: |
-          echo "::add-mask::$GROQ_KEY"
-          echo "::add-mask::$POLLI_KEY"
-          python3 - <<'PY'
-          import os, json, struct, urllib.request, urllib.error, time
-          G = os.environ["GROQ_KEY"].strip(); P = os.environ["POLLI_KEY"].strip()
-          def req(url, data=None, headers=None, method=None):
-              h = {"User-Agent": "Absolution-keytest/1.0"}; h.update(headers or {})
-              body = json.dumps(data).encode() if data is not None else None
-              if body is not None: h["Content-Type"] = "application/json"
-              r = urllib.request.Request(url, data=body, headers=h, method=method or ("POST" if body else "GET"))
-              t0 = time.time()
-              try:
-                  with urllib.request.urlopen(r, timeout=60) as resp:
-                      return resp.status, dict(resp.headers), resp.read(), time.time() - t0
-              except urllib.error.HTTPError as e:
-                  return e.code, dict(e.headers), e.read(), time.time() - t0
-              except Exception as e:
-                  return -1, {}, str(e).encode(), time.time() - t0
-          def wavsec(b):
-              try:
-                  if b[:4] != b"RIFF": return None
-                  i = 12; rate = ch = bits = None
-                  while i + 8 <= len(b):
-                      cid = b[i:i+4]; sz = struct.unpack("<I", b[i+4:i+8])[0]
-                      if cid == b"fmt ": ch, rate = struct.unpack("<HI", b[i+10:i+16]); bits = struct.unpack("<H", b[i+22:i+24])[0]
-                      if cid == b"data":
-                          n = len(b) - (i + 8) if sz in (0, 0xFFFFFFFF) or sz > len(b) else sz
-                          return round(n / (rate * ch * bits / 8), 2)
-                      i += 8 + sz
-              except Exception: return None
-          out = []
-          def note(s): out.append(s); print(s)
-          # ---------- Groq
-          st, h, b, dt = req("https://api.groq.com/openai/v1/models", headers={"Authorization": "Bearer " + G})
-          ids = []
-          if st == 200: ids = [m["id"] for m in json.loads(b).get("data", [])]
-          note(f"GROQ models: HTTP {st}; orpheus listed={'canopylabs/orpheus-v1-english' in ids}; total models={len(ids)}" + ("" if st == 200 else " :: " + b[:200].decode('utf8','replace')))
-          lines = [("daniel", "[groan] You dare enter my cave, tiny human?"), ("austin", "[laugh] Your firewall is made of cardboard!"), ("troy", "[menacing whisper] You shouldn't have come here... [dark chuckle] but now you have.")]
-          for v, text in lines:
-              st, h, b, dt = req("https://api.groq.com/openai/v1/audio/speech", {"model": "canopylabs/orpheus-v1-english", "voice": v, "input": text, "response_format": "wav"}, {"Authorization": "Bearer " + G})
-              rl = {k: v2 for k, v2 in h.items() if k.lower().startswith("x-ratelimit")}
-              if st == 200: note(f"GROQ speech {v}: HTTP 200, {len(b)} bytes, {wavsec(b)} s audio, {dt:.1f}s latency, {h.get('Content-Type')}; limits {rl}")
-              else: note(f"GROQ speech {v}: HTTP {st} :: {b[:300].decode('utf8','replace')}")
-          # ---------- Pollinations
-          st, h, b, dt = req("https://gen.pollinations.ai/account/key", headers={"Authorization": "Bearer " + P})
-          note(f"POLLI key: HTTP {st} :: {b[:300].decode('utf8','replace')}")
-          st, h, b, dt = req("https://gen.pollinations.ai/account/balance", headers={"Authorization": "Bearer " + P})
-          note(f"POLLI balance: HTTP {st} :: {b[:200].decode('utf8','replace')}")
-          st, h, b, dt = req("https://gen.pollinations.ai/v1/audio/speech", {"input": "Roar! You dare challenge the Warden?", "voice": "onyx"}, {"Authorization": "Bearer " + P})
-          if st == 200: note(f"POLLI speech onyx: HTTP 200, {len(b)} bytes, {dt:.1f}s, {h.get('Content-Type')}, model={h.get('x-model') or h.get('X-Model')}")
-          else: note(f"POLLI speech onyx: HTTP {st} :: {b[:300].decode('utf8','replace')}")
-          for s in out:
-              print("::notice::" + s.replace("%", "%25").replace("\n", " ").replace("\r", " "))
-          PY
-
   build-apk:
     name: Test, Build & Publish APK
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.key_test != 'true' }}
     runs-on: ubuntu-latest
 
     steps:
@@ -239,6 +160,8 @@ jobs:
       - name: Prepare AI keys (.env)
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
         run: |
           # The secrets-gradle-plugin reads .env (falls back to .env.example). Only the presence of the
           # key is reported, never its value.
@@ -257,6 +180,18 @@ jobs:
           else
             echo "::notice::No NVIDIA_API_KEY secret - the APK uses the normal AI only (users can paste a key in Settings > AI)."
           fi
+          # Voice keys: .env.example ships them; a repo secret (if added later) replaces the shipped value.
+          for K in GROQ_API_KEY POLLINATIONS_API_KEY; do
+            V="${!K}"
+            if [ -n "$V" ]; then
+              grep -v "^$K=" .env > .env.tmp && mv .env.tmp .env && echo "$K=$V" >> .env
+              echo "::notice::$K secret found - overriding the shipped voice key."
+            elif grep -q "^$K=..*" .env; then
+              echo "::notice::$K present in .env.example."
+            else
+              echo "::notice::No $K - that voice tier is skipped (users can paste a Groq key in Settings)."
+            fi
+          done
 
       - name: Clean obsolete legacy files (if synced over an older branch)
         run: |

@@ -267,9 +267,10 @@ object MobStage {
      * 🎙️ Perform one neural voice clip on the stage: studio FX chain, AnalyserNode jaw sync, the
      * speaker's rim light and its pulsing audio-wave speech bubble. Ends with a `voiceEnd` cue.
      */
-    fun speak(lineId: String, who: String, b64: String, mime: String, fx: String, text: String): Boolean {
+    fun speak(lineId: String, who: String, b64: String, mime: String, fx: String, text: String, rate: Float = 1f): Boolean {
         if (!canSpeak) return false
-        val o = JSONObject().put("id", lineId).put("who", who).put("b64", b64).put("mime", mime).put("fx", fx).put("text", text.take(200))
+        val o = JSONObject().put("id", lineId).put("who", who).put("b64", b64).put("mime", mime).put("fx", fx)
+            .put("rate", rate.toDouble()).put("text", text.take(200))
         eval("window.MaginNeuralVoice && window.MaginNeuralVoice.play(${JSONObject.quote(o.toString())})")
         return true
     }

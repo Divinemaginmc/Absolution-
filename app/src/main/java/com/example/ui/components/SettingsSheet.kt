@@ -1073,6 +1073,8 @@ fun SettingsSheet(
                                     ProgressSkinsCard()
 
                                     ProAiRoutingCard()
+                                    Spacer(Modifier.height(12.dp))
+                                    GroqVoiceCard()
 
                                     BranchSwitchCard(
                                         icon = Icons.Rounded.AutoAwesome,
@@ -2253,6 +2255,102 @@ private fun ProAiRoutingCard() {
                     }) { Text("Remove") }
                 }
             }
+        }
+    }
+}
+
+
+/**
+ * 🎭 Mob voices — Groq Orpheus key box. Paste a `gsk_…` key, see today's remaining voice budget
+ * and hear each mob's acted voice (one request per new line; repeats come from the cache).
+ */
+@Composable
+private fun GroqVoiceCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val status by com.example.voice.GroqTts.status.collectAsStateWithLifecycle()
+    var saved by remember { mutableStateOf(com.example.voice.VoiceKeys.runtimeGroqKey) }
+    var draft by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf(false) }
+    var next by remember { mutableStateOf(0) }
+    val buildKey = remember { com.example.voice.VoiceKeys.buildGroqKey.startsWith("gsk_") }
+    val keyLine = when {
+        saved.isNotBlank() -> "Your key on this device (${com.example.voice.VoiceKeys.masked(saved)})"
+        buildKey -> "Groq key built into this app"
+        else -> "No Groq key — mobs use Edge / Kokoro voices"
+    }
+    val cast = remember { com.example.voice.VoiceCharacter.ranked }
+    NeonGlassCard(accent = NeonInk.Cyan, modifier = Modifier.fillMaxWidth()) {
+        NexusKicker("Mob voices · Groq Orpheus")
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Every mob gets an acted voice with emotion (groans, sighs, laughs), its own speed and its own filter. " +
+                "Free Groq keys allow about 100 new lines a day; lines you've heard before replay from the cache, and when the budget runs out the Edge voices take over.",
+            style = MaterialTheme.typography.bodySmall,
+            color = NeonInk.TextLow
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(keyLine, style = MaterialTheme.typography.labelLarge, color = NeonInk.TextHigh)
+        Text(
+            "${status.message} · ${status.remaining}/100 left today",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (status.ok) NeonInk.TextLow else NeonInk.Magenta
+        )
+        Spacer(Modifier.height(10.dp))
+        if (editing) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                singleLine = true,
+                label = { Text("Groq API key (gsk_…)") },
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                NexusButton(
+                    text = "Save key",
+                    onClick = {
+                        com.example.voice.VoiceKeys.setGroqKey(context, draft)
+                        saved = com.example.voice.VoiceKeys.runtimeGroqKey
+                        draft = ""
+                        editing = false
+                    },
+                    enabled = draft.trim().startsWith("gsk_"),
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { editing = false; draft = "" }) { Text("Cancel") }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                NexusButton(
+                    text = if (saved.isBlank()) "Paste Groq key" else "Replace key",
+                    onClick = { editing = true },
+                    modifier = Modifier.weight(1f)
+                )
+                if (saved.isNotBlank()) {
+                    TextButton(onClick = {
+                        com.example.voice.VoiceKeys.setGroqKey(context, "")
+                        saved = ""
+                    }) { Text("Remove") }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            val who = cast[next % cast.size]
+            NexusButton(
+                text = "${who.emoji} Hear ${who.displayName}",
+                onClick = {
+                    com.example.voice.VoiceQueueManager.attach(context)
+                    com.example.voice.VoiceQueueManager.stopAll()
+                    com.example.voice.VoiceQueueManager.say(
+                        who,
+                        com.example.voice.VoiceSamples.line(who),
+                        com.example.voice.VoiceQueueManager.Priority.CINEMATIC,
+                        force = true
+                    )
+                    next++
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

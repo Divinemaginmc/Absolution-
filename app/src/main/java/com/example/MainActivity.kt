@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
         com.example.core.telemetry.Announcements.init(this)
         com.example.core.telemetry.OwnerAccess.init(this)
         com.example.ai.AiKeyStore.init(this)
+        com.example.voice.GroqTts.attach(this)
         com.example.ai.magin.MaginX.init(this)
         // Progression, skins, vault + live arcade hub (all cheap prefs reads).
         runCatching {

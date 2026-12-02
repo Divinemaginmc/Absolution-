@@ -16,11 +16,13 @@ import java.util.Locale
 /**
  * 🎙️ MAGIN Neural Voice — the engine that replaced the robotic Android TTS.
  *
- * Fetch chain per line (all keyless, all on the phone, zero server):
+ * Fetch chain per line (zero server of our own):
  *   1. in-memory cache (same character + same words = instant replay)
- *   2. Microsoft Edge neural voice over a native WebSocket ([EdgeTts])
- *   3. Kokoro-82M offline pack, if the user downloaded it ([KokoroVoiceCore])
- *   4. StreamElements / Amazon Polly ([StreamElementsTts])
+ *   2. 🎭 Groq Orpheus — acted, emotional voice per mob ([GroqTts], disk-cached, daily-budgeted)
+ *   3. Microsoft Edge neural voice over a native WebSocket ([EdgeTts])
+ *   4. Pollinations keyed backup ([PollinationsTts])
+ *   5. Kokoro-82M offline pack, if the user downloaded it ([KokoroVoiceCore])
+ *   6. StreamElements / Amazon Polly ([StreamElementsTts])
  *   → null: the queue falls back to Android TextToSpeech as the very last resort.
  * Studio mastering + jaw sync happen in the WebView (`assets/mobs3d/voice.js`).
  */
@@ -28,7 +30,8 @@ object NeuralVoice {
     private const val TAG = "NeuralVoice"
     private const val PREFS = "absolution_voice"
 
-    class Clip(val bytes: ByteArray, val mime: String, val source: String)
+    /** [rate] = stage playback speed, [fx] = stage filter override (Orpheus clips carry their own). */
+    class Clip(val bytes: ByteArray, val mime: String, val source: String, val rate: Float = 1f, val fx: String? = null)
 
     @Volatile private var app: Context? = null
     /** Voices only start after the user's first tap in the app (autoplay etiquette). */
@@ -42,7 +45,7 @@ object NeuralVoice {
     private val _engines = MutableStateFlow<Map<String, String>>(emptyMap())
     val engines: StateFlow<Map<String, String>> = _engines.asStateFlow()
 
-    private val cache = object : LruCache<String, Clip>(10 * 1024 * 1024) {
+    private val cache = object : LruCache<String, Clip>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Clip): Int = value.bytes.size
     }
 
@@ -51,6 +54,7 @@ object NeuralVoice {
         app = c
         _enabled.value = enabled(c)
         KokoroVoiceCore.init(c)
+        GroqTts.attach(c)
     }
 
     fun enabled(context: Context): Boolean =
@@ -69,15 +73,30 @@ object NeuralVoice {
     val isOn: Boolean get() = _enabled.value
 
     /** Renders [clean] (already passed through [VoiceText.clean]) in [ch]'s voice. */
-    suspend fun render(ch: VoiceCharacter, clean: String): Clip? {
-        if (clean.isBlank()) return null
-        val key = ch.id + "|" + clean
+    suspend fun render(
+        ch: VoiceCharacter,
+        tagged: String,
+        priority: VoiceQueueManager.Priority = VoiceQueueManager.Priority.REPLY
+    ): Clip? {
+        if (tagged.isBlank()) return null
+        val key = ch.id + "|" + tagged
         cache.get(key)?.let { return it }
         val online = MaginConnectivity.isOnline
+        // Orpheus [tags] are performed by Groq only; every other engine gets them stripped.
+        val clean = GroqTts.stripTags(tagged)
+        if (clean.isBlank()) return null
         var clip: Clip? = null
-        if (online) {
+        if (online && GroqTts.hasKey) {
+            clip = runCatching { GroqTts.synthesize(ch, tagged, priority) }.getOrNull()
+                ?.let { Clip(it, "audio/wav", "Groq Orpheus · ${ch.groqVoice}", ch.groqRate, ch.groqFx) }
+        }
+        if (clip == null && online) {
             clip = runCatching { EdgeTts.synthesize(clean, ch.edgeVoice, ch.rate, ch.pitch) }.getOrNull()
                 ?.let { Clip(it, "audio/mpeg", "Edge neural · ${ch.edgeVoice.removePrefix("en-").substringBefore("Neural")}") }
+        }
+        if (clip == null && online) {
+            clip = runCatching { PollinationsTts.synthesize(ch, clean) }.getOrNull()
+                ?.let { Clip(it, "audio/mpeg", "Pollinations backup") }
         }
         if (clip == null && app?.let { KokoroVoiceCore.installed(it) } == true) {
             clip = runCatching { KokoroVoiceCore.synthesize(clean, ch.kokoroVoice, ch.kokoroSpeed) }.getOrNull()

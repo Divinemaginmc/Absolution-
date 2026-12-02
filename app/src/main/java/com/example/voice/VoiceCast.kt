@@ -9,6 +9,17 @@ object VoiceFx {
     const val SHIMMER = "shimmer"    // chorus + shimmer (Allay)
     const val DRAGON = "dragon"      // chorus + shimmer + light sub (Ender Dragon)
     const val BONE = "bone"          // dry, bright, a little click (Skeleton)
+
+    // 🎭 Groq Orpheus stage filters (no octave layers — the acted voice carries the character).
+    const val CAVE = "cave"          // heavy bass + cave reverb (Warden)
+    const val HOLLOW = "hollow"      // eerie hollow, scooped mids + long airy tail (Herobrine)
+    const val METAL = "metal"        // metallic comb + grit + glitch stutters (Entity 303)
+    const val DRAMA = "drama"        // dramatic broadcast compression + presence (MAGIN-X)
+    const val CATHEDRAL = "cathedral" // deep bass + huge cathedral reverb (Ender Dragon)
+    const val HIGHPASS = "highpass"  // thin, nervy high-pass (Creepers)
+    const val TREBLE = "treble"      // crisp treble boost (Skeleton)
+    const val BOUNCY = "bouncy"      // bouncy mid boost (Villager)
+    const val ECHO = "echo"          // light echo (Iron Golem)
 }
 
 /**
@@ -33,20 +44,28 @@ enum class VoiceCharacter(
     /** Android TextToSpeech last-resort prosody. */
     val ttsPitch: Float,
     val ttsRate: Float,
-    val villain: Boolean = false
+    val villain: Boolean = false,
+    /** Groq Orpheus voice (autumn, diana, hannah, austin, daniel, troy). */
+    val groqVoice: String = "autumn",
+    /** Orpheus emotion tag spoken at the start of a line ("" = none). */
+    val groqTag: String = "",
+    /** Stage playback speed for Orpheus clips (also shifts pitch: < 1 deeper, > 1 brighter). */
+    val groqRate: Float = 1f,
+    /** Stage filter preset for Orpheus clips ([VoiceFx]). */
+    val groqFx: String = VoiceFx.STUDIO
 ) {
-    MAGIN_X("magin", "MAGIN-X", "🤖", 1, "en-US-ChristopherNeural", "-3%", "-4Hz", "am_michael", 0.95, "Matthew", VoiceFx.CAVERN, true, 0.62f, 1.0f),
-    HEROBRINE("herobrine", "Herobrine", "⚡", 2, "en-GB-RyanNeural", "-8%", "-7Hz", "bm_george", 0.88, "Brian", VoiceFx.CAVERN, true, 0.6f, 0.92f, villain = true),
-    ENTITY_303("e303", "Entity 303", "🩸", 3, "en-US-AndrewNeural", "+8%", "-2Hz", "am_puck", 1.1, "Joey", VoiceFx.GLITCH, true, 0.8f, 1.1f, villain = true),
-    TWIN("twin", "Player Twin", "🪞", 4, "en-US-GuyNeural", "+4%", "+0Hz", "am_fenrir", 1.05, "Justin", VoiceFx.STUDIO, true, 1.0f, 1.05f),
-    WARDEN("warden", "Warden", "🫀", 5, "en-US-EricNeural", "-14%", "-14Hz", "am_onyx", 0.85, "Matthew", VoiceFx.ABYSS, true, 0.5f, 0.85f),
-    DRAGON("dragon", "Ender Dragon", "🐉", 6, "en-GB-SoniaNeural", "-10%", "-10Hz", "bf_emma", 0.85, "Amy", VoiceFx.DRAGON, true, 0.7f, 0.85f),
-    GOLEM("golem", "Iron Golem", "🛡️", 7, "en-ZA-LukeNeural", "-6%", "-6Hz", "bm_fable", 0.9, "Russell", VoiceFx.STUDIO, false, 0.7f, 0.9f),
-    CREEPER_S("creeper_s", "Sunglasses Creeper", "😎", 8, "en-US-SteffanNeural", "-2%", "-2Hz", "am_echo", 0.95, "Joey", VoiceFx.STUDIO, false, 0.9f, 0.96f),
-    SKELETON("skeleton", "Skeleton", "💀", 9, "en-AU-WilliamNeural", "+6%", "+2Hz", "bm_lewis", 1.05, "Russell", VoiceFx.BONE, true, 1.05f, 1.06f),
-    CREEPER_W("creeper_w", "Wild Creeper", "💥", 10, "en-US-RogerNeural", "+12%", "+4Hz", "am_liam", 1.15, "Justin", VoiceFx.STUDIO, false, 1.15f, 1.18f),
-    ALLAY("allay", "Allay", "💙", 11, "en-US-EmmaNeural", "+6%", "+10Hz", "af_heart", 1.05, "Ivy", VoiceFx.SHIMMER, false, 1.4f, 1.06f),
-    VILLAGER("villager", "Villager", "🧑‍🌾", 12, "en-IE-ConnorNeural", "+2%", "+0Hz", "bm_daniel", 1.0, "Geraint", VoiceFx.STUDIO, false, 1.1f, 1.0f);
+    MAGIN_X("magin", "MAGIN-X", "🤖", 1, "en-US-ChristopherNeural", "-3%", "-4Hz", "am_michael", 0.95, "Matthew", VoiceFx.DRAMA, true, 0.62f, 1.0f, groqVoice = "daniel", groqTag = "[gasp] ", groqRate = 1.10f, groqFx = VoiceFx.DRAMA),
+    HEROBRINE("herobrine", "Herobrine", "⚡", 2, "en-GB-RyanNeural", "-8%", "-7Hz", "bm_george", 0.88, "Brian", VoiceFx.CAVERN, true, 0.6f, 0.92f, villain = true, groqVoice = "troy", groqTag = "[sigh] ", groqRate = 0.85f, groqFx = VoiceFx.HOLLOW),
+    ENTITY_303("e303", "Entity 303", "🩸", 3, "en-US-AndrewNeural", "+8%", "-2Hz", "am_puck", 1.1, "Joey", VoiceFx.GLITCH, true, 0.8f, 1.1f, villain = true, groqVoice = "austin", groqTag = "[laugh] ", groqRate = 1.25f, groqFx = VoiceFx.METAL),
+    TWIN("twin", "Player Twin", "🪞", 4, "en-US-GuyNeural", "+4%", "+0Hz", "am_fenrir", 1.05, "Justin", VoiceFx.STUDIO, true, 1.0f, 1.05f, groqVoice = "autumn", groqTag = "", groqRate = 1.02f, groqFx = VoiceFx.STUDIO),
+    WARDEN("warden", "Warden", "🫀", 5, "en-US-EricNeural", "-14%", "-14Hz", "am_onyx", 0.85, "Matthew", VoiceFx.ABYSS, true, 0.5f, 0.85f, groqVoice = "daniel", groqTag = "[groan] ", groqRate = 0.75f, groqFx = VoiceFx.CAVE),
+    DRAGON("dragon", "Ender Dragon", "🐉", 6, "en-GB-SoniaNeural", "-10%", "-10Hz", "bf_emma", 0.85, "Amy", VoiceFx.DRAGON, true, 0.7f, 0.85f, groqVoice = "troy", groqTag = "[groan] ", groqRate = 0.78f, groqFx = VoiceFx.CATHEDRAL),
+    GOLEM("golem", "Iron Golem", "🛡️", 7, "en-ZA-LukeNeural", "-6%", "-6Hz", "bm_fable", 0.9, "Russell", VoiceFx.STUDIO, false, 0.7f, 0.9f, groqVoice = "diana", groqTag = "", groqRate = 0.95f, groqFx = VoiceFx.ECHO),
+    CREEPER_S("creeper_s", "Sunglasses Creeper", "😎", 8, "en-US-SteffanNeural", "-2%", "-2Hz", "am_echo", 0.95, "Joey", VoiceFx.STUDIO, false, 0.9f, 0.96f, groqVoice = "hannah", groqTag = "[sarcastic] ", groqRate = 1.18f, groqFx = VoiceFx.HIGHPASS),
+    SKELETON("skeleton", "Skeleton", "💀", 9, "en-AU-WilliamNeural", "+6%", "+2Hz", "bm_lewis", 1.05, "Russell", VoiceFx.BONE, true, 1.05f, 1.06f, groqVoice = "austin", groqTag = "[laugh] ", groqRate = 1.18f, groqFx = VoiceFx.TREBLE),
+    CREEPER_W("creeper_w", "Wild Creeper", "💥", 10, "en-US-RogerNeural", "+12%", "+4Hz", "am_liam", 1.15, "Justin", VoiceFx.STUDIO, false, 1.15f, 1.18f, groqVoice = "hannah", groqTag = "[gasp] ", groqRate = 1.28f, groqFx = VoiceFx.HIGHPASS),
+    ALLAY("allay", "Allay", "💙", 11, "en-US-EmmaNeural", "+6%", "+10Hz", "af_heart", 1.05, "Ivy", VoiceFx.SHIMMER, false, 1.4f, 1.06f, groqVoice = "hannah", groqTag = "", groqRate = 1.06f, groqFx = VoiceFx.STUDIO),
+    VILLAGER("villager", "Villager", "🧑‍🌾", 12, "en-IE-ConnorNeural", "+2%", "+0Hz", "bm_daniel", 1.0, "Geraint", VoiceFx.STUDIO, false, 1.1f, 1.0f, groqVoice = "diana", groqTag = "[gasp] ", groqRate = 1.15f, groqFx = VoiceFx.BOUNCY);
 
     companion object {
         fun of(id: String?): VoiceCharacter? = entries.firstOrNull { it.id == id }
