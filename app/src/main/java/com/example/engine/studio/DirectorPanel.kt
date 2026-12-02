@@ -198,7 +198,6 @@ fun DirectorPanel(onStartEditing: () -> Unit) {
     }
 }
 
-private fun inkOn(c: Color) = if (c.luminance() > 0.45f) Color(0xFF0B0B10) else Color.White
 private fun label(c: Color) = TextStyle(fontFamily = AbsFonts.Hud, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.sp, color = c)
 private fun body(c: Color) = TextStyle(fontFamily = AbsFonts.Body, fontSize = 12.sp, lineHeight = 17.sp, color = c)
 
