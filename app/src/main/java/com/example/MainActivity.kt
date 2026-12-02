@@ -164,7 +164,11 @@ class MainActivity : ComponentActivity() {
             com.example.engine.anim.AbsMotionScale.install(this)
         }
         lifecycleScope.launch {
-            com.example.engine.studio.StudioEngine.pack.collect { com.example.engine.anim.AbsMotionScale.app = it.motion.durationScale }
+            com.example.engine.studio.StudioEngine.pack.collect {
+                com.example.engine.anim.AbsMotionScale.app = it.motion.durationScale
+                // Director ▸ Theme colours re-colour the whole Deluxe theme.
+                com.example.engine.theme.ThemeEngine.setTweak(it.theme)
+            }
         }
         lifecycleScope.launch {
             kotlinx.coroutines.delay(2500)

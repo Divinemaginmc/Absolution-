@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.engine.studio.absEditable
 import com.example.ui.components.nexusCutShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,7 +65,7 @@ fun RemindersTimelineScreen(
             modifier = Modifier.widthIn(max = 760.dp)
         ) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.absEditable("reminders.title", "Reminders title", text = true)) {
                     Text(
                         text = "Reminders Timeline",
                         style = MaterialTheme.typography.headlineMedium,
@@ -215,7 +216,7 @@ private fun SectionHeader(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(top = 6.dp)
+        modifier = Modifier.absEditable("reminders.section", "Section headers").padding(top = 6.dp)
     ) {
         Surface(
             color = container,

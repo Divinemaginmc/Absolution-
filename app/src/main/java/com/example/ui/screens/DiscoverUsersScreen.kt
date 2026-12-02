@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.engine.studio.absEditable
 import com.example.ui.components.nexusCutShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -132,7 +133,7 @@ fun DiscoverUsersScreen(
                     shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("users_directory_search_input")
+                        .absEditable("users.search", "People search").testTag("users_directory_search_input")
                 )
             }
 

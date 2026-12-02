@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.engine.studio.absEditable
 import com.example.ui.components.nexusCutShape
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -292,7 +293,7 @@ fun MemoriesScreen(
                             end = 12.dp,
                             top = 6.dp
                         )
-                        .testTag("memories_collapsible_brand_header")
+                        .absEditable("memories.header", "Memories header").testTag("memories_collapsible_brand_header")
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -694,7 +695,7 @@ fun MemoriesScreen(
                             shape = nexusCutShape(14.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("memories_search_input")
+                                .absEditable("memories.search", "Search bar").testTag("memories_search_input")
                         )
 
                         IconButton(
@@ -841,7 +842,7 @@ fun MemoriesScreen(
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                             modifier = Modifier
                                 .fillMaxSize()
-                                .testTag("visual_boards_list")
+                                .absEditable("memories.boards", "Visual boards").testTag("visual_boards_list")
                         ) {
                             items(boardBuckets, key = { it.first }) { (boardName, boardPins) ->
                                 VisualBoardCollageCard(
@@ -931,7 +932,7 @@ fun MemoriesScreen(
                             verticalItemSpacing = 14.dp,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .testTag("pinterest_masonry_grid")
+                                .absEditable("memories.grid", "Memory grid").testTag("pinterest_masonry_grid")
                         ) {
                             if (storyGroups.isNotEmpty()) {
                                 item(span = StaggeredGridItemSpan.FullLine, key = "vault_stories_bar") {
@@ -1058,7 +1059,7 @@ fun MemoriesScreen(
                 backgroundColor = Color(0xF0140D22),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("batch_multiselect_bar")
+                    .absEditable("memories.batch", "Multi-select bar").testTag("batch_multiselect_bar")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1744,7 +1745,7 @@ private fun VaultStoriesStrip(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier
             .fillMaxWidth()
-            .testTag("vault_stories_strip")
+            .absEditable("memories.stories", "Vault stories strip").testTag("vault_stories_strip")
     ) {
         items(stories, key = { it.first }) { (title, itemsList, ringAccent) ->
             val firstMedia = itemsList.firstNotNullOfOrNull { mem ->

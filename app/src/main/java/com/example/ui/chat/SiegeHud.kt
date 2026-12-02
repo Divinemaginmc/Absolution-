@@ -1,5 +1,6 @@
 package com.example.ui.chat
 
+import com.example.engine.studio.absEditable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -87,7 +88,7 @@ fun SiegeHud(conversationId: String, modifier: Modifier = Modifier) {
 
     // 🧊 Compact glass strip (was a tall card + chips that covered the header and the messages):
     //   line 1 = both boss bars side by side, line 2 = MY health (wider with more Aura) + buffs.
-    Column(modifier = modifier.widthIn(max = 420.dp).testTag("siege_hud"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(modifier = modifier.absEditable("siege.hud", "Siege HUD").widthIn(max = 420.dp).testTag("siege_hud"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         AnimatedVisibility(visible = h.on, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(4.dp),

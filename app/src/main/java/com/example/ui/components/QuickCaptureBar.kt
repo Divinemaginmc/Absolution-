@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.engine.studio.absEditable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -110,7 +111,7 @@ fun QuickCaptureBar(
     GlassSurface(
         shape = nexusCutShape(14.dp),
         shadowElevation = 10.dp,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.absEditable("capture.bar", "Quick capture bar").fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.engine.studio.absEditable
 import com.example.ui.components.nexusCutShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -133,7 +134,7 @@ fun SpacesScreen(
                             containerColor = CyanGlowPrimary,
                             contentColor = Color.White
                         ),
-                        modifier = Modifier.testTag("create_space_button")
+                        modifier = Modifier.absEditable("spaces.create", "Create space button").testTag("create_space_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,

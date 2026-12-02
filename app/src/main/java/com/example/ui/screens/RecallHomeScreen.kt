@@ -760,13 +760,18 @@ fun RecallHomeScreen(
                                 currentTab, com.example.engine.transition.NavStep(com.example.engine.transition.Moment.TAB, 1)
                             ) { from, to -> com.example.engine.transition.NavStep(com.example.engine.transition.Moment.TAB, if (to.ordinal >= from.ordinal) 1 else -1) }
                             val tabFx = com.example.engine.transition.rememberResolvedTransition(tabStep, settings.reducedMotion)
+                            // The Watch tab hosts a WebView: when it's the screen arriving or leaving, both screens
+                            // use the WebView-safe version of the transition (shaped clips / blur crash WebViews).
+                            val tabHist = remember { arrayOf(currentTab, currentTab) }
+                            if (tabHist[0] != currentTab) { tabHist[1] = tabHist[0]; tabHist[0] = currentTab }
+                            val webSafeTabs = currentTab == RecallTab.YOUTUBE || tabHist[1] == RecallTab.YOUTUBE
                             AnimatedContent(
                                 targetState = currentTab,
                                 transitionSpec = { com.example.engine.transition.absContentTransform(tabFx) },
                                 label = "tab_switch"
                             ) { tab ->
                               Box(
-                                modifier = Modifier.fillMaxSize().then(absTransition(tabFx))
+                                modifier = Modifier.fillMaxSize().then(absTransition(tabFx, webSafe = webSafeTabs))
                               ) {
                                 TabContent(
                                     currentTab = tab,

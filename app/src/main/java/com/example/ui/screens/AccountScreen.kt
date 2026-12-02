@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.engine.studio.absEditable
 import com.example.ui.components.nexusCutShape
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -194,7 +195,7 @@ fun AccountScreen(
                     }
                     IconButton(
                         onClick = onOpenSettings,
-                        modifier = Modifier.testTag("account_settings_btn")
+                        modifier = Modifier.absEditable("account.settings", "Settings button").testTag("account_settings_btn")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
@@ -224,7 +225,7 @@ fun AccountScreen(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         }
-                        .testTag("account_avatar_picker")
+                        .absEditable("account.avatar", "Avatar picker").testTag("account_avatar_picker")
                 )
 
                 Column(

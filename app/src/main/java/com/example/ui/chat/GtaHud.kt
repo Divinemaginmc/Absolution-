@@ -1,5 +1,6 @@
 package com.example.ui.chat
 
+import com.example.engine.studio.absEditable
 import android.content.Context
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
@@ -177,7 +178,7 @@ fun GtaWantedHud(modifier: Modifier = Modifier) {
         initialValue = 1f, targetValue = 0.25f,
         animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse), label = "blink"
     )
-    Column(horizontalAlignment = Alignment.End, modifier = modifier.testTag("gta_hud")) {
+    Column(horizontalAlignment = Alignment.End, modifier = modifier.absEditable("gta.hud", "Wanted stars HUD").testTag("gta_hud")) {
         Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
             for (i in 0 until 5) {
                 val lit = i < stars

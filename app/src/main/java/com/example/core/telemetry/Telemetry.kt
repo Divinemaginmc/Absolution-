@@ -50,6 +50,8 @@ object Telemetry {
     private const val KEY_PENDING_CRASHES = "pending_crashes"
     private const val KEY_QUEUE = "queue"
     private const val KEY_LAST_BG = "last_background_at"
+    private const val KEY_LAST_SCREEN = "last_screen"
+    private const val KEY_LAST_EXIT = "last_exit_reported_at"
     private const val HEARTBEAT_MS = 60_000L
     private const val ANNOUNCE_EVERY_TICKS = 5
     private const val NEW_SESSION_GAP_MS = 30 * 60_000L
@@ -111,6 +113,7 @@ object Telemetry {
         event("app_open", mapOf("version" to versionLabel()))
         scope.launch {
             uploadPendingCrashes()
+            runCatching { reportNativeExits(ctx) }
         }
     }
 
@@ -211,6 +214,8 @@ object Telemetry {
     fun screen(name: String) {
         if (currentScreen == name) return
         currentScreen = name
+        // Remembered across a process death so a native crash report can say where it happened.
+        runCatching { prefs?.edit()?.putString(KEY_LAST_SCREEN, name)?.apply() }
         runCatching {
             if (_enabled.value) analytics?.logEvent(FirebaseAnalytics.Event.SCREEN_VIEW, Bundle().apply {
                 putString(FirebaseAnalytics.Param.SCREEN_NAME, name.take(100))
@@ -362,6 +367,37 @@ object Telemetry {
         }
         if (failed.length() == 0) p.edit().remove(KEY_PENDING_CRASHES).apply()
         else p.edit().putString(KEY_PENDING_CRASHES, failed.toString()).apply()
+    }
+
+    /**
+     * Native crashes (WebView / RenderThread / GPU driver) and ANRs never reach the Kotlin crash handler, so
+     * on start ask Android (API 30+) why the previous process ended and report those through report_crash.
+     */
+    private suspend fun reportNativeExits(ctx: Context) {
+        if (Build.VERSION.SDK_INT < 30 || !_enabled.value) return
+        val p = prefs ?: return
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return
+        val since = p.getLong(KEY_LAST_EXIT, 0L)
+        val exits = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 5)
+            .filter { it.timestamp > since }
+            .filter { it.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE || it.reason == android.app.ApplicationExitInfo.REASON_ANR }
+        val newest = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 1).firstOrNull()?.timestamp ?: since
+        if (since == 0L) { p.edit().putLong(KEY_LAST_EXIT, newest).apply(); return } // first run: don't report history
+        val lastScreen = p.getString(KEY_LAST_SCREEN, null)
+        var allSent = true
+        for (e in exits.sortedBy { it.timestamp }) {
+            val anr = e.reason == android.app.ApplicationExitInfo.REASON_ANR
+            val trace = if (anr) runCatching { e.traceInputStream?.bufferedReader()?.use { r -> CharArray(6000).let { b -> String(b, 0, maxOf(0, r.read(b))) } } }.getOrNull() else null
+            val c = JSONObject()
+                .put("uid", identity().uid).put("version", versionLabel()).put("device", deviceLabel())
+                .put("android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                .put("thread", if (anr) "anr" else "native")
+                .put("message", (if (anr) "ANR" else "Native crash") + " · ${e.description ?: "no description"} · screen=${lastScreen ?: "?"} · pss=${e.pss / 1024}MB")
+                .put("stack", trace ?: "exit status ${e.status}, importance ${e.importance}")
+                .put("fatal", true).put("at", e.timestamp)
+            if (!sendCrash(c)) allSent = false
+        }
+        if (allSent) p.edit().putLong(KEY_LAST_EXIT, maxOf(newest, since)).apply()
     }
 
     private suspend fun sendCrash(c: JSONObject): Boolean {

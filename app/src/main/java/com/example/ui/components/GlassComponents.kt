@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.engine.studio.absEditable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -432,7 +433,7 @@ fun GlowingBrandLogo(
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier.size(size)
+        modifier = modifier.absEditable("brand.logo", "Absolution logo").size(size)
     ) {
         Image(
             painter = painterResource(id = R.drawable.ic_absolute_magin_icon),
@@ -488,7 +489,7 @@ fun ProfileAvatar(
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier
+        modifier = modifier.absEditable("avatar", "Profile avatars")
             .size(size)
             .clip(CircleShape)
             .background(Brush.linearGradient(gradientColors))

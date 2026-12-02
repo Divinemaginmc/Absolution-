@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.engine.studio.absEditable
 import android.content.Context
 import android.net.ConnectivityManager
 import androidx.compose.animation.AnimatedVisibility
@@ -104,7 +105,7 @@ fun MaginCoreTag(tag: String, engine: String?, modifier: Modifier = Modifier) {
     val color = if (online) MaginCyan else Color(0xFFFFB347)
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
+        modifier = modifier.absEditable("magin.tag", "MAGIN core tag")
             .clip(RoundedCornerShape(50))
             .background(color.copy(alpha = 0.12f))
             .border(1.dp, color.copy(alpha = 0.55f), RoundedCornerShape(50))
@@ -166,7 +167,7 @@ fun MaginExclusiveImage(query: String, url: String?, loading: Boolean, onOpen: (
     val context = LocalContext.current
     val shape = RoundedCornerShape(16.dp)
     Box(
-        modifier = modifier
+        modifier = modifier.absEditable("magin.image", "MAGIN images")
             .width(250.dp)
             .heightIn(min = 150.dp, max = 320.dp)
             .clip(shape)
@@ -234,7 +235,7 @@ fun MaginCoreLoadingBar(modifier: Modifier = Modifier) {
         visible = state.busyLoading || nanoProgress != null,
         enter = expandVertically() + fadeIn(),
         exit = shrinkVertically() + fadeOut(),
-        modifier = modifier
+        modifier = modifier.absEditable("magin.loading", "MAGIN loading bar")
     ) {
         val nano = nanoProgress
         val progress = nano ?: state.progress

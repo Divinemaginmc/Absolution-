@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.engine.studio.absEditable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -58,7 +59,7 @@ fun ProactiveBriefingCard(
     val topRecall = overdueItems.firstOrNull() ?: reminderItems.firstOrNull()
 
     Surface(
-        modifier = modifier
+        modifier = modifier.absEditable("card.briefing", "Briefing card")
             .fillMaxWidth()
             .testTag("proactive_briefing_card"),
         shape = nexusCutShape(10.dp),

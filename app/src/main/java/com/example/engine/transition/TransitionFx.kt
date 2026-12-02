@@ -134,19 +134,48 @@ fun absContentTransform(r: ResolvedTransition): ContentTransform {
  */
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
-fun AnimatedVisibilityScope.absTransition(r: ResolvedTransition): Modifier {
+fun AnimatedVisibilityScope.absTransition(r: ResolvedTransition, webSafe: Boolean = false): Modifier {
     val v = transition.animateFloat(transitionSpec = { r.spec.animationSpec() }, label = "abs_transition") {
         if (it == EnterExitState.Visible) 1f else 0f
     }
     val running by remember(transition) { derivedStateOf { transition.currentState != transition.targetState } }
     val path = remember { Path() }
     if (!running) return Modifier
+    if (webSafe) return Modifier.webSafeFx(
+        r,
+        incoming = { transition.targetState == EnterExitState.Visible },
+        progress = { if (transition.targetState == EnterExitState.Visible) v.value else 1f - v.value },
+    )
     return Modifier.transitionFx(
         r,
         incoming = { transition.targetState == EnterExitState.Visible },
         progress = { if (transition.targetState == EnterExitState.Visible) v.value else 1f - v.value },
         path = path,
     )
+}
+
+/**
+ * WebView-safe version of any transition, for screens that host a WebView (YouTube). Android can't draw a
+ * WebView's GPU content through a shaped clip, a blur or an alpha layer; on many phones that kills the app
+ * natively (no Kotlin exception, so no crash report). This keeps the motion — a push in the transition's
+ * direction with a slight depth scale — using only translation and scale, which a WebView handles fine.
+ */
+fun Modifier.webSafeFx(r: ResolvedTransition, incoming: () -> Boolean, progress: () -> Float): Modifier = graphicsLayer {
+    val t = progress()
+    val inc = incoming()
+    val (isIn, p) = if (r.spec.reverse) (!inc) to (1f - t) else inc to t
+    val pc = p.c01()
+    val dx = if (r.dx == 0 && r.dy == 0) 1 else r.dx
+    val w = size.width; val h = size.height
+    if (isIn) {
+        translationX = dx * (1f - p) * w
+        translationY = r.dy * (1f - p) * h
+        val s = 0.94f + 0.06f * pc; scaleX = s; scaleY = s
+    } else {
+        translationX = -dx * p * w
+        translationY = -r.dy * p * h
+        val s = 1f - 0.06f * pc; scaleX = s; scaleY = s
+    }
 }
 
 private fun Float.c01() = coerceIn(0f, 1f)

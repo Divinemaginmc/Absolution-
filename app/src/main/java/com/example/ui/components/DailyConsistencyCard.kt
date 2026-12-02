@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.engine.studio.absEditable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,7 +40,7 @@ fun DailyConsistencyCard(
 
     GlassSurface(
         shape = nexusCutShape(12.dp),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.absEditable("card.streak", "Daily streak card").fillMaxWidth()
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

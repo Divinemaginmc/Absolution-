@@ -169,7 +169,7 @@ private enum class SettingsBranch(val title: String, val subtitle: String) {
     CODEX("Absolution Codex", "The living architecture of arcane sovereignty"),
     ENGINES("AbsoluteMagin Engines", "Engines, versions, storage cleanup & Experimental"),
     TRANSITIONS("Transition Studio", "Edit every screen transition like a video editor"),
-    DIRECTOR("Absolution Director", "Admin: edit placement, looks, motion & text of the whole app")
+    DIRECTOR("Absolution Director 🔑", "Owner editor: edit placement, looks, motion & text of the whole app")
 }
 
 private data class BranchTileSpec(
@@ -333,9 +333,18 @@ fun SettingsSheet(
     }
 
     val directorOn by com.example.core.telemetry.OwnerAccess.unlocked.collectAsState()
+    var askOwnerForDirector by remember { mutableStateOf(false) }
+    if (askOwnerForDirector) {
+        OwnerUnlockDialog(
+            onUnlocked = { askOwnerForDirector = false; activeBranch = SettingsBranch.DIRECTOR },
+            onDismiss = { askOwnerForDirector = false },
+        )
+    }
     val filteredBranches = remember(searchQuery, branchTiles, directorOn) {
         val q = searchQuery.trim()
-        val visible = branchTiles.filter { directorOn || it.branch != SettingsBranch.DIRECTOR }
+        // The Director tile is always listed (it used to hide until the owner unlocked, which made it hard
+        // to find). Locked, it asks for the owner passphrase first.
+        val visible = branchTiles
         if (q.isBlank()) {
             visible
         } else {
@@ -573,7 +582,8 @@ fun SettingsSheet(
                                             BranchSummaryRowCard(
                                                 spec = spec,
                                                 onClick = {
-                                                    activeBranch = spec.branch
+                                                    if (spec.branch == SettingsBranch.DIRECTOR && !directorOn) askOwnerForDirector = true
+                                                    else activeBranch = spec.branch
                                                 }
                                             )
                                         }

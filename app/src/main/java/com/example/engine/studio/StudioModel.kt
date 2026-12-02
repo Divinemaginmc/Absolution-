@@ -25,6 +25,11 @@ enum class IdleFx(val label: String) {
     NONE("None"), FLOAT("Float"), PULSE("Pulse"), BREATHE("Breathe"), SWAY("Sway"), SPIN("Spin"), WOBBLE("Wobble"), BLINK("Blink");
 }
 
+/** Touch feedback: how an element reacts while a finger is on it (the "crispy" press). */
+enum class PressFx(val label: String) {
+    NONE("None"), SQUISH("Squish"), POP("Pop"), TILT("Tilt"), SINK("Sink");
+}
+
 /** A transform in dp / degrees, composed onto the element's graphics layer. */
 data class Xf(
     val alpha: Float = 1f, val tx: Float = 0f, val ty: Float = 0f, val scale: Float = 1f,
@@ -45,9 +50,18 @@ data class ElementStyle(
     val idle: IdleFx = IdleFx.NONE, val idleAmount: Float = 0.5f, val idlePeriodMs: Int = 2400,
     // Text engine (only for elements drawn with AbsText)
     val textFx: TextEffect? = null,
+    // Phase 5: mirror, neon glow, touch feedback, text size
+    val flipX: Boolean = false, val flipY: Boolean = false,
+    val glow: Float = 0f, val glowColor: TColor = TColor.PRIMARY,
+    val press: PressFx = PressFx.NONE,
+    val textScale: Float = 1f,
+    // v-2:1 timeline editor: keyframed motion (times on the screen's timeline) and a sound on enter.
+    val keys: List<Keyframe> = emptyList(),
+    /** Name of a ui.chat.Sfx sound played when the element's enter animation starts (null = silent). */
+    val sfx: String? = null,
 ) {
     val isDefault: Boolean get() = this == DEFAULT
-    val movesOrLooks: Boolean get() = dx != 0f || dy != 0f || scale != 1f || rotation != 0f || alpha != 1f || hidden || tint != null || blur > 0f
+    val movesOrLooks: Boolean get() = dx != 0f || dy != 0f || scale != 1f || rotation != 0f || alpha != 1f || hidden || tint != null || blur > 0f || flipX || flipY || keys.isNotEmpty()
 
     fun clamped() = copy(
         dx = dx.coerceIn(-600f, 600f), dy = dy.coerceIn(-1200f, 1200f), scale = scale.coerceIn(0.2f, 4f),
@@ -55,6 +69,9 @@ data class ElementStyle(
         tintAmount = tintAmount.coerceIn(0f, 1f), blur = blur.coerceIn(0f, 24f),
         enterDelayMs = enterDelayMs.coerceIn(0, 3000), enterMs = enterMs.coerceIn(80, 2500),
         idleAmount = idleAmount.coerceIn(0f, 1f), idlePeriodMs = idlePeriodMs.coerceIn(300, 8000),
+        glow = glow.coerceIn(0f, 1f), textScale = textScale.coerceIn(0.5f, 2.5f),
+        keys = keys.map { it.clamped() }.distinctBy { it.t }.sortedBy { it.t }.take(StudioTimeline.MAX_KEYS),
+        sfx = sfx?.filter { it.isLetterOrDigit() || it == '_' }?.take(40)?.ifBlank { null },
     )
 
     companion object { val DEFAULT = ElementStyle() }
@@ -84,10 +101,81 @@ data class WelcomeConfig(
     val editorIntro: Boolean = true,
 )
 
+/**
+ * Theme engine admin: app-wide colour overrides on top of the user's Deluxe palette. Null = keep the palette's
+ * colour. Colours are opaque ARGB ints.
+ */
+data class ThemeTweak(
+    val primary: Int? = null,
+    val accent: Int? = null,
+    val accent2: Int? = null,
+    val bg: Int? = null,
+) {
+    val isDefault: Boolean get() = this == ThemeTweak()
+}
+
+/** Colour maths for the Director's colour picker (pure, no Android). */
+object ColorMath {
+    /** h 0–360, s/v 0–1 → opaque ARGB. */
+    fun hsv(h: Float, s: Float, v: Float): Int {
+        val hh = ((h % 360f) + 360f) % 360f / 60f
+        val vv = v.coerceIn(0f, 1f)
+        val c = vv * s.coerceIn(0f, 1f)
+        val x = c * (1f - abs(hh % 2f - 1f))
+        val m = vv - c
+        val (r, g, b) = when (hh.toInt()) {
+            0 -> Triple(c, x, 0f); 1 -> Triple(x, c, 0f); 2 -> Triple(0f, c, x)
+            3 -> Triple(0f, x, c); 4 -> Triple(x, 0f, c); else -> Triple(c, 0f, x)
+        }
+        fun ch(f: Float) = ((f + m) * 255f + 0.5f).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (ch(r) shl 16) or (ch(g) shl 8) or ch(b)
+    }
+
+    /** ARGB → [h 0–360, s 0–1, v 0–1]. */
+    fun toHsv(argb: Int): FloatArray {
+        val r = (argb shr 16 and 0xFF) / 255f; val g = (argb shr 8 and 0xFF) / 255f; val b = (argb and 0xFF) / 255f
+        val max = maxOf(r, g, b); val min = minOf(r, g, b); val d = max - min
+        val h = when {
+            d == 0f -> 0f
+            max == r -> 60f * (((g - b) / d) % 6f)
+            max == g -> 60f * (((b - r) / d) + 2f)
+            else -> 60f * (((r - g) / d) + 4f)
+        }.let { if (it < 0f) it + 360f else it }
+        return floatArrayOf(h, if (max == 0f) 0f else d / max, max)
+    }
+
+    fun hex(argb: Int): String = "#%06X".format(argb and 0xFFFFFF)
+
+    /** "#RRGGBB" / "RRGGBB" → opaque ARGB, else null. */
+    fun parse(s: String?): Int? {
+        val t = s?.trim()?.removePrefix("#") ?: return null
+        if (t.length != 6 || !t.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) return null
+        return (0xFF shl 24) or t.toInt(16)
+    }
+
+    /** Relative luminance 0–1 (for picking readable ink on a colour). */
+    fun luminance(argb: Int): Float {
+        fun lin(c: Int): Float { val f = c / 255.0; return (if (f <= 0.03928) f / 12.92 else Math.pow((f + 0.055) / 1.055, 2.4)).toFloat() }
+        return 0.2126f * lin(argb shr 16 and 0xFF) + 0.7152f * lin(argb shr 8 and 0xFF) + 0.0722f * lin(argb and 0xFF)
+    }
+
+    /** Swatches offered by the picker (hot, neon and cool picks that match the reference designs). */
+    val SWATCHES: List<Int> = listOf(
+        0xFFFF1F8F, 0xFFFF3DA8, 0xFFFF2A5F, 0xFFFF7A1A, 0xFFFFD23F, 0xFF39FF88,
+        0xFF00E5C7, 0xFF39E6FF, 0xFF2A7BFF, 0xFF2A2BFF, 0xFF9D5CFF, 0xFFFFFFFF,
+    ).map { it.toInt() }
+
+    /** Dark backgrounds that keep white text readable. */
+    val BG_SWATCHES: List<Int> = listOf(
+        0xFF120310, 0xFF07070B, 0xFF0A0F1F, 0xFF0B1A12, 0xFF1A0A2E, 0xFF1F0A0A,
+    ).map { it.toInt() }
+}
+
 data class StudioPack(
     val elements: Map<String, ElementStyle> = emptyMap(),
     val motion: MotionLab = MotionLab(),
     val welcome: WelcomeConfig = WelcomeConfig(),
+    val theme: ThemeTweak = ThemeTweak(),
 ) {
     fun style(id: String): ElementStyle = elements[id] ?: ElementStyle.DEFAULT
     fun with(id: String, s: ElementStyle): StudioPack {
@@ -135,8 +223,138 @@ object StudioMotion {
         }
     }
 
+    /** [p] = press amount (0 released … 1 fully pressed; overshoots below 0 on the release spring). */
+    fun press(fx: PressFx, p: Float): Xf {
+        if (fx == PressFx.NONE || p == 0f) return Xf.ID
+        return when (fx) {
+            PressFx.NONE -> Xf.ID
+            PressFx.SQUISH -> Xf(scale = 1f - 0.08f * p)
+            PressFx.POP -> Xf(scale = 1f + 0.07f * p)
+            PressFx.TILT -> Xf(rotX = 10f * p, scale = 1f - 0.03f * p)
+            PressFx.SINK -> Xf(ty = 3f * p, scale = 1f - 0.02f * p, alpha = 1f - 0.12f * p.coerceIn(0f, 1f))
+        }
+    }
+
     /** Eased enter progress for raw t (0–1) with the element's curve. */
     fun eased(curve: CurvePreset, t: Float): Float = Easings.cubicBezier(t, curve.x1, curve.y1, curve.x2, curve.y2)
+}
+
+/**
+ * One keyframe: at [t] ms on the screen's timeline the element sits at this offset (dp), scale, rotation and
+ * opacity, on top of its base placement. Between keyframes the motion is eased; before the first and after the
+ * last it holds.
+ */
+data class Keyframe(val t: Int, val dx: Float = 0f, val dy: Float = 0f, val scale: Float = 1f, val rot: Float = 0f, val alpha: Float = 1f) {
+    fun clamped() = copy(
+        t = t.coerceIn(0, StudioTimeline.MAX_MS), dx = dx.coerceIn(-600f, 600f), dy = dy.coerceIn(-1200f, 1200f),
+        scale = scale.coerceIn(0.1f, 4f), rot = rot.coerceIn(-720f, 720f), alpha = alpha.coerceIn(0f, 1f),
+    )
+}
+
+/** Timeline maths for the CapCut-style Director (pure, unit-tested). Times are ms from the screen appearing. */
+object StudioTimeline {
+    const val MAX_MS = 15_000
+    const val MAX_KEYS = 24
+    const val SNAP_MS = 50
+    const val MIN_ENTER_MS = 80
+    const val MAX_ENTER_MS = 2_500
+
+    /** Keyframe motion at [t] (identity when there are no keys). Smooth in-out between keys, hold at the ends. */
+    fun keyAt(keys: List<Keyframe>, t: Float): Xf {
+        if (keys.isEmpty()) return Xf.ID
+        val first = keys.first(); val last = keys.last()
+        if (keys.size == 1 || t <= first.t) return first.xf()
+        if (t >= last.t) return last.xf()
+        val i = keys.indexOfLast { it.t <= t }.coerceIn(0, keys.size - 2)
+        val a = keys[i]; val b = keys[i + 1]
+        val span = (b.t - a.t).coerceAtLeast(1)
+        val u = ((t - a.t) / span).coerceIn(0f, 1f)
+        val e = u * u * (3f - 2f * u)
+        fun mix(x: Float, y: Float) = x + (y - x) * e
+        return Xf(alpha = mix(a.alpha, b.alpha), tx = mix(a.dx, b.dx), ty = mix(a.dy, b.dy), scale = mix(a.scale, b.scale), rot = mix(a.rot, b.rot))
+    }
+
+    private fun Keyframe.xf() = Xf(alpha = alpha, tx = dx, ty = dy, scale = scale, rot = rot)
+
+    /** Raw (un-eased) enter progress of [s] at timeline time [t]. */
+    fun enterProgress(s: ElementStyle, t: Float): Float =
+        if (s.enter == EnterFx.NONE) 1f else ((t - s.enterDelayMs) / s.enterMs.coerceAtLeast(1)).coerceIn(0f, 1f)
+
+    /** Idle loop phase at [t]: the loop starts when the enter animation ends. */
+    fun idlePhase(s: ElementStyle, t: Float): Float {
+        val start = if (s.enter == EnterFx.NONE) 0 else s.enterDelayMs + s.enterMs
+        return ((t - start).coerceAtLeast(0f)) / s.idlePeriodMs.coerceAtLeast(1)
+    }
+
+    /** Where the element's clip ends on the timeline (enter end, or its last keyframe). */
+    fun clipEnd(s: ElementStyle): Int = maxOf(
+        if (s.enter == EnterFx.NONE) 0 else s.enterDelayMs + s.enterMs,
+        s.keys.lastOrNull()?.t ?: 0,
+    )
+
+    /** Timeline length shown for these styles: the latest event + a tail, at least 2 s. */
+    fun length(styles: Collection<ElementStyle>, extraMs: Int = 0): Int =
+        (maxOf(styles.maxOfOrNull { clipEnd(it) } ?: 0, extraMs) + 800).coerceIn(2_000, MAX_MS)
+
+    fun snap(ms: Float, step: Int = SNAP_MS): Int = ((ms / step).let { kotlin.math.round(it) } * step).toInt().coerceIn(0, MAX_MS)
+
+    /** Index of the keyframe within [tolMs] of [t], or -1. */
+    fun keyNear(keys: List<Keyframe>, t: Float, tolMs: Float = 40f): Int =
+        keys.withIndex().filter { abs(it.value.t - t) <= tolMs }.minByOrNull { abs(it.value.t - t) }?.index ?: -1
+
+    /** Add (or replace) a keyframe at [t] holding the motion the element has there right now. */
+    fun addKey(s: ElementStyle, t: Int): ElementStyle {
+        val now = keyAt(s.keys, t.toFloat())
+        val k = Keyframe(t, now.tx, now.ty, now.scale, now.rot, now.alpha)
+        return s.copy(keys = (s.keys.filter { it.t != t } + k).sortedBy { it.t }).clamped()
+    }
+
+    /**
+     * Edit the element's motion "at" time [t]: with no keyframes this is the base placement ([base]); once it has
+     * keyframes it edits (creating if needed) the keyframe at [t], so dragging on the preview animates (CapCut).
+     */
+    fun editAt(s: ElementStyle, t: Int, base: (ElementStyle) -> ElementStyle, key: (Keyframe) -> Keyframe): ElementStyle {
+        if (s.keys.isEmpty()) return base(s)
+        val withKey = if (keyNear(s.keys, t.toFloat(), 1f) >= 0) s else addKey(s, t)
+        return withKey.copy(keys = withKey.keys.map { if (it.t == t) key(it) else it }).clamped()
+    }
+
+    /** Toggle a keyframe at [t]: removes the one there (within [tolMs]) or adds a new one. */
+    fun toggleKey(s: ElementStyle, t: Int, tolMs: Float = 40f): ElementStyle {
+        val i = keyNear(s.keys, t.toFloat(), tolMs)
+        return if (i >= 0) removeKey(s, i) else addKey(s, t)
+    }
+
+    /** Move keyframe [index] to time [t] (snapped; replaces any key already there). */
+    fun moveKey(s: ElementStyle, index: Int, t: Float): ElementStyle {
+        val k = s.keys.getOrNull(index) ?: return s
+        val nt = snap(t)
+        return s.copy(keys = s.keys.filterIndexed { i, o -> i != index && o.t != nt } + k.copy(t = nt)).clamped()
+    }
+
+    fun removeKey(s: ElementStyle, index: Int): ElementStyle =
+        if (index !in s.keys.indices) s else s.copy(keys = s.keys.filterIndexed { i, _ -> i != index })
+
+    /** Move the clip: new start delay (snapped). */
+    fun moveClip(s: ElementStyle, delayMs: Float): ElementStyle = s.copy(enterDelayMs = snap(delayMs).coerceIn(0, 3_000))
+
+    /** Trim the clip's right edge: new duration (snapped). */
+    fun trimEnd(s: ElementStyle, durMs: Float): ElementStyle =
+        s.copy(enterMs = snap(durMs, 10).coerceIn(MIN_ENTER_MS, MAX_ENTER_MS))
+
+    /** Trim the left edge: the end stays put, the start moves. */
+    fun trimStart(s: ElementStyle, startMs: Float): ElementStyle {
+        val end = s.enterDelayMs + s.enterMs
+        val start = snap(startMs).coerceIn(0, end - MIN_ENTER_MS).coerceAtMost(3_000)
+        return s.copy(enterDelayMs = start, enterMs = (end - start).coerceIn(MIN_ENTER_MS, MAX_ENTER_MS))
+    }
+
+    /** "00:01.25" style timecode. */
+    fun timecode(ms: Int): String {
+        val m = ms.coerceAtLeast(0)
+        val sec = m / 1000; val cs = (m % 1000) / 10
+        return "%02d:%02d.%02d".format(sec / 60, sec % 60, cs)
+    }
 }
 
 /** Undo / redo stack (CapCut-style), capped. */
@@ -177,6 +395,13 @@ object StudioCodec {
         if (s.enterCurve != d.enterCurve) parts += "inc=${s.enterCurve.name}"
         if (s.idle != d.idle) parts += "idle=${s.idle.name}"; f("ida", s.idleAmount, d.idleAmount); i("idp", s.idlePeriodMs, d.idlePeriodMs)
         s.textFx?.let { parts += "tx=${it.name}" }
+        if (s.flipX) parts += "fx=1"
+        if (s.flipY) parts += "fy=1"
+        f("gl", s.glow, d.glow); if (s.glowColor != d.glowColor) parts += "glc=${s.glowColor.name}"
+        if (s.press != d.press) parts += "pr=${s.press.name}"
+        f("ts", s.textScale, d.textScale)
+        if (s.keys.isNotEmpty()) parts += "kf=" + s.keys.joinToString("|") { "${it.t}:${it.dx}:${it.dy}:${it.scale}:${it.rot}:${it.alpha}" }
+        s.sfx?.let { parts += "sfx=$it" }
         return parts.joinToString(";")
     }
 
@@ -193,6 +418,16 @@ object StudioCodec {
             enterCurve = CurvePreset.entries.firstOrNull { it.name == m["inc"] } ?: d.enterCurve,
             idle = IdleFx.entries.firstOrNull { it.name == m["idle"] } ?: d.idle, idleAmount = f("ida", d.idleAmount), idlePeriodMs = i("idp", d.idlePeriodMs),
             textFx = TextEffect.parse(m["tx"]),
+            flipX = m["fx"] == "1", flipY = m["fy"] == "1",
+            glow = f("gl", d.glow), glowColor = TColor.entries.firstOrNull { it.name == m["glc"] } ?: d.glowColor,
+            press = PressFx.entries.firstOrNull { it.name == m["pr"] } ?: d.press, textScale = f("ts", d.textScale),
+            keys = m["kf"]?.split('|')?.mapNotNull { k ->
+                val v = k.split(':')
+                val t = v.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
+                fun g(i: Int, dv: Float) = v.getOrNull(i)?.toFloatOrNull()?.takeIf { it.isFinite() } ?: dv
+                Keyframe(t, g(1, 0f), g(2, 0f), g(3, 1f), g(4, 0f), g(5, 1f))
+            } ?: emptyList(),
+            sfx = m["sfx"],
         ).clamped()
     }
 
@@ -202,6 +437,11 @@ object StudioCodec {
         appendLine("motion=speed=${m.speed};idle=${m.idle};fps=${m.stageFps};text=${m.textFx}")
         val w = p.welcome
         appendLine("welcome=ti=${w.titleIntro.name};tl=${w.titleLoop.name};gr=${w.greetFx.name};len=${w.length.name};ed=${w.editorIntro}")
+        val t = p.theme
+        if (!t.isDefault) appendLine("theme=" + listOfNotNull(
+            t.primary?.let { "p=${ColorMath.hex(it)}" }, t.accent?.let { "a=${ColorMath.hex(it)}" },
+            t.accent2?.let { "a2=${ColorMath.hex(it)}" }, t.bg?.let { "bg=${ColorMath.hex(it)}" },
+        ).joinToString(";"))
         p.elements.toSortedMap().forEach { (id, s) -> appendLine("el:${cleanId(id)}=${encodeStyle(s)}") }
     }.trimEnd()
 
@@ -209,7 +449,7 @@ object StudioCodec {
     fun decode(raw: String?): StudioPack? {
         val lines = raw?.trim()?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() } ?: return null
         if (lines.firstOrNull() != HEADER) return null
-        var motion = MotionLab(); var welcome = WelcomeConfig(); val els = LinkedHashMap<String, ElementStyle>()
+        var motion = MotionLab(); var welcome = WelcomeConfig(); var theme = ThemeTweak(); val els = LinkedHashMap<String, ElementStyle>()
         fun kv(s: String) = s.split(';').mapNotNull { p -> p.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
         for (l in lines.drop(1)) {
             when {
@@ -229,6 +469,9 @@ object StudioCodec {
                         editorIntro = m["ed"]?.toBooleanStrictOrNull() ?: d.editorIntro,
                     )
                 }
+                l.startsWith("theme=") -> kv(l.removePrefix("theme=")).let { m ->
+                    theme = ThemeTweak(ColorMath.parse(m["p"]), ColorMath.parse(m["a"]), ColorMath.parse(m["a2"]), ColorMath.parse(m["bg"]))
+                }
                 l.startsWith("el:") -> {
                     val eq = l.indexOf('=')
                     if (eq > 3) {
@@ -239,6 +482,6 @@ object StudioCodec {
                 }
             }
         }
-        return StudioPack(els, motion, welcome)
+        return StudioPack(els, motion, welcome, theme)
     }
 }

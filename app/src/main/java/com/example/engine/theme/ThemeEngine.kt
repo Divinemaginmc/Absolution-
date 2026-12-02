@@ -72,7 +72,12 @@ object ThemeEngine : Engine {
 
     private const val PREFS = "absolution_theme"
     private val _palette = MutableStateFlow(AbsPalettes.HOT_MAGENTA)
+    /** The palette the app draws with: the user's pick plus the Director's published colour overrides. */
     val palette: StateFlow<AbsPalette> = _palette.asStateFlow()
+    /** The user's own pick (before Director overrides). */
+    private val _base = MutableStateFlow(AbsPalettes.HOT_MAGENTA)
+    val basePalette: StateFlow<AbsPalette> = _base.asStateFlow()
+    @Volatile private var tweak: com.example.engine.studio.ThemeTweak = com.example.engine.studio.ThemeTweak()
     @Volatile private var app: Context? = null
 
     @Volatile private var loaded = false
@@ -84,13 +89,38 @@ object ThemeEngine : Engine {
     fun ensure(ctx: Context) {
         if (loaded) return
         app = ctx.applicationContext
-        _palette.value = AbsPalettes.byId(prefs(ctx).getString("palette", null))
+        _base.value = AbsPalettes.byId(prefs(ctx).getString("palette", null))
+        recompute()
         com.example.engine.transition.TransitionEngine.ensure(ctx)
         loaded = true
     }
 
+    /** Director ▸ Theme: app-wide colour overrides (from the studio pack; published to everyone). */
+    fun setTweak(t: com.example.engine.studio.ThemeTweak) {
+        if (t == tweak) return
+        tweak = t
+        recompute()
+    }
+
+    private fun recompute() {
+        val b = _base.value
+        val t = tweak
+        if (t.isDefault) { _palette.value = b; return }
+        fun c(argb: Int?) = argb?.let { androidx.compose.ui.graphics.Color(it) }
+        val bg = c(t.bg)
+        _palette.value = b.copy(
+            primary = c(t.primary) ?: b.primary,
+            accent = c(t.accent) ?: b.accent,
+            accent2 = c(t.accent2) ?: b.accent2,
+            bg = bg ?: b.bg,
+            // Panels follow a custom background: a slightly lifted version of it.
+            panel = bg?.let { androidx.compose.ui.graphics.lerp(it, androidx.compose.ui.graphics.Color.White, 0.06f) } ?: b.panel,
+        )
+    }
+
     fun setPalette(p: AbsPalette) {
-        _palette.value = p
+        _base.value = p
+        recompute()
         app?.let { prefs(it).edit().putString("palette", p.id).apply() }
     }
 

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.engine.studio.absEditable
 import com.example.ui.components.nexusCutShape
 import android.Manifest
 import android.app.Activity
@@ -522,7 +523,7 @@ fun AddMemoryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .registerGuideTarget(GuideTarget.MAGIN_ASSISTANT)
-                    .testTag("add_top_gemini_feedback_card")
+                    .absEditable("add.feedback", "AI feedback card").testTag("add_top_gemini_feedback_card")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -873,7 +874,7 @@ fun AddMemoryScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .registerGuideTarget(GuideTarget.UNIFIED_CAPTURE_BAR)
-                        .testTag("plus_unified_input_bar")
+                        .absEditable("add.input", "Add input bar").testTag("plus_unified_input_bar")
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1106,7 +1107,7 @@ fun AddMemoryScreen(
                 color = MaterialTheme.colorScheme.background,
                 modifier = Modifier
                     .fillMaxSize()
-                    .testTag("add_middle_composer_card")
+                    .absEditable("add.composer", "Composer card").testTag("add_middle_composer_card")
             ) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -1410,7 +1411,7 @@ fun AddMemoryScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(52.dp)
-                                .testTag("add_tab_save_button")
+                                .absEditable("add.save", "Save button").testTag("add_tab_save_button")
                         ) {
                             if (isCapturing) {
                                 CircularProgressIndicator(

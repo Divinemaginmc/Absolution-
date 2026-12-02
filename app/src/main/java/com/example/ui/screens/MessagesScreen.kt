@@ -857,7 +857,7 @@ private fun ActivePeopleStrip(
     hiddenCount: Int = 0,
     onRestoreHidden: () -> Unit = {}
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.absEditable("chats.people", "Active people strip")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("ON ABSOLUTION CHAT", color = Sky.TextLow, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
             Spacer(Modifier.weight(1f))
@@ -933,7 +933,7 @@ private fun ConversationRow(
     val unread = conversation.unread > 0
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
+        modifier = modifier.absEditable("chats.row", "Conversation rows")
             .fillMaxWidth()
             .skyGlass(RoundedCornerShape(18.dp), border = if (unread) Sky.Cyan.copy(alpha = 0.55f) else Sky.GlassBorder)
             .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -1092,7 +1092,7 @@ private fun PublicRoomRow(
     val live = info.activeCount > 0
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
+        modifier = modifier.absEditable("chats.room", "Public room rows")
             .fillMaxWidth()
             .skyGlass(RoundedCornerShape(18.dp), border = if (info.joined) Sky.Pink.copy(alpha = 0.5f) else Sky.GlassBorder)
             .padding(horizontal = 12.dp, vertical = 11.dp)
@@ -1498,7 +1498,7 @@ private fun ChatThread(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxWidth().absEditable("chat.header", "Chat header")
                     .background(Brush.verticalGradient(listOf(Sky.PlumDeep.copy(alpha = 0.96f), Sky.PlumDeep.copy(alpha = 0.82f))))
                     .drawBehind {
                         drawRect(
@@ -1511,7 +1511,7 @@ private fun ChatThread(
                     .padding(start = 2.dp, end = 4.dp, top = 4.dp, bottom = 6.dp)
                     .onGloballyPositioned { fx.headerBottomPx = it.boundsInRoot().bottom - rootTop }
             ) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("chat_thread_back_btn")) {
+                IconButton(onClick = onBack, modifier = Modifier.absEditable("chat.back", "Back button").testTag("chat_thread_back_btn")) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to inbox", tint = Sky.White)
                 }
                 if (isMaginDm) {
@@ -1529,7 +1529,7 @@ private fun ChatThread(
                             fontSize = 16.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false).testTag("chat_thread_title")
+                            modifier = Modifier.weight(1f, fill = false).absEditable("chat.title", "Chat title", text = true).testTag("chat_thread_title")
                         )
                         if (isMaginDm) {
                             Spacer(Modifier.width(6.dp))
@@ -1638,7 +1638,7 @@ private fun ChatThread(
                             sfx(if (referee.enabled) Sfx.AMETHYST_CHIME else Sfx.SCULK_CLICK, 0.7f)
                             onShowToast(if (referee.enabled) "👁️ MAGIN-X is watching this chat" else "AI Referee off")
                         },
-                        modifier = Modifier.testTag("chat_ai_referee_pill")
+                        modifier = Modifier.absEditable("chat.referee", "AI referee pill").testTag("chat_ai_referee_pill")
                     )
                     if (referee.enabled) MoodPill(mood = referee.mood)
                     MaginEmotionMeter()
@@ -1742,7 +1742,7 @@ private fun ChatThread(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Sky.PlumDeep.copy(alpha = 0.9f))
-                        .testTag("chat_ai_reply_chips")
+                        .absEditable("chat.replychips", "AI reply chips").testTag("chat_ai_reply_chips")
                 ) {
                     item(key = "chips_head") {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(top = 6.dp)) {
@@ -1886,7 +1886,7 @@ private fun ChatThread(
             Row(
                 verticalAlignment = Alignment.Bottom,
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxWidth().absEditable("chat.composer", "Message composer")
                     .onGloballyPositioned { fx.inputTopPx = it.boundsInRoot().top - rootTop }
                     .background(Sky.PlumDeep.copy(alpha = 0.94f))
                     .drawBehind {
@@ -1900,12 +1900,12 @@ private fun ChatThread(
             ) {
                 IconButton(
                     onClick = { showMemes = true },
-                    modifier = Modifier.padding(bottom = 4.dp).testTag("chat_meme_btn")
+                    modifier = Modifier.absEditable("chat.meme", "Meme button").padding(bottom = 4.dp).testTag("chat_meme_btn")
                 ) {
                     Icon(Icons.Rounded.EmojiEmotions, contentDescription = "Meme picker", tint = Sky.Cyan)
                 }
                 com.example.ui.components.ArcadeInputButton(
-                    modifier = Modifier.padding(bottom = 6.dp, end = 4.dp).testTag("chat_arcade_btn"),
+                    modifier = Modifier.absEditable("chat.arcade", "Arcade button").padding(bottom = 6.dp, end = 4.dp).testTag("chat_arcade_btn"),
                     onClick = { showArcade = true }
                 )
                 if (!isMaginDm) {
@@ -1954,7 +1954,7 @@ private fun ChatThread(
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .onFocusChanged { if (it.isFocused) clipCheck++ }
-                        .testTag("chat_input_field")
+                        .absEditable("chat.input", "Message field").testTag("chat_input_field")
                 )
                 Spacer(Modifier.width(8.dp))
                 val canSend = draft.isNotBlank() && myChatId.isNotBlank() && postLock == null
@@ -1962,7 +1962,7 @@ private fun ChatThread(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .padding(bottom = 2.dp)
+                        .absEditable("chat.send", "Send button").padding(bottom = 2.dp)
                         .size(50.dp)
                         .scale(sendScale)
                         .clip(if (minecraftMode) RoundedCornerShape(18.dp) else CircleShape)
@@ -2425,6 +2425,7 @@ private fun MessageBubble(
                     Box(
                         modifier = Modifier
                             .onGloballyPositioned { onBounds(it.boundsInRoot()) }
+                            .absEditable(if (isMagin) "chat.bubble.magin" else if (outgoing) "chat.bubble.out" else "chat.bubble.in", if (isMagin) "MAGIN bubbles" else if (outgoing) "My bubbles" else "Their bubbles")
                             .mobKick(message.id)
                             .mobGlow(message.id)
                             .then(if (isMagin && token == null) Modifier.maginGlow(shape) else Modifier)
@@ -3168,7 +3169,7 @@ private fun MaginPinnedRow(conversation: Conversation?, onClick: () -> Unit, mod
     val unread = (conversation?.unread ?: 0) > 0
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
+        modifier = modifier.absEditable("chats.magin", "MAGIN pinned row")
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(Brush.linearGradient(listOf(Color(0xFFE4FBFF).copy(alpha = 0.94f), Color(0xFFF1EBFF).copy(alpha = 0.94f))))

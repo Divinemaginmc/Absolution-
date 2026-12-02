@@ -1,8 +1,12 @@
 package com.example.engine.studio
 
 import android.content.Context
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.geometry.Rect
 import com.example.core.telemetry.OwnerAccess
+import com.example.ui.chat.ChatFxPrefs
+import com.example.ui.chat.MinecraftSounds
+import com.example.ui.chat.Sfx
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,7 +28,19 @@ object StudioEngine {
     private const val K_PUBLISHED = "published_pack"
     private const val K_USE_LOCAL = "use_local"
 
-    data class Registered(val id: String, val label: String, val bounds: Rect, val text: Boolean)
+    /**
+     * One on-screen instance of an editable element. Several instances can share an [id] (every memory card,
+     * every chat bubble): they share one style, so editing one edits the whole group. [key] is unique per instance.
+     */
+    data class Registered(val id: String, val key: String, val label: String, val bounds: Rect, val text: Boolean)
+
+    private val instanceSeq = java.util.concurrent.atomic.AtomicInteger()
+    /** A unique key for a newly composed instance of [id]. */
+    fun newInstanceKey(id: String): String = "$id#${instanceSeq.incrementAndGet()}"
+
+    /** Every element label seen this session (id → label), so Layers can list edits made on other screens. */
+    private val _catalog = MutableStateFlow<Map<String, String>>(emptyMap())
+    val catalog: StateFlow<Map<String, String>> = _catalog.asStateFlow()
 
     private val _pack = MutableStateFlow(StudioPack())
     /** What the app renders right now. */
@@ -40,7 +56,7 @@ object StudioEngine {
     private val _selected = MutableStateFlow<String?>(null)
     val selected: StateFlow<String?> = _selected.asStateFlow()
 
-    /** Elements on screen right now (only tracked while editing). */
+    /** Element instances on screen right now, by instance key (only tracked while editing). */
     private val _registry = MutableStateFlow<Map<String, Registered>>(emptyMap())
     val registry: StateFlow<Map<String, Registered>> = _registry.asStateFlow()
 
@@ -62,6 +78,27 @@ object StudioEngine {
     private var local: StudioPack? = null
     @Volatile private var app: Context? = null
     @Volatile private var loaded = false
+
+    /**
+     * Timeline playhead (ms) while the timeline editor is open; -1 = live, where every element runs its own clock.
+     * Compose snapshot state (not a flow) so reading it inside graphicsLayer only re-draws layers when scrubbing.
+     */
+    val playheadMs = mutableFloatStateOf(-1f)
+
+    private val lastCue = HashMap<String, Long>()
+
+    /** Plays an element's enter sound (once per group per 300 ms, so ×12 memory cards make one sound). */
+    fun cue(id: String, sfx: String?) {
+        val name = sfx ?: return
+        val ctx = app ?: return
+        val now = System.currentTimeMillis()
+        synchronized(lastCue) {
+            if (now - (lastCue[id] ?: 0L) < 300L) return
+            lastCue[id] = now
+        }
+        val fx = Sfx.entries.firstOrNull { it.name == name } ?: return
+        runCatching { if (ChatFxPrefs.sound(ctx)) MinecraftSounds.play(ctx, fx, 0.8f) }
+    }
 
     /** Admin level = owner passphrase unlocked on this phone. */
     val admin: StateFlow<Boolean> get() = OwnerAccess.unlocked
@@ -115,7 +152,13 @@ object StudioEngine {
     private fun syncHistory() { _canUndo.value = history.canUndo; _canRedo.value = history.canRedo }
 
     fun resetElement(id: String) = edit { it.with(id, ElementStyle()) }
-    fun resetAll() = edit { StudioPack(motion = it.motion, welcome = it.welcome) }
+    /** Clears every element edit (Motion Lab, welcome and theme colours stay). */
+    fun resetAll() = edit { it.copy(elements = emptyMap()) }
+
+    // ── Theme colours (Theme engine admin) ──────────────────────────────────────────────────────────
+
+    fun setTheme(record: Boolean = true, change: (ThemeTweak) -> ThemeTweak) = edit(record) { it.copy(theme = change(it.theme)) }
+    fun resetTheme() = edit { it.copy(theme = ThemeTweak()) }
 
     /** Throw away local edits and go back to what everyone sees. */
     fun revertToPublished() = edit { published }
@@ -129,6 +172,7 @@ object StudioEngine {
     }
 
     fun stopEditing() {
+        playheadMs.floatValue = -1f
         _editing.value = false
         _selected.value = null
         _passThrough.value = false
@@ -140,14 +184,22 @@ object StudioEngine {
     fun replay() { _replay.value++ }
     fun previewWelcome(on: Boolean) { _welcomePreview.value = on }
 
-    fun register(id: String, label: String, bounds: Rect, text: Boolean) {
-        val cur = _registry.value[id]
+    fun register(id: String, key: String, label: String, bounds: Rect, text: Boolean) {
+        if (_catalog.value[id] != label) _catalog.value = _catalog.value + (id to label)
+        // Off-screen / zero-size instances (scrolled away, collapsed) can't be selected.
+        if (bounds.width < 1f || bounds.height < 1f) { unregister(key); return }
+        val cur = _registry.value[key]
         if (cur != null && cur.bounds == bounds && cur.label == label) return
-        _registry.value = _registry.value + (id to Registered(id, label, bounds, text))
+        _registry.value = _registry.value + (key to Registered(id, key, label, bounds, text))
     }
 
-    fun unregister(id: String) {
-        if (id in _registry.value) _registry.value = _registry.value - id
+    fun unregister(key: String) {
+        if (key in _registry.value) _registry.value = _registry.value - key
+    }
+
+    /** Remembers an element's label without needing it on screen (called on first composition). */
+    fun noteLabel(id: String, label: String) {
+        if (_catalog.value[id] != label) _catalog.value = _catalog.value + (id to label)
     }
 
     // ── Motion Lab (Animation engine admin) ─────────────────────────────────────────────────────────

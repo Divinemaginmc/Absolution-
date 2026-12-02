@@ -217,11 +217,38 @@ Each phase compiles, passes tests and is checked before the next one.
    - Editor-timeline welcome intro (~7 s): emblem punch-in, flash, light sweep, title, greeting, typed advice, final cut.
    - **Absolution Director:** owner-only admin editor. It can move, scale, rotate, hide, tint, blur, layer and animate any tagged element (11 enter effects, 8 idle loops), and change per-element text effects. It also has undo/redo, a layers list, snapping, and Motion Lab (whole-app speed, idle loops, text effects, 3D stage fps cap). Welcome-intro settings and pack export/import are included, and the owner can publish the design to every user through Supabase.
    - Moved to phase 7: the launcher icon refresh and an animated in-app logo.
-5. **MAGIN-X and Storage:** AI front door, priority queue, glass MAGIN-X panel, storage manager and Optimise button.
-6. **Performance pass:** baseline profile, R8, WebView pausing, image cache, performance HUD.
-7. **Leftovers:** lip-sync, cutscene reframes, harness test fix, launcher icon, live logo, tag more screens for the Director.
+5. **More of the app is editable (v-2:1):** ✅ built.
+   - **57 element groups are now editable (44 new)** across Home, Chats, the chat thread, Memories, Add, Reminders, YouTube, Account, Spaces and People. Repeated elements form one group: every memory card, every bubble of mine, every bubble of theirs, every MAGIN bubble and every conversation row. Editing one edits them all. The editor outlines the whole group and shows "×N".
+   - **Theme tab:** re-colours the whole app (primary, accent, accent 2, background) with neon swatches and a hue / saturation / brightness picker. It is published to everyone with the pack, sits on top of the user's chosen palette, and can be reset per colour.
+   - **New per-element controls:** neon glow (strength and colour), mirror and flip, touch feedback (Squish / Pop / Tilt / Sink, with a springy release) and text size (50–250 %).
+   - **Layers** lists groups, plus edits made on other screens, with a one-tap reset.
+   - Older packs still load. 6 new unit tests (44 in total).
+   - **CapCut-style Director (timeline editor):** replaces the floating overlay.
+     - Top bar: close, LIVE menu (use the app, preview the welcome intro, revert, reset all) and PUBLISH (with a release note).
+     - The live app is the preview, with tap, drag, pinch and twist.
+     - Transport: timecode, play/pause, keyframe toggle, undo/redo, zoom 1×/2×/4×, collapse.
+     - Timeline tracks:
+       - **Screen:** the tab-switch transition; trim it to change its length, tap to open the Transition Studio.
+       - **One track per element on screen:** drag the IN clip to move it, drag its edges to trim; idle loops show as hatched; keyframes show as diamonds.
+       - **Sound.**
+       - **+ Add element**, which opens Layers.
+     - Tool bar: Edit, Animation (IN / LOOP / TOUCH / KEYFRAMES), Text, Effects, Sound, Layers, Theme, Transitions.
+   - **Keyframes:** per-element motion over time (position, scale, rotation, opacity), with smooth easing between keys. Once an element has keys, dragging it on the preview edits the key at the playhead.
+   - **Sound cues:** each element can play one of the 16 app sounds when its IN animation starts. Cues respect the user's sound setting and play once per group.
+   - In the app, each element runs its own timeline clock, so it plays exactly what the editor shows.
+   - **Sync YouTube page:** a native sign-in in the style of the app's own Google sign-in.
+     - Steps: Google account (Credential Manager), YouTube read-only access (native consent), then the in-app player (silent web login).
+     - Shows your playlists once connected. Google's web form is still available as a fallback.
+   - **Fixes:**
+     - The YouTube tab crashed on #147: tab transitions around the WebView are now WebView-safe.
+     - The Director tile is always visible and asks for the passphrase.
+     - Native crashes and ANRs are now reported (Android 11+).
+   - 10 more unit tests (54 in total).
+6. **MAGIN-X and Storage:** AI front door, priority queue, glass MAGIN-X panel, storage manager and Optimise button.
+7. **Performance pass:** baseline profile, R8, WebView pausing, image cache, performance HUD.
+8. **Leftovers:** lip-sync, cutscene reframes, harness test fix, launcher icon, live logo.
 
-Phases 1–4 are the visible core of v-2:0. Phases 5–7 can ship as v-2:1, v-2:2 and so on if you'd rather release sooner.
+Phases 1–4 are the visible core of v-2:0. Phase 5 is v-2:1. Later phases ship as v-2:2 and so on.
 
 ---
 
