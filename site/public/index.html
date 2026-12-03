@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Absolution: chat, MAGIN-X AI, battles and games</title>
+<meta name="description" content="Absolution is an Android app with chat, the MAGIN-X AI mentor, Siege battles, cinematic cutscenes, a Hangout Lounge and free web games.">
+<meta name="theme-color" content="#0b0410">
+<style>
+:root{--pink:#ff2e9a;--pink2:#ff8fc8;--ink:#f4e9f0;--low:#b59aaa;--bg:#0b0410}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:radial-gradient(1200px 700px at 50% -10%,#3a0b2a 0%,var(--bg) 60%) fixed;min-height:100vh;line-height:1.55}
+a{color:var(--pink2)}
+.wrap{max-width:980px;margin:0 auto;padding:0 22px}
+header{display:flex;align-items:center;justify-content:space-between;padding:20px 0}
+.brand{display:flex;align-items:center;gap:10px;font-weight:900;letter-spacing:3px}
+nav a{color:var(--low);text-decoration:none;margin-left:18px;font-size:14px}
+.hero{text-align:center;padding:56px 0 40px}
+.logo{width:150px;height:150px;filter:drop-shadow(0 0 28px #ff2e9a88);animation:spin 18s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.logo{animation:none}}
+h1{font-size:clamp(38px,8vw,72px);letter-spacing:6px;font-weight:900;margin:22px 0 8px;background:linear-gradient(90deg,#fff,var(--pink2),var(--pink));-webkit-background-clip:text;background-clip:text;color:transparent}
+.tag{color:var(--low);font-size:18px;max-width:620px;margin:0 auto}
+.btns{margin-top:30px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.btn{padding:14px 26px;border-radius:999px;font-weight:700;text-decoration:none;border:1px solid #ff2e9a88}
+.btn.main{background:linear-gradient(135deg,var(--pink),#b3126a);color:#fff;border:0;box-shadow:0 8px 30px #ff2e9a55}
+.btn.ghost{color:var(--ink);background:#ffffff0d}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;padding:30px 0}
+.card{background:#ffffff0b;border:1px solid #ffffff1a;border-radius:22px;padding:22px;backdrop-filter:blur(14px)}
+.card h3{font-size:18px;margin-bottom:6px}
+.card p{color:var(--low);font-size:15px}
+.em{font-size:28px;margin-bottom:8px}
+section h2{font-size:26px;margin:34px 0 6px}
+.quote{font-style:italic;color:var(--pink2);text-align:center;padding:26px 0;font-size:19px}
+footer{color:var(--low);font-size:13px;padding:40px 0;border-top:1px solid #ffffff14;margin-top:40px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="brand"><svg width="26" height="26" viewBox="0 0 100 100" aria-hidden="true"><use href="#shuriken"/></svg>ABSOLUTION</div>
+  <nav><a href="#features">Features</a><a href="#games">Games</a><a href="privacy.html">Privacy</a></nav>
+</header>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#ffc2e0"/><stop offset="1" stop-color="#ff2e9a"/></linearGradient>
+    <radialGradient id="core"><stop offset="0" stop-color="#1a0010"/><stop offset=".55" stop-color="#ff2e9a"/><stop offset="1" stop-color="#5a0634"/></radialGradient>
+    <symbol id="shuriken" viewBox="0 0 100 100">
+      <path d="M50 2 L60 40 L98 50 L60 60 L50 98 L40 60 L2 50 L40 40 Z" fill="url(#g)" stroke="#ff2e9a" stroke-width="1.5"/>
+      <circle cx="50" cy="50" r="15" fill="#2a0a1e" stroke="#ff8fc8" stroke-width="2"/>
+      <circle cx="50" cy="50" r="9" fill="url(#core)"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="hero">
+  <svg class="logo" viewBox="0 0 100 100" role="img" aria-label="Absolution logo"><use href="#shuriken"/></svg>
+  <h1>ABSOLUTION</h1>
+  <p class="tag">Chat with friends, ask MAGIN-X, the strangely wise AI mentor, fight Siege battles, watch cinematic cutscenes and play free games, all in one Android app.</p>
+  <div class="btns">
+    <a class="btn main" href="#download">Get the Android app</a>
+    <a class="btn ghost" href="#features">See what's inside</a>
+  </div>
+</div>
+
+<p class="quote">"To avoid a bad day, wake up at night." (MAGIN-X)</p>
+
+<section id="features">
+<h2>What's inside</h2>
+<div class="grid">
+  <div class="card"><div class="em">💬</div><h3>Chat &amp; rooms</h3><p>Direct messages and group rooms with GIFs, memes, stickers, voice notes and reactions. Direct messages between updated phones are end-to-end encrypted.</p></div>
+  <div class="card"><div class="em">🧠</div><h3>MAGIN-X</h3><p>An AI mentor with a calm sensei voice and strange advice that somehow works. It remembers what matters to you.</p></div>
+  <div class="card"><div class="em">⚔️</div><h3>Siege battles</h3><p>Real-time 3D battles against a whole army of mobs, with voiced characters and big cinematic moments.</p></div>
+  <div class="card"><div class="em">🎬</div><h3>Cinema</h3><p>Real-time cutscenes and the ABSOLUTION film, rendered smoothly at 60 to 120 frames per second.</p></div>
+  <div class="card"><div class="em">🎧</div><h3>Hangout Lounge</h3><p>Listen to music together and drop voice notes, with report, mute and block built in.</p></div>
+  <div class="card"><div class="em">⏰</div><h3>Reminders</h3><p>Reminders and alarms that ring on time, even when the app is closed.</p></div>
+</div>
+</section>
+
+<section id="games">
+<h2>Free games</h2>
+<p style="color:var(--low)">The Arcade has hundreds of free HTML5 games that play instantly inside Absolution, with no downloads. Games are provided by GamePix.</p>
+</section>
+
+<section id="download">
+<h2>Download</h2>
+<div class="card" style="margin-top:12px">
+  <h3>Absolution v-2:2 for Android</h3>
+  <p>Android 7.0 or newer. The public download link is coming soon on this page.</p>
+</div>
+</section>
+
+<footer>
+  <span>© 2026 Absolution</span>
+  <span><a href="privacy.html">Privacy &amp; account deletion</a></span>
+</footer>
+</div>
+</body>
+</html>
