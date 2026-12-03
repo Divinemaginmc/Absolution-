@@ -91,7 +91,7 @@ object ChatCrypto {
         val old = peers[id]
         if (old != null && old.encoded.contentEquals(k.encoded)) return
         peers[id] = k
-        dmKeys.remove(id)
+        dmKeys.clear() // keys are cached per (me, peer) pair
         app?.let { ctx ->
             runCatching {
                 val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -110,7 +110,7 @@ object ChatCrypto {
     fun sealDm(myId: String, peerId: String, plainJson: String): String? {
         val kp = pair ?: return null
         val peer = peers[ChatProtocol.normalizeId(peerId)] ?: return null
-        val key = dmKeys.getOrPut(ChatProtocol.normalizeId(peerId)) { dmKey(kp.private, peer, myId, peerId) }
+        val key = dmKeys.getOrPut(ChatProtocol.dmKey(myId, peerId)) { dmKey(kp.private, peer, myId, peerId) }
         return JSONObject(seal("dm", myId, peerId, key, kp.private, plainJson)).put("k", publicKeyB64).toString()
     }
 
@@ -140,7 +140,7 @@ object ChatCrypto {
                 // First contact before their card arrived: learn the key from the envelope (trust on first use).
                 if (!fromMe && !peers.containsKey(ChatProtocol.normalizeId(from))) rememberPeer(from, o.optString("k").takeIf { it.isNotBlank() })
                 val peer = peers[ChatProtocol.normalizeId(other)] ?: return null
-                dmKeys.getOrPut(ChatProtocol.normalizeId(other)) { dmKey(kp.private, peer, myId, other) }
+                dmKeys.getOrPut(ChatProtocol.dmKey(myId, other)) { dmKey(kp.private, peer, myId, other) }
             }
             "room" -> roomKey(topic.substringAfter("${ChatProtocol.ROOT}/room/", "").substringBefore('/'))
             else -> return null

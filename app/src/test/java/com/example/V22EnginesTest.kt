@@ -10,8 +10,13 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** v-2:2 pure rules: Lounge safety, Director icon snapping, Net budgets/allowlist, reminder storage. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class V22EnginesTest {
     private val now = 1_800_000_000_000L
 
