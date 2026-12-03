@@ -140,7 +140,7 @@ class ExampleRobolectricTest {
     // Absolution v-2:0: the Deluxe Edition liquid-glass theme is the default for everyone.
     assertEquals(AppThemeMode.DELUXE, defaults.themeMode)
     assertEquals(AccentPalette.NEXUS_PINK, defaults.accentPalette)
-    assertEquals(BackdropMode.CAPCUT_SKY, defaults.backdropMode)
+    assertEquals(BackdropMode.DELUXE_GLOW, defaults.backdropMode)
     assertEquals(MemoriesLayoutMode.GRID, defaults.memoriesLayout)
     assertTrue(defaults.watermarkEnabled)
     assertEquals("ABSOLUTION", defaults.watermarkText)
@@ -511,6 +511,7 @@ class ExampleRobolectricTest {
 
     // Only GamePix feed URLs are ever followed.
     assertTrue(f.isAllowedFeedUrl(f.FIRST_PAGE_URL))
+    assertTrue(f.FIRST_PAGE_URL.endsWith("&sid=L2161"))
     assertFalse(f.isAllowedFeedUrl("https://evil.example.com/v2/json?page=2"))
     assertFalse(f.isAllowedFeedUrl("http://feeds.gamepix.com/v2/json?page=2"))
     assertEquals(null, f.parseFeed("""{"next_url":"https://evil.example.com/x","items":[]}""").nextUrl)

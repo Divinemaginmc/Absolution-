@@ -30,6 +30,11 @@ object WhatsNew {
     private const val PREFS = "absolution_whats_new"
 
     val NOTES: Map<String, List<String>> = mapOf(
+        "v-2:3" to listOf(
+            "🧊 Deluxe is now pure frosted glass: see-through milky panels over a soft glowing backdrop.",
+            "☁️ Wallpaper presets work: CapCut Sky gives the white Absolution look, Deluxe Glow brings the pink glass back.",
+            "🎮 Arcade games now run on Absolution's own GamePix account.",
+        ),
         "v-2:2" to listOf(
             "🎞 GIFs & memes rebuilt: KLIPY + GIPHY, no more blank bubbles or a fake \"end\" after 5.",
             "🔒 Private DMs: messages are now end-to-end encrypted between updated phones.",

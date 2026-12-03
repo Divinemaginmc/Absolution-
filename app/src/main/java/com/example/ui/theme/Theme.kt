@@ -231,10 +231,13 @@ fun RecallTheme(
         if (deluxe) com.example.engine.theme.deluxeTypography(t) else t
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = typography,
-        shapes = RecallShapes,
-        content = content
-    )
+    // Deluxe Edition = pure frosted glass: glass panels read this and draw Modifier.frostedGlass.
+    androidx.compose.runtime.CompositionLocalProvider(com.example.engine.theme.LocalFrostedGlass provides deluxe) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = typography,
+            shapes = RecallShapes,
+            content = content
+        )
+    }
 }

@@ -9,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -19,8 +18,9 @@ import com.example.engine.text.AbsFonts
  * Deluxe Edition: the Absolution theme built from the reference boards.
  * - deluxeColorScheme(): a full Material 3 dark scheme derived from an AbsPalette.
  * - deluxeTypography(): display styles switch to the Archivo Black hero face.
- * - DeluxeBackdrop(): the drawn wallpaper (gradient field, two neon glows, faint HUD grid, corner brackets,
- *   blade marks). One static Canvas: it only redraws when the size or palette changes, never per frame.
+ * - DeluxeBackdrop(): the drawn wallpaper for frosted glass (palette field, soft colour orbs, light sheen).
+ *   One static Canvas: it only redraws when the size or palette changes, never per frame.
+ * - Frosted glass panels: FrostedGlass.kt (Modifier.frostedGlass, LocalFrostedGlass).
  */
 
 /** Readable ink on [c]: black on bright accents (neon green, mint), white on deep ones (magenta). */
@@ -28,7 +28,11 @@ private fun onColor(c: Color): Color = if (c.luminance() > 0.45f) Color(0xFF0B0B
 
 /** A full dark Material scheme from the palette. Surfaces step from the background toward the panel colour. */
 fun deluxeColorScheme(p: AbsPalette): ColorScheme {
-    fun mix(t: Float) = lerp(p.bg, p.panel, t)
+    // Frosted glass: every surface is the palette's glass base frosted toward white (milky, not solid wine).
+    // Kept opaque on purpose: many screens re-alpha these colours (`.copy(alpha = 0.84f)`), and dialogs,
+    // sheets and menus must stay readable over content. The see-through panes use Modifier.frostedGlass.
+    val glassBase = lerp(p.bg, p.panel, 0.45f)
+    fun mix(t: Float) = lerp(glassBase, Color.White, t)
     return darkColorScheme(
         primary = p.primary,
         onPrimary = onColor(p.primary),
@@ -45,9 +49,9 @@ fun deluxeColorScheme(p: AbsPalette): ColorScheme {
         onTertiaryContainer = Color.White,
         background = p.bg,
         onBackground = p.ink,
-        surface = mix(0.25f),
+        surface = mix(0.08f),
         onSurface = p.ink,
-        surfaceVariant = mix(0.70f),
+        surfaceVariant = mix(0.16f),
         onSurfaceVariant = p.inkDim,
         surfaceTint = p.primary,
         inverseSurface = Color(0xFFF4F0F6),
@@ -56,16 +60,16 @@ fun deluxeColorScheme(p: AbsPalette): ColorScheme {
         onError = Color.White,
         errorContainer = Color(0xFF5C1020),
         onErrorContainer = Color(0xFFFFDADF),
-        outline = lerp(p.panel, Color.White, 0.38f),
-        outlineVariant = lerp(p.panel, Color.White, 0.16f),
+        outline = lerp(glassBase, Color.White, 0.42f),
+        outlineVariant = lerp(glassBase, Color.White, 0.20f),
         scrim = Color.Black,
-        surfaceBright = mix(1.0f),
+        surfaceBright = mix(0.24f),
         surfaceDim = p.bg,
-        surfaceContainerLowest = mix(0.18f),
-        surfaceContainerLow = mix(0.35f),
-        surfaceContainer = mix(0.50f),
-        surfaceContainerHigh = mix(0.68f),
-        surfaceContainerHighest = mix(0.85f),
+        surfaceContainerLowest = mix(0.06f),
+        surfaceContainerLow = mix(0.10f),
+        surfaceContainer = mix(0.12f),
+        surfaceContainerHigh = mix(0.15f),
+        surfaceContainerHighest = mix(0.19f),
     )
 }
 
@@ -76,59 +80,35 @@ fun deluxeTypography(base: Typography): Typography = base.copy(
     displaySmall = base.displaySmall.copy(fontFamily = AbsFonts.Hero),
 )
 
-/** The Deluxe wallpaper. Static: drawn once per size / palette. */
+/**
+ * The Deluxe wallpaper, made for frosted glass: a deep palette field with large soft colour orbs and a faint
+ * diagonal light sheen, so the glass panels on top read as frosted panes. No grid, brackets or marks
+ * (pure glass). Static: drawn once per size / palette, never per frame.
+ */
 @Composable
 fun DeluxeBackdrop(p: AbsPalette, modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        val w = size.width; val h = size.height
-        // 1. Field: deep background into the panel colour, like the magenta hero board.
-        drawRect(Brush.verticalGradient(0f to p.bg, 0.55f to lerp(p.bg, p.panel, 0.55f), 1f to lerp(p.panel, p.accent2, 0.35f)))
-        // 2. Two soft neon glows (top-right primary, bottom-left accent), like the dark neon art app.
-        glow(p.primary.copy(alpha = 0.34f), Offset(w * 0.92f, h * 0.08f), maxOf(w, h) * 0.55f)
-        glow(p.accent.copy(alpha = 0.22f), Offset(w * 0.05f, h * 0.80f), maxOf(w, h) * 0.50f)
-        // 3. Faint HUD grid + crosshairs (anime stories board).
-        val step = w / 6f
-        val grid = p.line.copy(alpha = p.line.alpha * 0.32f)
-        var x = step
-        while (x < w) { drawLine(grid, Offset(x, 0f), Offset(x, h), 1f); x += step }
-        var y = step
-        while (y < h) { drawLine(grid, Offset(0f, y), Offset(w, y), 1f); y += step }
-        val cross = p.line.copy(alpha = p.line.alpha * 0.9f)
-        val arm = step * 0.09f
-        var cy = step * 2
-        while (cy < h - step) {
-            for (cx in listOf(step, w - step)) {
-                drawLine(cross, Offset(cx - arm, cy), Offset(cx + arm, cy), 1.5f)
-                drawLine(cross, Offset(cx, cy - arm), Offset(cx, cy + arm), 1.5f)
-            }
-            cy += step * 2
-        }
-        // 4. Corner brackets framing the screen.
-        val b = step * 0.32f; val m = step * 0.18f; val t = 2.2f
-        val bc = p.ink.copy(alpha = 0.28f)
-        drawLine(bc, Offset(m, m), Offset(m + b, m), t); drawLine(bc, Offset(m, m), Offset(m, m + b), t)
-        drawLine(bc, Offset(w - m, m), Offset(w - m - b, m), t); drawLine(bc, Offset(w - m, m), Offset(w - m, m + b), t)
-        drawLine(bc, Offset(m, h - m), Offset(m + b, h - m), t); drawLine(bc, Offset(m, h - m), Offset(m, h - m - b), t)
-        drawLine(bc, Offset(w - m, h - m), Offset(w - m - b, h - m), t); drawLine(bc, Offset(w - m, h - m), Offset(w - m, h - m - b), t)
-        // 5. Two blade marks (the shuriken ornaments), very faint.
-        blade(Offset(w * 0.86f, h * 0.30f), step * 0.55f, p.ink.copy(alpha = 0.07f))
-        blade(Offset(w * 0.14f, h * 0.62f), step * 0.40f, p.ink.copy(alpha = 0.05f))
+        val w = size.width; val h = size.height; val m = maxOf(w, h)
+        // 1. Field: deep background into the panel colour.
+        drawRect(Brush.verticalGradient(0f to p.bg, 0.6f to lerp(p.bg, p.panel, 0.6f), 1f to lerp(p.panel, p.accent2, 0.30f)))
+        // 2. Soft colour orbs for the glass to frost over. Bright colours (neon green, mint) are toned down
+        //    so white text on the glass above them stays readable.
+        fun orb(c: Color, a: Float) = c.copy(alpha = a * (1f - 0.5f * c.luminance()))
+        glow(orb(p.primary, 0.60f), Offset(w * 0.88f, h * 0.10f), m * 0.48f)
+        glow(orb(p.accent, 0.42f), Offset(w * 0.08f, h * 0.38f), m * 0.42f)
+        glow(orb(p.accent2, 0.60f), Offset(w * 0.80f, h * 0.72f), m * 0.46f)
+        glow(orb(p.primary, 0.30f), Offset(w * 0.18f, h * 0.95f), m * 0.36f)
+        // 3. A faint diagonal light sheen across the whole screen.
+        drawRect(
+            Brush.linearGradient(
+                0f to Color.Transparent, 0.42f to Color.White.copy(alpha = 0.05f),
+                0.5f to Color.White.copy(alpha = 0.08f), 0.58f to Color.White.copy(alpha = 0.05f), 1f to Color.Transparent,
+                start = Offset(0f, 0f), end = Offset(w, h)
+            )
+        )
     }
 }
 
 private fun DrawScope.glow(c: Color, center: Offset, radius: Float) {
     drawCircle(Brush.radialGradient(listOf(c, c.copy(alpha = 0f)), center = center, radius = radius), radius = radius, center = center)
-}
-
-/** Four-point blade star. */
-private fun DrawScope.blade(c: Offset, r: Float, color: Color) {
-    val k = r * 0.22f
-    val path = Path().apply {
-        moveTo(c.x, c.y - r); lineTo(c.x + k, c.y - k)
-        lineTo(c.x + r, c.y); lineTo(c.x + k, c.y + k)
-        lineTo(c.x, c.y + r); lineTo(c.x - k, c.y + k)
-        lineTo(c.x - r, c.y); lineTo(c.x - k, c.y - k)
-        close()
-    }
-    drawPath(path, color)
 }

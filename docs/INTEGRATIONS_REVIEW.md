@@ -72,7 +72,7 @@
 
 ## Proposed placement
 - **v-2:2: unchanged.** Too big already; no new integrations.
-- **v-2:3 "Free power pack":** Open Trivia DB, Open-Meteo briefing, ML Kit translate, QR add-friend, biometric lock, Lottie stickers, nekos.best reactions, Wikipedia facts.
+- **v-2:4 "Free power pack":** Open Trivia DB, Open-Meteo briefing, ML Kit translate, QR add-friend, biometric lock, Lottie stickers, nekos.best reactions, Wikipedia facts.
 - **Then:**
   - with the World/Cinema work: Kenney/Quaternius props, postprocessing, watch-together;
   - with the Media work: Media3 Transformer editor, waveforms;

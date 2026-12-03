@@ -906,7 +906,7 @@ fun SettingsSheet(
                                         id = "backdrop_mode",
                                         title = "Canvas Backdrop",
                                         summary = settings.backdropMode.displayName,
-                                        description = "Choose between a clean gradient surface, the bundled neon anime wallpaper, or a custom gallery image.",
+                                        description = "Deluxe Glow (pink Deluxe look), CapCut Sky (white Absolution; switches to Clean Light), Clean Studio, the neon anime wallpaper, or your own photo.",
                                         isExpanded = expandedItemId == "backdrop_mode",
                                         onToggleExpand = {
                                             expandedItemId = if (expandedItemId == "backdrop_mode") null else "backdrop_mode"
@@ -947,7 +947,7 @@ fun SettingsSheet(
                                         }
                                     }
 
-                                    if (settings.backdropMode != BackdropMode.CLEAN_SURFACE && settings.backdropMode != BackdropMode.CAPCUT_SKY) {
+                                    if (settings.backdropMode != BackdropMode.CLEAN_SURFACE && settings.backdropMode != BackdropMode.CAPCUT_SKY && settings.backdropMode != BackdropMode.DELUXE_GLOW) {
                                         ExpandableBranchCard(
                                             id = "backdrop_tuning",
                                             title = "Glass Blur & Opacity",

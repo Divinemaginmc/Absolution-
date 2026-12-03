@@ -78,6 +78,7 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.model.AppSettings
 import com.example.model.BackdropMode
+import com.example.engine.theme.frostedGlass
 import com.example.util.BitmapStudioUtils
 import com.example.ui.theme.CapCutSkyWashMid
 import com.example.ui.theme.CapCutSkyWashTop
@@ -113,10 +114,9 @@ fun AtmosphericBackdrop(
     val bgColor = MaterialTheme.colorScheme.background
     val isLight = bgColor.luminance() > 0.5f
 
-    // Deluxe Edition draws its own wallpaper in place of the default sky / plain surface.
-    // A custom photo or the Nexus anime wallpaper is kept: both suit Deluxe.
-    val deluxeBackdrop = settings.themeMode == com.example.model.AppThemeMode.DELUXE &&
-        (settings.backdropMode == BackdropMode.CAPCUT_SKY || settings.backdropMode == BackdropMode.CLEAN_SURFACE)
+    // Deluxe Glow is its own wallpaper choice now: every other choice (CapCut Sky, Clean Studio, art, photo)
+    // is drawn exactly as picked, whatever the theme.
+    val deluxeBackdrop = settings.backdropMode == BackdropMode.DELUXE_GLOW
     val deluxePalette by com.example.engine.theme.ThemeEngine.palette.collectAsState()
 
     val hasMediaBackdrop = settings.backdropMode == BackdropMode.ICHIGO_ARTWORK ||
@@ -177,6 +177,10 @@ fun AtmosphericBackdrop(
             if (deluxeBackdrop) {
                 com.example.engine.theme.DeluxeBackdrop(deluxePalette, Modifier.fillMaxSize())
             } else when (settings.backdropMode) {
+                BackdropMode.DELUXE_GLOW -> {
+                    com.example.engine.theme.DeluxeBackdrop(deluxePalette, Modifier.fillMaxSize())
+                }
+
                 BackdropMode.CAPCUT_SKY -> {
                     CapCutSkyWallpaper(modifier = Modifier.fillMaxSize())
                 }
@@ -340,6 +344,19 @@ fun GlassSurface(
             .clickable(onClick = onClick)
     } else {
         Modifier
+    }
+
+    if (com.example.engine.theme.LocalFrostedGlass.current) {
+        // Deluxe: a see-through frosted pane. The caller's colour survives only as a faint tint; no shadow,
+        // because an elevation shadow shows through translucent glass as a dark smudge.
+        val tint = containerColor.copy(alpha = (containerColor.alpha * 0.22f).coerceAtMost(0.22f))
+        Surface(
+            color = Color.Transparent,
+            shape = shape,
+            modifier = modifier.frostedGlass(shape, tint).then(interactiveModifier),
+            content = content
+        )
+        return
     }
 
     Surface(
@@ -588,6 +605,7 @@ fun <T> FloatingGlassNavBar(
         label = "nav_shuriken_spin"
     )
 
+    val frosted = com.example.engine.theme.LocalFrostedGlass.current
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
@@ -616,10 +634,11 @@ fun <T> FloatingGlassNavBar(
                     .let { mod ->
                         if (dest.guideTarget != null) mod.registerGuideTarget(dest.guideTarget) else mod
                     }
-                    .shadow(10.dp, tileShape, clip = false, ambientColor = Color.Black, spotColor = NeonMagenta)
+                    // Deluxe: frosted glass tiles, no shadow (it would show through the glass as a smudge).
+                    .let { if (frosted) it else it.shadow(10.dp, tileShape, clip = false, ambientColor = Color.Black, spotColor = NeonMagenta) }
                     .clip(tileShape)
                     // Nexus tiles: wine glass at rest, solid hot-pink "JOIN TO BETA" fill when selected.
-                    .background(Color(0xF0240818))
+                    .let { if (frosted) it.frostedGlass(tileShape, edge = false) else it.background(Color(0xF0240818)) }
                     .background(
                         Brush.horizontalGradient(
                             listOf(
@@ -630,7 +649,15 @@ fun <T> FloatingGlassNavBar(
                     )
                     .border(
                         width = 1.dp,
-                        brush = Brush.linearGradient(
+                        brush = if (frosted) {
+                            // Light-catching glass edge (bright top-left, dim bottom-right).
+                            Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.50f + 0.30f * selectFraction),
+                                    Color.White.copy(alpha = 0.08f + 0.30f * selectFraction)
+                                )
+                            )
+                        } else Brush.linearGradient(
                             listOf(
                                 Color.White.copy(alpha = 0.10f + 0.55f * selectFraction),
                                 NeonMagenta.copy(alpha = 0.35f + 0.45f * (1f - selectFraction))
