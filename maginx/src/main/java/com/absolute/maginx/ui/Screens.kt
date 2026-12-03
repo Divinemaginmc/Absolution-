@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Close
@@ -129,6 +130,7 @@ sealed class Page {
     object Personality : Page()
     object Connect : Page()
     object Voice : Page()
+    object Voices : Page()
 }
 
 // =========================================================================== Images
@@ -867,7 +869,9 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
             RowDivider()
             ToggleRow(Icons.Outlined.Lightbulb, "Think longer by default", "Deeper reasoning, slower", vm.deep) { vm.setDeepPref(it) }
             RowDivider()
-            ToggleRow(Icons.AutoMirrored.Outlined.VolumeUp, "Read answers aloud", "Uses your phone's voice", vm.autoSpeak) { vm.setAutoSpeakPref(it) }
+            ListRow(Icons.Outlined.RecordVoiceOver, "Voice", "Human-like neural voices · tap to preview", value = if (vm.voiceChoice == "auto") "Auto" else vm.activeVoice.name) { go(Page.Voices) }
+            RowDivider()
+            ToggleRow(Icons.AutoMirrored.Outlined.VolumeUp, "Read answers aloud", "Speaks every answer in your chosen voice", vm.autoSpeak) { vm.setAutoSpeakPref(it) }
         }
         vm.crashReport?.let { report ->
             SectionLabel("Last crash")

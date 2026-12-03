@@ -1,7 +1,5 @@
 package com.absolute.maginx.ai
 
-import android.content.Context
-import android.speech.tts.TextToSpeech
 import android.util.Log
 import com.absolute.maginx.data.Source
 import kotlinx.coroutines.Dispatchers
@@ -11,7 +9,6 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 private val http: OkHttpClient = OkHttpClient.Builder()
@@ -123,29 +120,4 @@ object ImageGen {
         fetch("https://image.pollinations.ai/prompt/$p?$q", "", out)
             ?: if (key.isNotBlank()) fetch("https://gen.pollinations.ai/image/$p?$q", key, out) else null
     }
-}
-
-/** Offline, free text-to-speech (Android engine). */
-class Speaker(context: Context) {
-    private var ready = false
-    private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status ->
-        ready = status == TextToSpeech.SUCCESS
-    }
-
-    init {
-        runCatching { tts.setLanguage(Locale.getDefault()) }
-        runCatching { tts.setSpeechRate(1.02f) }
-    }
-
-    fun speak(markdown: String) {
-        if (!ready) return
-        val text = PromptBuilder.speakable(markdown).take(3800)
-        runCatching { tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "mx-${System.currentTimeMillis()}") }
-    }
-
-    fun isSpeaking(): Boolean = runCatching { tts.isSpeaking }.getOrDefault(false)
-
-    fun stop() { runCatching { tts.stop() } }
-
-    fun shutdown() { runCatching { tts.shutdown() } }
 }

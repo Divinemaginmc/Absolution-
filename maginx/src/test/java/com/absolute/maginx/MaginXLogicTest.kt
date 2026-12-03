@@ -11,6 +11,8 @@ import com.absolute.maginx.ai.PromptBuilder
 import com.absolute.maginx.data.Source
 import com.absolute.maginx.ui.MdBlock
 import com.absolute.maginx.ui.MdParser
+import com.absolute.maginx.voice.EdgeTtsDrm
+import com.absolute.maginx.voice.VoicePresets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -225,5 +227,50 @@ class MaginXLogicTest {
         assertEquals(listOf("grexlabs", "kilo", "llm7", "pollinations"), firstFour)
         assertEquals(c.size, c.toSet().size)
         assertTrue(engine.candidates("llm7", false, false).all { it.first.id == "llm7" })
+    }
+
+    @Test
+    fun voicePresetsAreHumanNeuralAndShadowMonarchExists() {
+        val ids = VoicePresets.all.map { it.id }
+        assertEquals(ids.size, ids.toSet().size)
+        val shadow = VoicePresets.byId("shadow")!!
+        assertTrue(shadow.pitch.startsWith("-") && shadow.rate.startsWith("-"))
+        VoicePresets.all.forEach {
+            assertTrue(it.edgeVoice.endsWith("Neural"))
+            assertTrue(Regex("[+-]\\d+%").matches(it.rate))
+            assertTrue(Regex("[+-]\\d+Hz").matches(it.pitch))
+            assertTrue(it.sample.isNotBlank())
+        }
+        assertEquals("calm", VoicePresets.resolve("auto", "psychology").id)
+        assertEquals("shadow", VoicePresets.resolve("shadow", "psychology").id)
+        assertEquals("magin", VoicePresets.resolve("nonexistent", "default").id)
+    }
+
+    @Test
+    fun voiceChunksStayShortAndKeepEveryWord() {
+        val text = (1..60).joinToString(" ") { "Sentence number $it is here, and it keeps going." }
+        val parts = VoicePresets.chunks(text)
+        assertTrue(parts.size > 3)
+        assertTrue(parts.first().length <= 221)
+        assertTrue(parts.all { it.length <= 451 })
+        assertEquals(text.split(" ").size, parts.sumOf { it.split(" ").size })
+        assertEquals(listOf("Hi."), VoicePresets.chunks("Hi."))
+    }
+
+    @Test
+    fun swahiliDetectionAndVoiceTextCleanup() {
+        assertTrue(VoicePresets.looksSwahili("Habari yako rafiki! Mimi niko hapa kukusaidia na kazi yako leo."))
+        assertFalse(VoicePresets.looksSwahili("Hello my friend, I am here to help you with your work today."))
+        val v = PromptBuilder.voiceText("**Arise** 🔥 — check [this](https://x.y) ✦ now")
+        assertFalse(v.contains("🔥") || v.contains("*") || v.contains("✦") || v.contains("https"))
+        assertTrue(v.contains("Arise") && v.contains("this") && v.contains("now"))
+    }
+
+    @Test
+    fun edgeTokenIsStable() {
+        assertEquals(
+            "4B0D0DCCC7F35A12-7CF1CEE4534773072A530083E501181682833222D1A9AF9224FA5108619CB75E",
+            EdgeTtsDrm.token(1764600000.0)
+        )
     }
 }

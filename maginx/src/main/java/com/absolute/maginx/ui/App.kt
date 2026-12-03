@@ -169,7 +169,8 @@ private fun Shell(vm: MxViewModel) {
                 Page.Instructions -> InstructionsScreen(vm, onBack = { back() })
                 Page.Personality -> PersonalityScreen(vm, onBack = { back() })
                 Page.Connect -> ConnectScreen(vm, onBack = { back() })
-                Page.Voice -> VoiceScreen(vm, onClose = { back() })
+                Page.Voice -> VoiceScreen(vm, onClose = { back() }, onVoices = { go(Page.Voices) })
+                Page.Voices -> VoicesScreen(vm, onBack = { back() })
             }
         }
     }
@@ -178,7 +179,7 @@ private fun Shell(vm: MxViewModel) {
 
 /** Voice mode: tap the orb, talk, MAGIN X answers out loud. Loops until closed. */
 @Composable
-private fun VoiceScreen(vm: MxViewModel, onClose: () -> Unit) {
+private fun VoiceScreen(vm: MxViewModel, onClose: () -> Unit, onVoices: () -> Unit) {
     var heard by remember { mutableStateOf("") }
     var waiting by remember { mutableStateOf(false) }
     var listening by remember { mutableStateOf(false) }
@@ -214,6 +215,12 @@ private fun VoiceScreen(vm: MxViewModel, onClose: () -> Unit) {
         Text(
             when { listening -> "Listening…"; vm.streaming -> "Thinking…"; heard.isEmpty() -> "Tap the orb and talk"; else -> "Tap to reply" },
             color = Mx.Sub, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp)
+        )
+        val voice = vm.activeVoice
+        Text(
+            "${voice.emoji}  ${voice.name}  ›", color = Mx.Text, fontSize = 13.sp,
+            modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(50)).background(Mx.Surface2)
+                .clickable { vm.speaker.stop(); onVoices() }.padding(horizontal = 14.dp, vertical = 7.dp)
         )
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(Modifier.scale(pulse).clip(CircleShape).clickable { listen() }) { MxOrb(200.dp, glow = true) }

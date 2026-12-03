@@ -377,6 +377,12 @@ object PromptBuilder {
         }
     }
 
+    /** Text for the neural voice: [speakable] minus emojis and symbols a voice would read out loud. */
+    fun voiceText(md: String): String = speakable(md)
+        .replace(Regex("[\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{2B00}-\\x{2BFF}\\x{FE0F}\\x{200D}\\x{20E3}\\x{E0020}-\\x{E007F}✦•→←↑↓]"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
     /** Plain text for text-to-speech: no Markdown symbols, links or code fences. */
     fun speakable(md: String): String = md
         .replace(Regex("```[\\s\\S]*?```"), " (code block) ")

@@ -1,5 +1,7 @@
 package com.absolute.maginx
 
+import com.absolute.maginx.voice.VoicePreset
+import com.absolute.maginx.voice.VoicePresets
 import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -52,7 +54,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     val store = Store(app)
     private val engine = ChatEngine { name -> keyFor(name) }
-    val speaker = Speaker(app)
+    /** Chosen voice preset id ("auto" = matches the personality). Default: the Shadow Monarch voice. */
+    var voiceChoice by mutableStateOf(store.str("voice_preset", "shadow"))
+    val speaker = Speaker(app) { VoicePresets.resolve(voiceChoice, currentPersonaId) }
+    val activeVoice: VoicePreset get() = VoicePresets.resolve(voiceChoice, currentPersonaId)
 
     val threads = mutableStateListOf<ChatThread>()
     val projects = mutableStateListOf<Project>()
@@ -471,6 +476,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     fun setDeepPref(v: Boolean) { deep = v; store.putBool("deep", v) }
     fun setMemoryPref(v: Boolean) { memoryOn = v; store.putBool("memory_on", v) }
     fun setAutoSpeakPref(v: Boolean) { autoSpeak = v; store.putBool("auto_speak", v) }
+    fun setVoicePref(id: String) { voiceChoice = id; store.putStr("voice_preset", id) }
+    fun previewVoice(p: VoicePreset) = speaker.speak(p.sample, p)
     fun setKey(name: String, value: String) { store.putStr("key_$name", value.trim()) }
     fun userKey(name: String): String = store.str("key_$name")
 
