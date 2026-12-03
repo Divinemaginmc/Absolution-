@@ -574,7 +574,9 @@ data class AssistantMessage(
     val maginImageUrl: String? = null,
     val maginImageLoading: Boolean = false,
     /** Short chips describing actions MAGIN-X executed ("🎨 Sculk theme", "🐉 Dragon"…). */
-    val actionChips: List<String> = emptyList()
+    val actionChips: List<String> = emptyList(),
+    /** v-2:5 MAGIN-X threads: 1 = 👍, -1 = 👎, 0 = none. */
+    val feedback: Int = 0
 )
 
 object YouTubeUtils {

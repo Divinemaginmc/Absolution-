@@ -30,6 +30,12 @@ object WhatsNew {
     private const val PREFS = "absolution_whats_new"
 
     val NOTES: Map<String, List<String>> = mapOf(
+        "v-2:5" to listOf(
+            "💬 MAGIN-X has chats now: every conversation is saved; open the ≡ drawer for New chat, search, pin, rename, share and delete (with Undo).",
+            "✨ A calmer Google-style look: \"What's on your mind?\", suggestion chips, full-width answers with proper headings, lists, code and tables.",
+            "🎤 The composer has ＋ attach, mic (speech to text) and Lens: snap a photo and MAGIN-X reads it.",
+            "👍 Under every answer: Copy, Share, Save, Regenerate and 👍 / 👎.",
+        ),
         "v-2:4" to listOf(
             "🪪 Pick your own @handle: names are now unique, checked live as you type (\"taken, try @raven_512\").",
             "🎭 The cast has new names: Vael, Razz, Nyxara, Rattles, Thrum, Ferro, Slick, Ruckus, Barto and Lumi. Old /summon names still work.",

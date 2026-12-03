@@ -205,6 +205,9 @@ fun RecallHomeScreen(
     val reorganizingId by viewModel.reorganizingMemoryId.collectAsStateWithLifecycle()
     val assistantMessages by viewModel.assistantMessages.collectAsStateWithLifecycle()
     val assistantState by viewModel.assistantState.collectAsStateWithLifecycle()
+    val maginThreads by viewModel.maginThreadList.collectAsStateWithLifecycle()
+    val currentMaginThreadId by viewModel.currentMaginThreadId.collectAsStateWithLifecycle()
+    val pendingDeletedMaginThread by viewModel.pendingDeletedMaginThread.collectAsStateWithLifecycle()
     val activeAiModelLabel by viewModel.activeAiModelLabel.collectAsStateWithLifecycle()
     val actionPulse by viewModel.actionPulse.collectAsStateWithLifecycle()
     val isYouTubeLoadPending by viewModel.isYouTubeLoadPending.collectAsStateWithLifecycle()
@@ -942,7 +945,20 @@ fun RecallHomeScreen(
                     onSaveImageToMemory = { imgUrl, q -> viewModel.saveImageDiscoveryMemory(imgUrl, q) },
                     onUndoAutoSavedMemory = viewModel::undoAutoSavedMemory,
                     onSaveIdeaAsMemory = viewModel::saveAssistantIdeaAsMemory,
-                    onDismiss = { showAssistantSheet = false }
+                    onDismiss = { showAssistantSheet = false },
+                    threads = maginThreads,
+                    currentThreadId = currentMaginThreadId,
+                    pendingDeletedThread = pendingDeletedMaginThread,
+                    onOpenThread = { id -> viewModel.openMaginThread(id) },
+                    onRenameThread = { id, t -> viewModel.renameMaginThread(id, t) },
+                    onTogglePinThread = { id -> viewModel.toggleMaginThreadPin(id) },
+                    onDeleteThread = { id -> viewModel.deleteMaginThread(id) },
+                    onUndoDeleteThread = { viewModel.undoDeleteMaginThread() },
+                    threadTranscript = { id -> viewModel.maginThreadTranscript(id) },
+                    searchThreads = { q -> viewModel.searchMaginThreads(q) },
+                    onFeedback = { id, v -> viewModel.setAssistantFeedback(id, v) },
+                    onRegenerate = { viewModel.regenerateLastAnswer(context) },
+                    userName = viewModel.currentDisplayName
                 )
             }
 

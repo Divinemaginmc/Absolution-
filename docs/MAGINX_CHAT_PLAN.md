@@ -1,6 +1,6 @@
 # MAGIN-X chat: Google-style redesign with threads (v-2:2)
 
-**Status: plan only, nothing built yet.** The reference is the owner's screenshot of Google's AI chat (3 Dec).
+**Status: BUILT in v-2:5** (see "What shipped" at the end). Still open: the ＋ sheet's file/memory/board/chat attachments, a live mic waveform (the phone's own speech screen is used), lazy loading of very long threads, letter-by-letter answer fade, and the optional Supabase cloud backup of threads. The reference is the owner's screenshot of Google's AI chat (3 Dec).
 This expands the "MAGIN-X Google-style redesign" item in `ABSOLUTEMAGIN_PLAN.md` (§2 and §8). That item only said "liquid-glass panel, thinking orb, streamed answers, tool chips". The threads part was never written down, and this file fixes that.
 
 ## Where it stands today
@@ -74,3 +74,9 @@ This expands the "MAGIN-X Google-style redesign" item in `ABSOLUTEMAGIN_PLAN.md`
   - The old single chat moves into a thread.
   - Archiving removes the oldest unpinned threads first.
 - **Release:** the cloud build is green and the preview renders before release.
+
+## What shipped (v-2:5)
+- **Engine:** `ai/magin/MaginThreads.kt` (index + one JSON per thread, `MaginThreadLogic`: first-6-words titles, date groups, 200-thread cap that archives the oldest unpinned, search, legacy migration) and `ai/magin/MaginThreadSession.kt` (open thread, auto-save 0.4 s after each change, one Groq-race title per thread, soft delete with a 6 s Undo, full-text search for 3+ letters).
+- **ViewModel:** `RecallViewModel` keeps one `assistantMessages` flow for the open thread; `maginThreadList`, `currentMaginThreadId`, `pendingDeletedMaginThread`, `newMaginThread/openMaginThread/rename/pin/delete/undo`, `setAssistantFeedback`, `regenerateLastAnswer`. `resetAssistantChat` = new thread (the old chat stays in the drawer).
+- **UI:** `ui/components/AiAssistantSheet.kt` is the host; the pieces are in `ui/maginx/` (`MaginXScreen.kt` greeting/orb/answers/actions, `MaginXComposer.kt`, `MaginXDrawer.kt`, `MaginXBlocks.kt` markdown blocks). Director ids: `maginx.topbar`, `maginx.greeting`, `maginx.chips`, `maginx.composer`, `maginx.drawer`, `maginx.answer`.
+- **Tests:** `MaginThreadsTest` (round-trip, groups, titles, migration, cap, store, markdown blocks, greeting).

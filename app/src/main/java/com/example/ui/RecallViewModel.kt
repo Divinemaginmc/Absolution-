@@ -341,6 +341,60 @@ class RecallViewModel(
     private val _assistantState = MutableStateFlow<AssistantUiState>(AssistantUiState.Idle)
     val assistantState: StateFlow<AssistantUiState> = _assistantState.asStateFlow()
 
+    // ───────────────────────────────────────── MAGIN-X threads (v-2:5, engine: ai/magin/MaginThreadSession)
+    private val maginThreads = com.example.ai.magin.MaginThreadSession(
+        scope = viewModelScope,
+        store = appContext?.let { com.example.ai.magin.MaginThreadStore(java.io.File(it.filesDir, "magin_threads")) },
+        messages = _assistantMessages,
+        isBusy = { _assistantState.value is AssistantUiState.Loading || _assistantState.value is AssistantUiState.Streaming },
+        titler = { q ->
+            com.example.ai.magin.MaginOnlineCore.complete(
+                messages = listOf(
+                    com.example.ai.magin.MaginMsg(
+                        "system",
+                        "Write a 2 to 5 word title for a chat that starts with the user's message. " +
+                            "Reply with the title only: no quotes, no emoji, no full stop."
+                    ),
+                    com.example.ai.magin.MaginMsg("user", q.take(400))
+                ),
+                temperature = 0.3,
+                maxTokens = 16,
+                timeoutMs = 6_000L
+            )?.text
+        }
+    ).also { it.start() }
+    val maginThreadList: StateFlow<List<com.example.ai.magin.MaginThread>> = maginThreads.threads
+    val currentMaginThreadId: StateFlow<String?> = maginThreads.currentThreadId
+    val pendingDeletedMaginThread: StateFlow<com.example.ai.magin.MaginThread?> = maginThreads.pendingDelete
+
+    fun newMaginThread(): Boolean = maginThreads.newThread()
+    fun openMaginThread(id: String): Boolean = maginThreads.open(id)
+    fun renameMaginThread(id: String, title: String) = maginThreads.rename(id, title)
+    fun toggleMaginThreadPin(id: String) = maginThreads.togglePin(id)
+    fun deleteMaginThread(id: String): Boolean = maginThreads.delete(id)
+    fun undoDeleteMaginThread() = maginThreads.undoDelete()
+    suspend fun maginThreadTranscript(id: String): String = maginThreads.transcript(id)
+    suspend fun searchMaginThreads(query: String): List<com.example.ai.magin.MaginThread> = maginThreads.search(query)
+
+    /** 👍 / 👎 under a MAGIN-X answer (tapping the same one again clears it). */
+    fun setAssistantFeedback(messageId: String, value: Int) {
+        _assistantMessages.value = _assistantMessages.value.map {
+            if (it.id == messageId) it.copy(feedback = if (it.feedback == value) 0 else value) else it
+        }
+    }
+
+    /** Regenerate: drops the last answer and asks the last question again (text questions only). */
+    fun regenerateLastAnswer(context: Context? = null) {
+        if (_assistantState.value is AssistantUiState.Loading || _assistantState.value is AssistantUiState.Streaming) return
+        val msgs = _assistantMessages.value
+        val idx = com.example.ai.magin.MaginThreadLogic.lastUserIndex(msgs)
+        if (idx < 0) return
+        val q = msgs[idx].text
+        if (q.startsWith("[Photo attached]")) return
+        _assistantMessages.value = msgs.take(idx)
+        askAssistant(q, null, context)
+    }
+
     val activeAiModelLabel: StateFlow<String> = aiService.activeModelLabel
 
     val memoriesState: StateFlow<UiState<List<MemoryItem>>> = (if (isGuestMode || repository == null) {
@@ -2590,8 +2644,9 @@ class RecallViewModel(
         }
     }
 
+    /** v-2:5: "reset" now starts a new MAGIN-X thread; the old chat stays in the threads drawer. */
     fun resetAssistantChat() {
-        _assistantMessages.value = emptyList()
+        maginThreads.newThread(force = true)
         _assistantState.value = AssistantUiState.Idle
     }
 

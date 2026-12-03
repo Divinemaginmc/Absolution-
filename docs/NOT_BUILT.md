@@ -1,9 +1,12 @@
-# Everything planned but NOT built yet (audit after v-2:3 / build #152, updated for v-2:4)
+# Everything planned but NOT built yet (audit after v-2:3 / build #152, updated for v-2:5)
 
 Checked against the code, not just the docs. ✗ = not built at all. ◐ = partly there (what's missing is written).
 When something here ships, move it to the release checklist and delete it from this file.
 
-## ✅ Shipped in v-2:4 (removed from the lists below)
+## ✅ Shipped in v-2:5 (removed from the lists below)
+- **A1 MAGIN-X like Google's AI app, with threads:** saved chats (drawer: New chat, search incl. message text, Pinned / Today / Yesterday / Previous 7 days / Previous 30 days / Older / Archived), Groq titles with a first-6-words fallback, long-press Rename · Pin · Share · Delete, swipe to delete with Undo, 200-chat cap; graphite canvas, "What's on your mind?", 4 suggestion chips, composer with ＋ / mic / Lens / send, full-width answers with headings, lists, code and tables, Copy · Share · Save · Regenerate · 👍👎. Still open (small): ＋ attachments beyond photo/video/camera, live mic waveform, thread cloud backup, lazy-load for very long chats.
+
+## ✅ Shipped in v-2:4
 - **GIF excuse bug (was C):** big GIFs timed out (8 s + full-size frame decoding), then the fallback prompt told MAGIN-X "you couldn't load it", so it invented "Reddit's CDN ghosted me". Now: 15 s, frames only for GIFs ≤ 5 MB (drawn at ≤ 512 px), first frame otherwise, retry with the picker's preview image, and the fallback passes the meme title and forbids excuses.
 - **A3 Cast rename:** every name people see or the AI reads (chat, cheat codes, siege, cutscene titles, arcade, voices, trailer, mob logos). Internal ids stay (`herobrine`, `e303`…), so saved battles keep working. Old names still work as `/summon` aliases. Real Minecraft trivia questions keep the real names on purpose.
 - **A4 Pick your own @handle:** unique on the server (`app_handles`, atomic claim, per-install secret, 180-day expiry), forced at launch for `Shadow_01`/invalid/taken, live "taken → try @x" check, profile edits go through the same check, Owner Console → Handles (search + release), account deletion frees the name.
@@ -12,7 +15,6 @@ When something here ships, move it to the release checklist and delete it from t
 ## A. Things you asked for directly that are still not built (highest priority)
 | # | Your ask | State | Plan doc |
 |---|---|---|---|
-| A1 | MAGIN-X screen like Google's AI app, **with threads** (drawer, titles, pin, search, full-width answers) | ✗ | MAGINX_CHAT_PLAN |
 | A2 | **Messages / MAGIN-X DM redesign**: 2027 look, rings, white default wallpaper | ✗ | MESSAGES_REDESIGN_PLAN |
 | A5 | MAGIN-X default mood **"Mentor giving strange advice"** (absurd sensei) | ✗ | MAGINX_ENGINE §4b |
 | A6 | MAGIN-X **long-term memory on by default, saved in detail** | ✗ (memory exists, not the detailed always-on version) | MAGINX_ENGINE §5 |

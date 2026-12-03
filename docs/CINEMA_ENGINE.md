@@ -1,6 +1,6 @@
 # Cinema engine: cutscenes, camera, lip-sync scenes, recap reels, trailer (draft)
 
-**Status: plan only, nothing built yet.**
+**Status: mostly a plan. Built so far: §4 line banks (v-2:4: 880 lines, 40 per kind, loaded by `engine/cinema/LineBank.kt`).** The rest is not built yet.
 Cinema is engine 15 of 16 (`docs/ENGINES.md`). Today it is 7 Kotlin files and about 1,500 lines:
 - `ui/cinema/*`: CutsceneDirector, CutsceneRuntime, CutsceneLines, FilmPlayer, Trailer;
 - `ui/chat/MaginCinema.kt`: the 2D pixel dragon;

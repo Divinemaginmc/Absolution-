@@ -1,6 +1,6 @@
 # World engine: the 3D stage, mobs, Player Twin, Siege, AR, aura (draft)
 
-**Status: plan only, nothing built yet.**
+**Status: mostly a plan. Built so far: the cast rename (v-2:4, table below; old names still work as `/summon` aliases).** The rest is not built yet.
 World is engine 14 of 16 (`docs/ENGINES.md`). Today it is 19 Kotlin files and about 5,500 lines:
 - `siege/*` and the mob, HUD and AR parts of `ui/chat/*`;
 - the 3D web stage: `assets/mobs3d/mobs.js` (3,979 lines), `assets/siege/siege.js` (1,409), `assets/shared/voxkit.js` (834), `assets/ar/ar.js`, and three.js r158 (651 KB).

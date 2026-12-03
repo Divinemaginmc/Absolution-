@@ -1,6 +1,6 @@
 # Identity engine: accounts, profile, devices, keys, owner level (draft)
 
-**Status: plan only, nothing built yet.**
+**Status: mostly a plan. Built so far: §3 unique @handle (v-2:4: `engine/identity/Handles.kt`, `HandlePicker.kt`, server `app_handles`).** The rest is not built yet.
 Identity is engine 4 of 16 (`docs/ENGINES.md`). Today it is 8 files and about 3,200 lines: `auth/*` (Google sign-in, welcome, YouTube link), `AccountScreen`, `ProfileIdentitySheet` and `AccountProfileSheet`.
 
 **Owner decisions (3 Dec):**
