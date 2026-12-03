@@ -30,6 +30,12 @@ object WhatsNew {
     private const val PREFS = "absolution_whats_new"
 
     val NOTES: Map<String, List<String>> = mapOf(
+        "v-2:6" to listOf(
+            "🤍 Messages got the 2027 look: clean white wallpaper, soft glass bubbles with no outlines, one time per group of messages.",
+            "⭕ Story rings: chats with something new get an animated ring; online friends get a green dot.",
+            "🧭 Slim chat header: AR battle, voices, the 12 Brains and wallpaper moved into the ⋯ menu; the referee strip folds away and hides while you scroll.",
+            "🎤 New composer: ＋ for memes and games, one rounded box, and a mic that turns into Send when you type.",
+        ),
         "v-2:5" to listOf(
             "💬 MAGIN-X has chats now: every conversation is saved; open the ≡ drawer for New chat, search, pin, rename, share and delete (with Undo).",
             "✨ A calmer Google-style look: \"What's on your mind?\", suggestion chips, full-width answers with proper headings, lists, code and tables.",

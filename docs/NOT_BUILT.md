@@ -1,9 +1,12 @@
-# Everything planned but NOT built yet (audit after v-2:3 / build #152, updated for v-2:5)
+# Everything planned but NOT built yet (audit after v-2:3 / build #152, updated for v-2:6)
 
 Checked against the code, not just the docs. ✗ = not built at all. ◐ = partly there (what's missing is written).
 When something here ships, move it to the release checklist and delete it from this file.
 
-## ✅ Shipped in v-2:5 (removed from the lists below)
+## ✅ Shipped in v-2:6 (removed from the lists below)
+- **A2 Messages redesign:** white default wallpaper (switch in chat ⋯), story rings, borderless rows, compact chat-ID chip, slim header with a ⋯ menu, folding referee strip, gradient / white-glass bubbles with one time per group, full-width MAGIN-X answers in its DM, ＋ / glass box / mic⇄send composer. Still open (small): row swipes (pin/mute/archive), pull-down search, MAGIN-X threads inside the DM, shared-element open animation, ＋ photo/camera/files/memories.
+
+## ✅ Shipped in v-2:5
 - **A1 MAGIN-X like Google's AI app, with threads:** saved chats (drawer: New chat, search incl. message text, Pinned / Today / Yesterday / Previous 7 days / Previous 30 days / Older / Archived), Groq titles with a first-6-words fallback, long-press Rename · Pin · Share · Delete, swipe to delete with Undo, 200-chat cap; graphite canvas, "What's on your mind?", 4 suggestion chips, composer with ＋ / mic / Lens / send, full-width answers with headings, lists, code and tables, Copy · Share · Save · Regenerate · 👍👎. Still open (small): ＋ attachments beyond photo/video/camera, live mic waveform, thread cloud backup, lazy-load for very long chats.
 
 ## ✅ Shipped in v-2:4
@@ -15,7 +18,6 @@ When something here ships, move it to the release checklist and delete it from t
 ## A. Things you asked for directly that are still not built (highest priority)
 | # | Your ask | State | Plan doc |
 |---|---|---|---|
-| A2 | **Messages / MAGIN-X DM redesign**: 2027 look, rings, white default wallpaper | ✗ | MESSAGES_REDESIGN_PLAN |
 | A5 | MAGIN-X default mood **"Mentor giving strange advice"** (absurd sensei) | ✗ | MAGINX_ENGINE §4b |
 | A6 | MAGIN-X **long-term memory on by default, saved in detail** | ✗ (memory exists, not the detailed always-on version) | MAGINX_ENGINE §5 |
 | A7 | MAGIN-X **auto-reads answers** in a calm sensei voice; **🤫 Shhh** tap = silence, hold = mute auto-read | ✗ (only a hidden "shush" cheat code) | VOICE_ENGINE |

@@ -357,6 +357,9 @@ object ChatFxPrefs {
     /** "Mob Chaos Level": 0 Chill · 1 Alive (default) · 2 Full GTA Madness. Scales how often mobs act on their own. */
     fun mobChaos(context: Context): Int = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("mob_chaos", 1).coerceIn(0, 2)
     fun setMobChaos(context: Context, level: Int) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("mob_chaos", level.coerceIn(0, 2)).apply()
+    /** v-2:6: Messages uses the clean white wallpaper by default; off = the app wallpaper shows through. */
+    fun whiteWallpaper(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("white_wallpaper", true)
+    fun setWhiteWallpaper(context: Context, on: Boolean) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("white_wallpaper", on).apply()
     fun chaosLabel(level: Int): String = when (level.coerceIn(0, 2)) { 0 -> "Chill"; 1 -> "Alive"; else -> "Full Street Madness" }
 }
 

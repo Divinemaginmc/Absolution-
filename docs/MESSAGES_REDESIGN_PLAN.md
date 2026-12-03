@@ -1,6 +1,6 @@
 # Messages and MAGIN-X DM: "2027" redesign (v-2:2)
 
-**Status: plan only, nothing built yet.**
+**Status: BUILT in v-2:6** (see "What shipped" at the end). Still open: swipe on rows (pin / mute / archive needs ChatEngine support), the pull-down search, the shared MAGIN-X threads in the DM (≡✦ in the DM header), the shared-element open animation, the ＋ sheet's photo/camera/files/memories, and a preview image before building (the owner said "2.6 continue").
 
 **Owner feedback (3 Dec, two screenshots of the MAGIN-X DM and the inbox):**
 - "The app looks 2027 but this looks 1845."
@@ -82,3 +82,12 @@
 - **Unit tests:** message grouping (same sender within 3 minutes), the date-separator rules and the wallpaper migration.
 - **Old messages:** memes, GIFs, voice notes, Siege messages and game cards still render in the new bubbles.
 - **Preview:** render a preview image of the inbox and the thread for the owner before building.
+
+## What shipped (v-2:6)
+- **Kit:** `ui/chat/Chat2027.kt` (⚑ LANDMARK): `Msg27` tokens, `StoryAvatar` (animated ring = unread, green ring + dot = online, hairline = nothing new), `Modifier.messagesWallpaper(white)` (white paper, faint dot grid, two soft glows), `GlassChip`, `ChatGrouping` (same sender within 3 min; one time per group).
+- **Wallpaper:** white by default (`ChatFxPrefs.whiteWallpaper`), chat ⋯ → Wallpaper switches back to the app wallpaper.
+- **Inbox:** big plain "Messages" title, the chat ID is a small copyable chip next to your avatar + badge, white sliding segment pill, rows without card borders (thin separators, story rings, delete = long-press), softer MAGIN-X pinned row.
+- **Thread:** slim glass header (back, ring avatar, name, status, sound, ⋯ with AR battle / voices / 12 Brains / wallpaper, connection dot); referee/vibe/aura strip is one thin row that folds (˄) and hides while you read history; bubbles: mine = accent gradient, theirs = white with a soft shadow, 20 dp corners with a tail on the last of a group, time only on the last; MAGIN-X answers in its DM are full width with no bubble; glass date chips.
+- **Composer:** ＋ (Memes & GIFs, Games) · rounded glass box (memes button, field, ✨ AI replies) · mic (speech to text) that turns into Send.
+- **Director ids:** `msg.inbox.header`, `msg.row`, `messages.tabs`, `chat.header`, `chat.strip`, `chat.composer` (+ the existing bubble, meme, arcade, input and send ids).
+- **Tests:** `Messages2027Test`.
