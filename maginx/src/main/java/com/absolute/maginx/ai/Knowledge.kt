@@ -1,7 +1,7 @@
 package com.absolute.maginx.ai
 
 /**
- * On-phone knowledge packs (assets/knowledge/*.md). This is retrieval, not training: for each message the
+ * On-phone knowledge packs (assets/knowledge, one .md per pack). This is retrieval, not training: for each message the
  * most relevant sections are picked by keyword overlap and added to the system prompt.
  * Pure Kotlin so it can be unit-tested without Android.
  */
