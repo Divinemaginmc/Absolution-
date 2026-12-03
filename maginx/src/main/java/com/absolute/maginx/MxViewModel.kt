@@ -2,7 +2,9 @@ package com.absolute.maginx
 
 import android.app.Application
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -10,10 +12,15 @@ import androidx.lifecycle.viewModelScope
 import com.absolute.maginx.ai.ChatEngine
 import com.absolute.maginx.ai.Gateways
 import com.absolute.maginx.ai.ImageGen
+import com.absolute.maginx.ai.Knowledge
 import com.absolute.maginx.ai.Personas
 import com.absolute.maginx.ai.PromptBuilder
 import com.absolute.maginx.ai.Speaker
+import com.absolute.maginx.ai.Template
+import com.absolute.maginx.ai.Templates
 import com.absolute.maginx.ai.WebSearch
+import android.net.Uri
+import com.absolute.maginx.data.Backup
 import com.absolute.maginx.data.ChatMsg
 import com.absolute.maginx.data.ChatThread
 import com.absolute.maginx.data.LibItem
@@ -22,8 +29,12 @@ import com.absolute.maginx.data.Project
 import com.absolute.maginx.data.Source
 import com.absolute.maginx.data.Store
 import com.absolute.maginx.util.Media
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -67,6 +78,30 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     var aboutMore by mutableStateOf(store.str("about_more"))
     var style by mutableStateOf(store.str("style"))
     var welcomeDone by mutableStateOf(store.bool("welcome_done", false))
+    var heat by mutableStateOf(store.str("heat", "Spicy").ifBlank { "Spicy" })
+
+    /** Engine Status screen: gateway id -> "✅ 1.2 s" / "❌" / "…". */
+    val engineStatus = mutableStateMapOf<String, String>()
+    var testingEngines by mutableStateOf(false)
+
+    /** Bumped whenever a template preview lands on disk, so tiles recompose. */
+    var previewTick by mutableIntStateOf(0)
+    private var previewJob: Job? = null
+    private val assetPreviews: Set<String> = runCatching {
+        app.assets.list("tpl")?.map { it.removeSuffix(".jpg") }?.toSet()
+    }.getOrNull() ?: emptySet()
+
+    /** Knowledge packs bundled in assets/knowledge (Psychology, Roast Mentor). */
+    private val knowledge: List<Knowledge.Section> by lazy {
+        listOf("psychology", "roast").flatMap { pack ->
+            runCatching {
+                Knowledge.parse(pack, app.assets.open("knowledge/$pack.md").bufferedReader().use { it.readText() })
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    /** Text of the last crash (shown once in Settings so it can be copied and sent). */
+    var crashReport by mutableStateOf(runCatching { File(app.filesDir, "crash.txt").takeIf { it.exists() }?.readText() }.getOrNull())
 
     var imageBusy by mutableStateOf(false)
     var imageError by mutableStateOf<String?>(null)
@@ -193,16 +228,25 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         pendingPhotos.clear()
         pendingFile = null
 
-        var memoryNote: String? = null
+        val notes = mutableListOf<String>()
         if (memoryOn) {
-            PromptBuilder.memoryCommand(text)?.let { fact ->
-                addMemory(fact)
-                memoryNote = "Memory updated"
-            }
+            val facts = listOfNotNull(PromptBuilder.memoryCommand(text)) + PromptBuilder.autoFacts(text)
+            var added = false
+            facts.forEach { fact -> if (addMemory(fact)) added = true }
+            if (added) notes += "Memory updated"
         }
-        val withUser = thread.copy(messages = thread.messages + user, updated = now)
+        var vibe = thread.vibe
+        PromptBuilder.vibeRequest(text)?.let { v ->
+            vibe = v
+            notes += if (v.isBlank()) "Back to normal" else "Vibe on: $v"
+        }
+        val withUser = thread.copy(messages = thread.messages + user, updated = now, vibe = vibe)
         replace(withUser)
-        runAssistant(withUser, user, memoryNote)
+        val forceImage = imageMode
+        // Chips are one-shot: Image turns off after sending, Search goes back to the user's default.
+        imageMode = false
+        webToggle = store.bool("web_auto", false)
+        runAssistant(withUser, user, notes.joinToString(" · ").ifBlank { null }, forceImage)
     }
 
     fun regenerate() {
@@ -212,7 +256,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         val idx = t.messages.indexOfLast { it.id == lastUser.id }
         val trimmed = t.copy(messages = t.messages.take(idx + 1))
         replace(trimmed)
-        runAssistant(trimmed, lastUser, null)
+        runAssistant(trimmed, lastUser, null, false)
     }
 
     private fun updateMsg(threadId: String, msgId: String, persist: Boolean = false, f: (ChatMsg) -> ChatMsg) {
@@ -220,15 +264,19 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         replace(t.copy(messages = t.messages.map { if (it.id == msgId) f(it) else it }, updated = System.currentTimeMillis()), persist)
     }
 
-    private fun runAssistant(thread: ChatThread, user: ChatMsg, memoryNote: String?) {
-        val reply = ChatMsg(id = UUID.randomUUID().toString(), role = "assistant", text = "", time = System.currentTimeMillis(), memoryNote = memoryNote)
+    private fun runAssistant(thread: ChatThread, user: ChatMsg, memoryNote: String?, forceImage: Boolean) {
+        val crisis = PromptBuilder.crisis(user.text)
+        val reply = ChatMsg(
+            id = UUID.randomUUID().toString(), role = "assistant", text = "", time = System.currentTimeMillis(),
+            memoryNote = memoryNote, crisis = crisis
+        )
         replace(thread.copy(messages = thread.messages + reply), persist = false)
         val threadId = thread.id
         val persona = Personas.byId(thread.persona)
         streaming = true
         job = viewModelScope.launch {
             try {
-                val imgPrompt = if (imageMode && user.text.isNotBlank()) user.text else PromptBuilder.imagePrompt(user.text)
+                val imgPrompt = if (forceImage && user.text.isNotBlank()) user.text else PromptBuilder.imagePrompt(user.text)
                 if (imgPrompt != null) {
                     status = "Creating image…"
                     val f = ImageGen.generate(imgPrompt, ImageGen.aspects[0], keyFor("POLLINATIONS_API_KEY"), store.imagesDir)
@@ -256,7 +304,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     memories = if (memoryOn) memories.map { it.text } else emptyList(),
                     projectInstructions = project?.instructions,
                     sources = sources,
-                    today = SimpleDateFormat("EEEE d MMMM yyyy", Locale.ENGLISH).format(Date())
+                    today = SimpleDateFormat("EEEE d MMMM yyyy", Locale.ENGLISH).format(Date()),
+                    vibe = threads.firstOrNull { it.id == threadId }?.vibe ?: thread.vibe,
+                    knowledge = Knowledge.pick(knowledge, user.text, Knowledge.packsFor(persona.id, user.text)),
+                    crisis = crisis,
+                    heat = heat
                 )
                 val history = threads.firstOrNull { it.id == threadId }?.messages.orEmpty()
                     .filter { it.id != reply.id && !it.error }
@@ -281,7 +333,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (result == null) {
                     updateMsg(threadId, reply.id, persist = true) {
-                        it.copy(text = "All free AI engines are busy right now. Tap **Retry** in a few seconds.", error = true)
+                        it.copy(
+                            text = "All free AI engines are busy or unreachable right now. Check your internet, then tap " +
+                                "**Retry**. Settings → Customize → Connect → Test all engines shows which ones work.",
+                            error = true
+                        )
                     }
                 } else {
                     updateMsg(threadId, reply.id, persist = true) {
@@ -299,12 +355,21 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ memory
 
-    fun addMemory(text: String) {
+    fun addMemory(text: String): Boolean {
         val clean = text.trim()
-        if (clean.isEmpty() || memories.any { it.text.equals(clean, ignoreCase = true) }) return
+        if (clean.isEmpty() || memories.any { it.text.equals(clean, ignoreCase = true) }) return false
         memories.add(0, Memory(UUID.randomUUID().toString(), clean, System.currentTimeMillis()))
         store.saveMemories(memories)
+        return true
     }
+
+    // ------------------------------------------------------------------ vibes & heat
+
+    fun clearVibe() {
+        current?.let { replace(it.copy(vibe = "")) }
+    }
+
+    fun setHeatPref(v: String) { heat = v; store.putStr("heat", v) }
 
     fun deleteMemory(id: String) {
         memories.removeAll { it.id == id }
@@ -346,6 +411,63 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setGatewayPref(id: String) { gateway = id; store.putStr("gateway", id) }
+
+    /** Engine Status: pings every ready engine in parallel and records ✅/❌ and speed. */
+    fun testEngines() {
+        if (testingEngines) return
+        testingEngines = true
+        Gateways.all.forEach { g -> engineStatus[g.id] = if (engine.ready(g)) "…" else "needs a key" }
+        viewModelScope.launch {
+            try {
+                Gateways.all.filter { engine.ready(it) }.map { g ->
+                    async {
+                        val (ok, ms) = engine.ping(g)
+                        engineStatus[g.id] = if (ok) "✅ ${"%.1f".format(ms / 1000.0)} s" else "❌ no answer"
+                    }
+                }.awaitAll()
+            } finally {
+                testingEngines = false
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ backup
+
+    var backupMessage by mutableStateOf<String?>(null)
+
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { Backup.export(getApplication<Application>(), store, uri) }
+            backupMessage = if (r == null) "Backup failed. Try another location." else "Backed up ${r.chats} chats and ${r.files} files ✓"
+            if (r != null) store.putStr("last_backup", System.currentTimeMillis().toString())
+        }
+    }
+
+    fun restoreBackup(uri: Uri) {
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { Backup.restore(getApplication<Application>(), store, uri) }
+            if (r == null) {
+                backupMessage = "That file isn't a MAGIN X backup."
+            } else {
+                threads.clear(); threads.addAll(store.loadThreads())
+                memories.clear(); memories.addAll(store.loadMemories())
+                projects.clear(); projects.addAll(store.loadProjects())
+                refreshLibrary()
+                backupMessage = "Restored ${r.chats} chats and ${r.files} files ✓"
+            }
+        }
+    }
+
+    fun lastBackupLabel(): String {
+        val t = store.str("last_backup").toLongOrNull() ?: return "Never"
+        val days = ((System.currentTimeMillis() - t) / 86_400_000L).toInt()
+        return when (days) { 0 -> "Today"; 1 -> "Yesterday"; else -> "$days days ago" }
+    }
+
+    fun dismissCrash() {
+        crashReport = null
+        runCatching { File(getApplication<Application>().filesDir, "crash.txt").delete() }
+    }
     fun setDeepPref(v: Boolean) { deep = v; store.putBool("deep", v) }
     fun setMemoryPref(v: Boolean) { memoryOn = v; store.putBool("memory_on", v) }
     fun setAutoSpeakPref(v: Boolean) { autoSpeak = v; store.putBool("auto_speak", v) }
@@ -385,6 +507,30 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             refreshLibrary()
         }
     }
+
+    /** Coil model for a template preview: bundled asset, else a preview made on this phone, else null (fallback tile). */
+    fun previewModel(t: Template): Any? {
+        if (previewTick < 0) return null
+        if (t.id in assetPreviews) return "file:///android_asset/tpl/${t.id}.jpg"
+        val f = File(store.previewDir, "${t.id}.jpg")
+        return if (f.exists() && f.length() > 2_000) f else null
+    }
+
+    /** Renders missing previews one at a time (the free endpoint allows about one request at a time). */
+    fun fillPreviews() {
+        if (previewJob?.isActive == true) return
+        previewJob = viewModelScope.launch {
+            var failures = 0
+            for (t in Templates.all) {
+                if (failures >= 3) break
+                if (previewModel(t) != null) continue
+                val f = ImageGen.preview(t.prompt, t.seed, keyFor("POLLINATIONS_API_KEY"), File(store.previewDir, "${t.id}.jpg"))
+                if (f == null) failures++ else { failures = 0; previewTick++ }
+            }
+        }
+    }
+
+    fun stopPreviews() { previewJob?.cancel() }
 
     /** Starts a new chat with a library file attached. */
     fun askAbout(item: LibItem) {

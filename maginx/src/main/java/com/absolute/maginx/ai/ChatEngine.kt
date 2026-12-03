@@ -2,10 +2,18 @@ package com.absolute.maginx.ai
 
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -14,6 +22,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** One OpenAI-compatible chat endpoint. [keyName] = BuildConfig / Settings key it needs (null = keyless). */
 data class Gateway(
@@ -124,9 +133,29 @@ class ChatEngine(private val keyOf: (String) -> String) {
 
     fun ready(g: Gateway): Boolean = g.keyName == null || keyOf(g.keyName).isNotBlank()
 
+    /** The (gateway, model) pairs to try, first model of every gateway before any second model. */
+    fun candidates(pinned: String, deep: Boolean, vision: Boolean): List<Pair<Gateway, String>> {
+        val ready = Gateways.all.filter { ready(it) && (pinned == "auto" || it.id == pinned) }
+        val now = System.currentTimeMillis()
+        val fresh = ready.filter { (benchedUntil[it.id] ?: 0L) < now }
+        val order = fresh + ready.filter { it !in fresh }
+        val lists = order.map { g ->
+            g to when {
+                vision -> g.vision
+                deep -> g.deepModels.ifEmpty { g.models }
+                else -> g.models
+            }
+        }.filter { it.second.isNotEmpty() }
+        val out = mutableListOf<Pair<Gateway, String>>()
+        val depth = lists.maxOfOrNull { it.second.size } ?: 0
+        for (i in 0 until depth) lists.forEach { (g, ms) -> if (i < ms.size) out += g to ms[i] }
+        return out
+    }
+
     /**
-     * Tries each ready gateway in order (or only [pinned]) and streams the first one that answers.
-     * [onDelta] receives the accumulated (answer, thinking) so far, on the main thread.
+     * Races the engines: starts the first one, and if it hasn't produced a token after [HEDGE_MS] (or fails),
+     * starts the next one too. The first engine to stream a token wins; the others are cancelled.
+     * Each attempt must produce its first token within [FIRST_TOKEN_MS]. [onDelta] gets (answer, thinking) so far.
      */
     suspend fun complete(
         messages: List<Msg>,
@@ -136,33 +165,83 @@ class ChatEngine(private val keyOf: (String) -> String) {
         onDelta: (String, String) -> Unit
     ): Result? {
         val vision = messages.any { it.imagesB64.isNotEmpty() }
-        val ready = Gateways.all.filter { ready(it) && (pinned == "auto" || it.id == pinned) }
-        val now = System.currentTimeMillis()
-        val order = ready.filter { (benchedUntil[it.id] ?: 0L) < now }.ifEmpty { ready }
-        for (g in order) {
-            val models = when {
-                vision -> g.vision
-                deep -> g.deepModels.ifEmpty { g.models }
-                else -> g.models
-            }
-            if (models.isEmpty()) continue
-            for (model in models) {
-                val started = System.currentTimeMillis()
-                val out = try {
-                    stream(g, model, messages, temperature, deep, onDelta)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.d(TAG, "${g.id}/$model failed: ${e.message}")
-                    null
+        val cands = candidates(pinned, deep, vision).take(14)
+        if (cands.isEmpty()) return null
+        return withTimeoutOrNull(TOTAL_MS) { race(cands, messages, temperature, deep, onDelta) }
+    }
+
+    private suspend fun race(
+        cands: List<Pair<Gateway, String>>,
+        messages: List<Msg>,
+        temperature: Double,
+        deep: Boolean,
+        onDelta: (String, String) -> Unit
+    ): Result? = coroutineScope {
+        val winner = AtomicInteger(-1)
+        val events = Channel<Int>(Channel.UNLIMITED)
+        val outcome = CompletableDeferred<Result?>()
+        val attempts = ArrayList<Job>()
+        val firstTokenMs = if (deep) FIRST_TOKEN_DEEP_MS else FIRST_TOKEN_MS
+        val driver = launch {
+            for ((i, c) in cands.withIndex()) {
+                if (winner.get() >= 0 || outcome.isCompleted) break
+                val (g, model) = c
+                attempts += launch {
+                    val started = System.currentTimeMillis()
+                    val signal = CompletableDeferred<Unit>()
+                    val work = async {
+                        try {
+                            stream(g, model, messages, temperature, deep) { a, t ->
+                                if (a.isNotEmpty() || t.isNotEmpty()) {
+                                    winner.compareAndSet(-1, i)
+                                    signal.complete(Unit)
+                                }
+                                val w = winner.get()
+                                if (w == i) onDelta(a, t)
+                                else if (w >= 0) throw CancellationException("another engine answered first")
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.d(TAG, "${g.id}/$model failed: ${e.message}")
+                            null
+                        } finally {
+                            signal.complete(Unit)
+                        }
+                    }
+                    val inTime = withTimeoutOrNull(firstTokenMs) { signal.await(); true } ?: false
+                    if (!inTime) work.cancel()
+                    val out = if (inTime) work.await() else null
+                    if (out != null && out.first.isNotBlank() && winner.get() == i) {
+                        outcome.complete(Result(out.first, out.second, "${g.label} · $model", System.currentTimeMillis() - started))
+                    } else {
+                        winner.compareAndSet(i, -1)
+                        benchedUntil[g.id] = System.currentTimeMillis() + 45_000L
+                        events.trySend(i)
+                    }
                 }
-                if (out != null && out.first.isNotBlank()) {
-                    return Result(out.first, out.second, "${g.label} · $model", System.currentTimeMillis() - started)
-                }
+                withTimeoutOrNull(HEDGE_MS) { events.receive() }
             }
-            benchedUntil[g.id] = System.currentTimeMillis() + 45_000L
+            attempts.joinAll()
+            outcome.complete(null)
         }
-        return null
+        val r = outcome.await()
+        driver.cancel()
+        attempts.forEach { it.cancel() }
+        r
+    }
+
+    /** Quick health check for the Engine Status screen: (ok, milliseconds). */
+    suspend fun ping(g: Gateway): Pair<Boolean, Long> {
+        val model = g.models.firstOrNull() ?: return false to 0L
+        val started = System.currentTimeMillis()
+        val out = withTimeoutOrNull(25_000L) {
+            runCatching {
+                stream(g, model, listOf(Msg("system", "Reply with the single word OK."), Msg("user", "ping")), 0.0, false) { _, _ -> }
+            }.getOrNull()
+        }
+        val ok = out != null && (out.first.isNotBlank() || out.second.isNotBlank())
+        return ok to (System.currentTimeMillis() - started)
     }
 
     private fun payload(model: String, messages: List<Msg>, temperature: Double, g: Gateway, deep: Boolean): String =
@@ -270,5 +349,11 @@ class ChatEngine(private val keyOf: (String) -> String) {
         }
     }
 
-    private companion object { const val TAG = "MaginX" }
+    private companion object {
+        const val TAG = "MaginX"
+        const val HEDGE_MS = 6_000L
+        const val FIRST_TOKEN_MS = 25_000L
+        const val FIRST_TOKEN_DEEP_MS = 60_000L
+        const val TOTAL_MS = 150_000L
+    }
 }

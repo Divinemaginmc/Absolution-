@@ -401,6 +401,22 @@ jobs:
               --latest
           fi
 
+      # MAGIN X template previews: render missing ones into maginx/src/main/assets/tpl and commit them back,
+      # so the APK ships with previews (no live loading on the phone). Never blocks the build.
+      - name: MAGIN X - template previews
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          python3 tools/maginx_previews.py --budget 840 || true
+          if [ -n "$(git status --porcelain maginx/src/main/assets/tpl)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add maginx/src/main/assets/tpl
+            git commit -m "MAGIN X: add template previews [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}" || echo "::warning::Could not push previews; they are still bundled in this build"
+          fi
+          echo "::notice title=MAGIN X previews::$(ls maginx/src/main/assets/tpl 2>/dev/null | wc -l) previews bundled"
+
       # MAGIN X: separate side-app APK, published in the same release. Never blocks Absolution.
       - name: MAGIN X - test, build, sign, publish
         continue-on-error: true

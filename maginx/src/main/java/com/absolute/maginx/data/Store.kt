@@ -11,7 +11,7 @@ import java.io.File
  */
 class Store(context: Context) {
     private val ctx = context.applicationContext
-    private val threadDir = File(ctx.filesDir, "threads").apply { mkdirs() }
+    val threadDir = File(ctx.filesDir, "threads").apply { mkdirs() }
     val imagesDir = File(ctx.filesDir, "images").apply { mkdirs() }
     val libraryDir = File(ctx.filesDir, "library").apply { mkdirs() }
     val photosDir = File(ctx.filesDir, "photos").apply { mkdirs() }
@@ -42,6 +42,9 @@ class Store(context: Context) {
     fun deleteThread(id: String) { File(threadDir, "$id.json").delete() }
 
     fun deleteAllThreads() { threadDir.listFiles()?.forEach { it.delete() } }
+
+    /** Template previews generated on this phone (fallback when the APK has no bundled preview). */
+    val previewDir = File(ctx.filesDir, "tpl").apply { mkdirs() }
 
     // ---------------------------------------------------------------- projects & memory
 
@@ -98,6 +101,7 @@ class Store(context: Context) {
         put("persona", t.persona)
         put("projectId", t.projectId ?: "")
         put("pinned", t.pinned)
+        put("vibe", t.vibe)
         put("messages", JSONArray().apply { t.messages.forEach { put(msgJson(it)) } })
     }
 
@@ -111,6 +115,7 @@ class Store(context: Context) {
             persona = o.optString("persona", "default"),
             projectId = o.optString("projectId").takeIf { it.isNotBlank() },
             pinned = o.optBoolean("pinned", false),
+            vibe = o.optString("vibe"),
             messages = (0 until arr.length()).map { msgFrom(arr.getJSONObject(it)) }
         )
     }
@@ -132,6 +137,7 @@ class Store(context: Context) {
         put("rating", m.rating)
         put("error", m.error)
         put("memoryNote", m.memoryNote ?: "")
+        put("crisis", m.crisis)
     }
 
     private fun msgFrom(o: JSONObject): ChatMsg {
@@ -154,7 +160,8 @@ class Store(context: Context) {
             },
             rating = o.optInt("rating"),
             error = o.optBoolean("error"),
-            memoryNote = o.optString("memoryNote").takeIf { it.isNotBlank() }
+            memoryNote = o.optString("memoryNote").takeIf { it.isNotBlank() },
+            crisis = o.optBoolean("crisis", false)
         )
     }
 }

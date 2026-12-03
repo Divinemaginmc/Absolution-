@@ -70,36 +70,58 @@ object WebSearch {
     }
 }
 
-/** Image generation: Pollinations (our key first, then the public endpoint). Saves a JPEG file. */
+/** Image generation: Pollinations (our key first, then the public endpoint). 90 s per try, one retry. Saves a JPEG. */
 object ImageGen {
     data class Aspect(val label: String, val w: Int, val h: Int)
 
-    val aspects = listOf(Aspect("1:1", 1024, 1024), Aspect("16:9", 1344, 768), Aspect("9:16", 768, 1344))
+    val aspects = listOf(
+        Aspect("1:1", 1024, 1024), Aspect("4:5", 896, 1120), Aspect("16:9", 1344, 768), Aspect("9:16", 768, 1344)
+    )
+
+    private val imageHttp: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .callTimeout(95, TimeUnit.SECONDS)
+        .build()
+
+    private fun fetch(url: String, key: String, out: File): File? = runCatching {
+        val b = Request.Builder().url(url).header("User-Agent", "MAGIN-X/1.1 (Android)")
+        if (key.isNotBlank()) b.header("Authorization", "Bearer $key")
+        imageHttp.newCall(b.build()).execute().use { r ->
+            val type = r.header("Content-Type").orEmpty()
+            if (!r.isSuccessful || !type.startsWith("image")) return@use null
+            val bytes = r.body?.bytes() ?: return@use null
+            if (bytes.size < 2_000) return@use null
+            out.parentFile?.mkdirs()
+            out.writeBytes(bytes)
+            out
+        }
+    }.onFailure { Log.d("MaginX", "image: ${it.message}") }.getOrNull()
+
+    private fun urls(prompt: String, w: Int, h: Int, seed: Long, key: String): List<Pair<String, String>> {
+        val p = enc(prompt.take(900))
+        return buildList {
+            if (key.isNotBlank()) add("https://gen.pollinations.ai/image/$p?model=flux&width=$w&height=$h&seed=$seed&nologo=true" to key)
+            add("https://image.pollinations.ai/prompt/$p?model=flux&width=$w&height=$h&seed=$seed&nologo=true" to "")
+        }
+    }
 
     suspend fun generate(prompt: String, aspect: Aspect, key: String, outDir: File): File? = withContext(Dispatchers.IO) {
         val seed = (System.currentTimeMillis() % 1_000_000L)
-        val p = enc(prompt.take(900))
-        val urls = buildList {
-            if (key.isNotBlank()) add("https://gen.pollinations.ai/image/$p?model=flux&width=${aspect.w}&height=${aspect.h}&seed=$seed&nologo=true" to key)
-            add("https://image.pollinations.ai/prompt/$p?model=flux&width=${aspect.w}&height=${aspect.h}&seed=$seed&nologo=true" to "")
-        }
-        for ((url, k) in urls) {
-            val ok = runCatching {
-                val b = Request.Builder().url(url).header("User-Agent", "MAGIN-X/1.0 (Android)")
-                if (k.isNotBlank()) b.header("Authorization", "Bearer $k")
-                http.newCall(b.build()).execute().use { r ->
-                    val type = r.header("Content-Type").orEmpty()
-                    if (!r.isSuccessful || !type.startsWith("image")) return@use null
-                    val bytes = r.body?.bytes() ?: return@use null
-                    if (bytes.size < 2_000) return@use null
-                    val f = File(outDir, "mx_${System.currentTimeMillis()}.jpg")
-                    f.writeBytes(bytes)
-                    f
-                }
-            }.getOrNull()
-            if (ok != null) return@withContext ok
+        repeat(2) { attempt ->
+            for ((url, k) in urls(prompt, aspect.w, aspect.h, seed + attempt, key)) {
+                fetch(url, k, File(outDir, "mx_${System.currentTimeMillis()}.jpg"))?.let { return@withContext it }
+            }
         }
         null
+    }
+
+    /** Small template preview: free public endpoint first, our key only as a fallback. */
+    suspend fun preview(prompt: String, seed: Int, key: String, out: File): File? = withContext(Dispatchers.IO) {
+        val p = enc(prompt.take(600))
+        val q = "model=flux&width=384&height=480&seed=$seed&nologo=true"
+        fetch("https://image.pollinations.ai/prompt/$p?$q", "", out)
+            ?: if (key.isNotBlank()) fetch("https://gen.pollinations.ai/image/$p?$q", key, out) else null
     }
 }
 

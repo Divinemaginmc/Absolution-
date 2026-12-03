@@ -215,3 +215,48 @@ It publishes `MAGINX-build-N.apk` into the same `apk-build-N` release.
 
 **Next (v-1:1+):** Remote and Scheduled tasks, Compare/Arena (P2), Openverse media and audio tab (P3), cloud sync of
 chats (Supabase), real Google sign-in, voice waveform, Gemini Live voice, share chat link, shared `:magin-core` with Absolution.
+
+## Planned (awaiting "Go"): Core identity, Pledge, Frag Crew, chat backup
+
+**Core identity (always loaded, hard-coded, cannot be deleted from the phone)**
+- New `ai/CoreIdentity.kt`: creator line ("Created by Absolute Magin. Engineered to perfection."), the 7-point MAGIN X
+  Pledge, a per-personality professional standard (Psychology fully serious: no jokes, sarcasm or emoji, safety check
+  every reply), and the rule order Safety > Truth > Pledge > Playbook > User style.
+- Built-in memory "Frag Crew": Fragsspeed = Emmanuel, Fragstrenght = Rolent, Fragstrenght Fragspeed = true name
+  Unknown (never invented). Alias matching for spellings; "What would X do?" and "answer like X" supported.
+- `PromptBuilder.system()` prepends the CoreIdentity block before `persona.prompt`. Unit tests check that the creator
+  and crew are present in every persona and that the third member's name is never filled in.
+- Source text: `docs/maginx_knowledge/00_CORE_IDENTITY.md` (also on the owner's Google Drive).
+
+**Chat backup (chats are text + images + video files under filesDir/threads, images, library, photos)**
+1. Automatic: turn on Android Auto Backup (`allowBackup=true` + `data_extraction_rules.xml`/`backup_rules.xml`
+   including threads/, memories, projects and settings). Google backs it up to the user's own Google Drive (about once a
+   day on Wi-Fi while charging, 25 MB per app, free, no login and no keys in the app) and restores it on reinstall or a
+   new phone. Large media is excluded from the automatic backup to stay under 25 MB.
+2. Manual: Settings → "Back up chats now" makes one `.zip` (chats JSON + images + videos) and opens Android's Save
+   dialog, so the user can choose Google Drive, Dropbox or the phone. "Restore from backup" picks the zip and merges it.
+   Optional reminder: "Last backup: 3 days ago".
+3. Later (optional): one-tap Google sign-in to sync to Drive automatically. Needs a Google Cloud OAuth client and the
+   release-key SHA-1, so this comes after the release keystore exists.
+
+## v-1:1 build ("Go", 4 Dec): what shipped
+- **Brain:** `ai/Core.kt` (creator "Absolute Magin · Engineered to perfection", the 7-point Pledge, per-personality
+  standard, Frag Crew built-in memory, safety override) is prepended to every system prompt. The default MAGIN X is
+  now a fun, warm "AI bestie" with a dynamic personality: "be a pirate / talk like Shakespeare / act like Fragsspeed"
+  switches the vibe for the whole chat (🎭 chip above the composer; tap ✕ or say "be normal" to stop).
+- **Personalities:** Roast → **Roast Mentor** (ROAST → TURN → WISDOM → MOVE) with a Mild / Spicy / Savage heat picker;
+  Psychology rewritten as fully serious with the counselling loop, techniques and Kenyan crisis lines.
+- **Knowledge packs:** `assets/knowledge/{psychology,roast}.md`; `ai/Knowledge.kt` picks the 2 most relevant sections
+  per message (retrieval, not training).
+- **Safety:** crisis words (English + Swahili) force the safety override in every personality and show a help card
+  with tap-to-dial 999 / 1199 / Befrienders.
+- **Automatic memory:** name, "call me", age, city, from, favourites, birthday, occupation.
+- **Engines:** parallel racing (next engine starts after 6 s without a token or on failure; first token wins;
+  25 s first-token limit, 60 s in Think longer; 150 s total). Connect → **Test all engines** shows ✅/❌ and speed.
+- **Images:** 60 templates in Trending / Templates / Styles, every tile has a gradient + emoji fallback, previews bundled
+  by CI (`tools/maginx_previews.py`, step "MAGIN X - template previews") and filled on the phone one at a time;
+  template sheet with editable prompt, 4 aspect ratios and Create. Image generation: 90 s timeout, one retry.
+- **Fixes:** the Image chip turns off after sending and Search returns to the default; the fake "Log in" button is removed.
+- **Backup:** Android Auto Backup on (chats + settings to the user's Google account); Settings → Backup → "Back up chats
+  now" (.zip to Drive / Dropbox / phone) and "Restore from backup".
+- **Crash log:** the last crash is saved and shown once in Settings with "copy report".

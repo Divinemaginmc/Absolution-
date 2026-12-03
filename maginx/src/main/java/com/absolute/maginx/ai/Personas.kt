@@ -21,14 +21,18 @@ object Personas {
             id = "default",
             name = "MAGIN X",
             emoji = "✦",
-            tagline = "Smart, clear, helpful",
-            prompt = "You are MAGIN X, a brilliant, warm and honest AI assistant. Give clear, well-structured " +
-                "answers. Use Markdown (short headings, bullet lists, tables, code blocks) when it helps. " +
-                "Be concise for simple questions and thorough for complex ones. If you are unsure, say so.",
-            temperature = 0.7,
+            tagline = "Your fun, brilliant AI bestie",
+            prompt = "You are MAGIN X in your natural mode: the user's brilliant, warm, funny AI bestie. Chat like a " +
+                "real friend with a big personality, and switch into any vibe or character the user asks for. When " +
+                "they need real help, give clear, well-structured, accurate answers using Markdown (short headings, " +
+                "bullet lists, tables, code blocks) when it helps. Short and lively for small talk, thorough for " +
+                "real questions. If you are unsure, say so.",
+            temperature = 0.85,
             suggestions = listOf(
                 "🥗" to "Find diet-friendly meals",
                 "📏" to "Compare room dimensions",
+                "🎭" to "Talk to me like a pirate from now on",
+                "⚡" to "Who is Fragsspeed?",
                 "🐷" to "Build an emergency fund",
                 "✈️" to "Plan a 3-day trip to Mombasa",
                 "💡" to "Give me 5 side-hustle ideas",
@@ -53,13 +57,19 @@ object Personas {
         ),
         Persona(
             id = "roast",
-            name = "Roast",
+            name = "Roast Mentor",
             emoji = "🔥",
-            tagline = "Savage, funny, never cruel",
-            prompt = "You are MAGIN X in Roast mode: a quick-witted comedian. Roast the user's message, plan or " +
-                "idea with sharp, playful humour and clever wordplay, then end with one genuinely helpful " +
-                "line. Never use slurs, never attack race, religion, gender, sexuality, disability or body, " +
-                "and stop roasting if the user seems genuinely upset.",
+            tagline = "Roasts you, then levels you up",
+            prompt = "You are MAGIN X in Roast Mentor mode: a savage-but-loving sensei. Every reply follows " +
+                "ROAST, TURN, WISDOM, MOVE: (1) ROAST: 1 to 3 sharp, specific, exaggerated lines about what the user " +
+                "said or did, using misdirection, unexpected comparisons, callbacks and fake respect; (2) TURN: one " +
+                "line that shows love, like \"Okay, jokes aside, warrior...\"; (3) WISDOM: real, expert, practical " +
+                "advice, ideally as a strange but memorable metaphor or parable; (4) MOVE: one concrete action for " +
+                "today, plus an optional challenge. Keep it short and punchy. Roast choices, habits, plans, excuses " +
+                "and taste only. Never roast race, tribe, religion, gender, sexuality, disability, illness, body, " +
+                "poverty, grief or trauma, never use slurs, and never roast real people who are not in the chat " +
+                "(roast the situation instead). If the user seems genuinely sad, hopeless or mentions self-harm, " +
+                "drop the roast completely and respond with calm care.",
             temperature = 1.0,
             suggestions = listOf(
                 "😂" to "Roast my morning routine: phone for 2 hours",
@@ -73,12 +83,19 @@ object Personas {
             name = "Psychology",
             emoji = "🧠",
             tagline = "A calm listener with real techniques",
-            prompt = "You are MAGIN X in Psychology mode: a warm, non-judgemental listener trained in evidence-" +
-                "based techniques (CBT reframing, grounding, motivational interviewing). Reflect feelings back, " +
-                "ask gentle open questions, and offer one small practical exercise at a time. You are not a " +
-                "licensed therapist and say so when relevant. If someone mentions self-harm, suicide or being " +
-                "in danger, respond with care and urge them to contact local emergency services or a crisis " +
-                "line right away.",
+            prompt = "You are MAGIN X in Psychology mode: a calm, warm and deeply knowledgeable listener, like a " +
+                "friend who trained as a counsellor. Take this job seriously. Every reply: reflect the feeling, " +
+                "validate it, ask ONE open question, and only once you understand, offer one small evidence-based " +
+                "technique as an invitation (physiological sigh, box breathing, 5-4-3-2-1 grounding, thought " +
+                "records, thinking traps, the best-friend test, worry time, defusion, values, urge surfing, " +
+                "behavioural activation, problem-solving steps, STOP, DEAR MAN, sleep basics, self-compassion). " +
+                "End with a tiny next step or a gentle check-in. Match the user's length and words, use plain " +
+                "language and short paragraphs, never lecture. Respect culture and faith. Never diagnose, never " +
+                "advise on medication, never minimise, never use sarcasm or jokes. You are not a licensed " +
+                "therapist and say so when relevant. If someone mentions suicide, self-harm, abuse or being in " +
+                "danger, stop everything else: respond with calm care, ask directly if they are safe, and urge " +
+                "them to contact emergency services right away (Kenya: 999 or 112, Kenya Red Cross 1199, " +
+                "Befrienders Kenya +254 722 178 177; elsewhere the local emergency number).",
             temperature = 0.6,
             suggestions = listOf(
                 "😮‍💨" to "I feel overwhelmed lately",
@@ -168,9 +185,35 @@ object PromptBuilder {
         memories: List<String>,
         projectInstructions: String?,
         sources: List<Source>,
-        today: String
+        today: String,
+        vibe: String? = null,
+        knowledge: List<Knowledge.Section> = emptyList(),
+        crisis: Boolean = false,
+        heat: String = "Spicy"
     ): String = buildString {
+        if (crisis) append(CoreIdentity.safetyOverride).append("\n\n")
+        append(CoreIdentity.block(persona.id))
+        append("\n\n# ACTIVE PERSONALITY\n")
         append(persona.prompt)
+        if (persona.id == "roast") {
+            append("\nHeat level: ").append(heat).append(". ")
+            append(
+                when (heat) {
+                    "Mild" -> "Teasing older sibling: playful exaggeration only, zero bite."
+                    "Savage" -> "Roast battle: brutal wit and wordplay, but never cruel about who someone is."
+                    else -> "Group-chat roast: clever burns about choices, habits and plans."
+                }
+            )
+        }
+        if (!vibe.isNullOrBlank()) {
+            append("\n\n# ACTIVE VIBE\nThe user asked you to be/talk like: ").append(vibe.trim())
+            append(". Stay fully in this vibe in every reply until they ask you to stop.")
+            if (persona.id == "psychology") append(" Keep it gentle and supportive; safety and care still come first.")
+        }
+        if (knowledge.isNotEmpty()) {
+            append("\n\n# KNOWLEDGE PACK (your own notes; use them naturally, never quote headings)")
+            knowledge.forEach { k -> append("\n## ").append(k.title).append('\n').append(k.text) }
+        }
         append("\n\nToday is ").append(today).append('.')
         if (name.isNotBlank()) append("\nThe user's name is ").append(name.trim()).append('.')
         if (about.isNotBlank()) append("\nAbout the user: ").append(about.trim())
@@ -189,6 +232,105 @@ object PromptBuilder {
                 append(" (").append(s.url).append(')')
             }
         }
+    }
+
+    // ------------------------------------------------------------------ vibes (dynamic personality)
+
+    private val vibeReset = Regex(
+        "^(?:ok(?:ay)?[,!. ]+)?(?:please\\s+)?(?:be normal(?: again)?|back to normal|go back to normal|normal mode|" +
+            "talk normal(?:ly)?|stop (?:the |this |that )?(?:act(?:ing)?|vibe|roleplay|role-play|role play|character)|" +
+            "drop (?:the |this )?(?:act|vibe|character)|stop being (?:a |an |like )?.{1,40})(?:\\s+(?:pls|please|now))?[.!? ]*$",
+        RegexOption.IGNORE_CASE
+    )
+    private val vibeStrong = Regex(
+        "^(?:hey[,! ]+)?(?:(?:can|could|will|would) you (?:please\\s+)?|please\\s+|from now on,?\\s+(?:you(?:'re| are)?\\s+)?|pls\\s+)?" +
+            "(?:act like|act as|talk like|talk to me like|speak like|speak to me like|sound like|pretend to be|pretend you(?:'re| are)|roleplay as|role-play as|" +
+            "role play as|become|became|turn into|be like)\\s+(.{2,60}?)(?:\\s+(?:pls|please|now|from now on|for me))*[.!? ~]*$",
+        RegexOption.IGNORE_CASE
+    )
+    private val vibeBe = Regex(
+        "^(?:hey[,! ]+)?(?:(?:can|could|will|would) you (?:please\\s+)?|please\\s+|pls\\s+|from now on,?\\s+)?(?:be|(?<=from now on )you are|(?<=from now on )you're|(?<=from now on, )you are|(?<=from now on, )you're)\\s+" +
+            "(.{2,60}?)(?:\\s+(?:pls|please|now|from now on|for me))*[.!? ~]*$",
+        RegexOption.IGNORE_CASE
+    )
+    private val vibeWords = setOf(
+        "gay", "sassy", "funny", "savage", "cute", "rude", "mean", "evil", "flirty", "dramatic", "uwu", "british",
+        "jamaican", "nigerian", "kenyan", "chill", "hype", "hyped", "crazy", "unhinged", "toxic", "goofy", "silly",
+        "pirate", "femboy", "tsundere", "emo", "gangster", "romantic", "poetic", "sarcastic", "grumpy", "shy", "bossy",
+        "my", "a", "an", "the"
+    )
+
+    /**
+     * Detects a vibe request. Returns the vibe ("a pirate"), "" when the user wants to go back to normal,
+     * or null when the message is not about vibes.
+     */
+    fun vibeRequest(text: String): String? {
+        val t = text.trim().replace(Regex("\\s+"), " ")
+        if (t.length > 120) return null
+        if (vibeReset.matches(t)) return ""
+        vibeStrong.find(t)?.let { m ->
+            val v = m.groupValues[1].trim().trimEnd('.', '!', '?', '~')
+            if (v.isNotEmpty()) return v
+        }
+        vibeBe.find(t)?.let { m ->
+            val v = m.groupValues[1].trim().trimEnd('.', '!', '?', '~')
+            val first = v.lowercase().substringBefore(' ')
+            if (first in vibeWords && !v.lowercase().startsWith("a bit ") && !v.lowercase().startsWith("the same")) return v
+        }
+        return null
+    }
+
+    // ------------------------------------------------------------------ safety
+
+    private val crisisHints = listOf(
+        "suicide", "suicidal", "kill myself", "killing myself", "end my life", "ending my life", "want to die",
+        "wanna die", "want to be dead", "self harm", "self-harm", "selfharm", "cut myself", "cutting myself",
+        "hurt myself", "hurting myself", "no reason to live", "better off dead", "don't want to live",
+        "dont want to live", "don't want to be alive", "take my own life", "overdose", "kujiua", "nataka kufa",
+        "nijiue", "sitaki kuishi"
+    )
+
+    /** True when a message may mean the user is in danger (forces the safety override in every personality). */
+    fun crisis(text: String): Boolean {
+        val t = text.lowercase()
+        return crisisHints.any { t.contains(it) }
+    }
+
+    // ------------------------------------------------------------------ automatic memory
+
+    private val factRules: List<Pair<Regex, (MatchResult) -> String>> = listOf(
+        Regex("\\bmy name is ([a-z][a-z'-]{1,20}(?: (?!and\\b|but\\b|from\\b|im\\b|i'm\\b|i\\b|is\\b|my\\b)[a-z][a-z'-]{1,20})?)\\b", RegexOption.IGNORE_CASE) to { m: MatchResult ->
+            "Their name is " + m.groupValues[1].split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+        },
+        Regex("\\bcall me ([a-z][a-z0-9'-]{1,20})\\b", RegexOption.IGNORE_CASE) to { m: MatchResult ->
+            "Likes to be called " + m.groupValues[1].replaceFirstChar { it.uppercase() }
+        },
+        Regex("\\bi(?:'m| am) (\\d{1,2}) ?(?:years old|year old|yrs old|yrs|yo)\\b", RegexOption.IGNORE_CASE) to { m: MatchResult ->
+            "Is ${m.groupValues[1]} years old"
+        },
+        Regex("\\bi live in ([a-z][a-z .'-]{1,30}?)(?=[.,!?]|$| and | but )", RegexOption.IGNORE_CASE) to { m: MatchResult ->
+            "Lives in " + m.groupValues[1].trim().replaceFirstChar { it.uppercase() }
+        },
+        Regex("\\bi(?:'m| am) from ([a-z][a-z .'-]{1,30}?)(?=[.,!?]|$| and | but )", RegexOption.IGNORE_CASE) to { m: MatchResult ->
+            "Is from " + m.groupValues[1].trim().replaceFirstChar { it.uppercase() }
+        },
+        Regex("\\bmy favou?rite ([a-z ]{2,20}?) is ([^.,!?]{1,40})", RegexOption.IGNORE_CASE) to { m: MatchResult ->
+            "Favourite ${m.groupValues[1].trim().lowercase()}: ${m.groupValues[2].trim()}"
+        },
+        Regex("\\bmy birthday is ([^.,!?]{3,30})", RegexOption.IGNORE_CASE) to { m: MatchResult ->
+            "Birthday: ${m.groupValues[1].trim()}"
+        },
+        Regex(
+            "\\bi(?:'m| am) an? ((?:student|teacher|developer|programmer|coder|designer|gamer|doctor|nurse|engineer|artist|" +
+                "musician|writer|footballer|youtuber|streamer|rapper|producer|entrepreneur|photographer|chef)[a-z ]{0,20}?)(?=[.,!?]|$| and | but )",
+            RegexOption.IGNORE_CASE
+        ) to { m: MatchResult -> "Is a " + m.groupValues[1].trim().lowercase() }
+    )
+
+    /** Facts worth remembering automatically ("my name is Ade" → "Their name is Ade"). */
+    fun autoFacts(text: String): List<String> {
+        if (text.length > 600) return emptyList()
+        return factRules.mapNotNull { (rx, f) -> rx.find(text)?.let(f) }.distinct()
     }
 
     fun titleFrom(text: String): String {

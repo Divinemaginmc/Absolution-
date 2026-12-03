@@ -98,7 +98,7 @@ private fun Welcome(onContinue: (String?) -> Unit) {
             Spacer(Modifier.height(18.dp))
             Text("MAGIN X", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
-            Text("Your AI that can be a mentor, a tutor, a roaster or a friend.", color = Mx.Sub, fontSize = 15.sp, textAlign = TextAlign.Center)
+            Text("Your fun, brilliant AI bestie. Mentor, tutor, roaster, listener, or any vibe you want.", color = Mx.Sub, fontSize = 15.sp, textAlign = TextAlign.Center)
         }
         if (askName) {
             MxField(name, { name = it }, "Your name (optional)")
@@ -106,8 +106,6 @@ private fun Welcome(onContinue: (String?) -> Unit) {
             WelcomeButton("Continue", Color.White, Color.Black) { onContinue(name.trim().ifBlank { null }) }
         } else {
             WelcomeButton("Get started", Color.White, Color.Black) { askName = true }
-            Spacer(Modifier.height(10.dp))
-            WelcomeButton("Log in or sign up", Mx.Surface2, Color.White) { askName = true }
             Spacer(Modifier.height(4.dp))
             Text(
                 "Skip",

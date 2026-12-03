@@ -1,6 +1,8 @@
 package com.absolute.maginx.ui
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,6 +39,10 @@ import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
@@ -68,6 +74,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,7 +90,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -95,12 +104,14 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.absolute.maginx.BuildConfig
 import com.absolute.maginx.MxViewModel
+import com.absolute.maginx.ai.Cat
 import com.absolute.maginx.ai.Gateways
+import com.absolute.maginx.ai.Template
+import com.absolute.maginx.ai.Templates
 import com.absolute.maginx.ai.ImageGen
 import com.absolute.maginx.ai.Personas
 import com.absolute.maginx.util.Media
 import java.io.File
-import java.net.URLEncoder
 
 /** All pages of the app (simple state navigation, no nav library). */
 sealed class Page {
@@ -122,43 +133,22 @@ sealed class Page {
 
 // =========================================================================== Images
 
-private data class Style(val name: String, val prompt: String)
-
-private val trending = listOf(
-    Style("Anime portrait", "anime portrait, studio ghibli style, soft light"),
-    Style("Cyberpunk Nairobi", "cyberpunk Nairobi skyline at night, neon, rain"),
-    Style("Clay figure", "cute claymation figure, pastel background, 3d render"),
-    Style("Oil painting", "classical oil painting, dramatic lighting, museum"),
-    Style("Sticker", "die-cut sticker, bold outline, white border, vector"),
-    Style("Pixel art", "16-bit pixel art scene, vibrant colours"),
-    Style("Watercolor", "loose watercolor illustration, paper texture"),
-    Style("Product shot", "premium product photo, studio light, reflections"),
-    Style("Fantasy map", "hand-drawn fantasy world map, parchment"),
-    Style("Cinematic", "cinematic film still, anamorphic, golden hour")
-)
-
-private val templates = listOf(
-    Style("Profile picture", "stylish profile picture avatar of a confident person, gradient background"),
-    Style("Logo", "minimal modern logo mark, flat vector, centered, white background"),
-    Style("Phone wallpaper", "abstract liquid glass phone wallpaper, deep blue and purple"),
-    Style("Birthday card", "colourful birthday card illustration with balloons and confetti"),
-    Style("YouTube thumbnail", "bold YouTube thumbnail background, high contrast, dramatic"),
-    Style("Poster", "retro concert poster, bold typography space, grain"),
-    Style("Tattoo design", "fine line tattoo design, black ink on white"),
-    Style("Interior", "cozy modern living room interior, warm light, plants")
-)
-
-private fun thumbUrl(prompt: String, seed: Int): String =
-    "https://image.pollinations.ai/prompt/${URLEncoder.encode(prompt, "UTF-8")}?width=384&height=384&seed=$seed&nologo=true&model=flux"
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ImagesScreen(vm: MxViewModel, onBack: () -> Unit, onImage: (String) -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var prompt by rememberSaveable { mutableStateOf("") }
     var aspect by remember { mutableStateOf(ImageGen.aspects[0]) }
     var lastPrompt by remember { mutableStateOf("") }
-    val styles = if (tab == 0) trending else templates
+    var detail by remember { mutableStateOf<Template?>(null) }
+    val cats = Cat.values().toList()
+    val shown = Templates.of(cats[tab])
     val mine = vm.library.filter { it.kind == "image" && it.name.startsWith("mx_") }
+
+    DisposableEffect(Unit) {
+        vm.fillPreviews()
+        onDispose { vm.stopPreviews() }
+    }
 
     Column(Modifier.fillMaxSize().background(Mx.Bg).imePadding()) {
         PageBar("Images", onBack)
@@ -173,10 +163,11 @@ fun ImagesScreen(vm: MxViewModel, onBack: () -> Unit, onImage: (String) -> Unit)
                 item(span = { GridItemSpan(2) }) {
                     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp)).background(Mx.Surface), contentAlignment = Alignment.Center) {
                         when {
-                            vm.imageBusy -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            vm.imageBusy -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                                 CircularProgressIndicator(color = Mx.Blue)
                                 Spacer(Modifier.height(12.dp))
-                                Text("Creating image…", color = Mx.Sub)
+                                Text("Creating your image…", color = Mx.Text)
+                                Text("Usually 10–40 seconds", color = Mx.Sub, fontSize = 13.sp)
                             }
                             vm.imageError != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(vm.imageError.orEmpty(), color = Mx.Sub, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
@@ -194,16 +185,9 @@ fun ImagesScreen(vm: MxViewModel, onBack: () -> Unit, onImage: (String) -> Unit)
                     }
                 }
             }
-            item(span = { GridItemSpan(2) }) { TextTabs(listOf("Trending", "Templates"), tab, { tab = it }, Modifier.padding(start = 0.dp)) }
-            items(styles, key = { it.name }) { s ->
-                Box(
-                    Modifier.fillMaxWidth().aspectRatio(0.8f).clip(RoundedCornerShape(18.dp)).background(Mx.Surface)
-                        .clickable { prompt = if (prompt.isBlank()) s.prompt else "$prompt, ${s.prompt}" }
-                ) {
-                    AsyncImage(thumbUrl(s.prompt, s.name.length * 97), s.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))))
-                    Text(s.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.align(Alignment.BottomStart).padding(12.dp))
-                }
+            item(span = { GridItemSpan(2) }) { TextTabs(cats.map { it.label }, tab, { tab = it }, Modifier.padding(start = 0.dp)) }
+            items(shown, key = { it.id }) { t ->
+                TemplateTile(t, vm.previewModel(t)) { detail = t }
             }
             if (mine.isNotEmpty()) {
                 item(span = { GridItemSpan(2) }) { Text("My images", color = Mx.Sub, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp)) }
@@ -234,11 +218,93 @@ fun ImagesScreen(vm: MxViewModel, onBack: () -> Unit, onImage: (String) -> Unit)
                 Spacer(Modifier.width(8.dp))
                 RoundIcon(
                     Icons.Outlined.ArrowUpward, "Create",
-                    { if (prompt.isNotBlank()) { lastPrompt = prompt; vm.generateImage(prompt, aspect) } },
+                    { if (prompt.isNotBlank() && !vm.imageBusy) { lastPrompt = prompt; vm.generateImage(prompt, aspect) } },
                     size = 46.dp, bg = if (prompt.isBlank()) Mx.Pill else Color.White, tint = if (prompt.isBlank()) Mx.Sub else Color.Black
                 )
             }
         }
+    }
+
+    detail?.let { t ->
+        ModalBottomSheet(onDismissRequest = { detail = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Mx.Surface) {
+            TemplateSheet(
+                t = t,
+                preview = vm.previewModel(t),
+                startAspect = aspect,
+                busy = vm.imageBusy,
+                onAddToPrompt = { text -> prompt = text; detail = null },
+                onCreate = { text, a ->
+                    aspect = a
+                    prompt = text
+                    lastPrompt = text
+                    vm.generateImage(text, a)
+                    detail = null
+                }
+            )
+        }
+    }
+}
+
+/** Template tile: gradient + emoji fallback underneath, preview on top when it exists. Never blank. */
+@Composable
+private fun TemplateTile(
+    t: Template,
+    preview: Any?,
+    modifier: Modifier = Modifier.fillMaxWidth().aspectRatio(0.8f),
+    onClick: () -> Unit
+) {
+    val (c1, c2) = t.colors
+    Box(
+        modifier.clip(RoundedCornerShape(18.dp))
+            .background(Brush.linearGradient(listOf(Color(c1), Color(c2))))
+            .clickable(onClick = onClick)
+    ) {
+        Text(t.emoji, fontSize = 44.sp, modifier = Modifier.align(Alignment.Center))
+        if (preview != null) {
+            AsyncImage(preview, t.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Color(0xCC000000)))))
+        Text(t.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.align(Alignment.BottomStart).padding(12.dp))
+    }
+}
+
+/** Template detail: big preview, editable prompt, aspect ratio, Create / Edit in composer. */
+@Composable
+private fun TemplateSheet(
+    t: Template,
+    preview: Any?,
+    startAspect: ImageGen.Aspect,
+    busy: Boolean,
+    onAddToPrompt: (String) -> Unit,
+    onCreate: (String, ImageGen.Aspect) -> Unit
+) {
+    var text by remember(t.id) { mutableStateOf(t.prompt) }
+    var a by remember(t.id) { mutableStateOf(startAspect) }
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp)) {
+        TemplateTile(t, preview, Modifier.fillMaxWidth().aspectRatio(1.25f)) {}
+        Spacer(Modifier.height(14.dp))
+        Text(t.name, color = Mx.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text("Edit the description. Swap in your own subject, colours or mood.", color = Mx.Sub, fontSize = 13.sp)
+        Spacer(Modifier.height(10.dp))
+        MxField(text, { text = it }, "Prompt", minLines = 3)
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ImageGen.aspects.forEach { x -> Chip(x.label, x == a) { a = x } }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            if (busy) "Creating…" else "✨ Create this image",
+            color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(if (busy) Mx.Pill else Color.White)
+                .clickable(enabled = !busy && text.isNotBlank()) { onCreate(text.trim(), a) }.padding(vertical = 14.dp)
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Edit in prompt box", color = Mx.Text, fontSize = 15.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Mx.Surface2)
+                .clickable { onAddToPrompt(text.trim()) }.padding(vertical = 13.dp)
+        )
+        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -373,7 +439,7 @@ fun PersonalityScreen(vm: MxViewModel, onBack: () -> Unit) {
             color = Mx.Sub, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
         )
         Box(Modifier.weight(1f)) {
-            PersonaSheet(selected) { id ->
+            PersonaSheet(selected, heat = vm.heat, onHeat = { vm.setHeatPref(it) }) { id ->
                 selected = id
                 vm.setDefaultPersona(id)
             }
@@ -419,7 +485,7 @@ private val plugins = listOf(
     Plugin(Icons.Outlined.Language, "Web Search", "MAGIN X", "Looks things up live and cites sources.", "web"),
     Plugin(Icons.Outlined.Image, "Image Creator", "Pollinations", "Draw anything: type /image or \"draw a …\".", "image"),
     Plugin(Icons.AutoMirrored.Outlined.VolumeUp, "Voice Replies", "Android TTS", "Reads every answer out loud.", "voice"),
-    Plugin(Icons.Outlined.Memory, "Memory", "MAGIN X", "Remembers what you tell it to (\"Remember that…\").", "memory"),
+    Plugin(Icons.Outlined.Memory, "Memory", "MAGIN X", "Learns your name, city and favourites automatically, plus anything you say \"Remember…\".", "memory"),
     Plugin(Icons.Outlined.Lightbulb, "Think Longer", "Reasoning models", "Slower, deeper answers for hard problems.", "deep"),
     Plugin(Icons.Outlined.Mic, "Dictation", "Android", "Talk instead of typing with the mic.", "always"),
     Plugin(Icons.AutoMirrored.Outlined.InsertDriveFile, "File Reader", "MAGIN X", "Attach text, code or CSV files and ask about them.", "always"),
@@ -563,13 +629,23 @@ fun ConnectScreen(vm: MxViewModel, onBack: () -> Unit) {
             "MAGIN X tries free AI engines in order and shows which one answered under each reply. Pick Auto for the fastest, or pin one.",
             color = Mx.Sub, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
         )
+        Text(
+            if (vm.testingEngines) "Testing engines…" else "⚡ Test all engines",
+            color = if (vm.testingEngines) Mx.Sub else Color.Black, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(50))
+                .background(if (vm.testingEngines) Mx.Pill else Color.White).clickable(enabled = !vm.testingEngines) { vm.testEngines() }
+                .padding(vertical = 12.dp)
+        )
         SectionLabel("Engine")
         Group {
-            EngineRow("Auto (recommended)", "Gemini → GrexLabs → Runcrate → … → Pollinations", vm.gateway == "auto", true) { vm.setGatewayPref("auto") }
+            EngineRow("Auto (recommended)", "Races the fastest free engines, first answer wins", vm.gateway == "auto", true) { vm.setGatewayPref("auto") }
             Gateways.all.forEach { g ->
                 RowDivider()
                 val ready = tick >= 0 && vm.gatewayReady(g.id)
-                EngineRow(g.label, if (ready) (if (g.keyName == null) "Free · no key" else "Key ready") else "Needs a key", vm.gateway == g.id, ready) {
+                val base = if (ready) (if (g.keyName == null) "Free · no key" else "Key ready") else "Needs a key"
+                val status = vm.engineStatus[g.id]
+                EngineRow(g.label, if (status != null) "$base · $status" else base, vm.gateway == g.id, ready) {
                     if (ready) vm.setGatewayPref(g.id) else editing = g.keyName
                 }
             }
@@ -751,6 +827,21 @@ fun ProjectDetailScreen(vm: MxViewModel, id: String, onBack: () -> Unit, onOpenC
 @Composable
 fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
     var confirmClear by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) vm.exportBackup(uri)
+    }
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.restoreBackup(uri)
+    }
+    LaunchedEffect(vm.backupMessage) {
+        val msg = vm.backupMessage
+        if (msg != null) {
+            Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+            vm.backupMessage = null
+        }
+    }
     Column(Modifier.fillMaxSize().background(Mx.Bg).verticalScroll(rememberScrollState())) {
         PageBar("Settings", onBack)
         Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -777,6 +868,30 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
             ToggleRow(Icons.Outlined.Lightbulb, "Think longer by default", "Deeper reasoning, slower", vm.deep) { vm.setDeepPref(it) }
             RowDivider()
             ToggleRow(Icons.AutoMirrored.Outlined.VolumeUp, "Read answers aloud", "Uses your phone's voice", vm.autoSpeak) { vm.setAutoSpeakPref(it) }
+        }
+        vm.crashReport?.let { report ->
+            SectionLabel("Last crash")
+            Group {
+                ListRow(Icons.Outlined.BugReport, "MAGIN X closed unexpectedly", "Tap to copy the report and send it to the developer", chevron = false) {
+                    clipboard.setText(AnnotatedString(report))
+                    Toast.makeText(ctx, "Crash report copied", Toast.LENGTH_SHORT).show()
+                }
+                RowDivider()
+                ListRow(Icons.Outlined.Close, "Dismiss", null, chevron = false) { vm.dismissCrash() }
+            }
+        }
+        SectionLabel("Backup")
+        Group {
+            ListRow(Icons.Outlined.Backup, "Back up chats now", "Save to Google Drive, Dropbox or your phone · last: ${vm.lastBackupLabel()}", chevron = false) {
+                val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ENGLISH).format(java.util.Date())
+                runCatching { exportLauncher.launch("maginx-backup-$day.zip") }
+            }
+            RowDivider()
+            ListRow(Icons.Outlined.Restore, "Restore from backup", "Pick a MAGIN X backup .zip", chevron = false) {
+                runCatching { restoreLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
+            }
+            RowDivider()
+            ListRow(Icons.Outlined.CloudDone, "Automatic Google backup", "On · chats and settings back up to your Google account with Android backup", chevron = false) {}
         }
         SectionLabel("Data controls")
         Group {
@@ -833,7 +948,7 @@ fun ImageViewer(vm: MxViewModel, path: String, onClose: () -> Unit) {
 @Composable
 fun PersonaPickerSheet(selected: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Mx.Surface) {
-        PersonaSheet(selected, onPick)
+        PersonaSheet(selected, onPick = onPick)
     }
 }
 

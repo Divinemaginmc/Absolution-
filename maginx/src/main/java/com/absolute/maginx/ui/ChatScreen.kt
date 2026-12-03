@@ -1,6 +1,7 @@
 package com.absolute.maginx.ui
 
 import android.content.Intent
+import android.net.Uri
 import android.graphics.Bitmap
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -153,7 +154,7 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onVoice: () -> Unit, onImage
         // ---------------------------------------------------------------- body
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (messages.isEmpty()) {
-                EmptyState(persona) { prompt -> vm.send(prompt) }
+                EmptyState(persona, vm.aboutName, vm.currentId) { prompt -> vm.send(prompt) }
             } else {
                 MessageList(vm, messages, onImage)
             }
@@ -195,7 +196,7 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onVoice: () -> Unit, onImage
     }
     if (showPersona) {
         ModalBottomSheet(onDismissRequest = { showPersona = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Mx.Surface) {
-            PersonaSheet(selected = persona.id) { id ->
+            PersonaSheet(selected = persona.id, heat = vm.heat, onHeat = { vm.setHeatPref(it) }) { id ->
                 vm.setPersona(id)
                 showPersona = false
             }
@@ -203,13 +204,35 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onVoice: () -> Unit, onImage
     }
 }
 
+private fun greetingFor(personaId: String, name: String): String {
+    val n = name.trim().substringBefore(' ')
+    val hey = if (n.isNotBlank()) "Hey $n" else "Hey"
+    val options = when (personaId) {
+        "psychology" -> listOf("How are you feeling today?", "I'm here. What's on your mind?", "Take your time. I'm listening.")
+        "roast" -> listOf("Alright, what are we roasting today? 🔥", "$hey. Confess your bad decisions. 😏", "Step into the oven. 🔥")
+        "learning" -> listOf("What do you want to learn today? 🎓", "$hey! Pick a topic, I'll make it click.")
+        "coder" -> listOf("What are we building? 💻", "$hey. Paste the bug, let's squash it.")
+        "story" -> listOf("Once upon a time… you tell me. 📖", "What world are we creating today?")
+        else -> listOf(
+            "$hey 👋 what are we getting into today?",
+            "$hey! What's on your mind?",
+            "What's good${if (n.isNotBlank()) ", $n" else ""}? ✨",
+            "$hey, tell me everything. 😄",
+            "Ready when you are${if (n.isNotBlank()) ", $n" else ""}. 🚀"
+        )
+    }
+    return options.random()
+}
+
 @Composable
-private fun EmptyState(persona: Persona, onPick: (String) -> Unit) {
+private fun EmptyState(persona: Persona, name: String, chatKey: String?, onPick: (String) -> Unit) {
+    val greeting = remember(persona.id, chatKey, name) { greetingFor(persona.id, name) }
+    val picks = remember(persona.id, chatKey) { persona.suggestions.shuffled().take(3) }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             MxOrb(54.dp, glow = true)
             Spacer(Modifier.height(16.dp))
-            Text("What's on your mind?", color = Mx.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text(greeting, color = Mx.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             if (persona.id != "default") {
                 Spacer(Modifier.height(6.dp))
                 Text("${persona.emoji}  ${persona.name} · ${persona.tagline}", color = Mx.Sub, fontSize = 14.sp, textAlign = TextAlign.Center)
@@ -223,7 +246,7 @@ private fun EmptyState(persona: Persona, onPick: (String) -> Unit) {
             }
         }
         Column(Modifier.padding(bottom = 8.dp)) {
-            persona.suggestions.take(3).forEach { (emoji, prompt) ->
+            picks.forEach { (emoji, prompt) ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onPick(prompt) }.padding(horizontal = 6.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -350,6 +373,10 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
         } else {
             Markdown(m.text)
         }
+        if (m.crisis && !live) {
+            Spacer(Modifier.height(12.dp))
+            CrisisCard()
+        }
         m.images.forEach { p ->
             Spacer(Modifier.height(10.dp))
             AsyncImage(
@@ -407,6 +434,34 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
     }
 }
 
+/** Shown under a reply when the user's message looked like a crisis. Tapping a number opens the dialer. */
+@Composable
+private fun CrisisCard() {
+    val ctx = LocalContext.current
+    fun dial(number: String) {
+        runCatching { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFF14233A)).padding(16.dp)
+    ) {
+        Text("You don't have to go through this alone 💙", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text("Talk to a real person now. It's free and they're there for you.", color = Color(0xFFB9C7E0), fontSize = 13.sp)
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Emergency 999" to "999", "Red Cross 1199" to "1199", "Befrienders" to "+254722178177").forEach { (label, num) ->
+                Text(
+                    "📞 $label", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White).clickable { dial(num) }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text("Outside Kenya? Call your local emergency number.", color = Color(0xFF8FA0BF), fontSize = 12.sp)
+    }
+}
+
 @Composable
 private fun SmallAction(icon: ImageVector, desc: String, onClick: () -> Unit) {
     Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
@@ -460,6 +515,8 @@ private fun Composer(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             ModeChip("${persona.emoji} ${persona.name}", true, onPersona)
+            val vibe = vm.current?.vibe.orEmpty()
+            if (vibe.isNotBlank()) ModeChip("🎭 ${vibe.take(22)} ✕", true) { vm.clearVibe() }
             if (vm.webToggle) ModeChip("🌐 Search", true) { vm.webToggle = false }
             if (vm.imageMode) ModeChip("🎨 Image", true) { vm.imageMode = false }
             if (vm.deep) ModeChip("💡 Think longer", true) { vm.setDeepPref(false) }
@@ -559,7 +616,7 @@ private fun PlusRow(icon: ImageVector, title: String, sub: String, on: Boolean, 
 }
 
 @Composable
-fun PersonaSheet(selected: String, onPick: (String) -> Unit) {
+fun PersonaSheet(selected: String, heat: String = "", onHeat: (String) -> Unit = {}, onPick: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.AutoAwesome, null, tint = Mx.Text, modifier = Modifier.size(20.dp))
@@ -583,6 +640,13 @@ fun PersonaSheet(selected: String, onPick: (String) -> Unit) {
                     if (p.id == "psychology") Text("Supportive chat, not therapy or medical advice.", color = Mx.Faint, fontSize = 12.sp)
                 }
                 if (on) Icon(Icons.Outlined.Check, null, tint = Mx.Blue, modifier = Modifier.size(22.dp))
+            }
+            if (p.id == "roast" && on && heat.isNotBlank()) {
+                Row(Modifier.padding(start = 78.dp, top = 2.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Mild" to "🌶", "Spicy" to "🌶🌶", "Savage" to "🌶🌶🌶").forEach { (level, chilli) ->
+                        ModeChip("$chilli $level", heat == level) { onHeat(level) }
+                    }
+                }
             }
         }
     }

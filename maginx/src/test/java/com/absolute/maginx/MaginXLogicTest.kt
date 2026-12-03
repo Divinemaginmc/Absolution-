@@ -1,6 +1,11 @@
 package com.absolute.maginx
 
+import com.absolute.maginx.ai.Cat
+import com.absolute.maginx.ai.ChatEngine
+import com.absolute.maginx.ai.CoreIdentity
 import com.absolute.maginx.ai.Gateways
+import com.absolute.maginx.ai.Knowledge
+import com.absolute.maginx.ai.Templates
 import com.absolute.maginx.ai.Personas
 import com.absolute.maginx.ai.PromptBuilder
 import com.absolute.maginx.data.Source
@@ -11,6 +16,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class MaginXLogicTest {
 
@@ -113,5 +119,111 @@ class MaginXLogicTest {
     fun unfinishedCodeFenceWhileStreaming() {
         val b = MdParser.parse("Here:\n```py\nprint(1)")
         assertEquals(MdBlock.Code("py", "print(1)"), b.last())
+    }
+
+    // ------------------------------------------------------------------ v-1:1
+
+    private fun sys(personaId: String, vibe: String? = null, crisis: Boolean = false, heat: String = "Spicy") = PromptBuilder.system(
+        Personas.byId(personaId), "", "", "", emptyList(), null, emptyList(), "Friday 4 December 2026",
+        vibe = vibe, crisis = crisis, heat = heat
+    )
+
+    @Test
+    fun everyPersonalityKnowsItsCreatorPledgeAndTheFragCrew() {
+        Personas.all.forEach { p ->
+            val s = sys(p.id)
+            assertTrue(p.id, s.contains("Absolute Magin"))
+            assertTrue(p.id, s.contains("Engineered to perfection"))
+            assertTrue(p.id, s.contains("MAGIN X PLEDGE"))
+            assertTrue(p.id, s.contains("Fragsspeed — true name: Emmanuel"))
+            assertTrue(p.id, s.contains("Fragstrenght — true name: Rolent"))
+            assertTrue(p.id, s.contains("Fragstrenght Fragspeed — true name: Unknown"))
+            assertTrue(p.id, s.contains("never make one up"))
+            assertTrue(p.id, s.contains(p.prompt))
+        }
+    }
+
+    @Test
+    fun psychologyIsSeriousAndRoastHasHeat() {
+        assertTrue(sys("psychology").contains("Be fully serious"))
+        assertTrue(CoreIdentity.standard("psychology").contains("No jokes"))
+        assertTrue(sys("roast", heat = "Savage").contains("Heat level: Savage"))
+        assertFalse(sys("default").contains("Heat level"))
+        assertEquals("Roast Mentor", Personas.byId("roast").name)
+        assertTrue(Personas.byId("roast").prompt.contains("ROAST, TURN, WISDOM, MOVE"))
+    }
+
+    @Test
+    fun crisisOverrideGoesFirst() {
+        val s = sys("roast", crisis = true)
+        assertTrue(s.startsWith("# SAFETY OVERRIDE"))
+        assertTrue(s.contains("1199"))
+        assertTrue(PromptBuilder.crisis("honestly I want to die"))
+        assertTrue(PromptBuilder.crisis("Nataka kufa"))
+        assertFalse(PromptBuilder.crisis("this game is killing me lol"))
+    }
+
+    @Test
+    fun vibeRequests() {
+        assertEquals("a femboy", PromptBuilder.vibeRequest("Can you be a femboy pls"))
+        assertEquals("Gay", PromptBuilder.vibeRequest("Can you became Gay"))
+        assertEquals("a pirate", PromptBuilder.vibeRequest("talk like a pirate"))
+        assertEquals("a pirate", PromptBuilder.vibeRequest("Talk to me like a pirate from now on"))
+        assertEquals("Fragsspeed", PromptBuilder.vibeRequest("act like Fragsspeed"))
+        assertEquals("Shakespeare", PromptBuilder.vibeRequest("From now on talk like Shakespeare"))
+        assertEquals("a pirate", PromptBuilder.vibeRequest("From now on you're a pirate"))
+        assertEquals("", PromptBuilder.vibeRequest("be normal"))
+        assertEquals("", PromptBuilder.vibeRequest("Okay, back to normal please"))
+        assertEquals("", PromptBuilder.vibeRequest("stop being a pirate"))
+        assertNull(PromptBuilder.vibeRequest("Can you be more specific?"))
+        assertNull(PromptBuilder.vibeRequest("You are a genius"))
+        assertNull(PromptBuilder.vibeRequest("Explain how to be a good leader"))
+        assertTrue(sys("default", vibe = "a pirate").contains("ACTIVE VIBE"))
+    }
+
+    @Test
+    fun automaticMemory() {
+        val f = PromptBuilder.autoFacts("Hi, my name is ade okoth and I live in Nairobi.")
+        assertTrue(f.toString(), "Their name is Ade Okoth" in f)
+        assertTrue(f.toString(), "Lives in Nairobi" in f)
+        assertEquals(listOf("Their name is Ade"), PromptBuilder.autoFacts("my name is ade and I code"))
+        assertTrue("Is 15 years old" in PromptBuilder.autoFacts("I'm 15 years old"))
+        assertTrue("Favourite game: Minecraft" in PromptBuilder.autoFacts("my favourite game is Minecraft!"))
+        assertTrue(PromptBuilder.autoFacts("How do I cook rice?").isEmpty())
+    }
+
+    @Test
+    fun knowledgePacksArePickedByTopic() {
+        val md = "# Pack\nintro\n## 1. Sleep basics\nKeep a fixed wake time.\n## 2. Money\nBudget first.\n### Saving\nPay yourself first."
+        val sections = Knowledge.parse("psychology", md)
+        assertEquals(listOf("1. Sleep basics", "2. Money", "Saving"), sections.map { it.title })
+        assertEquals("1. Sleep basics", Knowledge.pick(sections, "I can't sleep at night", setOf("psychology")).first().title)
+        assertTrue(Knowledge.pick(sections, "I can't sleep", setOf("roast")).isEmpty())
+        assertEquals(setOf("psychology"), Knowledge.packsFor("default", "I'm so stressed about exams"))
+        assertTrue(Knowledge.packsFor("default", "Write a poem").isEmpty())
+        val real = File("src/main/assets/knowledge/psychology.md")
+        if (real.exists()) {
+            val picked = Knowledge.pick(Knowledge.parse("psychology", real.readText()), "I can't sleep and I overthink", setOf("psychology"))
+            assertTrue(picked.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun sixtyTemplatesWithUniqueIds() {
+        val ids = Templates.all.map { it.id }
+        assertTrue(ids.size >= 60)
+        assertEquals(ids.size, ids.toSet().size)
+        Cat.values().forEach { c -> assertTrue(Templates.of(c).size >= 15) }
+        ids.forEach { assertTrue(it, it.matches(Regex("[a-z0-9_]+"))) }
+    }
+
+    @Test
+    fun engineCandidatesInterleaveFirstModels() {
+        val engine = ChatEngine { "" }
+        val c = engine.candidates("auto", deep = false, vision = false)
+        val firstFour = c.take(4).map { it.first.id }
+        assertEquals(listOf("grexlabs", "kilo", "llm7", "pollinations"), firstFour)
+        assertEquals(c.size, c.toSet().size)
+        assertTrue(engine.candidates("llm7", false, false).all { it.first.id == "llm7" })
     }
 }

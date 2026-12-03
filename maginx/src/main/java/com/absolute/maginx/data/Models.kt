@@ -22,7 +22,9 @@ data class ChatMsg(
     /** 1 = thumbs up, -1 = thumbs down. */
     val rating: Int = 0,
     val error: Boolean = false,
-    val memoryNote: String? = null
+    val memoryNote: String? = null,
+    /** The user's message looked like a crisis: show the help card under this reply. */
+    val crisis: Boolean = false
 )
 
 data class ChatThread(
@@ -33,7 +35,9 @@ data class ChatThread(
     val persona: String,
     val projectId: String? = null,
     val pinned: Boolean = false,
-    val messages: List<ChatMsg> = emptyList()
+    val messages: List<ChatMsg> = emptyList(),
+    /** Dynamic personality: the vibe the user asked for in this chat ("a pirate"), empty = normal. */
+    val vibe: String = ""
 )
 
 data class Project(
