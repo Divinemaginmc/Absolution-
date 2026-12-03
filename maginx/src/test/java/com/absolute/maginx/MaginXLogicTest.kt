@@ -155,6 +155,17 @@ class MaginXLogicTest {
         assertTrue(Personas.byId("roast").prompt.contains("🔥 Finisher"))
         assertTrue(Personas.byId("roast").prompt.contains("comebacks"))
         assertFalse(Personas.byId("roast").prompt.contains("never roast real people"))
+        assertTrue(Personas.byId("roast").prompt.contains("never your target"))
+        assertTrue(Personas.byId("roast").prompt.contains("How to land it"))
+        val roastPack = File("src/main/assets/knowledge/roast.md")
+        if (roastPack.exists()) {
+            val picked = Knowledge.pick(
+                Knowledge.parse("roast", roastPack.readText()),
+                "he just annoying goes every where middles in things he's not supposed to be involved in we need comeback",
+                setOf("roast"), 3, 4800
+            )
+            assertTrue(picked.first().title.startsWith("Nosy and annoying"))
+        }
         assertTrue(Personas.byId("psychology").prompt.contains("researchers"))
         assertTrue(sys("psychology").contains("psychology professor"))
     }

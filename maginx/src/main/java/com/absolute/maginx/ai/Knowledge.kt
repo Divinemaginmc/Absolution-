@@ -139,7 +139,11 @@ object Knowledge {
     }
 
     /** How much knowledge a personality may pull in: (sections, characters). Psychology gets the most. */
-    fun budgetFor(personaId: String): Pair<Int, Int> = if (personaId == "psychology") 3 to 5600 else 2 to 3200
+    fun budgetFor(personaId: String): Pair<Int, Int> = when (personaId) {
+        "psychology" -> 3 to 5600
+        "roast" -> 3 to 4800
+        else -> 2 to 3200
+    }
 
     private val psychWords = listOf(
         "psycholog", "freud", "jung", "pavlov", "skinner", "milgram", "zimbardo", "maslow", "piaget", "bandura",
