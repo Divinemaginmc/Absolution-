@@ -1,4 +1,4 @@
-# Absolution v-2:2: build checklist (GO given 3 Dec)
+# Absolution v-2:2: build checklist (GO given 3 Dec) — SHIPPED as build #151
 
 This list is checked after every batch. ☐ = to do, ◐ = in progress, ☑ = done and built green in CI.
 Nothing is ticked ☑ until a CI build passes.
@@ -6,23 +6,23 @@ Nothing is ticked ☑ until a CI build passes.
 ## v-2:2 scope
 | # | Item | Engine | Plan doc | State |
 |---|---|---|---|---|
-| 1 | Memes/GIFs: KLIPY + GIPHY + Imgflip + Openverse, Reddit removed, send what was shown, real paging (no false "end"), tap-to-retry bubbles, MAGIN-X image search off Reddit, "Search KLIPY" / "Powered by GIPHY" | Media/Chat | MEME_GIF_PLAN | ◐ code done, waiting for CI |
-| 2 | Storage: real backup rules + no-backup folder (keys, tokens, caches excluded) | Storage | STORAGE_ENGINE | ◐ code done, waiting for CI |
-| 3 | Vault: API keys + owner flag encrypted with Android Keystore (AES-GCM), migration from plain prefs | Settings | SETTINGS_ENGINE §2 | ◐ code done, waiting for CI |
-| 4 | Film out of the APK: CI stops bundling; downloaded on first launch on Wi-Fi; real-time trailer meanwhile | Cinema | CINEMA_ENGINE §8 | ◐ code done, waiting for CI |
-| 5 | Sound: audio focus, pause on headphones unplugged, duck music under voices | Sound | SOUND_ENGINE | ◐ code done, waiting for CI |
-| 6 | World Governor: real tier detection (RAM/GPU/cores), thermal throttle, 90/120 Hz request | World | WORLD_ENGINE §2 | ◐ code done, waiting for CI |
-| 7 | Planner: reminders/alarms fire when the app is closed (exact alarms + boot restore) | Planner | PLANNER_ENGINE | ◐ code done, waiting for CI |
-| 8 | Voice: one speak router + one disk cache for every TTS clip (before Groq cut 14 Dec) | Voice | VOICE_ENGINE | ◐ code done, waiting for CI |
-| 9 | Director: hide completely, small toggle icon; Screens tab (drafts compiled) | AbsoluteMagin | DIRECTOR_HIDE_PLAN | ◐ code done, waiting for CI |
-| 10 | Account deletion (Settings → Account) | Identity | IDENTITY_ENGINE | ◐ code done, waiting for CI |
-| 11 | Ops: owner session token (no plain passphrase in prefs) + remote switches (`app_config`) | Ops | OPS_ENGINE | ◐ code done, waiting for CI |
-| 12 | Lounge safety: report, mute, block, slow mode, new-account wait, owner time-outs | Arcade & Social | ARCADE_SOCIAL_ENGINE §7 | ◐ code done, waiting for CI |
-| 13 | Settings entries: Report a problem (→ Owner Console), Data Saver, Smoothness, Updates | Settings/Ops | SETTINGS_ENGINE | ◐ code done, waiting for CI |
-| 14 | Media: strip GPS/EXIF from sent photos by default; no auto-play | Media | MEDIA_ENGINE | ◐ code done, waiting for CI |
-| 15 | Core Net: one allowlist + per-API budgets (Groq, NVIDIA, KLIPY, GIPHY) | Core | CORE_ENGINE | ◐ code done, waiting for CI |
-| 16 | Chat privacy: E2E (ECDH + AES-GCM room keys, signing, hashed topics), backward compatible | Chat | CHAT_ENGINE | ◐ code done, waiting for CI |
-| 17 | Version bump to v-2:2 + What's new | Ops | — | ◐ code done, waiting for CI |
+| 1 | Memes/GIFs: KLIPY + GIPHY + Imgflip + Openverse, Reddit removed, send what was shown, real paging (no false "end"), tap-to-retry bubbles, MAGIN-X image search off Reddit, "Search KLIPY" / "Powered by GIPHY" | Media/Chat | MEME_GIF_PLAN | ☑ (#151) |
+| 2 | Storage: real backup rules + no-backup folder (keys, tokens, caches excluded) | Storage | STORAGE_ENGINE | ☑ (#151) |
+| 3 | Vault: API keys + owner flag encrypted with Android Keystore (AES-GCM), migration from plain prefs | Settings | SETTINGS_ENGINE §2 | ☑ (#151) |
+| 4 | Film out of the APK: CI stops bundling; downloaded on first launch on Wi-Fi; real-time trailer meanwhile | Cinema | CINEMA_ENGINE §8 | ☑ (#151) |
+| 5 | Sound: audio focus, pause on headphones unplugged, duck music under voices | Sound | SOUND_ENGINE | ☑ (#151) |
+| 6 | World Governor: real tier detection (RAM/GPU/cores), thermal throttle, 90/120 Hz request | World | WORLD_ENGINE §2 | ☑ (#151) |
+| 7 | Planner: reminders/alarms fire when the app is closed (exact alarms + boot restore) | Planner | PLANNER_ENGINE | ☑ (#151) |
+| 8 | Voice: one speak router + one disk cache for every TTS clip (before Groq cut 14 Dec) | Voice | VOICE_ENGINE | ☑ (#151) |
+| 9 | Director: hide completely, small toggle icon; Screens tab (drafts compiled) | AbsoluteMagin | DIRECTOR_HIDE_PLAN | ☑ (#151) |
+| 10 | Account deletion (Settings → Account) | Identity | IDENTITY_ENGINE | ☑ (#151) |
+| 11 | Ops: owner session token (no plain passphrase in prefs) + remote switches (`app_config`) | Ops | OPS_ENGINE | ☑ (#151) |
+| 12 | Lounge safety: report, mute, block, slow mode, new-account wait, owner time-outs | Arcade & Social | ARCADE_SOCIAL_ENGINE §7 | ☑ (#151) |
+| 13 | Settings entries: Report a problem (→ Owner Console), Data Saver, Smoothness, Updates | Settings/Ops | SETTINGS_ENGINE | ☑ (#151) |
+| 14 | Media: strip GPS/EXIF from sent photos by default; no auto-play | Media | MEDIA_ENGINE | ☑ (#151) |
+| 15 | Core Net: one allowlist + per-API budgets (Groq, NVIDIA, KLIPY, GIPHY) | Core | CORE_ENGINE | ☑ (#151) |
+| 16 | Chat privacy: E2E (ECDH + AES-GCM room keys, signing, hashed topics), backward compatible | Chat | CHAT_ENGINE | ☑ (#151) |
+| 17 | Version bump to v-2:2 + What's new | Ops | — | ☑ (#151) |
 
 ## Where each item lives (v-2:2)
 | # | Files |
