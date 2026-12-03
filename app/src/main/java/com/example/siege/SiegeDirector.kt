@@ -81,7 +81,7 @@ object SiegeDirector {
     }
 
     private fun villain(id: String) = if (id == "e303") VoiceCharacter.ENTITY_303 else VoiceCharacter.HEROBRINE
-    private fun villainName(id: String) = if (id == "e303") "Entity 303" else "Herobrine"
+    private fun villainName(id: String) = if (id == "e303") "Razz" else "Vael"
     private fun other(id: String) = if (id == "e303") "herobrine" else "e303"
 
     private fun heroOf(ability: String): VoiceCharacter = when (ability) {
@@ -140,7 +140,7 @@ object SiegeDirector {
         // 👻 Ghost whisper from a fallen hero every few beats.
         if ((slainSk || slainDr) && mem.beat - mem.lastGhostBeat >= GHOST_EVERY_BEATS && out.size < 3) {
             val ch = if (slainSk && (!slainDr || roll() < 0.5f)) VoiceCharacter.SKELETON else VoiceCharacter.DRAGON
-            val killer = if (ch == VoiceCharacter.SKELETON) "Entity 303" else "Herobrine"
+            val killer = if (ch == VoiceCharacter.SKELETON) "Razz" else "Vael"
             if (take(Cue(ch, "You are dead, slain by $killer, speaking as a faint ghost from your ${if (ch == VoiceCharacter.SKELETON) "bone pile" else "dragon egg relic"}. " +
                     "One eerie, short line urging the humans to avenge you and defeat the villains.", SiegeLineBank.ghost(ch), ghost = true))) {
                 mem.lastGhostBeat = mem.beat
@@ -150,21 +150,21 @@ object SiegeDirector {
     }
 
     private fun primary(e: Event): Cue? = when (e.kind) {
-        Ev.ULTIMATE -> Cue(VoiceCharacter.MAGIN_X, "${e.sender.ifBlank { "A lone human" }} is fighting the villains alone, so the Golem and Warden gave everything to their Twin: an ULTIMATE aura nova hit both villains for ${e.dmg}. Make it epic.", Lines.ULTIMATE)
+        Ev.ULTIMATE -> Cue(VoiceCharacter.MAGIN_X, "${e.sender.ifBlank { "A lone human" }} is fighting the villains alone, so Ferro and Thrum gave everything to their Twin: an ULTIMATE aura nova hit both villains for ${e.dmg}. Make it epic.", Lines.ULTIMATE)
         Ev.ENRAGE_H -> Cue(VoiceCharacter.HEROBRINE, "You dropped below half health and enter NULL FORM: your eyes bleed white light and the sky inverts. One terrifying line.", Lines.ENRAGE_HB)
         Ev.ENRAGE_E -> Cue(VoiceCharacter.ENTITY_303, "You dropped below half health and split into three shadow clones. One cocky glitchy line.", Lines.ENRAGE_E3)
         Ev.CRIT -> Cue(VoiceCharacter.TWIN, "${e.sender} took the villain's bait and counter-roasted in time with: \"${e.text.take(100)}\". Double-damage critical hit for ${e.dmg}. Hype it.", Lines.COUNTER_CRIT)
         Ev.OVERCHARGE -> Cue(VoiceCharacter.TWIN, "${e.sender} landed three strong messages in a row; your cannon OVERCHARGES and fires a triple beam for ${e.dmg} at ${villainName(e.target)}.", Lines.OVERCHARGE)
         Ev.GODLIKE -> Cue(VoiceCharacter.MAGIN_X, "${e.sender} just landed a legendary message: \"${e.text.take(120)}\". It hit ${villainName(e.target)} for ${e.dmg}. Hype it like a sports commentator.", Lines.MAGIN_GODLIKE)
-        Ev.WALL -> Cue(VoiceCharacter.HEROBRINE, "You raise a lightning wall to shield Entity 303 so it can strike through the gap. Teamwork line to Entity 303.", SiegeLineBank.teamHb)
+        Ev.WALL -> Cue(VoiceCharacter.HEROBRINE, "You raise a lightning wall to shield Razz so it can strike through the gap. Teamwork line to Razz.", SiegeLineBank.teamHb)
         Ev.ARMOR -> Cue(VoiceCharacter.HEROBRINE, "Your storm armours both villains: every human hit does half damage for twenty seconds. Gloat.", SiegeLineBank.armorHb)
-        Ev.DOUBLE -> Cue(VoiceCharacter.ENTITY_303, "You and Herobrine double-team ${e.sender}'s message: \"${e.text.take(90)}\". Trash-talk the message (never the person) and dare them to clap back.", SiegeLineBank.doubleE3)
+        Ev.DOUBLE -> Cue(VoiceCharacter.ENTITY_303, "You and Vael double-team ${e.sender}'s message: \"${e.text.take(90)}\". Trash-talk the message (never the person) and dare them to clap back.", SiegeLineBank.doubleE3)
         Ev.ATTACK -> Cue(villain(e.actor), "You attack ${e.sender}'s message: \"${e.text.take(100)}\". Roast the message, never the person. Dare them to clap back within 20 seconds.", if (e.actor == "e303") Lines.ATTACK_E3 else Lines.ATTACK_HB)
         Ev.BLOCKED -> Cue(VoiceCharacter.ALLAY, "Your shield just blocked ${villainName(e.actor)}'s attack on the Player Twin. One sweet, proud line.", Lines.SHIELD_BLOCK)
         Ev.ABILITY -> Cue(heroOf(e.actor), SiegeLineBank.abilitySituation(e.actor, villainName(e.target), e.dmg), Lines.ABILITY[e.actor] ?: Lines.TWIN_CHEER)
         Ev.CLONE -> Cue(VoiceCharacter.ENTITY_303, "${e.sender} hit one of your shadow clones instead of the real you. Mock the miss in one line.", Lines.CLONE_POP)
         Ev.HIT -> Cue(villain(e.target), "You just took ${e.dmg} damage from ${e.sender}'s message: \"${e.text.take(100)}\". React in pain but stay arrogant, one line.", if (e.target == "e303") Lines.HURT_E3 else Lines.HURT_HB)
-        Ev.WALL_ABSORB -> Cue(VoiceCharacter.HEROBRINE, "Your lightning wall absorbed ${e.sender}'s hit on Entity 303. Mock the humans, one line.", SiegeLineBank.wallHold)
+        Ev.WALL_ABSORB -> Cue(VoiceCharacter.HEROBRINE, "Your lightning wall absorbed ${e.sender}'s hit on Razz. Mock the humans, one line.", SiegeLineBank.wallHold)
         Ev.MID -> Cue(VoiceCharacter.ENTITY_303, "${e.sender} sent a weak message: \"${e.text.take(100)}\". Laugh at the message (not the person) in one short line.", Lines.MID_LAUGH)
         Ev.CAP -> Cue(VoiceCharacter.ENTITY_303, "${e.sender} said something that sounds like cap (a lie), and lies heal you. Gloat, one line.", Lines.CAP_HEAL)
     }

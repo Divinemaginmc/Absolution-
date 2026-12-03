@@ -156,7 +156,7 @@ fun ProgressSkinsCard() {
             }
         }
 
-        Text("Skeleton arrow colour", color = Color(0xFFF4ECFA), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text("Rattles arrow colour", color = Color(0xFFF4ECFA), fontSize = 13.sp, fontWeight = FontWeight.Bold)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(Skins.ARROWS, key = { it.id }) { a ->
                 val unlocked = level >= a.unlockLevel

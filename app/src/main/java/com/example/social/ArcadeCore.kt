@@ -40,13 +40,13 @@ data class ArcadeGame(
 
 object ArcadeGames {
     val ALL = listOf(
-        ArcadeGame("reflex", "Ender Reflex Duel", "👁️", 2, 8, "Wait for the Ender Eye… fastest tap wins. Best of 3.", false),
+        ArcadeGame("reflex", "Void Reflex Duel", "👁️", 2, 8, "Wait for the Void Eye… fastest tap wins. Best of 3.", false),
         ArcadeGame("ttt", "Neon Tic-Tac-Toe", "❌", 2, 2, "Glowing pink X vs cyan O. Real-time turns.", true),
         ArcadeGame("trivia", "Room Speed Trivia", "🧠", 2, 8, "MAGIN-X asks, first correct answer scores. 5 rounds.", false),
         ArcadeGame("hockey", "Neon Cyber Air Hockey", "🏒", 2, 2, "Split-screen paddles, neon trails. First to 5.", true),
-        ArcadeGame("arena", "Warden Arena Survival", "🌀", 2, 8, "Dodge Sonic Booms + Skeleton arrows. Last one standing.", false),
-        ArcadeGame("flappy", "Ender Dragon Flappy Race", "🐉", 2, 6, "Tap to fly through obsidian towers. Furthest wins.", false),
-        ArcadeGame("beam", "Beam Clash Tug-of-War", "⚡", 2, 2, "Rapid-tap Ender Purple vs Warden Cyan.", true)
+        ArcadeGame("arena", "Thrum Arena Survival", "🌀", 2, 8, "Dodge Sonic Booms + Rattles arrows. Last one standing.", false),
+        ArcadeGame("flappy", "Nyxara Flappy Race", "🐉", 2, 6, "Tap to fly through obsidian towers. Furthest wins.", false),
+        ArcadeGame("beam", "Beam Clash Tug-of-War", "⚡", 2, 2, "Rapid-tap Void Purple vs Thrum Cyan.", true)
     )
 
     fun byId(id: String?): ArcadeGame? = ALL.firstOrNull { it.id == id }
@@ -521,7 +521,7 @@ object ArcadeHub {
         "👑 %W wins %G. +%P Aura. %L, I've seen loading screens with better reflexes.",
         "👑 Bow down: %W owns %G (+%P Aura). %L, uninstall your thumbs.",
         "👑 %W cleared %G like a speedrun. +%P Aura. %L played like the lag was personal.",
-        "👑 Certified: %W is the %G champion (+%P Aura). %L, the Warden heard your gameplay and left."
+        "👑 Certified: %W is the %G champion (+%P Aura). %L, Thrum heard your gameplay and left."
     )
 
     private fun crownInChat(context: Context, conv: String, gameId: String, winner: String, losers: List<String>, payout: Int, detail: String) {

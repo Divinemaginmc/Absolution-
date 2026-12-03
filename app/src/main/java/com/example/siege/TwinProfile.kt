@@ -56,7 +56,7 @@ object SiegePrefs {
     const val LOW = 1
     const val MEDIUM = 2
     const val HIGH = 3
-    val LABELS = listOf("Off", "Low", "Medium", "Full GTA Chaos")
+    val LABELS = listOf("Off", "Low", "Medium", "Full Street Chaos")
 
     fun prefs(context: Context) = context.applicationContext.getSharedPreferences("absolution_siege", Context.MODE_PRIVATE)
 

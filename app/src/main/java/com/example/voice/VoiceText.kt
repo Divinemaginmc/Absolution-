@@ -15,6 +15,8 @@ object VoiceText {
         Regex("\\bEntity[- ]?303\\b", RegexOption.IGNORE_CASE) to "Entity three-oh-three",
         Regex("\\b303\\b") to "three-oh-three",
         Regex("\\bHerobrine\\b", RegexOption.IGNORE_CASE) to "Hero-brine",
+        Regex("\\bNyxara\\b", RegexOption.IGNORE_CASE) to "Nix-ara",
+        Regex("\\bVael\\b", RegexOption.IGNORE_CASE) to "Vale",
         Regex("\\bAbsolution\\b", RegexOption.IGNORE_CASE) to "Absolution",
         Regex("\\bGTA\\b") to "G T A",
         Regex("\\bAI\\b") to "A I",

@@ -136,7 +136,7 @@ fun VillainCouncilCard(lines: List<SiegeChatLog.Line>, modifier: Modifier = Modi
                     letterSpacing = 2.sp
                 )
                 Text("VILLAIN COUNCIL", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
-                Text("Herobrine · Entity 303 · MAGIN-X", color = Color(0xFFB9B3CC), fontSize = 10.sp)
+                Text("Vael · Razz · MAGIN-X", color = Color(0xFFB9B3CC), fontSize = 10.sp)
             }
         }
         Spacer(Modifier.height(10.dp))

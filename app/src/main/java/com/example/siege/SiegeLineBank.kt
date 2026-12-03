@@ -9,7 +9,7 @@ import com.example.voice.VoiceCharacter
 internal object SiegeLineBank {
 
     val teamHb = listOf(
-        "Three oh three, strike through the gap. I'll hold the storm.",
+        "Razz, strike through the gap. I'll hold the storm.",
         "Lightning wall up. Go, my glitched friend.",
         "Behind my wall, three oh three. Make it hurt.",
         "The storm shields you. Now slash.",
@@ -29,7 +29,7 @@ internal object SiegeLineBank {
         "Two villains, one bubble, zero survivors.",
         "Combo attack. Clap back if you dare.",
         "Tag team special on that weak message.",
-        "Herobrine holds it, I slash it. Teamwork."
+        "Vael holds it, I slash it. Teamwork."
     )
     val wallHold = listOf(
         "Your words break on my wall like rain.",
@@ -49,7 +49,7 @@ internal object SiegeLineBank {
     val shadesBurn = listOf(
         "Ouch. That one's going on the highlight reel.",
         "Smooth. Like butter. Painful butter.",
-        "Should've stayed in the Nether, big guy.",
+        "Should've stayed in the Underdark, big guy.",
         "That hit had style. You didn't.",
         "Cool message, hot damage. Classic."
     )
@@ -58,9 +58,9 @@ internal object SiegeLineBank {
         "You let a group chat hurt you? Embarrassing.",
         "Get up. We have a chat to conquer.",
         "Pathetic mob. Is that all your village has?",
-        "A Golem's crate? Adorable.",
+        "Ferro's crate? Adorable.",
         "Blocked? Lucky. It won't happen twice.",
-        "I will remember this, little Allay.",
+        "I will remember this, little Lumi.",
         "Fine. Round two."
     )
     val echo = listOf(
@@ -80,11 +80,11 @@ internal object SiegeLineBank {
         "My last arrow is your next message."
     )
     private val ghostDr = listOf(
-        "The End remembers. Defeat Herobrine and wake me.",
+        "The End remembers. Defeat Vael and wake me.",
         "My egg is warm. Your victory will hatch it.",
         "A queen falls, but never forever.",
         "Win, and I will fly again.",
-        "Herobrine stole my sky. Take it back.",
+        "Vael stole my sky. Take it back.",
         "From the void, I believe in you."
     )
     fun ghost(ch: VoiceCharacter): List<String> = if (ch == VoiceCharacter.SKELETON) ghostSk else ghostDr
@@ -94,7 +94,7 @@ internal object SiegeLineBank {
         "warden" -> "You sense the villains' heartbeats and unleash a Sonic Boom at $villain for $dmg damage, shoving every crate. Heavy, primal."
         "creeper" -> "You charge in, explode with TNT and launch a crate into $villain for $dmg damage. Hyper and chaotic."
         "allay" -> "You raise a glowing shield bubble around the Player Twin; it will block the next villain attack. Sweet and brave."
-        "villager" -> "You trade emeralds for a Totem of Undying: the villains' next cap heal is blocked. Hrmm, comic."
+        "villager" -> "You trade aura gems for a life charm: the villains' next cap heal is blocked. Hrmm, comic."
         "dragon" -> "You circle the sky above the chat, then dive and breathe an End beam at $villain for $dmg damage. Ancient, regal, fighting for the humans."
         "skeleton" -> "You nock three arrows from the lane and rattle a volley into $villain for $dmg damage. Cocky, bony jokes."
         else -> "You roll through in a lowrider drive-by: villains look away and every hit does one and a half times damage for 30 seconds. Smooth."

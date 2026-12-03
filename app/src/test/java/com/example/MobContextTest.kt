@@ -49,7 +49,7 @@ class MobContextTest {
     @Test fun chaosLabels() {
         assertEquals("Chill", ChatFxPrefs.chaosLabel(0))
         assertEquals("Alive", ChatFxPrefs.chaosLabel(1))
-        assertEquals("Full GTA Madness", ChatFxPrefs.chaosLabel(2))
-        assertEquals("Full GTA Madness", ChatFxPrefs.chaosLabel(9))
+        assertEquals("Full Street Madness", ChatFxPrefs.chaosLabel(2))
+        assertEquals("Full Street Madness", ChatFxPrefs.chaosLabel(9))
     }
 }

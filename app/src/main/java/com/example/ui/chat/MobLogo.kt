@@ -36,7 +36,7 @@ object MobFaces {
         "herobrine" to Face(
             listOf("HHHHHHHH", "HHHHHHHH", "HSSSSSSH", "SSSSSSSS", "SWWSSWWS", "SSSNNSSS", "SSBBBBSS", "SSBSSBSS"),
             mapOf('H' to HAIR, 'S' to SKIN, 'W' to Color.White, 'N' to NOSE, 'B' to BEARD),
-            Color(0xFF7FE9FF), "HEROBRINE"
+            Color(0xFF7FE9FF), "VAEL"
         ),
         "twin" to Face(
             listOf("HHHHHHHH", "HHHHHHHH", "HSSSSSSH", "SSSSSSSS", "SWBSSBWS", "SSSNNSSS", "SSBBBBSS", "SSSSSSSS"),
@@ -46,47 +46,47 @@ object MobFaces {
         "e303" to Face(
             listOf("WWWWWWWW", "WWWWWWWW", "WKKKKKKW", "WKKKKKKW", "WKRKKRKW", "WKKKKKKW", "WKKKKKKW", "WWKKKKWW"),
             mapOf('W' to Color(0xFFEDEDED), 'K' to Color(0xFF0E0E10), 'R' to Color(0xFFFF2442)),
-            Color(0xFFFF2442), "ENTITY 303"
+            Color(0xFFFF2442), "RAZZ"
         ),
         "creeper_w" to Face(
             listOf("GGGLGGGG", "GLGGGGLG", "GKKGGKKG", "GKKGGKKG", "GGGKKGGG", "GGKKKKGG", "GGKKKKGG", "GGKGGKGG"),
             mapOf('G' to Color(0xFF4FB548), 'L' to Color(0xFF79D06E), 'K' to Color(0xFF101010)),
-            Color(0xFF7DFF3A), "WILD CREEPER"
+            Color(0xFF7DFF3A), "RUCKUS"
         ),
         "creeper_s" to Face(
             listOf("GGGLGGGG", "GLGGGGLG", "KKKKKKKK", "GKKGGKKG", "GGGKKGGG", "GGKKKKGG", "GGKKKKGG", "GGKGGKGG"),
             mapOf('G' to Color(0xFF4FB548), 'L' to Color(0xFF79D06E), 'K' to Color(0xFF101010)),
-            Color(0xFF2EF2FF), "SHADES CREEPER"
+            Color(0xFF2EF2FF), "SLICK"
         ),
         "skeleton" to Face(
             listOf("LLLLLLLL", "LLLLLLLL", "LLLLLLLL", "LDDLLDDL", "LLLLLLLL", "LLLDDLLL", "LDDDDDDL", "LLLLLLLL"),
             mapOf('L' to Color(0xFFCFCFCF), 'D' to Color(0xFF3A3A3A)),
-            Color(0xFFE6E6E6), "SKELETON"
+            Color(0xFFE6E6E6), "RATTLES"
         ),
         "warden" to Face(
             listOf("TTTTTTTT", "TCTTTTCT", "TTTTTTTT", "TTTTTTTT", "TTCCCCTT", "TTTDDTTT", "TTDDDDTT", "TTTTTTTT"),
             mapOf('T' to Color(0xFF0B3B46), 'C' to Color(0xFF2EF2FF), 'D' to Color(0xFF052028)),
-            Color(0xFF2EF2FF), "WARDEN"
+            Color(0xFF2EF2FF), "THRUM"
         ),
         "dragon" to Face(
             listOf("KKKKKKKK", "KGKKKKGK", "KKKKKKKK", "KPPKKPPK", "KKKKKKKK", "KKGGGGKK", "KKKKKKKK", "KGKGKGKK"),
             mapOf('K' to Color(0xFF151515), 'G' to Color(0xFF2B2B2B), 'P' to Color(0xFFC04DFF)),
-            Color(0xFFC04DFF), "ENDER DRAGON"
+            Color(0xFFC04DFF), "NYXARA"
         ),
         "golem" to Face(
             listOf("IIIIIIII", "IIIIIIII", "IIIIIIII", "IRRIIRRI", "IIINNIII", "IIINNIII", "IVIIIIVI", "IIIIIIII"),
             mapOf('I' to Color(0xFFD8D3C8), 'R' to Color(0xFF8A2A1E), 'N' to Color(0xFFB9B1A3), 'V' to Color(0xFF4F8F3A)),
-            Color(0xFFFFD84D), "IRON GOLEM"
+            Color(0xFFFFD84D), "FERRO"
         ),
         "allay" to Face(
             listOf("AAAAAAAA", "AAAAAAAA", "ALLAALLA", "ADDAADDA", "AAAAAAAA", "AAALLAAA", "AAAAAAAA", "AAAAAAAA"),
             mapOf('A' to Color(0xFF6FD3FF), 'L' to Color(0xFFBFF0FF), 'D' to Color(0xFF1F4FA8)),
-            Color(0xFF86E0FF), "ALLAY"
+            Color(0xFF86E0FF), "LUMI"
         ),
         "villager" to Face(
             listOf("SSSSSSSS", "SSSSSSSS", "SBBBBBBS", "SWGSSGWS", "SSSNNSSS", "SSSNNSSS", "SSSNNSSS", "SSSSSSSS"),
             mapOf('S' to Color(0xFFB98A64), 'B' to Color(0xFF4A3220), 'W' to Color.White, 'G' to Color(0xFF2E8B3A), 'N' to Color(0xFF9C6A48)),
-            Color(0xFF7DFF3A), "VILLAGER"
+            Color(0xFF7DFF3A), "BARTO"
         )
     )
 

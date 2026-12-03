@@ -357,7 +357,7 @@ object ChatFxPrefs {
     /** "Mob Chaos Level": 0 Chill · 1 Alive (default) · 2 Full GTA Madness. Scales how often mobs act on their own. */
     fun mobChaos(context: Context): Int = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("mob_chaos", 1).coerceIn(0, 2)
     fun setMobChaos(context: Context, level: Int) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("mob_chaos", level.coerceIn(0, 2)).apply()
-    fun chaosLabel(level: Int): String = when (level.coerceIn(0, 2)) { 0 -> "Chill"; 1 -> "Alive"; else -> "Full GTA Madness" }
+    fun chaosLabel(level: Int): String = when (level.coerceIn(0, 2)) { 0 -> "Chill"; 1 -> "Alive"; else -> "Full Street Madness" }
 }
 
 /** True when the message is just an image / GIF link (memes) and should render as a picture. */

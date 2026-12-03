@@ -25,7 +25,9 @@ data class VaultIdentityBackup(
     val absUid: String? = null,
     val shinobiHandle: String? = null,
     val displayName: String? = null,
-    val avatarUri: String? = null
+    val avatarUri: String? = null,
+    /** v-2:4: ownership secret of the @handle, so a restore keeps the name (see engine/identity/Handles). */
+    val handleKey: String? = null
 )
 
 data class VaultImportBundle(
@@ -55,6 +57,7 @@ object VaultBackupCodec {
                     put("shinobiHandle", identity.shinobiHandle ?: JSONObject.NULL)
                     put("displayName", identity.displayName ?: JSONObject.NULL)
                     put("avatarUri", identity.avatarUri ?: JSONObject.NULL)
+                    put("handleKey", identity.handleKey ?: JSONObject.NULL)
                 }
             )
         }
@@ -181,7 +184,8 @@ object VaultBackupCodec {
                 absUid = identityObj.optString("absUid").takeIf { it.isNotBlank() && it != "null" },
                 shinobiHandle = identityObj.optString("shinobiHandle").takeIf { it.isNotBlank() && it != "null" },
                 displayName = identityObj.optString("displayName").takeIf { it.isNotBlank() && it != "null" },
-                avatarUri = identityObj.optString("avatarUri").takeIf { it.isNotBlank() && it != "null" }
+                avatarUri = identityObj.optString("avatarUri").takeIf { it.isNotBlank() && it != "null" },
+                handleKey = identityObj.optString("handleKey").takeIf { it.isNotBlank() && it != "null" }
             )
         } else null
 

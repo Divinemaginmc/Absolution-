@@ -113,30 +113,30 @@ object WorldDirector {
 
     val EMOTIONS: List<Emote> = listOf(
         Emote("Joy", "😄", "allay", 0xFFFFD93D, "bounce", "giggle", MaginEmotion.Emotion.JOY, "Joy at 60fps. You're welcome."),
-        Emote("Trust", "🤝", "golem", 0xFF8BE36B, "nod", "clank", MaginEmotion.Emotion.TRUST, "The Golem trusts you. I'm still reviewing."),
+        Emote("Trust", "🤝", "golem", 0xFF8BE36B, "nod", "clank", MaginEmotion.Emotion.TRUST, "Ferro trusts you. I'm still reviewing."),
         Emote("Fear", "😨", "villager", 0xFF2FBF7A, "shiver", "hrmm", MaginEmotion.Emotion.FEAR, "The villager is terrified. Relatable, around me."),
         Emote("Surprise", "😲", "allay", 0xFF33C3F0, "spin", "sparkle", MaginEmotion.Emotion.SURPRISE, "Plot twist. I saw it coming, naturally."),
         Emote("Sadness", "😔", "villager", 0xFF4D7CFE, "slump", "hrmm", MaginEmotion.Emotion.SADNESS, "Sad villager. Even pixels have feelings."),
         Emote("Disgust", "🙄", "villager", 0xFFB06CFF, "nod", "hrmm", MaginEmotion.Emotion.DISGUST, "That eye roll was rendered in 4K disdain."),
-        Emote("Anger", "😤", "warden", 0xFFFF4D4D, "stomp", "roar", MaginEmotion.Emotion.ANGER, "The Warden is furious. Whisper your apologies."),
-        Emote("Anticipation", "👀", "skeleton", 0xFFFF9A3D, "nod", "creak", MaginEmotion.Emotion.ANTICIPATION, "Something's coming. The Skeleton has the bow ready."),
+        Emote("Anger", "😤", "warden", 0xFFFF4D4D, "stomp", "roar", MaginEmotion.Emotion.ANGER, "Thrum is furious. Whisper your apologies."),
+        Emote("Anticipation", "👀", "skeleton", 0xFFFF9A3D, "nod", "creak", MaginEmotion.Emotion.ANTICIPATION, "Something's coming. Rattles has the bow ready."),
         Emote("Love", "😍", "wolf", 0xFFFF5FA2, "bounce", "woof", MaginEmotion.Emotion.JOY, "The wolf is in love. Disgustingly adorable."),
         Emote("Pride", "😏", "wolf", 0xFFFFC93C, "spin", "victory", MaginEmotion.Emotion.JOY, "Pride, modeled after me. Obviously."),
-        Emote("Hype", "🔥", "creeper", 0xFFFF7A1A, "bounce", "bounceBeat", MaginEmotion.Emotion.ANTICIPATION, "The Creeper is hyped. Stand back."),
+        Emote("Hype", "🔥", "creeper", 0xFFFF7A1A, "bounce", "bounceBeat", MaginEmotion.Emotion.ANTICIPATION, "Ruckus is hyped. Stand back."),
         Emote("Chill", "😎", "wolf", 0xFF2EF2E2, "nod", "sparkle", MaginEmotion.Emotion.TRUST, "Ice cold. Barely MAGIN-X tier, but close."),
         Emote("Confused", "🤔", "villager", 0xFFC9A0FF, "spin", "hrmm", MaginEmotion.Emotion.SURPRISE, "Confusion detected. Not mine, I'm never confused."),
-        Emote("Jealous", "😒", "creeper", 0xFF7DFF3A, "shiver", "hiss", MaginEmotion.Emotion.DISGUST, "Green with envy. The Creeper was already green."),
+        Emote("Jealous", "😒", "creeper", 0xFF7DFF3A, "shiver", "hiss", MaginEmotion.Emotion.DISGUST, "Green with envy. Slick was already green."),
         Emote("Embarrassed", "😳", "allay", 0xFFFF8FA3, "shiver", "squeak", MaginEmotion.Emotion.FEAR, "Blushing allay. Somebody saw your search history."),
-        Emote("Savage", "💀", "warden", 0xFF9B1C31, "stomp", "thud", MaginEmotion.Emotion.ANGER, "Savage mode. The Warden brought a mic to drop.")
+        Emote("Savage", "💀", "warden", 0xFF9B1C31, "stomp", "thud", MaginEmotion.Emotion.ANGER, "Savage mode. Thrum brought a mic to drop.")
     )
 
     val GTA: List<Trigger> = listOf(
         Trigger("lowrider", "🛒 Lowrider", Kind.GTA, "LOWRIDER"),
         Trigger("sirens", "🚨 Sirens", Kind.GTA, "SIRENS"),
         Trigger("heli", "🚁 Heli Light", Kind.GTA, "HELI_SPOTLIGHT"),
-        Trigger("chase", "🗿 Golem Chase", Kind.GTA, "GOLEM_CHASE"),
+        Trigger("chase", "🗿 Ferro Chase", Kind.GTA, "GOLEM_CHASE"),
         Trigger("pursuit", "⭐⭐⭐ Pursuit", Kind.GTA, "GTA_PURSUIT"),
-        Trigger("hiss", "💣 Creeper Hiss", Kind.GTA, "CREEPER_HISS"),
+        Trigger("hiss", "💣 Ruckus Hiss", Kind.GTA, "CREEPER_HISS"),
         Trigger("wasted", "☠️ WASTED", Kind.GTA, "GTA_WASTED"),
         Trigger("passed", "🏆 Mission Passed", Kind.GTA, "MISSION_PASSED"),
         Trigger("finisher", "⭐⭐⭐⭐⭐ Finisher", Kind.GTA, "GTA_FINISHER")
@@ -146,39 +146,39 @@ object WorldDirector {
         Trigger("roast", "🔥 Roast", Kind.ACTIVITY, "ROAST_WIN"),
         Trigger("savage", "💀 Savage Roast", Kind.ACTIVITY, "ROAST_WIN", savage = true),
         Trigger("shades", "😎 Wolf Shades", Kind.ACTIVITY, "COOL_VIBE"),
-        Trigger("skeleton", "🏹 Skeleton Fix", Kind.ACTIVITY, "SKELETON_FIX"),
+        Trigger("skeleton", "🏹 Rattles Fix", Kind.ACTIVITY, "SKELETON_FIX"),
         Trigger("topic", "🐉 Topic Shift", Kind.ACTIVITY, "TOPIC_SHIFT"),
         Trigger("cap", "🧢 Cap Check", Kind.ACTIVITY, "CAP_DETECTED"),
         Trigger("respect", "🌹 Respect", Kind.ACTIVITY, "RESPECT"),
         Trigger("laugh", "😂 Hype Laugh", Kind.ACTIVITY, "HYPE_LAUGH"),
         Trigger("support", "💙 Support", Kind.ACTIVITY, "EMOTIONAL_SUPPORT"),
         Trigger("argue", "⚔️ Duel", Kind.ACTIVITY, "ARGUMENT"),
-        Trigger("dragon", "🐲 Dragon", Kind.ACTIVITY, "DRAGON_FLYBY"),
+        Trigger("dragon", "🐲 Nyxara", Kind.ACTIVITY, "DRAGON_FLYBY"),
         Trigger("chest", "🎁 Chest", Kind.ACTIVITY, "CHEST_DROP"),
         Trigger("xp", "🟢 XP Burst", Kind.ACTIVITY, "XP_BURST"),
         Trigger("victory", "🏆 Victory", Kind.ACTIVITY, "VICTORY"),
-        Trigger("warden", "🫀 Warden Walk", Kind.ACTIVITY, "CAMEO", cameo = "warden"),
-        Trigger("allay", "💙 Allay Visit", Kind.ACTIVITY, "CAMEO", cameo = "allay"),
-        Trigger("villager", "🟫 Villager", Kind.ACTIVITY, "CAMEO", cameo = "villager"),
+        Trigger("warden", "🫀 Thrum Walk", Kind.ACTIVITY, "CAMEO", cameo = "warden"),
+        Trigger("allay", "💙 Lumi Visit", Kind.ACTIVITY, "CAMEO", cameo = "allay"),
+        Trigger("villager", "🟫 Barto", Kind.ACTIVITY, "CAMEO", cameo = "villager"),
         // 🧬 Living mobs: autonomous scenes (MobStage.cameo → Mobs.skit for these names)
         Trigger("sk_boom", "🫀 Sonic Boom", Kind.ACTIVITY, "CAMEO", cameo = "boom"),
         Trigger("sk_foam", "🎯 Foam Arrow Chase", Kind.ACTIVITY, "CAMEO", cameo = "foam"),
-        Trigger("sk_ender", "🟣 Enderman Vault", Kind.ACTIVITY, "CAMEO", cameo = "ender"),
+        Trigger("sk_ender", "🟣 Void-walker Vault", Kind.ACTIVITY, "CAMEO", cameo = "ender"),
         Trigger("sk_hrmm", "🤨 HRMMM?!", Kind.ACTIVITY, "CAMEO", cameo = "hrmm"),
         Trigger("sk_gossip", "🤫 Gossip", Kind.ACTIVITY, "CAMEO", cameo = "gossip"),
-        Trigger("sk_kneel", "🌹 Golem Poppy", Kind.ACTIVITY, "CAMEO", cameo = "kneel"),
-        Trigger("sk_orbit", "🎵 Allay Orbit", Kind.ACTIVITY, "CAMEO", cameo = "orbit"),
+        Trigger("sk_kneel", "🌹 Ferro Poppy", Kind.ACTIVITY, "CAMEO", cameo = "kneel"),
+        Trigger("sk_orbit", "🎵 Lumi Orbit", Kind.ACTIVITY, "CAMEO", cameo = "orbit"),
         Trigger("sk_coop", "🎮 Couch Co-op", Kind.ACTIVITY, "CAMEO", cameo = "coop"),
         Trigger("sk_anvil", "⚒️ Anvil Craft", Kind.ACTIVITY, "CAMEO", cameo = "anvil"),
         Trigger("sk_xp", "⛏️ XP Mining", Kind.ACTIVITY, "CAMEO", cameo = "xp"),
-        Trigger("sk_selfie", "📸 Creeper Selfie", Kind.ACTIVITY, "CAMEO", cameo = "selfie"),
+        Trigger("sk_selfie", "📸 Slick Selfie", Kind.ACTIVITY, "CAMEO", cameo = "selfie"),
         Trigger("sk_tnt", "🧨 TNT Confetti", Kind.ACTIVITY, "CAMEO", cameo = "tnt"),
-        Trigger("sk_hype", "🎆 Creeper Hype", Kind.ACTIVITY, "CAMEO", cameo = "creeperHype"),
-        Trigger("sk_circle", "🐉 Dragon Circle", Kind.ACTIVITY, "CAMEO", cameo = "dragonCircle"),
-        Trigger("sk_peek", "👀 Dragon Peek", Kind.ACTIVITY, "CAMEO", cameo = "dragonPeek"),
-        Trigger("sk_sniff", "👃 Warden Sniff", Kind.ACTIVITY, "CAMEO", cameo = "sniff"),
+        Trigger("sk_hype", "🎆 Ruckus Hype", Kind.ACTIVITY, "CAMEO", cameo = "creeperHype"),
+        Trigger("sk_circle", "🐉 Nyxara Circle", Kind.ACTIVITY, "CAMEO", cameo = "dragonCircle"),
+        Trigger("sk_peek", "👀 Nyxara Peek", Kind.ACTIVITY, "CAMEO", cameo = "dragonPeek"),
+        Trigger("sk_sniff", "👃 Thrum Sniff", Kind.ACTIVITY, "CAMEO", cameo = "sniff"),
         Trigger("sk_sleep", "😴 Sleepy Time", Kind.ACTIVITY, "CAMEO", cameo = "sleep"),
-        Trigger("sk_dance", "🕺 Allay Dance", Kind.ACTIVITY, "CAMEO", cameo = "dance")
+        Trigger("sk_dance", "🕺 Lumi Dance", Kind.ACTIVITY, "CAMEO", cameo = "dance")
     )
 
     val EMOTION_TRIGGERS: List<Trigger> = EMOTIONS.map { Trigger("emo_${it.name}", "${it.emoji} ${it.name}", Kind.EMOTION, "EMOTE", emote = it) }
@@ -340,7 +340,7 @@ private fun DirectorPanel(fallbackHeader: Float, fallbackInput: Float, fallbackS
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("🚨 GTA", "⛏️ Activities", "🎭 16 Emotions").forEachIndexed { i, label ->
+            listOf("🚨 Street", "⛏️ Activities", "🎭 16 Emotions").forEachIndexed { i, label ->
                 val sel = tab == i
                 Text(
                     label,

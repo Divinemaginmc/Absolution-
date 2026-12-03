@@ -112,7 +112,7 @@ object Variety {
         "Dry understatement, deadpan.",
         "Make a bold prediction about what happens next.",
         "Turn it into a tiny boast about yourself.",
-        "Use a GTA-style street phrase, but keep it in character.",
+        "Use a street-style phrase, but keep it in character.",
         "Give a surprising compliment wrapped in sarcasm."
     )
 

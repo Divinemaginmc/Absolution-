@@ -312,7 +312,7 @@
     var hb = herobrine();
     setTimeout(function () {
       hb.x = W() * LANE_HB; hb.y = lane(); hb.a.root.visible = true; place(hb.a, hb.x, hb.y, 30);
-      storm(4, hb.x, hb.y + 40); label('⚡ HEROBRINE', '#e8fbff', hb.x, hb.y - 110, 1500, 0.9);
+      storm(4, hb.x, hb.y + 40); label('⚡ VAEL', '#e8fbff', hb.x, hb.y - 110, 1500, 0.9);
       if (dragon) { K.show(dragon, W() + 120, header() + 120, -40); dragon.root.rotation.y = -Math.PI / 2; S.dragonFly = { s: now(), m: dragon }; }
     }, 1600);
     setTimeout(function () {
@@ -839,14 +839,14 @@
   function slay(o) {
     if (o.who === 'skeleton' && !K.Slain.skeleton) {
       var fy = floor(), sk = K.Res.sk, sx = sk ? sk.x : W() * 0.5, v3 = e303();
-      label('🩸 ENTITY 303 HUNTS THE SKELETON', '#ff5a6e', W() / 2, header() + 110, 1600, 0.85);
+      label('🩸 RAZZ HUNTS RATTLES', '#ff5a6e', W() / 2, header() + 110, 1600, 0.85);
       setTimeout(function () { v3.x = clamp(sx + 50, 60, W() - 40); burst(v3.x, fy - 40, 30, ['#ff2442', '#1a0008'], 200, 100); Audio.vwoop(0); }, 200);
       setTimeout(function () { bolt(sx + 50, fy - 80, sx - 30, fy - 10, boltMatR, 180); Audio.shing(0); v3.a.rA.rotation.x = -2.2; K.shake(0.5, 340); }, 700);
       setTimeout(function () {
         K.Slain.skeleton = true; cue('siegeSlain', 'skeleton');
         burst(sx, fy - 40, 60, ['#d9d9d9', '#ffffff', '#8a8a8a'], 240, 140); Audio.crunch(0);
         if (!S.bonePile) { var bp = bonePile(W() * LANE.relic - 22); bp.g.position.copy(world(bp.x, fy, 18)); }
-        label('💀 SKELETON SLAIN', '#ffffff', sx, fy - 120, 2200, 0.95);
+        label('💀 RATTLES SLAIN', '#ffffff', sx, fy - 120, 2200, 0.95);
         v3.a.rA.rotation.x = 0;
       }, 900);
     }
@@ -947,7 +947,7 @@
         if (!S.crates.length) spawnCrate(gx + 30, header() + 20, 'crate', 0, 0);
         setTimeout(function () {
           throwCrate(gx + 20, fy - 90, tp.x, tp.y, 640, function () { landDamage(o.target, dmg, '#ffd84d'); });
-          label('🛡️ GOLEM CRATE · ' + dmg, '#d9d9d9', gx + 40, fy - 150, 1400, 0.8);
+          label('🛡️ FERRO CRATE · ' + dmg, '#d9d9d9', gx + 40, fy - 150, 1400, 0.8);
         }, 520);
         break;
       }
@@ -981,7 +981,7 @@
       case 'allay': {
         var tw = twin(), ax = clamp(tw.x + 50, 40, W() - 40), am = hero('allay', ax, fy - 120, 2600, 0);
         Audio.giggle ? Audio.giggle(0) : Audio.sparkle(0);
-        setTimeout(function () { shieldOn(); label('💙 ALLAY SHIELD', '#7fd8ff', tw.x, fy - 170, 1500, 0.85); }, 500);
+        setTimeout(function () { shieldOn(); label('💙 LUMI SHIELD', '#7fd8ff', tw.x, fy - 170, 1500, 0.85); }, 500);
         break;
       }
       case 'villager': {
@@ -1141,7 +1141,7 @@
   function hitExtras(o) {
     if (!S.on) return;
     var r = bubbleRect(o.id), col = GRADE_COL[o.grade] || '#ffffff', strong = o.grade === 'REAL' || o.grade === 'SAVAGE' || o.grade === 'GODLIKE';
-    if (o.blocked === 'totem') { var vb = villainOf(o.target), pb = screenOf(vb.a.head); label('🗿 TOTEM: NO HEAL', '#4dff8c', pb.x, pb.y - 90, 1500, 0.8); return; }
+    if (o.blocked === 'totem') { var vb = villainOf(o.target), pb = screenOf(vb.a.head); label('🗿 CHARM: NO HEAL', '#4dff8c', pb.x, pb.y - 90, 1500, 0.8); return; }
     if (o.clone) { setTimeout(popClone, 380); return; }
     if (o.wall) { setTimeout(function () { wallBreak(true); }, 380); return; }
     if (o.armored && o.dmg > 0) { var ap = screenOf(villainOf(o.target).a.head); setTimeout(function () { label('🌩️ ARMOUR ½', '#b39dff', ap.x, ap.y - 120, 1100, 0.6); }, 420); }
@@ -1223,7 +1223,7 @@
     var p = screenOf(src.g), cols = o.who === 'dragon' ? ['#e8c8ff', '#c04dff', '#ffffff'] : ['#dff6ff', '#9fe8ff', '#ffffff'];
     var n = Math.round(14 * Q().parts) + 4;
     for (var i = 0; i < n; i++) K.addPart({ k: 'spark', x: p.x + rand(-18, 18), y: p.y - rand(0, 20), vx: rand(-12, 12), vy: rand(-70, -30), g: 0, life: rand(1400, 2200), s: rand(3, 6), c: pick(cols), drag: 0.99 });
-    label(o.who === 'dragon' ? '👻 DRAGON WHISPERS' : '👻 SKELETON WHISPERS', cols[1], p.x, p.y - 70, 1800, 0.6);
+    label(o.who === 'dragon' ? '👻 DRAGON WHISPERS' : '👻 RATTLES WHISPERS', cols[1], p.x, p.y - 70, 1800, 0.6);
     Audio.chime(0);
   }
   function stepPhase3(t) {

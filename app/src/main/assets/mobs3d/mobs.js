@@ -3681,7 +3681,7 @@
     // speech bubble: canvas text sprite + five 3D wave bars
     var bub = new THREE.Group(); bub.visible = false; bub.renderOrder = 20; scene.add(bub);
     // 🎭 Phase 3 floating speech plate: speaker name header + up to 3 wrapped lines (no 26-char cut).
-    var NAME = { magin: 'MAGIN-X', herobrine: 'HEROBRINE', e303: 'ENTITY 303', twin: 'PLAYER TWIN', warden: 'WARDEN', skeleton: 'SKELETON', dragon: 'ENDER DRAGON', villager: 'VILLAGER', golem: 'IRON GOLEM', allay: 'ALLAY', creeper_s: 'SHADES CREEPER', creeper_w: 'WILD CREEPER', enderman: 'ENDERMAN' };
+    var NAME = { magin: 'MAGIN-X', herobrine: 'VAEL', e303: 'RAZZ', twin: 'PLAYER TWIN', warden: 'THRUM', skeleton: 'RATTLES', dragon: 'NYXARA', villager: 'BARTO', golem: 'FERRO', allay: 'LUMI', creeper_s: 'SLICK', creeper_w: 'RUCKUS', enderman: 'VOID-WALKER' };
     var BW = 512, BH = 200;
     var bc = document.createElement('canvas'); bc.width = BW; bc.height = BH;
     var bt = new THREE.CanvasTexture(bc); if ('colorSpace' in bt) bt.colorSpace = THREE.SRGBColorSpace;

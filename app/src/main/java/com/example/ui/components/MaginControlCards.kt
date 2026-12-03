@@ -219,7 +219,7 @@ fun MobChaosSlider() {
         when (level) {
             0 -> "Chill: mobs breathe, blink and watch you, rare cameos."
             1 -> "Alive: parkour on bubbles, foam-arrow chases, selfies, anvil crafting."
-            else -> "Full GTA Madness: TNT confetti, Sonic Booms, dragon peeks — constantly."
+            else -> "Full Street Madness: TNT confetti, Sonic Booms, dragon peeks — constantly."
         },
         color = CardLow, fontSize = 11.sp
     )
@@ -283,10 +283,10 @@ fun SiegeVoiceCard() {
         )
         Text(
             when (intensity) {
-                0 -> "Off: Herobrine and Entity 303 never invade."
+                0 -> "Off: Vael and Razz never invade."
                 1 -> "Low: rare ambushes, at most one every 20 minutes."
                 2 -> "Medium: ambushes on big peaks, one every 8 minutes max."
-                else -> "Full GTA Chaos: the instant hype or beef peaks, they strike."
+                else -> "Full Street Chaos: the instant hype or beef peaks, they strike."
             },
             color = CardLow, fontSize = 11.sp
         )

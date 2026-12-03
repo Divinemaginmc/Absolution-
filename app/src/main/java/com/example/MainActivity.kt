@@ -632,7 +632,14 @@ fun AppContent(
                     )
                 }
                 com.example.engine.studio.StudioOverlay()
-                if (!showLaunchWelcome) com.example.engine.ops.WhatsNewDialog()
+                // v-2:4: everyone picks their own unique @handle (Shadow_01 users on their next launch).
+                val pickingHandle = if (showLaunchWelcome) false else com.example.engine.identity.HandlePickerGate(
+                    currentHandle = loadedSettings?.shinobiHandle,
+                    nameHint = activeName,
+                    chatId = { viewModel.chatId },
+                    submit = { handle, done -> viewModel.updateShinobiHandle(handle, done) }
+                )
+                if (!showLaunchWelcome && !pickingHandle) com.example.engine.ops.WhatsNewDialog()
             }
         }
     }

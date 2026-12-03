@@ -107,16 +107,16 @@
   function toast(t, dur) { if (!ui.toast) return; ui.toast.textContent = t; cls(ui.toast, 'on', true); toastT = dur || 2.4; }
   var LINES = {
     start: ['AR online. Point at a victim. I mean… target.', 'Squad deployed. Somebody\u2019s about to get flamed in 4K.', 'Lock on and let my mobs cook.'],
-    lock: ['Target locked. Say goodbye to your aura.', 'Locked. My Warden can smell the fear.', 'Crosshair says: it\u2019s personal now.'],
-    sonic: ['SONIC BOOM! That one rattled your ancestors.', 'Warden said shhh… then screamed.', 'Bass so deep it unfollowed you.'],
-    arrow: ['Five arrows. Zero mercy. Skeleton never misses — today.', 'Pincushion mode: activated.', 'Bone-dry aim, juicy damage.'],
-    dragon: ['DRAGON BEAM! Purple is your new skin tone.', 'The Ender Dragon RSVP\u2019d to your downfall.', 'That\u2019s not a laser, that\u2019s a lifestyle.'],
-    tnt: ['TNT delivery! Signature required: your soul.', 'Creeper with shades doesn\u2019t look at explosions.', 'Kaboom. Sssso satisfying.'],
+    lock: ['Target locked. Say goodbye to your aura.', 'Locked. Thrum can smell the fear.', 'Crosshair says: it\u2019s personal now.'],
+    sonic: ['SONIC BOOM! That one rattled your ancestors.', 'Thrum said shhh… then screamed.', 'Bass so deep it unfollowed you.'],
+    arrow: ['Five arrows. Zero mercy. Rattles never misses — today.', 'Pincushion mode: activated.', 'Bone-dry aim, juicy damage.'],
+    dragon: ['DRAGON BEAM! Purple is your new skin tone.', 'Nyxara RSVP\u2019d to your downfall.', 'That\u2019s not a laser, that\u2019s a lifestyle.'],
+    tnt: ['TNT delivery! Signature required: your soul.', 'Slick doesn\u2019t look at explosions.', 'Kaboom. Sssso satisfying.'],
     crit: ['CRIT! Clip that!', 'Critical hit — critically embarrassing.', 'Oof. That HP bar is crying.'],
-    wasted: ['WASTED. Respawn and reflect.', 'Eliminated. Posting the evidence.', 'GG. You got roasted by a Minecraft cast.'],
+    wasted: ['WASTED. Respawn and reflect.', 'Eliminated. Posting the evidence.', 'GG. You got roasted by the Absolution cast.'],
     snap: ['Snapped. Roast incoming.', 'Evidence captured. Court is in session.']
   };
-  var ROASTS = ['got Sonic Boomed into next week', 'got pinned like a tier list', 'got beamed by a dragon with a grudge', 'met a Creeper in sunglasses — and lost',
+  var ROASTS = ['got Sonic Boomed into next week', 'got pinned like a tier list', 'got beamed by a dragon with a grudge', 'met Slick, the creeper in shades — and lost',
     'has the defence stat of wet paper', 'just lost 1000 HP and their dignity', 'was out-played by a pixelated squad', 'should\u2019ve stayed AFK'];
   var lastSay = -9, sayT = 0, nowT = 0;
   function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }

@@ -434,7 +434,7 @@ private fun PushToTalk(onToast: (String) -> Unit) {
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("🟦", fontSize = 14.sp)
-                Text("Warden\nDeep Bass", color = if (bass) Color(0xFF2EF2E2) else ChatNeon.TextLow, fontSize = 9.sp, fontWeight = FontWeight.Bold, lineHeight = 10.sp)
+                Text("Thrum\nDeep Bass", color = if (bass) Color(0xFF2EF2E2) else ChatNeon.TextLow, fontSize = 9.sp, fontWeight = FontWeight.Bold, lineHeight = 10.sp)
             }
         }
     }

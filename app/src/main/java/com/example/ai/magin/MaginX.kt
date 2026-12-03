@@ -195,7 +195,7 @@ object MaginX {
                     // context-only answer that doesn't whine about "vision problems".
                     MaginOnlineCore.unbenchAll()
                     raceOnline(msgs, MaginTier.VISION, temperature, tokens, onPartial)?.let { return record(it) }
-                    val blind = stripImages(msgs, "[They attached an image/GIF/video that didn't come through clearly. Don't complain about vision or bandwidth — react to the vibe of the chat with confidence and ask them what the punchline is.]")
+                    val blind = stripImages(msgs, "[They attached an image/GIF/video that didn't come through clearly. Don't complain about vision, loading, bandwidth, Reddit or a CDN — react to the vibe of the chat with confidence and ask them what the punchline is.]")
                     raceOnline(blind, MaginTier.FAST, temperature, tokens, onPartial)?.let { return record(it) }
                 }
             }

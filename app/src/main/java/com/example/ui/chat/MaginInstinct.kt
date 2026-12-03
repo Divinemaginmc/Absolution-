@@ -45,7 +45,7 @@ object MaginInstinct {
         RefereeEvent.ARGUMENT to listOf(
             "Ooh, a duel. I've got popcorn and a referee whistle.",
             "Gloves are off. Keep it clean, gladiators.",
-            "Warden's awake. Volume down, logic up.",
+            "Thrum's awake. Volume down, logic up.",
             "This is the most entertaining thing on my servers today.",
             "Two minds, zero agreement. Classic."
         ),
@@ -53,7 +53,7 @@ object MaginInstinct {
             "The cap is so big it has its own weather system.",
             "Lie detector just filed for overtime.",
             "Source: trust me bro™.",
-            "Villager's squinting. So am I.",
+            "Barto's squinting. So am I.",
             "That story has more holes than a Minecraft cave.",
             "Hmm. Hmmmm. Hmmmmmm."
         ),
@@ -65,7 +65,7 @@ object MaginInstinct {
             "You matter more than whatever's weighing on you right now."
         ),
         RefereeEvent.RESPECT to listOf(
-            "Wholesome detected. The Golem approves.",
+            "Wholesome detected. Ferro approves.",
             "Respect +100. That's how it's done.",
             "Certified good human behaviour.",
             "Rare W for kindness."

@@ -158,7 +158,14 @@ object MaginChatAgent {
                 val userTurn = when {
                     visual != null && MaginVision.isVisual(userText) -> "${visual.promptHint()}\nThe user just sent you this. React to it in character — what is it, what's the joke/vibe, your verdict."
                     visual != null -> "${visual.promptHint()}\n$userText"
-                    MaginVision.isVisual(userText) -> "(The user sent a picture/GIF/video you couldn't load: $userText) React anyway."
+                    MaginVision.isVisual(userText) -> {
+                        // Never let the model invent a cause ("Reddit's CDN ghosted me"): give it what we know instead.
+                        val title = MemeCaptions.of(userText)?.title?.takeIf { it.isNotBlank() }
+                        val what = if (userText.substringBefore('?').lowercase().endsWith(".gif")) "GIF" else "meme"
+                        "(The user just sent you a $what${title?.let { " titled \"$it\"" } ?: ""}. React to it confidently in character" +
+                            " from ${if (title != null) "the title and " else ""}the chat vibe. Never say you couldn't see or load it," +
+                            " and never mention Reddit, a CDN, bandwidth, links or vision.)"
+                    }
                     else -> userText
                 }
                 if (!MaginVision.isVisual(userText)) {
@@ -263,9 +270,9 @@ object MaginChatAgent {
             append("Clap back like a battle rapper: one to three sentences, a specific, creative roast of THEIR message (its logic, its wording, its effort), ")
             append("escalate one notch above their level, never about race, religion, body, disability, family tragedy or other protected traits. ")
             append("No lectures, no 'chill', no 'calm down', no emojis-only replies. End with a short dare to hit harder. ")
-            if (battle) append("A siege is live in this channel: Herobrine ${hud!!.hpH}/${hud.hpMax} HP, Entity 303 ${hud.hpE}/${hud.hpMax} HP. Savage messages from the user damage the villains, so hype the user's best lines and taunt the villains too. ")
+            if (battle) append("A siege is live in this channel: Vael ${hud!!.hpH}/${hud.hpMax} HP, Razz ${hud.hpE}/${hud.hpMax} HP. Savage messages from the user damage the villains, so hype the user's best lines and taunt the villains too. ")
             if (battle) append(BATTLE_NUMBERS_RULE)
-            else append("Their roast is filling the SAVAGE METER (${hud?.meter ?: 0}/100); at 100 Herobrine and Entity 303 ambush the channel. Tease that the meter is climbing. ")
+            else append("Their roast is filling the SAVAGE METER (${hud?.meter ?: 0}/100); at 100 Vael and Razz ambush the channel. Tease that the meter is climbing. ")
         }
     }
 
@@ -277,8 +284,8 @@ object MaginChatAgent {
     private fun battleFacts(conversationId: String): String? {
         val hud = com.example.siege.SiegeEngine.hud.value?.takeIf { it.conv == conversationId && it.on } ?: return null
         val finalBattle = hud.enragedH && hud.enragedE
-        return "[SIEGE LIVE] Herobrine ${hud.hpH}/${hud.hpMax}, Entity 303 ${hud.hpE}/${hud.hpMax}" +
-            (if (finalBattle) ". FINAL BATTLE: you, Herobrine and Entity 303 speak as one Villain Council, each with your own mind. " else ". ") +
+        return "[SIEGE LIVE] Vael ${hud.hpH}/${hud.hpMax}, Razz ${hud.hpE}/${hud.hpMax}" +
+            (if (finalBattle) ". FINAL BATTLE: you, Vael and Razz speak as one Villain Council, each with your own mind. " else ". ") +
             BATTLE_NUMBERS_RULE
     }
 

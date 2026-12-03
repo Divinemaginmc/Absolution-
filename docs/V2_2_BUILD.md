@@ -49,7 +49,7 @@ Tests: `MemeFeedTest`, `VaultTest`, `V22EnginesTest`, `ChatCryptoTest`.
 
 **Honest limits:** rooms are encrypted only after the owner turns on `chat.room_e2e` (older phones can't read them), and a public room's key can be derived by anyone who knows its name. Topics are not hashed yet (it would cut off phones still on v-2:1); planned for v-2:4 with dual subscribe.
 
-## After v-2:2 (not forgotten)
+## After v-2:2 (not forgotten) — full audited list: `docs/NOT_BUILT.md`
 - **v-2:4 "Free power pack"** (INTEGRATIONS_REVIEW): Open Trivia DB, Open-Meteo briefing, ML Kit translate, QR add-friend, biometric lock, Lottie, nekos.best, Wikipedia.
 - **Cast rename** (WORLD_ENGINE): names, looks, line bank wiring (`assets/cinema/lines/bank_v1.json`), arcade game names, trivia.
 - **MAGIN-X:** threads chat (MAGINX_CHAT_PLAN), Mentor mood default, long-term memory on, auto-read + Shhh.

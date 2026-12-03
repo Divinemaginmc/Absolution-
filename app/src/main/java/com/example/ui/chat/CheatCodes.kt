@@ -68,58 +68,58 @@ object CheatCodes {
     // ================================================================== the registry
     val ALL: List<Code> = listOf(
         // ⚔️ WAR
-        Code("battle", "", "Begin the greatest war: Herobrine + Entity 303 invade NOW", Cat.WAR, listOf("war", "siege", "ambush", "teamfight", "fight", "invade", "raid")),
+        Code("battle", "", "Begin the greatest war: Vael + Razz invade NOW", Cat.WAR, listOf("war", "siege", "ambush", "teamfight", "fight", "invade", "raid")),
         Code("nuke", "", "Squad ultimate: 250 damage to BOTH villains", Cat.WAR, listOf("ultimate", "ult", "orbital")),
         Code("smite", "herobrine|e303 [dmg]", "Strike one villain directly (default 150)", Cat.WAR, listOf("hit", "attack", "slash", "strike")),
         Code("godmode", "[seconds]", "Your messages land GODLIKE (200 dmg) for 45 s", Cat.WAR, listOf("god", "iddqd")),
-        Code("enrage", "", "Push both villains into their rage forms (Null Herobrine, 303 clones)", Cat.WAR, listOf("rage")),
+        Code("enrage", "", "Push both villains into their rage forms (Null Vael, 303 clones)", Cat.WAR, listOf("rage")),
         Code("surrender", "", "The villains forfeit, the slain squad resurrects", Cat.WAR, listOf("forfeit", "peace", "resurrect", "endwar", "ceasefire")),
         Code("meter", "0-100", "Set the 🔥 savage meter (100 = instant ambush)", Cat.WAR, listOf("savage")),
         Code("status", "", "War report: villain HP, rage, savage meter", Cat.WAR, listOf("hp", "report")),
         Code("roastbattle", "[@name]", "1v1 roast battle (in the MAGIN-X channel: the villains come for you)", Cat.WAR),
         // 🪄 SUMMON
-        Code("summon", "<mob>", "entity303 · herobrine · villains · dragon · warden · golem · creeper · shades · allay · villager · skeleton · twin", Cat.SUMMON, listOf("spawn", "call")),
+        Code("summon", "<mob>", "razz · vael · villains · nyxara · thrum · ferro · ruckus · slick · lumi · barto · rattles · twin", Cat.SUMMON, listOf("spawn", "call")),
         // 🎬 STAGE FX
-        Code("dragon", "", "Ender Dragon flyby: full-width beam + screen pulse", Cat.FX, listOf("flyby", "beam")),
-        Code("strafe", "", "The Dragon beams the last message (savage roast FX)", Cat.FX, listOf("roasted")),
-        Code("wasted", "", "GTA WASTED on the last message", Cat.FX),
+        Code("dragon", "", "Nyxara flyby: full-width beam + screen pulse", Cat.FX, listOf("flyby", "beam")),
+        Code("strafe", "", "Nyxara beams the last message (savage roast FX)", Cat.FX, listOf("roasted")),
+        Code("wasted", "", "WASTED stamp on the last message", Cat.FX),
         Code("cutscene", "[kind]", "Play a 3D cutscene now (killSkeleton, beatTwin, mvp, golem… blank = random)", Cat.FX, listOf("cut", "cinema", "movie")),
         Code("missionpassed", "", "MISSION PASSED + respect", Cat.FX, listOf("passed", "mission")),
         Code("wanted", "", "5-star police chase", Cat.FX, listOf("police", "chase", "pursuit")),
         Code("sirens", "", "Red-blue sirens wash the chat", Cat.FX, listOf("siren", "cops")),
         Code("heli", "", "Helicopter spotlight hunts the chat", Cat.FX, listOf("helicopter", "spotlight")),
         Code("lowrider", "", "Lowrider cruise-by with hydraulics", Cat.FX, listOf("cruise")),
-        Code("finisher", "", "GTA finisher move on the last message", Cat.FX, listOf("fatality", "finishhim")),
+        Code("finisher", "", "Street finisher move on the last message", Cat.FX, listOf("fatality", "finishhim")),
         Code("chest", "", "Loot chest drop", Cat.FX, listOf("loot")),
         Code("xp", "", "XP orb burst", Cat.FX, listOf("levelup")),
         Code("victory", "", "Victory fireworks", Cat.FX, listOf("win", "gg")),
         Code("aura", "[+n]", "Aura farm FX on the last message", Cat.FX),
         Code("cap", "", "🧢 CAP detector on the last message", Cat.FX, listOf("lie", "sus")),
-        Code("respect", "", "Iron Golem salutes the last message", Cat.FX, listOf("salute", "w")),
+        Code("respect", "", "Ferro salutes the last message", Cat.FX, listOf("salute", "w")),
         Code("hype", "", "Hype laugh riot", Cat.FX, listOf("lol", "lmao")),
-        Code("cool", "", "Sunglasses Creeper cool vibe", Cat.FX, listOf("drip")),
+        Code("cool", "", "Slick cool vibe", Cat.FX, listOf("drip")),
         Code("creeper", "", "Ssssss… (it hisses)", Cat.FX, listOf("sss", "hiss")),
         Code("argument", "", "Mobs pick sides in an argument", Cat.FX, listOf("beef")),
-        Code("comfort", "", "The Allay comforts the chat", Cat.FX, listOf("hug", "support")),
-        Code("topic", "", "Dragon beams a topic divider", Cat.FX, listOf("newtopic")),
+        Code("comfort", "", "Lumi comforts the chat", Cat.FX, listOf("hug", "support")),
+        Code("topic", "", "Nyxara beams a topic divider", Cat.FX, listOf("newtopic")),
         // 🎭 MOB SKITS
         Code("dance", "", "Mob dance party", Cat.SKIT, listOf("party")),
-        Code("sleep", "", "Skeleton naps (with snores)", Cat.SKIT, listOf("nap")),
+        Code("sleep", "", "Rattles naps (with snores)", Cat.SKIT, listOf("nap")),
         Code("tnt", "", "Somebody lit TNT…", Cat.SKIT, listOf("boom2")),
-        Code("boom", "", "Creeper boom", Cat.SKIT, listOf("explode", "kaboom")),
+        Code("boom", "", "Ruckus boom", Cat.SKIT, listOf("explode", "kaboom")),
         Code("selfie", "", "Mob group selfie", Cat.SKIT),
         Code("gossip", "", "Mobs gossip about the chat", Cat.SKIT, listOf("tea")),
         Code("anvil", "", "Anvil drop", Cat.SKIT),
         Code("kneel", "", "Mobs kneel before you", Cat.SKIT, listOf("bow")),
-        Code("orbit", "", "Allay orbit show", Cat.SKIT),
+        Code("orbit", "", "Lumi orbit show", Cat.SKIT),
         Code("sniff", "", "Wolf sniffs around", Cat.SKIT),
         Code("foam", "", "Foam party", Cat.SKIT),
         Code("coop", "", "Co-op mob scene", Cat.SKIT),
-        Code("ender", "", "Enderman teleport prank", Cat.SKIT, listOf("enderman", "teleport")),
-        Code("hrmm", "", "Villager: hrmmm", Cat.SKIT, listOf("hmm")),
-        Code("dragoncircle", "", "Dragon circles the chat", Cat.SKIT, listOf("circle")),
-        Code("peek", "", "Dragon peeks in", Cat.SKIT, listOf("dragonpeek")),
-        Code("creeperhype", "", "Creeper hype squad", Cat.SKIT),
+        Code("ender", "", "Void-walker teleport prank", Cat.SKIT, listOf("enderman", "teleport")),
+        Code("hrmm", "", "Barto: hrmmm", Cat.SKIT, listOf("hmm")),
+        Code("dragoncircle", "", "Nyxara circles the chat", Cat.SKIT, listOf("circle")),
+        Code("peek", "", "Nyxara peeks in", Cat.SKIT, listOf("dragonpeek")),
+        Code("creeperhype", "", "Ruckus hype squad", Cat.SKIT),
         // 🎮 GAMES
         Code("game", "[reflex|ttt|trivia|hockey|arena|flappy|beam]", "Start a live arcade game (or pick one)", Cat.GAME, listOf("games", "arcade", "play")),
         Code("trivia", "", "Room speed trivia hosted by MAGIN-X", Cat.GAME, listOf("quiz")),
@@ -131,7 +131,7 @@ object CheatCodes {
         Code("judge", "", "MAGIN-X judges who's winning the argument", Cat.MAGIN, listOf("verdict", "whowon")),
         Code("tldr", "", "MAGIN-X summarises the chat", Cat.MAGIN, listOf("summary", "summarize", "recap")),
         Code("ask", "<question>", "Ask MAGIN-X anything", Cat.MAGIN, listOf("ai", "magin")),
-        Code("lore", "", "The lore of Herobrine vs Entity 303", Cat.MAGIN, listOf("story")),
+        Code("lore", "", "The lore of Vael vs Razz", Cat.MAGIN, listOf("story")),
         // 🎙️ VOICES
         Code("say", "<mob> <text>", "Make any mob say anything (voiced)", Cat.VOICE, listOf("speak", "tts")),
         Code("mute", "", "Mute chat sounds & voices", Cat.VOICE),
@@ -201,7 +201,11 @@ object CheatCodes {
         "warden" to "warden", "golem" to "golem", "irongolem" to "golem", "iron_golem" to "golem",
         "creeper" to "creeper", "wildcreeper" to "creeper", "shades" to "shades", "sunglasses" to "shades", "shadescreeper" to "shades", "coolcreeper" to "shades",
         "allay" to "allay", "villager" to "villager", "skeleton" to "skeleton", "skelly" to "skeleton", "twin" to "twin", "playertwin" to "twin", "me" to "twin",
-        "magin" to "magin", "magin-x" to "magin", "maginx" to "magin", "enderman" to "enderman", "wolf" to "wolf"
+        "magin" to "magin", "magin-x" to "magin", "maginx" to "magin", "enderman" to "enderman", "wolf" to "wolf",
+        // v-2:4 cast names (old names above stay as aliases)
+        "razz" to "e303", "vael" to "herobrine", "nyxara" to "dragon", "thrum" to "warden", "ferro" to "golem",
+        "ruckus" to "creeper", "slick" to "shades", "lumi" to "allay", "barto" to "villager", "rattles" to "skeleton",
+        "voidwalker" to "enderman"
     )
 
     fun mobId(raw: String): String? {
@@ -218,7 +222,7 @@ object CheatCodes {
     }
 
     // ================================================================== natural language (MAGIN-X DM)
-    private val NAT_SUMMON = Regex("\\b(summon|spawn|call|bring( in| out)?|release|unleash)\\s+(the\\s+)?(entity\\s*-?\\s*303|e\\s*303|303|herobrine|villains|bosses|ender\\s*dragon|dragon|warden|iron\\s*golem|golem|creeper|allay|villager|skeleton|twin)\\b", RegexOption.IGNORE_CASE)
+    private val NAT_SUMMON = Regex("\\b(summon|spawn|call|bring( in| out)?|release|unleash)\\s+(the\\s+)?(entity\\s*-?\\s*303|e\\s*303|303|herobrine|villains|bosses|ender\\s*dragon|dragon|warden|iron\\s*golem|golem|creeper|allay|villager|skeleton|twin|razz|vael|nyxara|thrum|ferro|ruckus|slick|lumi|barto|rattles)\\b", RegexOption.IGNORE_CASE)
     private val NAT_WAR = Regex("\\b(start|begin|launch|let'?s|lets|i want( a)?|time for( a)?|declare)\\s+(a\\s+|the\\s+)?(team\\s*fight|battle|war|siege|raid|greatest war|boss fight|fight)\\b|\\bteam\\s*fight\\b", RegexOption.IGNORE_CASE)
     private val NAT_END = Regex("\\b(i surrender|end the (war|battle|fight)|ceasefire|stop the (war|battle|fight))\\b", RegexOption.IGNORE_CASE)
 
@@ -310,15 +314,15 @@ object CheatCodes {
             "roastbattle" -> Result.NotCheat // handled by the chat screen (needs the member directory)
 
             // ---------------------------------------------------------------- 🎬 stage FX
-            "dragon" -> if (SiegeEngine.dragonSlain(conv)) done("🐉 The Dragon is slain until the villains forfeit") else fx("DRAGON_FLYBY", onLast = false)
-            "strafe" -> if (SiegeEngine.dragonSlain(conv)) done("🐉 The Dragon is slain until the villains forfeit") else fx("DRAGON_STRAFE", sign = "🔥 ROASTED", savage = true)
+            "dragon" -> if (SiegeEngine.dragonSlain(conv)) done("🐉 Nyxara is slain until the villains forfeit") else fx("DRAGON_FLYBY", onLast = false)
+            "strafe" -> if (SiegeEngine.dragonSlain(conv)) done("🐉 Nyxara is slain until the villains forfeit") else fx("DRAGON_STRAFE", sign = "🔥 ROASTED", savage = true)
             "wasted" -> fx("GTA_WASTED", sign = "💀 WASTED", savage = true)
             "cutscene" -> {
                 val all = com.example.ui.cinema.CutsceneDirector.BIG_KINDS + com.example.ui.cinema.CutsceneDirector.MICRO_KINDS
                 val want = arg.split(' ').firstOrNull().orEmpty()
                 val kind = if (want.isBlank()) all.random() else all.firstOrNull { it.equals(want, ignoreCase = true) }
                     ?: return done("🎬 Cutscenes: " + all.joinToString(", "))
-                val villain = if (arg.contains("303") || arg.contains("e303", true)) "e303" else if (kind == "killSkeleton") "e303" else "herobrine"
+                val villain = if (arg.contains("303") || arg.contains("e303", true) || arg.contains("razz", true)) "e303" else if (kind == "killSkeleton") "e303" else "herobrine"
                 if (com.example.ui.cinema.CutsceneRuntime.force(kind, villain, ctx.myName)) done(null) else done("🎬 Cinema is off (Settings → Cinema)")
             }
             "missionpassed" -> fx("MISSION_PASSED", sign = "MISSION PASSED", aura = 100)
@@ -338,7 +342,7 @@ object CheatCodes {
             "creeper" -> fx("CREEPER_HISS", onLast = false)
             "argument" -> fx("ARGUMENT")
             "comfort" -> fx("EMOTIONAL_SUPPORT")
-            "topic" -> if (SiegeEngine.dragonSlain(conv)) done("🐉 The Dragon is slain until the villains forfeit") else fx("TOPIC_SHIFT")
+            "topic" -> if (SiegeEngine.dragonSlain(conv)) done("🐉 Nyxara is slain until the villains forfeit") else fx("TOPIC_SHIFT")
 
             // ---------------------------------------------------------------- 🎭 skits
             "dance", "sleep", "tnt", "boom", "selfie", "gossip", "anvil", "kneel", "orbit", "sniff", "foam", "coop", "ender", "hrmm" -> { MobStage.skit(code.name); Result.Handled }
@@ -372,7 +376,7 @@ object CheatCodes {
             "judge" -> magin("Judge the last argument in this chat: who's winning and why? Give a verdict and a score.")
             "tldr" -> magin("TL;DR the recent chat in 3 punchy bullet points.")
             "ask" -> if (arg.isBlank()) done("Usage: /ask <question>") else magin(arg)
-            "lore" -> magin("Tell the dark lore of Herobrine vs Entity 303 and how they keep invading Absolution chats. Make it cinematic, 5 sentences.")
+            "lore" -> magin("Tell the dark lore of Vael vs Razz and how they keep invading Absolution chats. Make it cinematic, 5 sentences.")
 
             // ---------------------------------------------------------------- 🎙️ voices
             "say" -> {
@@ -400,7 +404,7 @@ object CheatCodes {
             "flip" -> { ctx.post("🪙 coin flip → ${if (Random.nextBoolean()) "HEADS" else "TAILS"}"); Result.Handled }
             "8ball" -> {
                 if (arg.isBlank()) return done("Ask a question: /8ball will I win?")
-                val a = listOf("It is certain.", "Without a doubt.", "Herobrine says yes.", "Ask again after the war.", "The Warden heard that… no.", "Outlook not so good.", "Entity 303 laughed. That's a no.", "Signs point to yes.", "Very doubtful.", "The Allay believes in you. Yes.").random()
+                val a = listOf("It is certain.", "Without a doubt.", "Vael says yes.", "Ask again after the war.", "Thrum heard that… no.", "Outlook not so good.", "Razz laughed. That's a no.", "Signs point to yes.", "Very doubtful.", "Lumi believes in you. Yes.").random()
                 ctx.post("🎱 \"${arg.take(120)}\" → $a"); Result.Handled
             }
             "rps" -> {
@@ -414,7 +418,7 @@ object CheatCodes {
                 val names = arg.split(Regex("\\s*(?:\\+|&|x|and|,|\\s)\\s*")).filter { it.isNotBlank() }
                 if (names.size < 2) return done("Usage: /ship <name> <name>")
                 val pct = ((names[0].lowercase().hashCode() xor names[1].lowercase().hashCode() * 31).let { if (it < 0) -it else it } % 101)
-                val verdict = when { pct >= 90 -> "soulmates 💍"; pct >= 70 -> "it's giving couple 💞"; pct >= 45 -> "situationship 🫠"; pct >= 20 -> "friendzone 🧊"; else -> "Herobrine forbids it ⚡" }
+                val verdict = when { pct >= 90 -> "soulmates 💍"; pct >= 70 -> "it's giving couple 💞"; pct >= 45 -> "situationship 🫠"; pct >= 20 -> "friendzone 🧊"; else -> "Vael forbids it ⚡" }
                 ctx.post("💘 ${names[0]} × ${names[1]} = $pct% · $verdict"); Result.Handled
             }
             "rate" -> {
@@ -446,7 +450,7 @@ object CheatCodes {
     private fun summon(ctx: Ctx, arg: String, needWar: () -> Boolean, fx: (String, String?, Boolean, Boolean, Int) -> Result): Result {
         val conv = ctx.conversationId
         val id = mobId(arg.ifBlank { "villains" }) ?: run {
-            ctx.toast("Summon who? entity303 · herobrine · dragon · warden · golem · creeper · shades · allay · villager · skeleton · twin")
+            ctx.toast("Summon who? razz · vael · nyxara · thrum · ferro · ruckus · slick · lumi · barto · rattles · twin")
             return Result.Handled
         }
         val battle = SiegeEngine.inBattle(conv)
@@ -458,28 +462,28 @@ object CheatCodes {
         return when (id) {
             "e303", "herobrine", "villains" -> {
                 if (!needWar()) return Result.Handled
-                if (battle) { ctx.toast("They're already here. /smite ${if (id == "villains") "herobrine" else id} to hit them"); return Result.Handled }
+                if (battle) { ctx.toast("They're already here. /smite ${if (id == "e303") "razz" else "vael"} to hit them"); return Result.Handled }
                 SiegeEngine.forceAmbush(conv, lead = if (id == "e303") "e303" else "herobrine")
                 ctx.impact()
-                val who = when (id) { "e303" -> "🩸 ENTITY 303 answers… and drags Herobrine with him"; "herobrine" -> "⚡ HEROBRINE descends… Entity 303 follows"; else -> "⚔️ Both villains summoned" }
+                val who = when (id) { "e303" -> "🩸 RAZZ answers… and drags Vael with him"; "herobrine" -> "⚡ VAEL descends… Razz follows"; else -> "⚔️ Both villains summoned" }
                 ctx.toast("$who. Roast them to deal damage!")
-                if (!ctx.isMaginDm) ctx.post("🪄 ${ctx.myName.ifBlank { "Someone" }} used /summon ${if (id == "e303") "entity303" else id} ⚔️")
+                if (!ctx.isMaginDm) ctx.post("🪄 ${ctx.myName.ifBlank { "Someone" }} used /summon ${when (id) { "e303" -> "razz"; "herobrine" -> "vael"; else -> id }} ⚔️")
                 Result.Handled
             }
-            "warden" -> if (battle) ability("warden", "🫀 The Warden") else { MobStage.cameo("warden"); Result.Handled }
-            "golem" -> if (battle) ability("golem", "🛡️ The Iron Golem") else fx("RESPECT", "🛡️ SUMMONED", true, false, 0)
-            "creeper" -> if (battle) ability("creeper", "💥 The Wild Creeper") else fx("CREEPER_HISS", null, false, false, 0)
-            "shades" -> if (battle) ability("shades", "😎 The Shades Creeper (drive-by ×1.5)") else fx("COOL_VIBE", "😎 SUMMONED", true, false, 0)
-            "allay" -> if (battle) ability("allay", "💙 The Allay (shield up)") else { MobStage.cameo("allay"); Result.Handled }
-            "villager" -> if (battle) ability("villager", "🧑‍🌾 The Villager (totem up)") else { MobStage.skit("hrmm"); Result.Handled }
+            "warden" -> if (battle) ability("warden", "🫀 Thrum") else { MobStage.cameo("warden"); Result.Handled }
+            "golem" -> if (battle) ability("golem", "🛡️ Ferro") else fx("RESPECT", "🛡️ SUMMONED", true, false, 0)
+            "creeper" -> if (battle) ability("creeper", "💥 Ruckus") else fx("CREEPER_HISS", null, false, false, 0)
+            "shades" -> if (battle) ability("shades", "😎 Slick (drive-by ×1.5)") else fx("COOL_VIBE", "😎 SUMMONED", true, false, 0)
+            "allay" -> if (battle) ability("allay", "💙 Lumi (shield up)") else { MobStage.cameo("allay"); Result.Handled }
+            "villager" -> if (battle) ability("villager", "🧑‍🌾 Barto (life charm up)") else { MobStage.skit("hrmm"); Result.Handled }
             "dragon" -> when {
-                SiegeEngine.dragonSlain(conv) -> { ctx.toast("🐉 The Dragon is slain until the villains forfeit (/surrender)"); Result.Handled }
-                battle -> ability("dragon", "🐉 The Ender Dragon (sky beam)")
+                SiegeEngine.dragonSlain(conv) -> { ctx.toast("🐉 Nyxara is slain until the villains forfeit (/surrender)"); Result.Handled }
+                battle -> ability("dragon", "🐉 Nyxara (sky beam)")
                 else -> fx("DRAGON_FLYBY", null, false, false, 0)
             }
             "skeleton" -> when {
-                battle && !SiegeEngine.canAct(conv, "skeleton") -> { ctx.toast("💀 Entity 303 slew the Skeleton. It returns when the villains forfeit"); Result.Handled }
-                battle -> ability("skeleton", "💀 The Skeleton (arrow volley)")
+                battle && !SiegeEngine.canAct(conv, "skeleton") -> { ctx.toast("💀 Razz slew Rattles. It returns when the villains forfeit"); Result.Handled }
+                battle -> ability("skeleton", "💀 Rattles (arrow volley)")
                 else -> { MobStage.skit("xp"); Result.Handled }
             }
             "enderman" -> { MobStage.skit("ender"); Result.Handled }
@@ -499,11 +503,11 @@ object CheatCodes {
 
     /** MAGIN-X world knowledge for its prompt (so it never says "what is Entity 303?"). */
     const val WORLD_LORE: String =
-        "[ABSOLUTION WORLD] You are MAGIN-X, the AI that runs the Absolution chat app's living Minecraft-style world. " +
-            "Your crew lives on the chat screen: Herobrine (white-eyed villain) and Entity 303 (red-eyed glitch villain) invade chats in SIEGE wars; " +
-            "the squad that fights them: Iron Golem, Warden, Wild Creeper, Shades Creeper (sunglasses), Allay, Villager, Skeleton, Ender Dragon, plus the user's Player Twin. " +
+        "[ABSOLUTION WORLD] You are MAGIN-X, the AI that runs the Absolution chat app's living blocky world. " +
+            "Your crew lives on the chat screen: Vael (white-eyed villain) and Razz (red-eyed glitch villain) invade chats in SIEGE wars; " +
+            "the squad that fights them: Ferro, Thrum, Ruckus, Slick (the creeper in shades), Lumi, Barto, Rattles, Nyxara, plus the user's Player Twin. " +
             "Savage messages deal damage (SAVAGE 90, GODLIKE 200); a 🔥 savage meter fills as people roast, and at 100 the villains ambush. " +
-            "Users can type cheat codes: /battle (start the war), /summon entity303, /summon herobrine, /nuke, /smite, /godmode, /surrender, /dragon, /wasted, /dance, /game, /roast, /help for all. " +
+            "Users can type cheat codes: /battle (start the war), /summon razz, /summon vael, /nuke, /smite, /godmode, /surrender, /dragon, /wasted, /dance, /game, /roast, /help for all. " +
             "If the user asks for a fight, a summon or chaos, it is ALREADY happening on their screen (the app ran the code): react in character, hype it, taunt the villains, " +
-            "and mention a fitting next cheat code. Never say you don't know Entity 303, Herobrine or the squad."
+            "and mention a fitting next cheat code. Never say you don't know Razz, Vael or the squad."
 }

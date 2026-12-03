@@ -140,6 +140,21 @@ object OwnerAccess {
 
     suspend fun reportDone(id: Long): Result<Unit> = call("admin_report_done") { put("p_id", id) }.map { }
 
+    // ------------------------------------------------------------------ v-2:4 @handles
+    data class AdminHandle(val handle: String, val chat: String, val claimed: Long, val seen: Long)
+
+    /** Newest claimed @handles (100 max), optionally filtered; second = total handles. */
+    suspend fun handles(query: String = ""): Result<Pair<List<AdminHandle>, Int>> = call("admin_handles") { put("p_query", query) }.map { o ->
+        val a = o.optJSONArray("handles") ?: JSONArray()
+        (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
+            fun s(k: String) = if (it.isNull(k)) "" else it.optString(k)
+            AdminHandle(s("handle"), s("chat"), parseTs(s("claimed")), parseTs(s("seen")))
+        } to o.optInt("total")
+    }
+
+    /** Frees a handle (squatting / impersonation). The owner's phone asks them to pick again. */
+    suspend fun releaseHandle(handle: String): Result<Boolean> = call("admin_handle_release") { put("p_handle", handle) }.map { it.optBoolean("ok") }
+
     // ------------------------------------------------------------------------------- models
 
     data class DayStat(val day: String, val active: Int, val new: Int)

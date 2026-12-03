@@ -14,6 +14,6 @@ object VoiceSamples {
         VoiceCharacter.SKELETON -> "[laugh] Missed me? I never miss. Well, almost never."
         VoiceCharacter.CREEPER_W -> "[gasp] Is that a player? Oh no, oh no, I'm getting excited, step back!"
         VoiceCharacter.ALLAY -> "Found it! I always find the shiny things for you."
-        VoiceCharacter.VILLAGER -> "[gasp] A customer! Emeralds for bread, best deal in the whole biome, I promise."
+        VoiceCharacter.VILLAGER -> "[gasp] A customer! Aura gems for bread, best deal in the whole biome, I promise."
     }
 }

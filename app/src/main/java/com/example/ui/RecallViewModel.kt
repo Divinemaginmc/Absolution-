@@ -1959,7 +1959,8 @@ class RecallViewModel(
             absUid = _absUid.value.ifBlank { null },
             shinobiHandle = s.shinobiHandle,
             displayName = userProfile.value?.displayName ?: s.guestDisplayName,
-            avatarUri = userProfile.value?.avatarUri ?: s.guestAvatarUri
+            avatarUri = userProfile.value?.avatarUri ?: s.guestAvatarUri,
+            handleKey = appContext?.let { runCatching { com.example.engine.identity.Handles.key(it) }.getOrNull() }
         )
         return VaultBackupCodec.exportVaultJson(
             memories = mems,
@@ -2012,6 +2013,7 @@ class RecallViewModel(
                         settingsRepository.setAbsUid(it)
                         _absUid.value = it
                     }
+                    appContext?.let { com.example.engine.identity.Handles.restoreKey(it, idBackup.handleKey) }
                     idBackup.shinobiHandle?.let { settingsRepository.setShinobiHandle(it) }
                     if (!idBackup.displayName.isNullOrBlank() || !idBackup.avatarUri.isNullOrBlank()) {
                         settingsRepository.updateGuestProfile(
@@ -2597,12 +2599,12 @@ class RecallViewModel(
 
     private fun actionChip(action: MaginAction): String? = when (action) {
         is MaginAction.Theme -> when (action.kind) {
-            MaginAction.ThemeKind.SCULK -> "🟦 Sculk theme"
+            MaginAction.ThemeKind.SCULK -> "🟦 Echo-moss theme"
             MaginAction.ThemeKind.CYBER -> "💗 Cyber theme"
             MaginAction.ThemeKind.DARK -> "🌑 Dark theme"
             MaginAction.ThemeKind.DELUXE -> "💎 Deluxe Edition"
         }
-        MaginAction.SpawnDragon -> "🐉 Dragon summoned"
+        MaginAction.SpawnDragon -> "🐉 Nyxara summoned"
         is MaginAction.Sound -> if (action.on) "🔊 Sounds on" else "🔇 Sounds off"
         MaginAction.ClearChat -> null
         is MaginAction.Image -> null
@@ -2837,12 +2839,28 @@ class RecallViewModel(
         return "Done — updated settings directly: $summary."
     }
 
-    fun updateShinobiHandle(handle: String) {
-        val clean = handle.trim().replace(Regex("\\s+"), "_").take(24)
-        if (clean.isBlank()) return
+    /**
+     * Sets my @handle only after the server confirms nobody else has it (v-2:4, unique handles).
+     * [onResult] gets null on success, or the reason to show (taken + suggestion, offline, rules).
+     */
+    fun updateShinobiHandle(handle: String, onResult: (String?) -> Unit = {}) {
+        val H = com.example.engine.identity.Handles
+        val clean = H.clean(handle)
+        H.problem(clean)?.let { enqueueToast(it); onResult(it); return }
+        val ctx = appContext ?: run { enqueueToast("Can't check names right now"); onResult("Can't check names right now"); return }
         viewModelScope.launch {
-            settingsRepository.setShinobiHandle(clean)
-            enqueueToast("Handle set to @$clean")
+            val msg: String? = when (val r = H.claim(ctx, clean, chatId)) {
+                com.example.engine.identity.Handles.Check.Yours -> {
+                    settingsRepository.setShinobiHandle(clean)
+                    null
+                }
+                is com.example.engine.identity.Handles.Check.Taken -> "@$clean is taken" + (r.suggest?.let { " — try @$it" } ?: "")
+                is com.example.engine.identity.Handles.Check.Invalid -> r.reason
+                com.example.engine.identity.Handles.Check.Busy -> "Lots of people are picking names right now. Try again in a minute."
+                else -> "No connection — names are checked online so nobody gets the same one."
+            }
+            enqueueToast(msg ?: "Handle set to @$clean")
+            onResult(msg)
         }
     }
 

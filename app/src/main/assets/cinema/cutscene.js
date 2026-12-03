@@ -202,8 +202,8 @@
 
   // ================================================================== cast (VoxKit rigs at 1 unit = 1 m)
   var RIGS = {};
-  var NAME = { magin: 'MAGIN-X', herobrine: 'HEROBRINE', e303: 'ENTITY 303', twin: 'PLAYER TWIN', warden: 'WARDEN', skeleton: 'SKELETON', dragon: 'ENDER DRAGON',
-    villager: 'VILLAGER', golem: 'IRON GOLEM', allay: 'ALLAY', creeper_s: 'SHADES CREEPER', creeper_w: 'WILD CREEPER', wolf: 'WOLF', enderman: 'ENDERMAN' };
+  var NAME = { magin: 'MAGIN-X', herobrine: 'VAEL', e303: 'RAZZ', twin: 'PLAYER TWIN', warden: 'THRUM', skeleton: 'RATTLES', dragon: 'NYXARA',
+    villager: 'BARTO', golem: 'FERRO', allay: 'LUMI', creeper_s: 'SLICK', creeper_w: 'RUCKUS', wolf: 'WOLF', enderman: 'VOID-WALKER' };
   var COLOR = { magin: '#b04dff', herobrine: '#e8fbff', e303: '#ff3b52', twin: '#45e6e0', warden: '#2ef2e2', skeleton: '#ffffff', dragon: '#c04dff', villager: '#4dff8c',
     golem: '#ff8a5a', allay: '#63d3ff', creeper_s: '#9bff8a', creeper_w: '#9bff8a', wolf: '#dddddd' };
   var twinProfile = null, twinKey = '';
@@ -621,7 +621,7 @@
 
   CUTS.ambush = function (s, r) {
     var H = show('herobrine'), E3 = show('e303'), TW = show('twin'), MG = show('magin');
-    C.title = 'SIEGE'; C.sub = 'HEROBRINE + ENTITY 303 HAVE ENTERED THE CHAT';
+    C.title = 'SIEGE'; C.sub = 'VAEL + RAZZ HAVE ENTERED THE CHAT';
     return [
       shot(1.3, function (k) { CT.estab(k, { x: 0 }); }, function (k, t) {
         stand(TW, -1.2, 3, t); stand(MG, -2.4, 3, t); H.root.visible = E3.root.visible = false;
@@ -645,7 +645,7 @@
 
   CUTS.killSkeleton = function (s, r) {
     var A = show('e303'), B = show('skeleton');
-    C.title = 'ENTITY 303 · KILLS · SKELETON'; C.sub = 'THE BONE PILE REMAINS';
+    C.title = 'RAZZ · KILLS · RATTLES'; C.sub = 'THE BONE PILE REMAINS';
     var mv = pickMove(['slash', 'teleport', 'clones', 'spin', 'glitch'], r, 'killSkeleton');
     var deflect = r() < 0.5;
     var shots = [
@@ -673,7 +673,7 @@
 
   CUTS.killDragon = function (s, r) {
     var A = show('herobrine'), D = show('dragon');
-    C.title = 'HEROBRINE · KILLS · ENDER DRAGON'; C.sub = 'ONLY THE EGG REMAINS';
+    C.title = 'VAEL · KILLS · NYXARA'; C.sub = 'ONLY THE EGG REMAINS';
     var dive = r() < 0.5 ? 1 : -1;
     function fly(t, k, x0, x1, y0, y1) { put(D, lerp(x0, x1, k), -3, dive > 0 ? PI / 2 : -PI / 2, lerp(y0, y1, k)); P.flap(D, t * 0.008, 0.8); P.serpent(D, t * 0.001, 0.2); }
     return [
@@ -704,7 +704,7 @@
     var vid = villainId(s.a), A = show(vid), B = show('twin');
     var mv = pickMove(vid === 'e303' ? E3_MOVES : HB_MOVES, r, 'beat_' + vid);
     if (s.hpMax) C.hp = { from: s.hpFrom || 0, to: s.hpTo || 0, max: s.hpMax, hitAt: 0 };
-    C.title = (vid === 'e303' ? 'ENTITY 303' : 'HEROBRINE') + ' · ' + (MOVE_NAMES[mv] || mv.toUpperCase()); C.sub = (s.hpTo != null && s.hpMax) ? 'HP ' + s.hpTo + ' / ' + s.hpMax : '';
+    C.title = (vid === 'e303' ? 'RAZZ' : 'VAEL') + ' · ' + (MOVE_NAMES[mv] || mv.toUpperCase()); C.sub = (s.hpTo != null && s.hpMax) ? 'HP ' + s.hpTo + ' / ' + s.hpMax : '';
     var shots = [shot(1.0, function (k) { CT[r() < 0.5 ? 'estab' : 'orbit'](k, { x: 0 }, 0.5); }, function (k, t) { stand(B, BX, AX, t); stand(A, AX, BX, t); emote(A, 'smug'); if (A.auraBolts) VK.crackle(A, t * 0.001, 0.4); })];
     shots = shots.concat(MOVES[mv](A, B, r));
     shots.push(shot(1.3, function (k) { CT.close(k, B); }, function (k, t) {
@@ -716,7 +716,7 @@
 
   CUTS.doubleTeam = function (s, r) {
     var H = show('herobrine'), E3 = show('e303'), B = show('twin');
-    C.title = 'DOUBLE TEAM'; C.sub = 'HEROBRINE + ENTITY 303';
+    C.title = 'DOUBLE TEAM'; C.sub = 'VAEL + RAZZ';
     return [
       shot(1.1, function (k) { CT.top(k, { x: 0 }); }, function (k, t) { stand(B, 0, 3, t); put(H, lerp(4, 1.4, E.io(k)), 1.2); faceTo(H, 0, 0); put(E3, lerp(-4, -1.4, E.io(k)), 1.2); faceTo(E3, 0, 0); P.run(H, t * 0.001); P.run(E3, t * 0.001); emote(B, 'hurt'); }),
       shot(1.6, function (k) { CT.orbit(k, { x: 0 }, 1.2); }, function (k, t) {
@@ -733,7 +733,7 @@
 
   CUTS.transform = function (s, r) {
     var vid = villainId(s.a), A = show(vid);
-    C.title = vid === 'e303' ? 'ENTITY 303 · RAGE' : 'HEROBRINE · NULL FORM'; C.sub = 'HALF HP. FULL POWER.';
+    C.title = vid === 'e303' ? 'RAZZ · RAGE' : 'VAEL · NULL FORM'; C.sub = 'HALF HP. FULL POWER.';
     var col = vid === 'e303' ? 0xff2442 : 0xdff6ff;
     return [
       shot(1.4, function (k) { CT.dolly(k, A); }, function (k, t) { stand(A, 0, 0, t); A.root.rotation.y = 0; kneel(A, 1 - k * 0.3); emote(A, 'angry'); if (A.auraBolts) VK.crackle(A, t * 0.001, k); if (once('tr1')) sfx('heartbeat'); }),
@@ -783,7 +783,7 @@
 
   CUTS.defeat = function (s, r) {
     var vid = villainId(s.a), A = show(vid), B = show('twin');
-    C.title = (vid === 'e303' ? 'ENTITY 303' : 'HEROBRINE') + ' · DEFEATED'; C.sub = s.name ? 'FINAL HIT · ' + String(s.name).toUpperCase().slice(0, 24) : '';
+    C.title = (vid === 'e303' ? 'RAZZ' : 'VAEL') + ' · DEFEATED'; C.sub = s.name ? 'FINAL HIT · ' + String(s.name).toUpperCase().slice(0, 24) : '';
     var col = vid === 'e303' ? ['#ff2442', '#1a0a10', '#ffffff'] : ['#dff6ff', '#2cb5c4', '#ffffff'];
     return [
       shot(1.4, function (k) { CT.low(k, A); }, function (k, t) { stand(A, 0, -3, t); kneel(A, E.out(k)); emote(A, 'hurt'); stand(B, -3, 0, t); if (once('df')) sfx('thud'); }),
@@ -826,7 +826,7 @@
   // ---------------------------------------------------------------- squad micro-cuts (2.5–4 s)
   function villainTarget(s) { var v = show(villainId(s.b || s.target || 'herobrine')); return v; }
   CUTS.golem = function (s, r) {
-    var G = show('golem'), V = villainTarget(s); C.tag = '🛡️ IRON GOLEM · CRATE';
+    var G = show('golem'), V = villainTarget(s); C.tag = '🛡️ FERRO · CRATE';
     return [shot(1.2, function (k) { CT.low(k, G); }, function (k, t) { stand(G, BX, AX, t); stand(V, AX, BX, t); if (G.rA) { G.rA.rotation.x = -3 * E.out(k); G.lA.rotation.x = -3 * E.out(k); } crate.visible = true; crate.position.set(BX, 2.9 + 0.2 * E.out(k), 0.6); if (once('gw')) sfx('creak'); }),
       shot(1.5, function (k) { CT.side(k, { x: 0 }); }, function (k, t) {
         stand(G, BX, AX, t); if (G.rA) { G.rA.rotation.x = lerp(-3, -0.8, E.out(seg(k, 0, 0.2))); G.lA.rotation.x = G.rA.rotation.x; }
@@ -836,7 +836,7 @@
       }, { slow: [0.5, 0.65, 0.35] })];
   };
   CUTS.warden = function (s, r) {
-    var Wd = show('warden'), V = villainTarget(s); C.tag = '🫀 WARDEN · SONIC BOOM';
+    var Wd = show('warden'), V = villainTarget(s); C.tag = '🫀 THRUM · SONIC BOOM';
     return [shot(1.1, function (k) { CT.close(k, Wd); }, function (k, t) { stand(Wd, BX, AX, t); stand(V, AX, BX, t); if (Wd.jaw) Wd.jaw.rotation.x = 0.6 * E.out(k); if (Wd.tL) { Wd.tL.rotation.z = Math.sin(t * 0.03) * 0.3; Wd.tR.rotation.z = -Wd.tL.rotation.z; } if (once('wh')) sfx('heartbeat'); }),
       shot(1.6, function (k) { CT.ots(k, Wd, V); }, function (k, t) {
         stand(Wd, BX, AX, t); if (Wd.jaw) Wd.jaw.rotation.x = 0.7;
@@ -846,7 +846,7 @@
       }, { slow: [0.4, 0.6, 0.35] })];
   };
   CUTS.creeper = function (s, r) {
-    var Cr = show('creeper_w'), V = villainTarget(s); C.tag = '💥 WILD CREEPER · KABOOM';
+    var Cr = show('creeper_w'), V = villainTarget(s); C.tag = '💥 RUCKUS · KABOOM';
     return [shot(1.2, function (k) { CT.side(k, { x: 0 }); }, function (k, t) { put(Cr, lerp(BX - 1, AX - 1, E.in(k)), 0); faceTo(Cr, AX, 0); walk(Cr, t * 0.001, 0.9, 14); stand(V, AX, BX, t); if (once('cs')) sfx('hiss'); }),
       shot(1.4, function (k) { CT.crash(k, Cr); }, function (k, t) {
         put(Cr, AX - 1, 0); faceTo(Cr, AX, 0); Cr.root.scale.setScalar(k < 0.5 ? 1 + Math.sin(k * 60) * 0.06 + k * 0.3 : 1.15); Cr.root.visible = k < 0.5;
@@ -856,7 +856,7 @@
       })];
   };
   CUTS.shades = function (s, r) {
-    var Cr = show('creeper_s'), V = villainTarget(s); C.tag = '😎 SHADES CREEPER · DRIVE-BY ×1.5';
+    var Cr = show('creeper_s'), V = villainTarget(s); C.tag = '😎 SLICK · DRIVE-BY ×1.5';
     return [shot(2.4, function (k) { CT.side(k, { x: Math.max(-4, Math.min(4, lerp(-12, 12, k) * 0.45)) }); }, function (k, t) {
       car.visible = true; var x = lerp(-12, 12, k); car.position.set(x, Math.abs(Math.sin(t * 0.012)) * 0.35, 2.2); car.rotation.set(0, 0, Math.sin(t * 0.012) * 0.05);
       put(Cr, x - 0.2, 2.2, PI, 1.0 + car.position.y); stand(V, AX, 2, t); faceTo(V, x, 2.2); emote(V, 'hurt');
@@ -864,7 +864,7 @@
     })];
   };
   CUTS.allay = function (s, r) {
-    var Al = show('allay'), B = show('twin'), V = villainTarget(s); C.tag = '💙 ALLAY · SHIELD UP';
+    var Al = show('allay'), B = show('twin'), V = villainTarget(s); C.tag = '💙 LUMI · SHIELD UP';
     return [shot(2.6, function (k) { CT.orbit(k, { x: BX }, 0.5); }, function (k, t) {
       stand(B, BX, AX, t); stand(V, AX, BX, t); put(Al, BX + Math.cos(t * 0.004) * 0.9, Math.sin(t * 0.004) * 0.9, null, 2.2 + Math.sin(t * 0.006) * 0.15); faceTo(Al, BX, 0);
       if (Al.wl) { Al.wl.rotation.y = Math.sin(t * 0.04) * 0.8; Al.wr.rotation.y = -Al.wl.rotation.y; }
@@ -875,7 +875,7 @@
     })];
   };
   CUTS.villager = function (s, r) {
-    var Vg = show('villager'); C.tag = '🧑‍🌾 VILLAGER · TOTEM OF UNDYING';
+    var Vg = show('villager'); C.tag = '🧑‍🌾 BARTO · TOTEM OF UNDYING';
     return [shot(2.6, function (k) { CT.close(k * 0.5, Vg); }, function (k, t) {
       stand(Vg, 0, 0, t); Vg.root.rotation.y = 0.3; totem.visible = k > 0.3; totem.position.set(0.3, 1.6 + E.out(seg(k, 0.3, 0.7)) * 0.9, 0.6); totem.rotation.y = t * 0.006;
       if (k > 0.3 && once('tt')) { sfx('hrmm'); sfx('sparkle', 0.3); }
@@ -883,7 +883,7 @@
     })];
   };
   CUTS.dragon = function (s, r) {
-    var D = show('dragon'), V = villainTarget(s); C.tag = '🐉 ENDER DRAGON · SKY BEAM';
+    var D = show('dragon'), V = villainTarget(s); C.tag = '🐉 NYXARA · SKY BEAM';
     return [shot(1.2, function (k) { CT.sky(k, _v3.set(D.root.position.x, D.root.position.y, D.root.position.z)); }, function (k, t) { put(D, lerp(-10, -2, k), -4, PI / 2, lerp(9, 6.5, k)); P.flap(D, t * 0.008); P.serpent(D, t * 0.001, k); stand(V, AX, 0, t); if (once('dg')) sfx('roar', 0, 0.9); }),
       shot(1.6, function (k) { CT.orbit(k, { x: 1 }, -0.8); }, function (k, t) {
         put(D, lerp(-2, 1, k), -4, PI / 2, lerp(6.5, 5, k)); P.flap(D, t * 0.006); P.serpent(D, t * 0.001, 1);
@@ -894,7 +894,7 @@
       }, { slow: [0.15, 0.4, 0.35] })];
   };
   CUTS.skeleton = function (s, r) {
-    var Sk = show('skeleton'), V = villainTarget(s); C.tag = '🏹 SKELETON · HEADSHOT';
+    var Sk = show('skeleton'), V = villainTarget(s); C.tag = '🏹 RATTLES · HEADSHOT';
     return [shot(1.0, function (k) { CT.close(k, Sk); }, function (k, t) { stand(Sk, BX, AX, t); P.aim(Sk, E.out(k)); stand(V, AX, BX, t); if (Sk.jaw) Sk.jaw.rotation.x = 0.3; }),
       shot(1.6, function (k) { CT.pov(k, Sk, V); }, function (k, t) {
         stand(Sk, BX, AX, t); P.aim(Sk, 1); for (var i = 0; i < 3; i++) { var ak = seg(k, i * 0.15, i * 0.15 + 0.35), arw = ARROWS[i]; arw.visible = ak > 0 && ak < 1; arw.position.set(lerp(BX + 0.5, AX, ak), lerp(1.5, 1.7, ak), 0); if (ak > 0.02 && once('sa' + i)) sfx('twang'); }
@@ -928,7 +928,7 @@
     })];
   };
   CUTS.ghost = function (s, r) {
-    var who = s.a === 'dragon' ? 'dragon' : 'skeleton', Gh = show(who); C.tag = who === 'dragon' ? '👻 THE DRAGON\'S GHOST' : '👻 THE SKELETON\'S GHOST';
+    var who = s.a === 'dragon' ? 'dragon' : 'skeleton', Gh = show(who); C.tag = who === 'dragon' ? '👻 NYXARA\'S GHOST' : '👻 RATTLES\' GHOST';
     return [shot(3.0, function (k) { CT.dolly(k * 0.6, Gh); }, function (k, t) {
       (who === 'dragon' ? egg : bones).visible = true; (who === 'dragon' ? egg : bones).position.set(0, 0, 0);
       put(Gh, 0, 0, 0, 0.4 + Math.sin(t * 0.002) * 0.15 + k * 0.4); if (who === 'dragon') { Gh.root.scale.setScalar(0.45); P.flap(Gh, t * 0.004, 0.4); }

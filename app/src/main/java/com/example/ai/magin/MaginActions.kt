@@ -29,7 +29,7 @@ sealed class MaginAction {
     /** Human description used in the confirmation prompt. */
     fun describe(): String = when (this) {
         is Theme -> "switch the theme to ${kind.name.lowercase()}"
-        SpawnDragon -> "spawn the Ender Dragon"
+        SpawnDragon -> "spawn Nyxara"
         is Sound -> if (on) "turn chat sounds on" else "mute chat sounds"
         ClearChat -> "wipe this whole chat"
         is Image -> "find a picture of $query"

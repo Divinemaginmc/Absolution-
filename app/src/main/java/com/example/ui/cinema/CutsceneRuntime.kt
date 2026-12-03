@@ -76,6 +76,7 @@ object CutsceneRuntime {
     private fun pump() { director.pollPending()?.let { start(it) } }
 
     private fun start(cut: CutsceneDirector.Cut) {
+        app?.let { com.example.engine.cinema.LineBank.init(it) }
         val beats = CutsceneLines.script(cut.kind, cut.a, cut.b, (cut.extra["name"] as? String).orEmpty())
         val o = JSONObject().put("op", "play").put("kind", cut.kind).put("seed", cut.seed).put("talk", beats.size)
         if (cut.a.isNotBlank()) o.put("a", cut.a)

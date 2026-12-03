@@ -313,7 +313,7 @@
 
   // ---------------------------------------------------------------- 👁️ Ender Reflex Duel
   Games.reflex = function () {
-    var R = { title: '👁️ ENDER REFLEX DUEL', hint: 'Tap the instant the Ender Eye opens', round: 0, points: [], phaseR: 'idle', flashAt: 0, roundAt: 0, myMs: null, times: {}, roundRes: null, early: false, totals: [] };
+    var R = { title: '👁️ VOID REFLEX DUEL', hint: 'Tap the instant the Void Eye opens', round: 0, points: [], phaseR: 'idle', flashAt: 0, roundAt: 0, myMs: null, times: {}, roundRes: null, early: false, totals: [] };
     var rng = mulberry(CFG.seed);
     var delays = []; for (var i = 0; i < 9; i++) delays.push(2000 + rng() * 3000);
     players.forEach(function (_, i) { R.points[i] = 0; R.totals[i] = 0; });
@@ -399,7 +399,7 @@
       }
       g.lineWidth = 4; g.strokeStyle = open ? '#7dff4d' : VIOLET; g.beginPath(); g.ellipse(0, 0, r, Math.max(2, r * lid), 0, 0, TAU); g.stroke();
       g.restore();
-      if (R.phaseR === 'wait') text(R.myMs != null ? 'TOO EARLY! 💀' : 'Wait for the Ender Eye…', cx, cy + r + 54, 20, R.myMs != null ? '#ff4d6d' : '#fff', 'center', 0.75 + 0.25 * Math.sin(t / 220));
+      if (R.phaseR === 'wait') text(R.myMs != null ? 'TOO EARLY! 💀' : 'Wait for the Void Eye…', cx, cy + r + 54, 20, R.myMs != null ? '#ff4d6d' : '#fff', 'center', 0.75 + 0.25 * Math.sin(t / 220));
       if (R.phaseR === 'flash') text(R.myMs == null ? 'TAP!' : (R.myMs >= 9999 ? 'TOO EARLY' : R.myMs + ' ms'), cx, cy + r + 54, R.myMs == null ? 46 : 34, '#7dff4d', 'center', 1, 'rgba(0,0,0,0.6)');
       // scoreboard
       var y0 = H * 0.68;
@@ -763,7 +763,7 @@
 
   // ---------------------------------------------------------------- 🌀 Warden Arena Survival
   Games.arena = function () {
-    var S = { title: '🌀 WARDEN ARENA', hint: 'Drag anywhere to move · dodge everything', me: null, others: {}, alive: [], deadAt: [], hazards: [], sched: [], lastSend: 0, t0: 0 };
+    var S = { title: '🌀 THRUM ARENA', hint: 'Drag anywhere to move · dodge everything', me: null, others: {}, alive: [], deadAt: [], hazards: [], sched: [], lastSend: 0, t0: 0 };
     var rng = mulberry(CFG.seed);
     // deterministic hazard schedule (same on every phone)
     (function () {

@@ -504,7 +504,7 @@
     CL([x + 1.5, y0 + 0.8, z + 6.5, x, y0 + 2, z, 48], [x + 2.4, y0 + 0.4, z + 4.8, x, y0 + 2.6, z, 44], k);
   });
   [33.3, 34.4, 35.5].forEach(function (tt) { ev(tt, function (at) { AU.heart(at, 1.1); burstAt(-4, gs(-4, 3) + 0.2, 3, SANDC, 30, 4.5, 1.4, 0.18, { up: 4 }); shake(0.18); }); });
-  ev(35.2, function (at) { card('THE WARDEN', 'DEEP DARK • SONIC BOOM', '#3FF2F0'); });
+  ev(35.2, function (at) { card('THRUM', 'DEEP DARK • SONIC BOOM', '#3FF2F0'); });
   ev(36.4, function (at) { AU.roar(at, 0.6); });
   S(39, 44, 'skeleton tower', function (lt, k, t) {
     var x = 21, z = -21, y = 11.6;
@@ -520,7 +520,7 @@
     }
     CL([x + 4, y - 5, z + 8, x, y + 1, z, 50], [x + 2.5, y - 1, z + 4.4, x, y + 1.4, z, 44], k);
   });
-  ev(40.0, function () { card('THE SKELETON', 'NEVER MISSES • (MOSTLY)', '#EDE2C8'); });
+  ev(40.0, function () { card('RATTLES', 'NEVER MISSES • (MOSTLY)', '#EDE2C8'); });
   ev(42.5, function (at) { AU.twang(at, 1.2); });
   S(44, 49, 'creeper cool', function (lt, k, t) {
     var x = L(-12, -8, E.out(cl(lt / 2.2))), z = 12, y = gs(x, z);
@@ -531,7 +531,7 @@
     A.creeper.glint.scale.set(1 + gl, 1 + gl, 1);
     CL([x + 1.5, y + 1.2, z + 4, x, y + 1.1, z, 44], [-8 + 0.9, y + 1.5, z + 2.2, -8, y + 1.5, z, 36], k);
   });
-  ev(45.0, function () { card('SUNGLASSES CREEPER', 'TOO COOL TO EXPLODE… YET', '#7DFF3A'); });
+  ev(45.0, function () { card('SLICK', 'TOO COOL TO EXPLODE… YET', '#7DFF3A'); });
   ev(46.6, function (at) { AU.ding(at, 1.2); });
   S(49, 54, 'golem + allay', function (lt, k, t) {
     var x = 7, z = L(14, 11, k), y = gs(x, z);
@@ -544,7 +544,7 @@
     C(x - 2.2, y + 1.2, z - 5.5, x, y + 2, z, 48);
   });
   [49.4, 50.9, 52.4].forEach(function (tt) { ev(tt, function (at) { AU.taiko(at, 0.7); shake(0.12); burstAt(7, gs(7, 12) + 0.1, 12.5, SANDC, 10, 2.5, 0.8, 0.12, { up: 2 }); }); });
-  ev(49.6, function () { card('IRON GOLEM & ALLAY', 'THE WALL • THE SPARK', '#FFC93C'); });
+  ev(49.6, function () { card('FERRO & LUMI', 'THE WALL • THE SPARK', '#FFC93C'); });
   ev(52.2, function (at) { AU.bell(at, 1320, 0.8); burstAt(5.6, gs(6, 12) + 2.6, 11.6, [0xFF6B9A, 0x9FE8FF], 14, 1.5, 1.2, 0.07, { g: -0.1 }); });
   S(54, 60, 'heroes assemble', function (lt, k, t) {
     lineup(t);
@@ -586,9 +586,9 @@
     if (lt < 0.3) { boltAt(0, V(-1, 40, -6), V(VP.hero[0], gs(VP.hero[0], VP.hero[1]), VP.hero[1]), 3 + Math.floor(lt * 20), 0.3); skyU.uFlash.value = 0.4 * (1 - lt / 0.3); }
   });
   ev(72.1, function (at) { AU.thunder(at, 1.3); flash(0.5); shake(0.3); });
-  ev(79.0, function () { card('HEROBRINE', 'GHOST OF THE OVERWORLD', '#E8FBFF'); });
+  ev(79.0, function () { card('VAEL', 'GHOST OF THE OVERWORLD', '#E8FBFF'); });
   ev(81.6, function (at) { AU.boom(at, 0.9); impact(1); burstAt(VP.hero[0], 1.1, VP.hero[1], SANDC.concat([0xCFF6FF]), 70, 8, 1.6, 0.2, { up: 2, flat: true }); });
-  ev(82.4, function () { cap('HEROBRINE: “You built this world. I\u2019ll unbuild it.”', 3.4); });
+  ev(82.4, function () { cap('VAEL: “You built this world. I\u2019ll unbuild it.”', 3.4); });
   S(84, 94, 'entity 303', function (lt, k, t) {
     lineup(t);
     put(A.hero, VP.hero[0], VP.hero[1], 0); life(A.hero, t);
@@ -608,8 +608,8 @@
   ev(86.0, function (at) { AU.glitch(at, 1.2); burstAt(VP.e303[0], 2, VP.e303[1], [0xFF1A2E, 0x220000, 0xFFFFFF], 50, 4, 1, 0.12, { g: 0.2 }); flash(0.15); });
   ev(87.2, function (at) { AU.glitch(at, 1); });
   ev(88.5, function (at) { AU.zap(at, 1.2); AU.zap(at + 0.12, 1); shake(0.12); });
-  ev(89.0, function () { card('ENTITY 303', 'THE CORRUPTED HACKER', '#FF1A2E'); });
-  ev(91.8, function () { cap('ENTITY 303: “Your mods can\u2019t save you.”', 3); });
+  ev(89.0, function () { card('RAZZ', 'THE CORRUPTED HACKER', '#FF1A2E'); });
+  ev(91.8, function () { cap('RAZZ: “Your mods can\u2019t save you.”', 3); });
   S(94, 104, 'face-off', function (lt, k, t) {
     lineup(t); villains(t); VK.crackle(A.hero, t, 0.8);
     var cut = Math.floor(lt / 2.5), cl2 = (lt % 2.5) / 2.5;
@@ -658,7 +658,7 @@
   });
   ev(114.5, function (at) { AU.wind(at, 8, 1.6); });
   ev(116.5, function () { cap('MAGIN-X: “Squad… it\u2019s go time.”', 3); });
-  ev(120.5, function () { cap('HEROBRINE: “Then come.”', 2.6); });
+  ev(120.5, function () { cap('VAEL: “Then come.”', 2.6); });
   S(124, 135, 'charge', function (lt, k, t) {
     var run = E.in(cl(lt / 10.6));
     Object.keys(LINE).forEach(function (kk, idx) {
@@ -752,7 +752,7 @@
       });
     })(a);
   });
-  ev(150.6, function () { cap('SKELETON: “Golden arrows. Because I\u2019m worth it.”', 2.8); });
+  ev(150.6, function () { cap('RATTLES: “Golden arrows. Because I\u2019m worth it.”', 2.8); });
   var WP = [-3, 4], WT = [2.4, -5.4];
   S(155, 165, 'sonic boom', function (lt, k, t) {
     put(A.warden, WP[0], WP[1], 0); face(A.warden, WT[0], WT[1]);
@@ -789,7 +789,7 @@
     SL = lt > 3.6 && lt < 5 ? 0.9 : 0.15 * charge;
   });
   ev(155.2, function (at) { AU.charge(at, 3.4, 1.3); AU.heart(at + 1, 1); AU.heart(at + 2.2, 1.2); });
-  ev(155.5, function () { card('SONIC BOOM', 'WARDEN ULTIMATE', '#3FF2F0'); });
+  ev(155.5, function () { card('SONIC BOOM', 'THRUM ULTIMATE', '#3FF2F0'); });
   ev(158.6, function (at) { AU.sonic(at, 1.4); impact(2); haptic('sonic'); });
   ev(159.1, function (at) { impact(1); burstAt(WT[0], 1.8, WT[1], [0x5FFFF5, 0xFFFFFF, 0x1D6670], 50, 9, 0.9, 0.12); });
   ev(160.6, function (at) { AU.boom(at, 0.8); shake(0.5); burstAt(WT[0] + 4.5, 1.2, WT[1] - 6, SANDC, 80, 9, 1.6, 0.22, { up: 4 }); });
@@ -819,7 +819,7 @@
     SL = firing ? 0.45 : 0.2;
   });
   ev(165.8, function (at) { AU.roar(at, 1.4); });
-  ev(166.6, function () { card('ENDER DRAGON', 'PLASMA STRAFE', '#C060FF'); });
+  ev(166.6, function () { card('NYXARA', 'PLASMA STRAFE', '#C060FF'); });
   ev(166.8, function (at) { AU.beam(at, 6.4, 1.1); });
   for (var sb = 0; sb < 17; sb++) (function (sb) {
     var tt = 166.9 + sb * 0.37;
@@ -854,7 +854,7 @@
   STRIKES2.forEach(function (s) {
     ev(177 + s[0], function (at) { AU.thunder(at, 0.7); shake(0.2); burstAt(s[1], gs(s[1], s[2]) + 0.2, s[2], SANDC.concat([0xE6FAFF]), 18, 6, 0.9, 0.14, { up: 4 }); });
   });
-  ev(177.4, function () { card('HEROBRINE', 'STORMCALLER', '#E8FBFF'); });
+  ev(177.4, function () { card('VAEL', 'STORMCALLER', '#E8FBFF'); });
   ev(182.6, function () { cap('CREEPER: “…did I just get BUFFED?”', 3); });
   ev(182.4, function (at) { AU.zap(at, 1.2); flash(0.4); });
   var CRP0 = [-6.2, 9.8], CRT = [6.5, -12];
@@ -952,7 +952,7 @@
     }
   });
   ev(212.3, function (at) { AU.charge(at, 5.3, 1.4); AU.rise(at, 5.3, 0.8); });
-  ev(213.0, function () { cap('HEROBRINE: “Kneel.”', 2.4); });
+  ev(213.0, function () { cap('VAEL: “Kneel.”', 2.4); });
   ev(217.6, function (at) { AU.thunder(at, 1.6); AU.boom(at, 1.4); impact(2); burstAt(0, 1.5, 4, SANDC.concat([0xE6FAFF, 0xFFFFFF]), 140, 13, 2, 0.22, { up: 5 }); });
   ev(218.1, function (at) { impact(1); });
   ev(220.0, function (at) { AU.heart(at, 0.9); });
@@ -1058,7 +1058,7 @@
   [255.5, 256.1, 256.7, 257.3].forEach(function (tt) { ev(tt, function (at) { AU.beam(at, 3, 0.6); }); });
   ev(258.2, function (at) { AU.sonic(at, 1); AU.boom(at + 0.2, 0.7); shake(0.4); });
   ev(260.0, function (at) { AU.clang(at, 1.4); AU.glitch(at + 0.05, 1); impact(1); var ep = A.e303.root.position; burstAt(ep.x, ep.y + 1.4, ep.z, [0xFF1A2E, 0xFF6A7A, 0xFFFFFF], 70, 8, 1.2, 0.1); });
-  ev(260.3, function () { cap('ENTITY 303: “My blades—?!”', 2.4); });
+  ev(260.3, function () { cap('RAZZ: “My blades—?!”', 2.4); });
   for (var ga = 0; ga < 8; ga++) (function (ga) { ev(261 + ga * 0.3, function (at) { AU.twang(at, 0.5); AU.thunk(at + 0.6, 0.6); }); })(ga);
   ev(264.0, function (at) { AU.beam(at, 3, 1); AU.choir(at, [293.7, 370, 440], 3, 1); });
   ev(267.5, function () { cap('MAGIN-X: “Finish it.”', 2.4); });

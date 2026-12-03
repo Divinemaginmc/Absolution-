@@ -31,6 +31,22 @@ class CheatCodesTest {
         assertEquals("shades", CheatCodes.mobId("sunglasses"))
     }
 
+    /** v-2:4 cast names resolve to the same internal ids (old names keep working too). */
+    @Test fun newCastNamesAreAliases() {
+        assertEquals("e303", CheatCodes.mobId("Razz"))
+        assertEquals("herobrine", CheatCodes.mobId("vael"))
+        assertEquals("dragon", CheatCodes.mobId("Nyxara"))
+        assertEquals("warden", CheatCodes.mobId("thrum"))
+        assertEquals("golem", CheatCodes.mobId("ferro"))
+        assertEquals("creeper", CheatCodes.mobId("ruckus"))
+        assertEquals("shades", CheatCodes.mobId("slick"))
+        assertEquals("allay", CheatCodes.mobId("lumi"))
+        assertEquals("villager", CheatCodes.mobId("barto"))
+        assertEquals("skeleton", CheatCodes.mobId("rattles"))
+        assertEquals("/summon razz", CheatCodes.natural("summon razz now"))
+        assertEquals("/summon entity303", CheatCodes.natural("summon entity 303"))
+    }
+
     @Test fun registryHasNoClashes() {
         val words = CheatCodes.ALL.flatMap { listOf(it.name) + it.aliases }
         assertEquals(words.size, words.toSet().size)

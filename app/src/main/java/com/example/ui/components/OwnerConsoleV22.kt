@@ -109,6 +109,54 @@ internal fun ReportsTab() {
     }
 }
 
+/** v-2:4 · Every claimed @handle (newest first), search, and Release for squatting / impersonation. */
+@Composable
+internal fun HandlesTab() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var query by remember { mutableStateOf("") }
+    var items by remember { mutableStateOf<List<OwnerAccess.AdminHandle>>(emptyList()) }
+    var total by remember { mutableIntStateOf(0) }
+    var nonce by remember { mutableIntStateOf(0) }
+    var err by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(nonce, query) {
+        kotlinx.coroutines.delay(300)
+        OwnerAccess.handles(query.trim()).onSuccess { items = it.first; total = it.second; err = null }.onFailure { err = it.message }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.material3.OutlinedTextField(
+            value = query, onValueChange = { query = it.take(20) }, singleLine = true,
+            label = { Text("Search @handles", fontSize = 12.sp) },
+            modifier = Modifier.fillMaxWidth().testTag("oc_handles_search")
+        )
+        Text("$total handles claimed · names unused for 180 days free up on their own", color = V22Low, fontSize = 11.sp)
+        err?.let { Text("⚠ $it", color = Color(0xFFFF5470), fontSize = 12.sp) }
+        if (items.isEmpty() && err == null) Text("No handles yet.", color = V22Low, fontSize = 13.sp)
+        items.forEach { h ->
+            Row(
+                Modifier.fillMaxWidth().background(V22Glass, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("@${h.handle}", color = V22Text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(
+                        "claimed ${OwnerAccess.relative(h.claimed)} · seen ${OwnerAccess.relative(h.seen)}" + if (h.chat.isNotBlank()) " · ${h.chat.take(18)}" else "",
+                        color = V22Low, fontSize = 10.sp
+                    )
+                }
+                SmallBtn("Release") {
+                    scope.launch {
+                        OwnerAccess.releaseHandle(h.handle)
+                            .onSuccess { Toast.makeText(context, if (it) "@${h.handle} released" else "Already free", Toast.LENGTH_SHORT).show(); nonce++ }
+                            .onFailure { Toast.makeText(context, it.message ?: "Failed", Toast.LENGTH_SHORT).show() }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.padding(8.dp))
+    }
+}
+
 @Composable
 private fun SmallBtn(label: String, onClick: () -> Unit) {
     OutlinedButton(onClick = onClick, border = BorderStroke(1.dp, V22Pink.copy(alpha = 0.5f))) { Text(label, color = V22Text, fontSize = 11.sp) }

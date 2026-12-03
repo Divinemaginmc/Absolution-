@@ -410,7 +410,7 @@ object SiegeEngine {
         val r = room(conv)
         return if (r.phase == "battle") {
             val god = if (System.currentTimeMillis() < r.godUntil) " · ✨ GOD MODE" else ""
-            "⚔️ WAR · Herobrine ${r.hpH}/$HP_MAX${if (r.enrH) " 😈" else ""} · Entity 303 ${r.hpE}/$HP_MAX${if (r.enrE) " 😈" else ""}$god"
+            "⚔️ WAR · Vael ${r.hpH}/$HP_MAX${if (r.enrH) " 😈" else ""} · Razz ${r.hpE}/$HP_MAX${if (r.enrE) " 😈" else ""}$god"
         } else "🕊️ Peace · 🔥 Savage meter ${r.meter.toInt()}/100${if (r.mvpName.isNotBlank()) " · last MVP ${r.mvpName}" else ""}"
     }
 
@@ -451,13 +451,13 @@ object SiegeEngine {
         // Instant bank lines (no waiting on a network), then the brains upgrade the follow-ups.
         if (lead == "e303") {
             // 🩸 /summon entity303: Entity 303 answers the call first and drags Herobrine in.
-            say(conv, r, VoiceCharacter.ENTITY_303, "You typed my name. Bad idea. I brought Herobrine.", ai = false, big = true)
-            brainSay(conv, r, VoiceCharacter.HEROBRINE, "A human just summoned Entity 303 into this chat and you came with him. Announce yourself, menacing, one line.", recent, Lines.AMBUSH_HB, big = true)
+            say(conv, r, VoiceCharacter.ENTITY_303, "You typed my name. Bad idea. I brought Vael.", ai = false, big = true)
+            brainSay(conv, r, VoiceCharacter.HEROBRINE, "A human just summoned Razz into this chat and you came with him. Announce yourself, menacing, one line.", recent, Lines.AMBUSH_HB, big = true)
         } else {
             say(conv, r, VoiceCharacter.HEROBRINE, Lines.pick(Lines.AMBUSH_HB), ai = false, big = true)
-            brainSay(conv, r, VoiceCharacter.ENTITY_303, "You just ambushed this chat; the Skeleton dodged your first slash. Promise it won't dodge the next one, one line.", recent, Lines.ATTACK_E3, big = true)
+            brainSay(conv, r, VoiceCharacter.ENTITY_303, "You just ambushed this chat; Rattles dodged your first slash. Promise it won't dodge the next one, one line.", recent, Lines.ATTACK_E3, big = true)
         }
-        brainSay(conv, r, VoiceCharacter.MAGIN_X, "Herobrine and Entity 303 just invaded. The Ender Dragon and the Skeleton are fighting on the humans' side and the squad is ready. Rally the humans: every great message damages the villains.", recent, Lines.MAGIN_RALLY, big = true)
+        brainSay(conv, r, VoiceCharacter.MAGIN_X, "Vael and Razz just invaded. Nyxara and Rattles are fighting on the humans' side and the squad is ready. Rally the humans: every great message damages the villains.", recent, Lines.MAGIN_RALLY, big = true)
     }
 
     private fun battleBeat(
@@ -479,7 +479,7 @@ object SiegeEngine {
                 if (r.totem) {
                     // 🧑‍🌾 Villager's Totem: the next cap can't heal them.
                     publishApply(conv, r, hitOp(m, "CAP", 0, who).put("blocked", "totem"))
-                    say(conv, r, VoiceCharacter.VILLAGER, "Hrmm! The totem blocks your healing, villain.")
+                    say(conv, r, VoiceCharacter.VILLAGER, "Hrmm! The life charm blocks your healing, villain.")
                     continue
                 }
                 publishApply(conv, r, sig("heal").put("who", who).put("amt", 20).put("id", m.id))
@@ -524,7 +524,7 @@ object SiegeEngine {
             if (kind != null) r.events += SiegeDirector.Event(kind, target = target, text = m.text, sender = m.senderName, dmg = dmg)
             // 🔥 Emotion-gated: a savage-mood MAGIN-X roasts the villain who just got hit hard.
             if ((g == Grade.SAVAGE || g == Grade.REAL) && savage >= 0.6f && Random.nextInt(5) == 0) {
-                val name = if (target == "e303") "Entity 303" else "Herobrine"
+                val name = if (target == "e303") "Razz" else "Vael"
                 brainSay(conv, r, VoiceCharacter.MAGIN_X, "$name just took $dmg damage from ${m.senderName}'s message. Roast $name (the villain, never the humans) in one line.", recent, Lines.MAGIN_ROAST_VILLAIN)
             }
             enrageCheck(conv, r)
@@ -1014,7 +1014,7 @@ object SiegeEngine {
         bg.launch {
             // Each mob keeps its OWN brain; in the final battle the villains know they're a team.
             val team = if (r.phase == "battle" && r.enrH && r.enrE && ch.id in SiegeChatLog.COUNCIL)
-                " FINAL BATTLE: you, Herobrine, Entity 303 and MAGIN-X are a Villain Council now. Speak as yourself, but back your allies up." else ""
+                " FINAL BATTLE: you, Vael, Razz and MAGIN-X are a Villain Council now. Speak as yourself, but back your allies up." else ""
             val facts = "$situation$team (Never quote HP numbers or damage maths; the HUD shows those.)"
             val line = runCatching { MobBrainRouter.line(ch, facts, recent) { Lines.pick(bank) } }
                 .onFailure { Log.d(TAG, "brain ${ch.id}: ${it.message}") }

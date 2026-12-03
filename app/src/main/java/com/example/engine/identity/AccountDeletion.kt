@@ -34,6 +34,7 @@ object AccountDeletion {
             val ok = raw != null && runCatching { JSONObject(raw).optBoolean("ok") }.getOrDefault(false)
             if (!ok) return@withContext Result.Failed("Couldn't reach the server. Check your connection and try again.")
         }
+        Handles.releaseMine(context)   // free my @handle for someone else
         if (user != null) {
             try {
                 user.delete().await()

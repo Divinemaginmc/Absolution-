@@ -30,6 +30,12 @@ object WhatsNew {
     private const val PREFS = "absolution_whats_new"
 
     val NOTES: Map<String, List<String>> = mapOf(
+        "v-2:4" to listOf(
+            "🪪 Pick your own @handle: names are now unique, checked live as you type (\"taken, try @raven_512\").",
+            "🎭 The cast has new names: Vael, Razz, Nyxara, Rattles, Thrum, Ferro, Slick, Ruckus, Barto and Lumi. Old /summon names still work.",
+            "🎞 MAGIN-X reacts to big GIFs properly now, and stops blaming \"Reddit\" when one is slow.",
+            "🎬 Cutscenes have 880 hand-written lines, so battles stay fresh even when the AI is busy.",
+        ),
         "v-2:3" to listOf(
             "🧊 Deluxe is now pure frosted glass: see-through milky panels over a soft glowing backdrop.",
             "☁️ Wallpaper presets work: CapCut Sky gives the white Absolution look, Deluxe Glow brings the pink glass back.",

@@ -20,7 +20,7 @@ internal object Lines {
         "Rattle rattle, game over.",
         "Your archer missed his last chance.",
         "Bone pile delivered. Signature required.",
-        "Three oh three says hi. Your Skeleton says nothing. Ever again.",
+        "Razz says hi. Rattles says nothing. Ever again.",
         "Bones on the floor. Who's next?",
         "One slash. That's all your archer was worth.",
         "Glitched him into a bone pile. Too easy."
@@ -37,7 +37,7 @@ internal object Lines {
         "Group chat, assemble. We fight with words.",
         "Humans, listen. Every savage message hits them. Make it count.",
         "We are under siege. Bring your best lines and we end this.",
-        "They took the Skeleton and the Dragon. Talk them back to life.",
+        "They took Rattles and Nyxara. Talk them back to life.",
         "Battle mode online. Funny is damage. Cap heals them. Choose wisely."
     )
     val MAGIN_GODLIKE = listOf(
@@ -108,7 +108,7 @@ internal object Lines {
     val RESURRECT = listOf(
         "The golden beam answers. Welcome back, friends.",
         "Bones reassemble, the egg cracks. We are whole again.",
-        "Villains defeated. Rise, Skeleton. Return, Dragon.",
+        "Villains defeated. Rise, Rattles. Return, Nyxara.",
         "Golden resurrection. The chat brought them back.",
         "Siege over. Everyone who fell, stand up.",
         "Mission passed. The fallen return."
@@ -167,13 +167,13 @@ internal object Lines {
         "Was that an attack or a weather report?"
     )
     val MAGIN_ROAST_VILLAIN = listOf(
-        "Look at the great Herobrine, losing to a group chat.",
-        "Entity 303, you're lagging worse than school Wi-Fi.",
+        "Look at the great Vael, losing to a group chat.",
+        "Razz, you're lagging worse than school Wi-Fi.",
         "Villains with HP bars that short shouldn't talk this much.",
         "I've seen scarier error messages."
     )
     val ULTIMATE = listOf(
-        "Last stand. Golem, Warden, give everything to the Twin. Ultimate!",
+        "Last stand. Ferro, Thrum, give everything to the Twin. Ultimate!",
         "One player against two gods? Fine. Ultimate unleashed.",
         "Alone? Never. Aura Nova!"
     )
@@ -182,14 +182,14 @@ internal object Lines {
         "warden" to listOf("Sonic boom.", "I feel your fear. Boom.", "Silence, intruders."),
         "creeper" to listOf("Tee en tee, baby!", "Kaboom time!", "Ssssurprise!"),
         "allay" to listOf("Shield up! I've got you.", "Nothing gets through my bubble.", "I'll guard the Twin."),
-        "villager" to listOf("Hrmm! Totem of Undying, no more cap healing!", "Trade accepted. Totem active.", "Hrmm. Emeralds well spent."),
+        "villager" to listOf("Hrmm! Life charm, no more cap healing!", "Trade accepted. Charm active.", "Hrmm. Aura gems well spent."),
         "shades" to listOf("Drive-by distraction. Hit them now!", "Rolling through. Damage window open.", "Too cool to miss. Times one point five."),
         "dragon" to listOf("Feel the End, villain.", "From the sky, for the humans!", "My beam, your doom."),
         "skeleton" to listOf("Three arrows, zero misses.", "Rattle rattle, take that!", "Headshot. Bone-afide.")
     )
     val SHIELD_BLOCK = listOf(
         "Blocked! Not today.",
-        "Allay shield says no.",
+        "Lumi shield says no.",
         "Bounced right off."
     )
     /** You dropped to 0 HP: your Player Twin covers you until you revive. */

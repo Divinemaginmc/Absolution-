@@ -100,7 +100,7 @@ fun SiegeHud(conversationId: String, modifier: Modifier = Modifier) {
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     BossBar(
-                        name = "⚡ HEROBRINE",
+                        name = "⚡ VAEL",
                         hp = h.hpH, max = h.hpMax,
                         fill = if (h.enragedH) HbNull else HbFill,
                         tag = if (h.enragedH) "NULL" else null,
@@ -110,7 +110,7 @@ fun SiegeHud(conversationId: String, modifier: Modifier = Modifier) {
                         modifier = Modifier.weight(1f)
                     )
                     BossBar(
-                        name = "🩸 E303",
+                        name = "🩸 Razz",
                         hp = h.hpE, max = h.hpMax,
                         fill = if (h.enragedE) E3Rage else E3Fill,
                         tag = when {

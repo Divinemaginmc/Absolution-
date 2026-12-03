@@ -1944,7 +1944,7 @@ private fun ChatThread(
                         com.example.ui.chat.MobStage.typing(value.length)
                     },
                     enabled = postLock == null,
-                    placeholder = { Text(if (postLock != null) postLock else if (myChatId.isBlank()) "Setting up your chat ID…" else if (composerSiege) "⚡ Strike Herobrine… savage = damage" else if (isMaginDm) "Ask MAGIN-X anything…" else "Message $title · @ai to summon", color = Sky.TextLow, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    placeholder = { Text(if (postLock != null) postLock else if (myChatId.isBlank()) "Setting up your chat ID…" else if (composerSiege) "⚡ Strike Vael… savage = damage" else if (isMaginDm) "Ask MAGIN-X anything…" else "Message $title · @ai to summon", color = Sky.TextLow, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     minLines = 1,
                     maxLines = 6,
                     shape = if (minecraftMode) RoundedCornerShape(15.dp) else RoundedCornerShape(22.dp),
@@ -2147,6 +2147,7 @@ private fun ChatThread(
             onSend = { meme ->
                 showMemes = false
                 com.example.data.MemeFeed.registerShare(meme)
+                com.example.ai.magin.MemeCaptions.remember(meme.url, meme.title, meme.thumb)
                 send(meme.url)
             },
             onDismiss = { showMemes = false }

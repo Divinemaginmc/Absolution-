@@ -1200,7 +1200,7 @@ fun RecallHomeScreen(
             conversationCount = chatConversations.size,
             totalSavedPins = allMemories.size,
             totalBoards = spaces.size,
-            onUpdateShinobiHandle = viewModel::updateShinobiHandle,
+            onUpdateShinobiHandle = { viewModel.updateShinobiHandle(it) },
             onUpdateAvatarUri = viewModel::updateProfileAvatar,
             onOpenMessages = {
                 showProfileSheet = false
