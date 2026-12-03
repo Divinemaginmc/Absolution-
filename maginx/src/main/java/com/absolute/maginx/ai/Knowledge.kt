@@ -1,5 +1,7 @@
 package com.absolute.maginx.ai
 
+import kotlin.math.ln
+
 /**
  * On-phone knowledge packs (assets/knowledge, one .md per pack). This is retrieval, not training: for each message the
  * most relevant sections are picked by keyword overlap and added to the system prompt.
@@ -8,6 +10,7 @@ package com.absolute.maginx.ai
 object Knowledge {
 
     data class Section(val pack: String, val title: String, val text: String) {
+        val titleLower: String = title.lowercase()
         val haystack: String = (title + "\n" + text).lowercase()
     }
 
@@ -15,7 +18,8 @@ object Knowledge {
         "about", "after", "again", "always", "because", "been", "being", "could", "does", "doing", "every", "from",
         "have", "just", "know", "like", "make", "more", "much", "need", "really", "should", "some", "that", "their",
         "them", "then", "there", "these", "they", "thing", "think", "this", "want", "what", "when", "where", "which",
-        "with", "would", "your", "you're", "help", "please", "feel", "feeling", "very", "into", "than", "will"
+        "with", "would", "your", "you're", "help", "please", "feel", "feeling", "very", "into", "than", "will", "explain",
+        "tell", "says"
     )
 
     /** Splits a Markdown pack into sections at `##` / `###` headings (the `#` title line is skipped). */
@@ -41,11 +45,22 @@ object Knowledge {
         return out
     }
 
-    /** Lower-cased content words of 4+ letters, cut to a 5-letter stem so "sleeping" matches "sleep". */
+    private val suffixes = listOf("ships", "ship", "ments", "ment", "ings", "ing", "ations", "ation", "edly", "ed", "ies", "es", "s", "ly")
+
+    /** Light stemmer: drops a common suffix, then keeps 6 letters ("sleeping" → "sleep", "attachment" → "attach"). */
+    fun stem(word: String): String {
+        var w = word.removeSuffix("'s")
+        for (suf in suffixes) {
+            if (w.endsWith(suf) && w.length - suf.length >= 4) { w = w.dropLast(suf.length); break }
+        }
+        return w.take(6)
+    }
+
+    /** Lower-cased, stemmed content words of 4+ letters. */
     fun terms(text: String): Set<String> =
         Regex("[a-zA-Z']{4,}").findAll(text.lowercase()).map { it.value.trim('\'') }
             .filter { it.length >= 4 && it !in stop }
-            .map { if (it.length > 5) it.take(5) else it }
+            .map { stem(it) }
             .toSet()
 
     fun score(section: Section, terms: Set<String>): Int {
@@ -57,15 +72,34 @@ object Knowledge {
         return s
     }
 
-    /** Best [max] sections for [query] from the given packs, capped at [charBudget] characters in total. */
+    /**
+     * Best [max] sections for [query] from the given packs, capped at [charBudget] characters in total.
+     * Ranking is TF-IDF-like: rare words (like "dissonance" or "Milgram") count far more than common ones (like
+     * "people"), and a word in the section title counts triple. A section needs a title hit or two body hits.
+     */
     fun pick(sections: List<Section>, query: String, packs: Set<String>, max: Int = 2, charBudget: Int = 3200): List<Section> {
         val q = terms(query)
         if (q.isEmpty()) return emptyList()
-        val ranked = sections.filter { it.pack in packs }
-            .map { it to score(it, q) }
-            .filter { it.second >= 2 }
-            .sortedByDescending { it.second }
-            .map { it.first }
+        val pool = sections.filter { it.pack in packs }
+        if (pool.isEmpty()) return emptyList()
+        val n = pool.size.toDouble()
+        val weight = q.associateWith { t ->
+            val df = pool.count { it.haystack.contains(t) }
+            if (df == 0) 0.0 else ln(1.0 + n / df)
+        }
+        val ranked = pool.mapNotNull { s ->
+            var sc = 0.0
+            var hits = 0
+            var titleHit = false
+            for (t in q) {
+                val w = weight[t] ?: 0.0
+                if (w == 0.0 || !s.haystack.contains(t)) continue
+                hits++
+                sc += w
+                if (s.titleLower.contains(t)) { sc += 2 * w; titleHit = true }
+            }
+            if (titleHit || hits >= 2) s to sc else null
+        }.sortedByDescending { it.second }.map { it.first }
         val out = mutableListOf<Section>()
         var used = 0
         for (s in ranked) {
@@ -91,8 +125,32 @@ object Knowledge {
 
     /** Which packs a personality may draw from for this message. */
     fun packsFor(personaId: String, text: String): Set<String> = when (personaId) {
-        "psychology" -> setOf("psychology")
-        "roast", "mentor" -> if (soundsEmotional(text)) setOf("roast", "psychology") else setOf("roast")
-        else -> if (soundsEmotional(text)) setOf("psychology") else emptySet()
+        "psychology" -> setOf("psychology", "psych2e", "psychideas")
+        "roast" -> if (soundsEmotional(text)) setOf("roast", "psychology") else setOf("roast")
+        "mentor" -> buildSet {
+            add("roast")
+            if (soundsEmotional(text)) add("psychology")
+            if (aboutPsychology(text)) { add("psychideas"); add("psych2e") }
+        }
+        else -> buildSet {
+            if (soundsEmotional(text)) add("psychology")
+            if (aboutPsychology(text)) { add("psychideas"); add("psych2e") }
+        }
+    }
+
+    /** How much knowledge a personality may pull in: (sections, characters). Psychology gets the most. */
+    fun budgetFor(personaId: String): Pair<Int, Int> = if (personaId == "psychology") 3 to 5600 else 2 to 3200
+
+    private val psychWords = listOf(
+        "psycholog", "freud", "jung", "pavlov", "skinner", "milgram", "zimbardo", "maslow", "piaget", "bandura",
+        "cognitive", "conditioning", "dissonance", "bias", "personality", "subconscious", "unconscious", "behavio",
+        "neuro", "dopamine", "serotonin", "attachment", "conformity", "obedience", "heuristic", "body language",
+        "manipulat", "persuasi", "narciss", "gaslight", "big five", "mbti", "introvert", "extrovert", "memory"
+    )
+
+    /** True when a message asks about psychology itself (theories, studies, behaviour), in any personality. */
+    fun aboutPsychology(text: String): Boolean {
+        val t = text.lowercase()
+        return psychWords.any { t.contains(it) }
     }
 }

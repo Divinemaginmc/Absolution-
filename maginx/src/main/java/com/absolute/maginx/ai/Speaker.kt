@@ -52,7 +52,7 @@ class Speaker(context: Context, private val presetOf: () -> VoicePreset) {
         stop()
         val text = PromptBuilder.voiceText(markdown).take(6000)
         if (text.isBlank()) return
-        val voice = if (VoicePresets.looksSwahili(text)) preset.swahiliVoice else preset.edgeVoice
+        val voice = if (VoicePresets.looksJapanese(text)) preset.japaneseVoice else preset.edgeVoice
         val parts = VoicePresets.chunks(text)
         if (parts.isEmpty()) return
         job = scope.launch {

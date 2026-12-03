@@ -615,7 +615,7 @@ fun InstructionsScreen(vm: MxViewModel, onBack: () -> Unit) {
             MxField(name, { name = it }, "What should MAGIN X call you?")
             MxField(work, { work = it }, "What do you do?")
             MxField(more, { more = it }, "Anything else MAGIN X should know about you?", minLines = 3)
-            MxField(style, { style = it }, "How should MAGIN X respond? (e.g. short, funny, Swahili)", minLines = 3)
+            MxField(style, { style = it }, "How should MAGIN X respond? (e.g. short, funny, Japanese)", minLines = 3)
         }
     }
 }

@@ -208,8 +208,8 @@ private fun greetingFor(personaId: String, name: String): String {
     val n = name.trim().substringBefore(' ')
     val hey = if (n.isNotBlank()) "Hey $n" else "Hey"
     val options = when (personaId) {
-        "psychology" -> listOf("How are you feeling today?", "I'm here. What's on your mind?", "Take your time. I'm listening.")
-        "roast" -> listOf("Alright, what are we roasting today? 🔥", "$hey. Confess your bad decisions. 😏", "Step into the oven. 🔥")
+        "psychology" -> listOf("What would you like to understand about the mind today?", "Ask me anything about psychology.", "$hey. Which part of human behaviour are we exploring?")
+        "roast" -> listOf("Who are we roasting today? 🔥", "$hey. Name the target. 😏", "Give me a name and one detail. I'll cook. 🔥")
         "learning" -> listOf("What do you want to learn today? 🎓", "$hey! Pick a topic, I'll make it click.")
         "coder" -> listOf("What are we building? 💻", "$hey. Paste the bug, let's squash it.")
         "story" -> listOf("Once upon a time… you tell me. 📖", "What world are we creating today?")
@@ -449,7 +449,12 @@ private fun CrisisCard() {
         Text("Talk to a real person now. It's free and they're there for you.", color = Color(0xFFB9C7E0), fontSize = 13.sp)
         Spacer(Modifier.height(10.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Emergency 999" to "999", "Red Cross 1199" to "1199", "Befrienders" to "+254722178177").forEach { (label, num) ->
+            val lines = if (java.util.Locale.getDefault().country == "JP") {
+                listOf("Ambulance 119" to "119", "Yorisoi 0120-279-338" to "0120279338", "TELL Lifeline" to "0357740992")
+            } else {
+                listOf("Emergency 112" to "112", "Emergency 911" to "911")
+            }
+            lines.forEach { (label, num) ->
                 Text(
                     "📞 $label", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White).clickable { dial(num) }
@@ -458,7 +463,10 @@ private fun CrisisCard() {
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text("Outside Kenya? Call your local emergency number.", color = Color(0xFF8FA0BF), fontSize = 12.sp)
+        Text("Use your local emergency number. Free crisis lines for every country: findahelpline.com", color = Color(0xFF8FA0BF), fontSize = 12.sp,
+            modifier = Modifier.clickable {
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://findahelpline.com")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            })
     }
 }
 

@@ -78,7 +78,7 @@ fun VoicesScreen(vm: MxViewModel, onBack: () -> Unit) {
             item {
                 Text(
                     "Human-like neural voices. Used for Read aloud, auto-read answers and Voice mode. " +
-                        "Kiswahili replies switch to a Kenyan Swahili voice automatically.",
+                        "Japanese replies switch to a Japanese voice automatically.",
                     color = Mx.Sub, fontSize = 14.sp, modifier = Modifier.padding(bottom = 6.dp)
                 )
             }

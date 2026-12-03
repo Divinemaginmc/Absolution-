@@ -98,7 +98,7 @@ private fun Welcome(onContinue: (String?) -> Unit) {
             Spacer(Modifier.height(18.dp))
             Text("MAGIN X", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
-            Text("Your fun, brilliant AI bestie. Mentor, tutor, roaster, listener, or any vibe you want.", color = Mx.Sub, fontSize = 15.sp, textAlign = TextAlign.Center)
+            Text("Your fun, brilliant AI bestie. Mentor, tutor, roast master, psychologist, or any vibe you want.", color = Mx.Sub, fontSize = 15.sp, textAlign = TextAlign.Center)
         }
         if (askName) {
             MxField(name, { name = it }, "Your name (optional)")

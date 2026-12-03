@@ -53,12 +53,12 @@ class MaginXLogicTest {
     @Test
     fun systemPromptIncludesEverything() {
         val s = PromptBuilder.system(
-            Personas.byId("mentor"), "Ade", "Student", "Short answers", listOf("Loves phonk"), "Use Swahili",
+            Personas.byId("mentor"), "Ade", "Student", "Short answers", listOf("Loves phonk"), "Use Japanese",
             listOf(Source("Wiki", "https://w.org", "snippet")), "Monday 1 December 2026"
         )
         assertTrue(s.contains("Ade"))
         assertTrue(s.contains("Loves phonk"))
-        assertTrue(s.contains("Use Swahili"))
+        assertTrue(s.contains("Use Japanese"))
         assertTrue(s.contains("[1] Wiki"))
         assertTrue(s.contains("Short answers"))
     }
@@ -151,15 +151,20 @@ class MaginXLogicTest {
         assertTrue(CoreIdentity.standard("psychology").contains("No jokes"))
         assertTrue(sys("roast", heat = "Savage").contains("Heat level: Savage"))
         assertFalse(sys("default").contains("Heat level"))
-        assertEquals("Roast Mentor", Personas.byId("roast").name)
-        assertTrue(Personas.byId("roast").prompt.contains("ROAST, TURN, WISDOM, MOVE"))
+        assertEquals("Roast Master", Personas.byId("roast").name)
+        assertTrue(Personas.byId("roast").prompt.contains("🔥 Finisher"))
+        assertTrue(Personas.byId("roast").prompt.contains("comebacks"))
+        assertFalse(Personas.byId("roast").prompt.contains("never roast real people"))
+        assertTrue(Personas.byId("psychology").prompt.contains("researchers"))
+        assertTrue(sys("psychology").contains("psychology professor"))
     }
 
     @Test
     fun crisisOverrideGoesFirst() {
         val s = sys("roast", crisis = true)
         assertTrue(s.startsWith("# SAFETY OVERRIDE"))
-        assertTrue(s.contains("1199"))
+        assertTrue(s.contains("112") && s.contains("findahelpline"))
+        assertTrue(PromptBuilder.crisis("もう死にたい"))
         assertTrue(PromptBuilder.crisis("honestly I want to die"))
         assertTrue(PromptBuilder.crisis("Nataka kufa"))
         assertFalse(PromptBuilder.crisis("this game is killing me lol"))
@@ -185,9 +190,9 @@ class MaginXLogicTest {
 
     @Test
     fun automaticMemory() {
-        val f = PromptBuilder.autoFacts("Hi, my name is ade okoth and I live in Nairobi.")
+        val f = PromptBuilder.autoFacts("Hi, my name is ade okoth and I live in Osaka.")
         assertTrue(f.toString(), "Their name is Ade Okoth" in f)
-        assertTrue(f.toString(), "Lives in Nairobi" in f)
+        assertTrue(f.toString(), "Lives in Osaka" in f)
         assertEquals(listOf("Their name is Ade"), PromptBuilder.autoFacts("my name is ade and I code"))
         assertTrue("Is 15 years old" in PromptBuilder.autoFacts("I'm 15 years old"))
         assertTrue("Favourite game: Minecraft" in PromptBuilder.autoFacts("my favourite game is Minecraft!"))
@@ -258,9 +263,13 @@ class MaginXLogicTest {
     }
 
     @Test
-    fun swahiliDetectionAndVoiceTextCleanup() {
-        assertTrue(VoicePresets.looksSwahili("Habari yako rafiki! Mimi niko hapa kukusaidia na kazi yako leo."))
-        assertFalse(VoicePresets.looksSwahili("Hello my friend, I am here to help you with your work today."))
+    fun japaneseDetectionAndVoiceTextCleanup() {
+        assertTrue(VoicePresets.looksJapanese("こんにちは、MAGIN Xです。何でも聞いてください。"))
+        assertFalse(VoicePresets.looksJapanese("Hello my friend, I am here to help you with your work today."))
+        assertTrue(VoicePresets.all.none { it.edgeVoice.contains("-KE-") || it.japaneseVoice.contains("-KE-") })
+        assertTrue(VoicePresets.all.any { it.edgeVoice.startsWith("ja-JP") })
+        val jp = VoicePresets.chunks("これは長い文章です。".repeat(60))
+        assertTrue(jp.all { it.length <= 451 } && jp.first().endsWith("。"))
         val v = PromptBuilder.voiceText("**Arise** 🔥 — check [this](https://x.y) ✦ now")
         assertFalse(v.contains("🔥") || v.contains("*") || v.contains("✦") || v.contains("https"))
         assertTrue(v.contains("Arise") && v.contains("this") && v.contains("now"))
@@ -272,5 +281,28 @@ class MaginXLogicTest {
             "4B0D0DCCC7F35A12-7CF1CEE4534773072A530083E501181682833222D1A9AF9224FA5108619CB75E",
             EdgeTtsDrm.token(1764600000.0)
         )
+    }
+
+    @Test
+    fun psychologyUsesTheTextbookAndClassicStudies() {
+        assertEquals(setOf("psychology", "psych2e", "psychideas"), Knowledge.packsFor("psychology", "hi"))
+        assertTrue(Knowledge.aboutPsychology("Explain Milgram's obedience study"))
+        assertTrue("psych2e" in Knowledge.packsFor("default", "what is cognitive dissonance"))
+        assertEquals(3 to 5600, Knowledge.budgetFor("psychology"))
+        val ideas = File("src/main/assets/knowledge/psychideas.md")
+        val book = File("src/main/assets/knowledge/psych2e.md")
+        if (ideas.exists() && book.exists()) {
+            val all = Knowledge.parse("psychideas", ideas.readText()) + Knowledge.parse("psych2e", book.readText())
+            assertTrue(all.size > 1000)
+            val packs = setOf("psych2e", "psychideas")
+            val milgram = Knowledge.pick(all, "Why do people obey authority? Explain Milgram", packs, 3, 5600)
+            assertTrue(milgram.isNotEmpty())
+            assertTrue(milgram.any { it.text.contains("Milgram") })
+            val pavlov = Knowledge.pick(all, "classical conditioning Pavlov dogs", packs, 3, 5600)
+            assertTrue(pavlov.any { it.text.contains("Pavlov") })
+            assertTrue(milgram.sumOf { it.text.length + it.title.length } <= 5600)
+        }
+        val roast = File("src/main/assets/knowledge/roast.md").takeIf { it.exists() }?.readText().orEmpty()
+        assertFalse(roast.contains("matatu") || roast.contains("Nairobi") || roast.contains("Sheng"))
     }
 }

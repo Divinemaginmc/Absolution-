@@ -96,9 +96,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         app.assets.list("tpl")?.map { it.removeSuffix(".jpg") }?.toSet()
     }.getOrNull() ?: emptySet()
 
-    /** Knowledge packs bundled in assets/knowledge (Psychology, Roast Mentor). */
+    /** Knowledge packs bundled in assets/knowledge (Psychology playbook, Psychology 2e textbook, classic studies, Roast). */
     private val knowledge: List<Knowledge.Section> by lazy {
-        listOf("psychology", "roast").flatMap { pack ->
+        listOf("psychology", "psych2e", "psychideas", "roast").flatMap { pack ->
             runCatching {
                 Knowledge.parse(pack, app.assets.open("knowledge/$pack.md").bufferedReader().use { it.readText() })
             }.getOrDefault(emptyList())
@@ -301,6 +301,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 status = if (deep) "Thinking longer…" else "Thinking…"
 
                 val project = projects.firstOrNull { it.id == thread.projectId }
+                // Retrieval query = this message + the previous user message, so follow-ups ("explain more") still
+                // find the right textbook pages. Runs off the main thread (the packs are large).
+                val prevUser = thread.messages.lastOrNull { it.role == "user" && it.id != user.id }?.text.orEmpty()
+                val (kMax, kBudget) = Knowledge.budgetFor(persona.id)
+                val picked = withContext(Dispatchers.Default) {
+                    Knowledge.pick(knowledge, user.text + " " + prevUser.take(300), Knowledge.packsFor(persona.id, user.text + " " + prevUser.take(300)), kMax, kBudget)
+                }
                 val system = PromptBuilder.system(
                     persona = persona,
                     name = aboutName,
@@ -311,7 +318,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     sources = sources,
                     today = SimpleDateFormat("EEEE d MMMM yyyy", Locale.ENGLISH).format(Date()),
                     vibe = threads.firstOrNull { it.id == threadId }?.vibe ?: thread.vibe,
-                    knowledge = Knowledge.pick(knowledge, user.text, Knowledge.packsFor(persona.id, user.text)),
+                    knowledge = picked,
                     crisis = crisis,
                     heat = heat
                 )

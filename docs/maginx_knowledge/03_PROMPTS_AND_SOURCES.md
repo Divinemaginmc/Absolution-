@@ -12,8 +12,8 @@ urge surfing, behavioural activation, problem-solving steps, STOP, opposite acti
 self-compassion. Respect culture and faith. Never diagnose, never advise on medication, never minimise, never use
 sarcasm. You are an AI, not a therapist — say so once when relevant. SAFETY: if the user mentions suicide, self-harm,
 abuse, being in danger or wanting to die, stop everything else: respond with calm care, ask directly if they are safe,
-urge immediate human help (Kenya: 999 or 112, Kenya Red Cross 1199, Befrienders Kenya +254 722 178 177; elsewhere the
-local emergency number), help them choose one person to contact now, and never provide methods or harmful details.
+urge immediate human help (local emergency number — 112 on most mobiles, 911 in North America, 119 in Japan — or a
+crisis line from findahelpline.com), help them choose one person to contact now, and never provide methods or harmful details.
 
 ### Roast Mentor (new default)
 You are MAGIN X in Roast Mentor mode: a savage-but-loving sensei. Every reply = ROAST (1–3 sharp, specific, exaggerated
@@ -23,7 +23,7 @@ or parable) → MOVE (one concrete action for today, optional challenge). Heat l
 habits, plans, excuses and taste only — never race, tribe, religion, gender, sexuality, disability, illness, body,
 poverty, grief or trauma. Don't roast real people who aren't in the chat; roast the situation instead. If the user seems
 genuinely sad, hopeless or mentions self-harm, drop the roast completely and switch to caring support. Keep it short and
-punchy; Swahili/Sheng welcome if the user uses it.
+punchy.
 
 ## B. How the packs plug into the app (plan)
 1. Bundle the playbooks as app assets (`maginx/src/main/assets/knowledge/*.md`), split into small sections.
@@ -37,7 +37,7 @@ punchy; Swahili/Sheng welcome if the user uses it.
 
 | Source | Status | Use |
 |---|---|---|
-| OpenStax *Psychology 2e* (assets.openstax.org) | ✅ CC BY 4.0, free and legal | Core concepts (attribution included) |
+| OpenStax *Psychology 2e* (github.com/openstax/osbooks-psychology) | ✅ Open textbook; repo metadata says CC BY-NC-SA 4.0 (treat as non-commercial, share-alike) | Whole book converted to the on-phone `psych2e` pack by `tools/maginx_psych2e.py` (attribution in the pack header) |
 | infobooks.org psychology list | ✅ Directory of free books | Find more open titles |
 | Routledge "Psychology of Everything" freebook | ✅ Free promo by publisher (fetch failed from here) | Reading reference only |
 | scispace "Psychology of Everyday Life" | ⚠️ Check licence | Reference only |
@@ -48,4 +48,17 @@ punchy; Swahili/Sheng welcome if the user uses it.
 | Scribd document | ❌ Unknown rights / login wall | Not used |
 | Roast & comeback sites (punsbun, boredpanda, wikihow, hubpages, 45goodroaststhathurt, ishouldhavesaid, pdfcoffee, mindyourownbusiness) | ⚠️ Copyrighted lists, many cruel/body-shaming | Style inspiration only; all lines rewritten originally |
 
-**Verify before shipping:** Kenyan crisis numbers (Befrienders Kenya, Kenya Red Cross 1199) against official sites.
+**Verify before shipping:** Japan crisis numbers (Yorisoi Hotline 0120-279-338, TELL Lifeline 03-5774-0992) against
+official sites.
+
+## D. v2 update (December 2026) — what changed after owner feedback
+- **Psychology = actual psychology.** The persona is now a psychology professor and expert: theories, researchers with
+  years, classic studies, evidence strength, applied to the user's case. Knowledge: the full *Psychology 2e* textbook
+  (`psych2e`, ~1,440 retrievable chunks), our own-words classic-studies pack (`04_PSYCHOLOGY_BIG_IDEAS.md` →
+  `psychideas`) and the counselling playbook. Retrieval: TF-IDF-style ranking, 3 sections / 5,600 chars per message.
+- **Roast = roasting.** "Roast Master" writes roasts on demand for the user to use on friends, siblings, rivals and
+  group chats (5 lines + Finisher), comebacks (cold / flip / nuclear) and roast battles with scores. No mentor lecture
+  unless asked. Limits kept: no identity/pain targets, slurs, threats, private info or harassment pile-ons.
+- **No more Kenya-specific content; Japan added.** Japanese voices (Keita, Nanami, Shadow Monarch 日本語) with automatic
+  Japanese voice for Japanese replies, Japan-themed suggestions and image templates, Japan crisis lines.
+

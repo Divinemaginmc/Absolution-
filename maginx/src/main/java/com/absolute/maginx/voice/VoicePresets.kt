@@ -19,8 +19,8 @@ data class VoicePreset(
     val ttsPitch: Float,
     val ttsRate: Float,
     val sample: String,
-    /** Swahili voice used automatically when a reply is mostly Kiswahili. */
-    val swahiliVoice: String = "sw-KE-RafikiNeural"
+    /** Japanese voice used automatically when a reply is mostly Japanese (same speed and pitch tuning). */
+    val japaneseVoice: String = "ja-JP-KeitaNeural"
 )
 
 object VoicePresets {
@@ -41,13 +41,13 @@ object VoicePresets {
             "bestie", "Bestie", "💖", "Bright, expressive, fun",
             "en-US-AvaNeural", "+4%", "+2Hz", "Joanna", 1.12f, 1.04f,
             "Okay wait, tell me everything. I'm so ready for this tea!",
-            swahiliVoice = "sw-KE-ZuriNeural"
+            japaneseVoice = "ja-JP-NanamiNeural"
         ),
         VoicePreset(
             "calm", "Calm Guide", "🌙", "Soft, slow and soothing",
             "en-US-EmmaNeural", "-8%", "-2Hz", "Joanna", 0.98f, 0.88f,
             "Take a slow breath in. And out. I'm here, and we'll figure this out together.",
-            swahiliVoice = "sw-KE-ZuriNeural"
+            japaneseVoice = "ja-JP-NanamiNeural"
         ),
         VoicePreset(
             "hype", "Hype Sensei", "🔥", "Fast, energetic, savage",
@@ -63,23 +63,23 @@ object VoicePresets {
             "lady", "British Lady", "👑", "Elegant and clear",
             "en-GB-SoniaNeural", "+0%", "+0Hz", "Amy", 1.05f, 1.0f,
             "Right then. Let's sort this out properly, shall we?",
-            swahiliVoice = "sw-KE-ZuriNeural"
+            japaneseVoice = "ja-JP-NanamiNeural"
         ),
         VoicePreset(
-            "kenya_m", "Kenyan · Chilemba", "🇰🇪", "Kenyan English, male",
-            "en-KE-ChilembaNeural", "+0%", "+0Hz", "Matthew", 0.95f, 1.0f,
-            "Sasa! Karibu. Tell me what you need, and we sort it out together."
+            "shadow_jp", "Shadow Monarch · 日本語", "⚔️", "Deep Japanese voice, dark aura",
+            "ja-JP-KeitaNeural", "-10%", "-14Hz", "Takumi", 0.72f, 0.88f,
+            "起きろ。恐怖など、まだクリアしていないレベルにすぎない。立て。俺について来い。"
         ),
         VoicePreset(
-            "kenya_f", "Kenyan · Asilia", "🇰🇪", "Kenyan English, female",
-            "en-KE-AsiliaNeural", "+0%", "+0Hz", "Joanna", 1.08f, 1.0f,
-            "Habari! I'm here. What are we working on today?",
-            swahiliVoice = "sw-KE-ZuriNeural"
+            "keita", "Keita · Japanese", "🎌", "Natural Japanese male voice",
+            "ja-JP-KeitaNeural", "+0%", "+0Hz", "Takumi", 0.95f, 1.0f,
+            "こんにちは、MAGIN Xです。何でも聞いてください。一緒に解決しましょう。"
         ),
         VoicePreset(
-            "swahili", "Kiswahili · Rafiki", "🌍", "Speaks Kiswahili",
-            "sw-KE-RafikiNeural", "+0%", "+0Hz", "Matthew", 0.95f, 1.0f,
-            "Habari yako! Mimi ni MAGIN X. Niko hapa kukusaidia."
+            "nanami", "Nanami · Japanese", "🌸", "Warm Japanese female voice",
+            "ja-JP-NanamiNeural", "+0%", "+0Hz", "Mizuki", 1.08f, 1.0f,
+            "こんにちは！今日は何をお手伝いしましょうか？なんでも話してね。",
+            japaneseVoice = "ja-JP-NanamiNeural"
         ),
         VoicePreset(
             "story", "Storyteller", "📖", "Rich, cinematic narrator",
@@ -110,19 +110,17 @@ object VoicePresets {
     fun resolve(choice: String, personaId: String): VoicePreset =
         if (choice == AUTO) forPersona(personaId) else byId(choice) ?: forPersona(personaId)
 
-    private val swahiliWords = setOf(
-        "na", "ni", "wa", "ya", "kwa", "za", "la", "sana", "wewe", "mimi", "yako", "yangu", "habari", "karibu",
-        "asante", "hii", "hiyo", "kuna", "kama", "lakini", "pia", "sasa", "leo", "kesho", "nini", "vipi", "kweli",
-        "rafiki", "sawa", "pole", "nzuri", "kazi", "maisha", "watu", "mtu", "hapa", "huko", "kwamba", "ndio",
-        "hapana", "niko", "uko", "tuko", "nataka", "unataka", "naweza", "unaweza", "kufanya", "kusaidia", "jambo"
-    )
-
-    /** True when a reply is mostly Kiswahili, so an English voice would mangle it. */
-    fun looksSwahili(text: String): Boolean {
-        val words = Regex("[a-zA-Z']+").findAll(text.lowercase()).map { it.value }.toList()
-        if (words.size < 3) return false
-        val hits = words.count { it in swahiliWords }
-        return hits * 100 / words.size >= 22
+    /** True when a reply is mostly Japanese (kana or kanji), so an English voice would mangle it. */
+    fun looksJapanese(text: String): Boolean {
+        var jp = 0
+        var latin = 0
+        for (c in text) {
+            when {
+                c in '\u3040'..'\u30FF' || c in '\u4E00'..'\u9FFF' || c in '\uFF66'..'\uFF9F' -> jp++
+                c in 'a'..'z' || c in 'A'..'Z' -> latin++
+            }
+        }
+        return jp >= 4 && jp * 2 >= latin
     }
 
     /** Splits text for streaming playback: a short first piece (fast start), then bigger pieces. */
@@ -133,8 +131,11 @@ object VoicePresets {
             val limit = if (out.isEmpty()) firstMax else max
             if (rest.length <= limit) { out += rest; break }
             val window = rest.take(limit + 1)
-            var cut = maxOf(window.lastIndexOf(". "), window.lastIndexOf("! "), window.lastIndexOf("? "))
-            if (cut < limit / 3) cut = maxOf(window.lastIndexOf(", "), window.lastIndexOf("; "), window.lastIndexOf(": "))
+            var cut = maxOf(
+                maxOf(window.lastIndexOf(". "), window.lastIndexOf("! "), window.lastIndexOf("? ")),
+                maxOf(window.lastIndexOf('。'), window.lastIndexOf('！'), window.lastIndexOf('？'))
+            )
+            if (cut < limit / 3) cut = maxOf(maxOf(window.lastIndexOf(", "), window.lastIndexOf("; "), window.lastIndexOf(": ")), window.lastIndexOf('、'))
             if (cut < limit / 3) cut = window.lastIndexOf(' ')
             if (cut <= 0) cut = limit - 1
             out += rest.take(cut + 1).trim()
