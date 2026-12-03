@@ -353,14 +353,7 @@ fun AiAssistantContent(
 
             // ------------------------------------------------------------ Empty screen or conversation
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                AnimatedVisibility(
-                    visible = showEmpty,
-                    enter = fadeIn(),
-                    exit = fadeOut() + slideOutVertically { -it / 4 },
-                    modifier = Modifier.align(Alignment.Center)
-                ) {
-                    MaginXGreeting(greeting, modifier = Modifier.padding(horizontal = 28.dp))
-                }
+                GreetingLayer(visible = showEmpty, greeting = greeting, modifier = Modifier.align(Alignment.Center))
                 if (!showEmpty) {
                     LazyColumn(
                         state = listState,
@@ -504,6 +497,19 @@ fun AiAssistantContent(
             onSaveImageToMemory = onSaveImageToMemory,
             onDismiss = { activeGoogleImageQuery = null }
         )
+    }
+}
+
+/** Kept outside any Row/Column scope so the plain AnimatedVisibility overload is used. */
+@Composable
+private fun GreetingLayer(visible: Boolean, greeting: String, modifier: Modifier = Modifier) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(),
+        exit = fadeOut() + slideOutVertically { -it / 4 },
+        modifier = modifier
+    ) {
+        MaginXGreeting(greeting, modifier = Modifier.padding(horizontal = 28.dp))
     }
 }
 

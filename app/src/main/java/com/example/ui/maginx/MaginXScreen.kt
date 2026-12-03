@@ -350,8 +350,8 @@ fun MaginXAnswerActions(
                 context.startActivity(Intent.createChooser(send, "Share MAGIN-X answer").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }
-        if (canSave) MaginXIconAction("🔖", "Save", onSave)
-        if (canRegenerate) MaginXIconAction("↻", "Regenerate", onRegenerate)
+        if (canSave) MaginXIconAction("🔖", "Save", onClick = onSave)
+        if (canRegenerate) MaginXIconAction("↻", "Regenerate", onClick = onRegenerate)
         MaginXIconAction("👍", "Good answer", selected = feedback == 1) { onFeedback(1) }
         MaginXIconAction("👎", "Bad answer", selected = feedback == -1) { onFeedback(-1) }
     }
