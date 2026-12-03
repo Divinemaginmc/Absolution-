@@ -51,7 +51,7 @@ import com.example.ui.chat.ChatImpact
 import kotlinx.coroutines.delay
 
 /**
- * 🎬 Native player for the pre-rendered ABSOLUTION film (`res/raw/absolution_film.mp4`, 9:16,
+ * 🎬 Native player for the pre-rendered ABSOLUTION film (downloaded by FilmStore since v-2:2, 9:16,
  * 60 fps, H.264 Main). Hardware-decoded by the platform MediaPlayer, so it plays smoothly even on
  * low-end phones (the real-time WebGL trailer is only the fallback when the film isn't bundled).
  *
@@ -61,7 +61,7 @@ import kotlinx.coroutines.delay
  */
 @Composable
 internal fun FilmPlayer(
-    resId: Int,
+    uri: Uri,
     mode: Trailer.Mode,
     onClose: (String) -> Unit,
     onError: () -> Unit,
@@ -129,7 +129,7 @@ internal fun FilmPlayer(
                     }
                     vv.setOnCompletionListener { onClose("done") }
                     vv.setOnErrorListener { _, _, _ -> onError(); true }
-                    vv.setVideoURI(Uri.parse("android.resource://${ctx.packageName}/$resId"))
+                    vv.setVideoURI(uri)
                     videoView = vv
                 }
             },

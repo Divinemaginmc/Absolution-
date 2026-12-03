@@ -210,19 +210,50 @@ jobs:
             app/src/main/java/com/example/ui/screens/SettingsScreen.kt \
             app/src/main/java/com/example/ui/screens/SpacesScreen.kt
 
-      - name: Bundle the ABSOLUTION film (9:16 / 60 fps) into res/raw
+      - name: Publish the ABSOLUTION film to Supabase Storage (v-2:2 - no longer inside the APK)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # The film is too big to live in git; it is published as a release asset and bundled at
-          # build time. Without it the app falls back to the real-time WebGL trailer.
-          mkdir -p app/src/main/res/raw
-          if gh release download absolution-film-v2 --repo "$GITHUB_REPOSITORY" \
-               --pattern absolution_film_916.mp4 --output app/src/main/res/raw/absolution_film.mp4 --clobber; then
-            ls -la app/src/main/res/raw/absolution_film.mp4
-          else
-            echo "::warning::absolution-film-v2 release asset not found - APK will use the real-time trailer."
+          # v-2:2: the 76 MB film is downloaded by the app on first launch over Wi-Fi (Cinema engine
+          # FilmStore). It is uploaded once to the public `absolution-media` bucket in 40 MB parts
+          # (free plan = 50 MB per file). Insert-only policy: nothing can overwrite the parts.
+          set +e
+          URL=$(grep -E '^SUPABASE_URL=' .env | cut -d= -f2- | tr -d '[:space:]')
+          KEY=$(grep -E '^SUPABASE_ANON_KEY=' .env | cut -d= -f2- | tr -d '[:space:]')
+          BASE="$URL/storage/v1/object"
+          if curl -sfI "$BASE/public/absolution-media/film/v2/manifest.json" >/dev/null; then
+            echo "::notice::Film already published to Supabase Storage."
+            exit 0
           fi
+          mkdir -p /tmp/film && cd /tmp/film
+          if ! gh release download absolution-film-v2 --repo "$GITHUB_REPOSITORY" --pattern absolution_film_916.mp4 --output film.mp4 --clobber; then
+            echo "::warning::absolution-film-v2 release asset not found - the app keeps the real-time trailer."
+            exit 0
+          fi
+          split -b 40000000 -d -a 1 film.mp4 part
+          AUTH=()
+          case "$KEY" in eyJ*) AUTH=(-H "Authorization: Bearer $KEY");; esac
+          PARTS=""; OK=1
+          for f in part*; do
+            SIZE=$(stat -c %s "$f"); SHA=$(sha256sum "$f" | cut -d' ' -f1)
+            CODE=$(curl -s -o /tmp/film/up.txt -w '%{http_code}' -X POST "$BASE/absolution-media/film/v2/$f" \
+              -H "apikey: $KEY" "${AUTH[@]}" -H "Content-Type: application/octet-stream" -H "x-upsert: false" --data-binary "@$f")
+            echo "upload $f -> $CODE"
+            if [ "$CODE" != "200" ]; then
+              cat /tmp/film/up.txt; echo
+              # Already there from an earlier run? Accept it only if the public copy has the same size.
+              HAVE=$(curl -sfI "$BASE/public/absolution-media/film/v2/$f" | tr -d '\r' | awk 'tolower($1)=="content-length:"{print $2}')
+              [ "$HAVE" = "$SIZE" ] || OK=0
+            fi
+            PARTS="$PARTS{\"name\":\"$f\",\"size\":$SIZE,\"sha256\":\"$SHA\"},"
+          done
+          TOTAL=$(stat -c %s film.mp4); ALL=$(sha256sum film.mp4 | cut -d' ' -f1)
+          echo "{\"version\":2,\"total\":$TOTAL,\"sha256\":\"$ALL\",\"parts\":[${PARTS%,}]}" > manifest.json
+          cat manifest.json
+          if [ "$OK" != "1" ]; then echo "::warning::Film parts failed to upload - manifest not published (app keeps the real-time trailer)."; exit 0; fi
+          curl -s -X POST "$BASE/absolution-media/film/v2/manifest.json" -H "apikey: $KEY" "${AUTH[@]}" \
+            -H "Content-Type: application/json" -H "x-upsert: false" --data-binary @manifest.json; echo
+          exit 0
 
       - name: Absolution version (v-MAJOR:MINOR · date)
         run: |

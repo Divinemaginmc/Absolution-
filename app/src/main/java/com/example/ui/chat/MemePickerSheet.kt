@@ -87,8 +87,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Meme Picker drawer: category feeds (meme-api) with infinite batch loading, debounced live web
- * search (Reddit, paginated) and a "Search Web" shortcut. Tapping a meme sends it immediately.
+ * ⚑ LANDMARK Meme Picker drawer (v-2:2): one provider per tab (KLIPY main, GIPHY backup, Imgflip
+ * classics), infinite paging that only ends when the provider has no more pages, debounced live
+ * search in the tab's provider (+ backups) and a "Web" shortcut. Tapping sends exactly what you saw.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,7 +110,7 @@ fun MemePickerSheet(
     var endReached by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var after by remember { mutableStateOf<String?>(null) }
-    var emptyStreak by remember { mutableIntStateOf(0) }
+    var attribution by remember { mutableStateOf<String?>(null) }
     var generation by remember { mutableIntStateOf(0) }
     var usedFallback by remember { mutableStateOf(false) }
     val gridState = rememberLazyStaggeredGridState()
@@ -124,20 +125,25 @@ fun MemePickerSheet(
         scope.launch {
             var added = 0
             if (query.isNotBlank()) {
-                val page = MemeFeed.search(query.trim(), after)
+                val page = MemeFeed.search(query.trim(), after, category)
                 if (gen != generation) return@launch
                 page.items.forEach { if (seen.add(it.url)) { items += it; added++ } }
                 ChatImages.warm(context, page.items.take(24))
-                after = page.after
+                // A failed next page keeps its token (after stays) so Retry continues where it stopped.
+                if (page.items.isNotEmpty() || page.after == null) after = page.after
                 usedFallback = page.fromFallback
-                if (page.after == null) endReached = true
+                page.attribution?.let { attribution = it }
+                if (page.after == null && page.items.isNotEmpty()) endReached = true
+                if (page.items.isEmpty() && items.isNotEmpty() && page.after != null) error = "Couldn't load more. Check your connection."
             } else {
                 val batch = MemeFeed.category(category)
                 if (gen != generation) return@launch
                 batch.forEach { if (seen.add(it.url)) { items += it; added++ } }
                 ChatImages.warm(context, batch.take(24))
-                emptyStreak = if (added == 0) emptyStreak + 1 else 0
-                if (emptyStreak >= 3) endReached = true
+                attribution = MemeFeed.attributionFor(category)
+                // "The end" only when the provider says so — never after a few empty/failed calls.
+                if (MemeFeed.exhausted(category)) endReached = true
+                else if (batch.isEmpty() && items.isNotEmpty()) error = "Couldn't load more. Check your connection."
             }
             if (added == 0 && items.isEmpty()) {
                 error = if (query.isNotBlank()) "No memes found for “${query.trim()}”" else "Couldn't load memes. Check your connection."
@@ -152,7 +158,7 @@ fun MemePickerSheet(
         seen.clear()
         after = null
         endReached = false
-        emptyStreak = 0
+        attribution = null
         error = null
         loading = false
         usedFallback = false
@@ -234,7 +240,7 @@ fun MemePickerSheet(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Search memes on the web…", color = ChatNeon.TextLow) },
+                    placeholder = { Text(if (category == MemeCategory.GIPHY) "Search GIPHY" else if (category == MemeCategory.CLASSICS) "Search classic templates" else "Search KLIPY", color = ChatNeon.TextLow) },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ChatNeon.Cyan) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
@@ -309,14 +315,16 @@ fun MemePickerSheet(
                 }
             }
 
-            if (usedFallback && items.isNotEmpty()) {
-                Text(
-                    "Web search is busy — showing matching meme templates instead.",
-                    color = ChatNeon.TextLow,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp)
-                )
-            }
+            // Provider attribution (KLIPY / GIPHY requirement) + backup notice.
+            Text(
+                buildString {
+                    append(attribution ?: MemeFeed.attributionFor(category) ?: "")
+                    if (usedFallback && items.isNotEmpty()) append(" · main source busy, showing backup")
+                },
+                color = ChatNeon.TextLow,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp).testTag("meme_attribution")
+            )
 
             LazyVerticalStaggeredGrid(
                 columns = StaggeredGridCells.Fixed(2),

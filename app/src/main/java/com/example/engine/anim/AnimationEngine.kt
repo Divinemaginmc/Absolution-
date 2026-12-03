@@ -111,6 +111,35 @@ object AnimationEngine : Engine {
         activity = WeakReference(a)
         applyRefresh(a)
         startJankWatch(a.window)
+        startThermalWatch(a)
+    }
+
+    // ── v-2:2 World Governor: phone heat → lower tier (Android throttles hot phones → stutter) ────
+    @Volatile var thermalStatus: Int = 0
+        private set
+    private var thermalListener: Any? = null
+
+    private fun startThermalWatch(ctx: Context) {
+        if (Build.VERSION.SDK_INT < 29 || thermalListener != null) return
+        runCatching {
+            val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+            val l = PowerManager.OnThermalStatusChangedListener { st -> onThermal(st) }
+            pm.addThermalStatusListener(ctx.mainExecutor, l)
+            thermalListener = l
+            onThermal(pm.currentThermalStatus)
+        }.onFailure { Log.w(TAG, "thermal status unavailable", it) }
+    }
+
+    /** MODERATE+ = one step down (SEVERE+ = straight to Balanced); cool again = back to the detected tier. */
+    internal fun onThermal(status: Int) {
+        val prev = thermalStatus
+        thermalStatus = status
+        val c = app ?: return
+        when {
+            status >= 3 /* SEVERE */ -> { if (autoTier.ordinal < AnimTier.BALANCED.ordinal) { autoTier = AnimTier.BALANCED; stepDowns++; if (_tierPref.value == null) publishTier() } }
+            status >= 2 /* MODERATE */ && prev < 2 -> autoStepDown("phone is warm")
+            status <= 1 && prev >= 2 -> { autoTier = detectTier(c); Log.i(TAG, "cooled down → ${autoTier.label}"); if (_tierPref.value == null) publishTier() }
+        }
     }
 
     /** MainActivity.onDestroy. */
@@ -242,6 +271,7 @@ object AnimationEngine : Engine {
         return buildList {
             add(EngineStat("Screen", "${refreshHz.roundToInt()} Hz" + if (maxRefreshHz > refreshHz + 1) " (max ${maxRefreshHz.roundToInt()})" else ""))
             add(EngineStat("Tier", _tier.value.label + if (_tierPref.value == null) " (auto)" else ""))
+            add(EngineStat("Heat", listOf("cool", "light", "warm", "hot", "critical", "emergency", "shutdown").getOrElse(thermalStatus) { "?" }))
             if (f.fps > 0) add(EngineStat("FPS", "${f.fps}"))
         }
     }

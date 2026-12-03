@@ -1,0 +1,545 @@
+{
+  "version": 1,
+  "note": "Cinema line bank v1. Speakers use internal ids (aliases); display names come from the Cast table. Placeholders: {name} = player/MVP, {villain} = villain display name, {partner} = the other villain. A line whose placeholder has no value is skipped. Wolf has no voice.",
+  "cast": {
+    "magin": "MAGIN-X", "twin": "Twin", "herobrine": "Vael", "e303": "Razz", "dragon": "Nyxara",
+    "skeleton": "Rattles", "warden": "Thrum", "golem": "Ferro", "creeper_s": "Slick",
+    "creeper_w": "Ruckus", "villager": "Barto", "allay": "Lumi"
+  },
+  "beats": {
+    "ambush": {
+      "magin": [
+        "Squad, up! A wise warrior attacks before thinking. Thinking is slow.",
+        "Villains here. They cannot hit you if you lie down. Stand up anyway.",
+        "Phones up. A roast unsent is a roast that wins nothing.",
+        "They came uninvited. Feed them words, not snacks.",
+        "To win a battle, first forget you are in one. Now remember. Fight!",
+        "Two villains. Good. Twice the targets, half the excuses.",
+        "The enemy is strong. Be stronger, or at least louder.",
+        "Breathe in. Breathe out. Roast on the out.",
+        "{name}, lead the charge. If you fall, fall forward. It counts as progress.",
+        "My master said: when ambushed, ambush back. He was never ambushed.",
+        "Squad formation! Any shape. Shapes are a lie.",
+        "Vael and Razz picked this chat? Then this chat picks their ending."
+      ]
+    },
+    "killSkeleton": {
+      "magin": [
+        "Rattles fell. He would want us to laugh. Laugh angrily.",
+        "Bones break. Revenge does not.",
+        "Razz, you scattered my archer. I will scatter your ego.",
+        "Sweep up his bones later. Swing now.",
+        "A fallen friend is a reason, not an excuse.",
+        "He laughed at death. Now we laugh at Razz.",
+        "Mourn for one second. Done. Attack.",
+        "Every bone is a promise. Keep all two hundred and six.",
+        "He never missed. Neither will we.",
+        "Rattles taught me one thing: aim. Also: rattle. Mostly aim.",
+        "{villain}, you just made this personal. Personal is my best subject.",
+        "Rattles is resting. We are not."
+      ],
+      "twin": [
+        "I'll finish what he started.",
+        "He covered me a hundred times. My turn.",
+        "Rest, bone boy. I've got this.",
+        "You broke my favourite archer. Bad idea.",
+        "He's laughing somewhere. Let's give him a reason.",
+        "Every arrow he shot, I'm sending back.",
+        "Razz, you just met the angry version of me.",
+        "Bones today. Glory tonight.",
+        "I'll pick up his bow. And your mess.",
+        "He'd want a headshot. I'll get him one.",
+        "Okay. Now I'm awake.",
+        "Rattles, watch this one."
+      ]
+    },
+    "killDragon": {
+      "magin": [
+        "Nyxara fell. The sky is quiet. Make it loud again.",
+        "Only the egg remains. We fight for the egg.",
+        "Vael grounded our queen. Ground him.",
+        "A dragon falls only to rise. Usually. Fight like it's usually.",
+        "The void lost its queen. Vael loses his crown next.",
+        "Wings down. Hearts up.",
+        "He shot the sky. Now the sky owes us.",
+        "Never trust a man who kills dragons. Especially that one.",
+        "Nyxara, we will finish this for you.",
+        "When the dragon falls, the wise man ducks. Then he avenges.",
+        "Big wings, bigger revenge. Go!",
+        "Vael, you just angered everyone who owns a phone."
+      ],
+      "warden": [
+        "I felt her fall. Someone pays.",
+        "The ground shook. Now he shakes.",
+        "Queen gone. Thrum awake.",
+        "Her heartbeat stopped. Mine got louder.",
+        "I cannot see you, Vael. I do not need to.",
+        "The deep remembers. The deep returns it.",
+        "Quiet now. Then thunder.",
+        "Every step you take, I hear. Run.",
+        "She sang in the sky. You will hum in the dark.",
+        "Fall felt. Debt owed.",
+        "The echo of her wings. I follow it to you.",
+        "Silence for the queen. Then noise for you."
+      ]
+    },
+    "beatTwin": {
+      "herobrine": [
+        "Kneel. It suits you.",
+        "Your copy breaks easier than you.",
+        "Lightning remembers your name.",
+        "That was the gentle one.",
+        "Kings do not fight. They correct.",
+        "Rise if you like. Falling again is good exercise.",
+        "You are a reflection. I am the storm.",
+        "Your aura flickers. Mine never does.",
+        "I have ruled longer than your phone has existed.",
+        "Again? How charming. How brief.",
+        "Silence suits the crowd. Keep watching.",
+        "The Null King thanks you for your effort."
+      ],
+      "e303": [
+        "Glitched you. Again.",
+        "Your twin bleeds pixels.",
+        "Stay down. It's faster.",
+        "Error 303: you.",
+        "Lag much? Oh wait, that's just you.",
+        "Combo meter says I'm bored.",
+        "Did that hurt? Rhetorical. It did.",
+        "Respawn timer is your new best friend.",
+        "I'd say good try, but I don't lie.",
+        "New high score. Thanks for helping.",
+        "You blinked. I won. Classic.",
+        "Your aura is buffering."
+      ],
+      "twin": [
+        "That all you got?",
+        "Still standing. Try harder.",
+        "I learned that move. Thanks.",
+        "Ow. Okay. My turn.",
+        "Cute hit. Here's a real one.",
+        "You missed the part where I don't quit.",
+        "Bruised, not beaten.",
+        "Hit me again, I dare you. Actually don't.",
+        "Wrong twin to mess with.",
+        "Pain is just aura loading.",
+        "My HP is low. My mood is lower. Run.",
+        "Noted. Returning to sender."
+      ]
+    },
+    "doubleTeam": {
+      "e303": [
+        "Two of us. One of you. Maths.",
+        "Teamwork makes the screen dark.",
+        "Vael, your turn to laugh.",
+        "Tag team champions, baby.",
+        "Combo unlocked: villains united.",
+        "You can't block two directions. I checked.",
+        "Old king, new glitch. Undefeated.",
+        "That's called synergy. Look it up after respawn.",
+        "Pass. Shoot. Score.",
+        "One-two. Mostly two.",
+        "Vael, did you see her face? Priceless.",
+        "Double trouble, single loser."
+      ],
+      "herobrine": [
+        "Together we are a storm.",
+        "Fall twice, cry once.",
+        "Nice glitch. My lightning was better.",
+        "Adequate work, Razz.",
+        "Two crowns, one victim.",
+        "Do not get used to sharing my stage.",
+        "The storm accepts your assistance.",
+        "Precise. For once.",
+        "Razz, keep up.",
+        "This is what partnership looks like. Briefly.",
+        "Again, in perfect time.",
+        "Even the lightning applauds."
+      ]
+    },
+    "transform": {
+      "herobrine": [
+        "Null form. No more mercy.",
+        "You woke the real me.",
+        "Now the sky is mine.",
+        "Behold what a crown was hiding.",
+        "Kneel to the storm.",
+        "I was being polite before.",
+        "The null spreads. You shrink.",
+        "Every cloud bends to me now.",
+        "This is the last face you will see.",
+        "My patience ended. My power did not.",
+        "Feel the weight of a true king.",
+        "The heavens crack for me."
+      ],
+      "e303": [
+        "Now I stop holding back.",
+        "Rage form loaded. Your chat isn't.",
+        "Corruption complete.",
+        "Patch notes: I'm broken now.",
+        "Glitch mode: maximum.",
+        "Uh oh. For you.",
+        "Reboot complete. Bad news.",
+        "I'm the bug they never fixed.",
+        "Overclocked and overjoyed.",
+        "Red bars mean red alert.",
+        "System error: mercy not found.",
+        "Watch the screen tear."
+      ],
+      "magin": [
+        "He's enraged. Hit harder, not faster.",
+        "Rage form! Shields up, roasts sharp.",
+        "That's their last form. Finish it.",
+        "An angry enemy is a careless enemy. Be calm. Be rude.",
+        "Big form, big target. Aim anywhere.",
+        "When the enemy grows, grow taller. Stand on a chair.",
+        "Fear is optional. Today, choose no.",
+        "They transform. We transcend. Same thing, cooler word.",
+        "Rage is a lie the body tells. Lie back louder.",
+        "Lumi, shields! Ferro, crates! Everyone else, vibes!",
+        "Last form means last chance. For them.",
+        "My master said: never fight a glowing man. Ignore my master."
+      ]
+    },
+    "stagger": {
+      "herobrine": [
+        "Who taught them that?",
+        "That... was noticed.",
+        "Impossible. A mortal did this?",
+        "My crown slipped. Unacceptable.",
+        "{name}. I will remember that name.",
+        "A lucky word. Nothing more.",
+        "The storm flickered. Do not celebrate.",
+        "Insolent. Effective, but insolent.",
+        "You dare wound a king?",
+        "I felt that through the null.",
+        "Clever. Dangerous. Temporary.",
+        "{name}, you just made a royal enemy."
+      ],
+      "e303": [
+        "My ears. My pride.",
+        "That... actually hurt.",
+        "Okay, who's carrying {name}?",
+        "Ow! Report that player!",
+        "That roast had frame data.",
+        "Lag! It was lag!",
+        "Bro just crit me with words.",
+        "Hold up, I wasn't ready.",
+        "{name}, that was rude. Do it again and I cry.",
+        "My health bar felt that.",
+        "Critical hit? On ME?",
+        "Nerf {name}. Immediately."
+      ]
+    },
+    "twinDown": {
+      "herobrine": [
+        "Down goes the copy.",
+        "Thirty seconds of silence. Enjoy.",
+        "Even your twin quit.",
+        "Rest. Kings allow it.",
+        "One less voice in the crowd.",
+        "The reflection shatters.",
+        "Count the seconds. I will count the victories.",
+        "She fought well. She lost better.",
+        "Stay there. It is your place.",
+        "The storm passes over the fallen.",
+        "Your aura fades. Mine glows.",
+        "Next, the original."
+      ],
+      "e303": [
+        "Twin.exe has stopped working.",
+        "Respawn queue: one.",
+        "GG. Mostly my G.",
+        "Lights out, copy cat.",
+        "Taking a nap? Good idea.",
+        "Uninstalled.",
+        "Thirty seconds. Use them to think about me.",
+        "Flatlined. Love that for you.",
+        "Who's next? Don't all raise your hands.",
+        "Screen shake for you, victory dance for me.",
+        "Down bad. Literally.",
+        "Bye-bye, mirror."
+      ],
+      "allay": [
+        "Hold on, I've got you.",
+        "Thirty seconds. I'll keep you warm.",
+        "Breathe. You're coming back.",
+        "I'm humming your comeback song.",
+        "Shh, rest. I'll sing you up.",
+        "Every note brings you closer.",
+        "Don't worry. I counted. You're almost here.",
+        "Little light, little light, come back bright.",
+        "I saved you a spot in the fight.",
+        "Your heartbeat's still in my song.",
+        "Close your eyes. Open them stronger.",
+        "Nobody gets left behind. Not on my tune."
+      ]
+    },
+    "defeat": {
+      "magin": [
+        "{name}, that was legendary.",
+        "Villain down! Chat saved.",
+        "That's how this squad roasts.",
+        "Victory! Now forget it immediately so you stay humble. Okay, remember a little.",
+        "{villain} has fallen. Write this in the group description.",
+        "The wise warrior celebrates loudly. Dance.",
+        "Lesson complete. The lesson was: you won.",
+        "{name}, I have nothing to teach you. Except humility. Later.",
+        "Ten out of ten. I would give eleven, but numbers end.",
+        "A clean finish. Like a spoon. Wise like a spoon.",
+        "Squad, take a bow. Not a real bow. Rattles has those.",
+        "Peace returns. Briefly. Enjoy the brief."
+      ],
+      "herobrine": [
+        "This is not over.",
+        "Enjoy it. It will not last.",
+        "We will return, louder.",
+        "Razz, get up. We leave with dignity.",
+        "A king retreats. He never surrenders.",
+        "Remember this day. I will.",
+        "My storm will gather again.",
+        "Celebrate. I am counting your laughs.",
+        "The null is patient.",
+        "Your victory is a loan.",
+        "Razz fell for your amusement. Not for long.",
+        "Next time, no crown, no mercy."
+      ],
+      "e303": [
+        "This isn't over.",
+        "Enjoy it. Patch coming soon.",
+        "We'll be back, louder.",
+        "Vael, you okay? Asking for my ego.",
+        "Rage quitting in three, two...",
+        "Lucky lobby.",
+        "I'm screenshotting this for revenge.",
+        "You beat a king. Cute. Now beat me twice.",
+        "I'll be back with DLC.",
+        "Fine. Rematch. Tomorrow. Early.",
+        "Old man down. I'm out.",
+        "Gonna go cry in the code."
+      ]
+    },
+    "mvp": {
+      "twin": [
+        "{name} carried. Bow down.",
+        "MVP! Plus five hundred aura!",
+        "Top damage. Top drip.",
+        "{name}, teach me that.",
+        "Crown fits, {name}.",
+        "Most valuable? Most iconic.",
+        "Aura so loud I can hear it.",
+        "{name} just rewrote the leaderboard.",
+        "Screenshot this. Frame it.",
+        "Legend behaviour, {name}.",
+        "Everyone clap for {name}. Louder.",
+        "My twin senses say: {name} is unstoppable."
+      ],
+      "villager": [
+        "Hrmm! Legend!",
+        "Hrmm, aura gems for {name}!",
+        "Hrrrmm! The hero!",
+        "HRMMM?! Best customer ever!",
+        "Hrmm, special price for {name}. Still full price.",
+        "Hrm hrm! Statue in the square!",
+        "Hrmm, I sell victory hats now.",
+        "HRMM! {name}! Sign my ledger!",
+        "Hrmm, business is booming. Thanks, {name}.",
+        "Hrrm, a gem for every hit!",
+        "Hrmm! Discount for heroes! Ten percent. Maybe five.",
+        "HRMMM! Barto approves!"
+      ]
+    },
+    "escape": {
+      "herobrine": [
+        "We will return.",
+        "Sleep lightly, chat.",
+        "This was a rehearsal.",
+        "The portal closes. The war does not.",
+        "Remember the storm when it is quiet.",
+        "Kings leave. Kings come back.",
+        "Count your days. I count mine longer.",
+        "Razz, through the portal. Now.",
+        "Your phone will buzz. It may be me.",
+        "Until next time, mortals.",
+        "The null keeps your names.",
+        "Farewell is a word for the weak. See you soon."
+      ]
+    },
+    "golem": {
+      "golem": [
+        "Iron holds.",
+        "Patch up, team.",
+        "Crate delivery!",
+        "Rest behind me. I am big.",
+        "Bandages and a flower. For you.",
+        "Gently. Gently. Now heal.",
+        "Nobody falls on my watch.",
+        "Ferro carries. Ferro cares.",
+        "Heavy crate. Light heart.",
+        "Here. Strong snacks.",
+        "Wall up. Hearts up.",
+        "Little ones first."
+      ]
+    },
+    "warden": {
+      "warden": [
+        "Hear this.",
+        "Silence breaks now.",
+        "Feel the boom.",
+        "Your wall hums. Then it breaks.",
+        "I listen. Then I answer.",
+        "Too loud, villain.",
+        "Echo returns.",
+        "The deep speaks once.",
+        "Heartbeat found.",
+        "Rumble.",
+        "Your shield sang. I ended the song.",
+        "Down to the deep."
+      ]
+    },
+    "creeper": {
+      "creeper_w": [
+        "Sssurprise!",
+        "Kaboom time!",
+        "Hugs!",
+        "Ruckus incoming!",
+        "Hold still, I'm sparkly!",
+        "Boom is love!",
+        "Who wants a hug? Everyone? Great!",
+        "Ssss-special delivery!",
+        "Wheee!",
+        "Chaos! Glorious chaos!",
+        "Nobody told me to stop!",
+        "Fuse lit, brain off!"
+      ]
+    },
+    "shades": {
+      "creeper_s": [
+        "Stay cool, villain.",
+        "Drive-by, baby.",
+        "Shades on, damage up.",
+        "Smooth. Like my paint job.",
+        "Never rush. Always win.",
+        "Window down, aura up.",
+        "Slick doesn't miss. Slick doesn't sweat.",
+        "Cruise control: roast.",
+        "Catch you never.",
+        "Too cool to stop the car.",
+        "That's a parking ticket, villain.",
+        "Ride or die. Mostly ride."
+      ]
+    },
+    "allay": {
+      "allay": [
+        "Shield up!",
+        "Nothing gets through.",
+        "I've got you.",
+        "La la la, safe and sound!",
+        "Bubble time!",
+        "Wrapped in a song.",
+        "Shiny shield, shiny friends.",
+        "Stay inside my melody.",
+        "One note, one shield.",
+        "Hugs with armour!",
+        "I'll hum, you fight.",
+        "Sparkle wall!"
+      ]
+    },
+    "villager": {
+      "villager": [
+        "Hrmm, spare life charm!",
+        "Hrmm, don't die.",
+        "Hrrm, free life! Today only!",
+        "Hrmm, no refunds on resurrection.",
+        "Hrm hrm! Charm for the brave!",
+        "HRMMM?! Free? Fine. Free.",
+        "Hrmm, careful, that charm is vintage.",
+        "Hrrm, second chances, low price!",
+        "Hrmm, keep it close.",
+        "Hrmm, I accept aura gems later.",
+        "Hrm! Lucky charm! Mostly lucky!",
+        "Hrmm, Barto believes in you."
+      ]
+    },
+    "dragon": {
+      "dragon": [
+        "Burn from above.",
+        "The sky answers.",
+        "Feel the void.",
+        "Kneel to the queen of the sky.",
+        "My wings cast your shadow.",
+        "Starlight, strike.",
+        "The heavens are my weapon.",
+        "Look up. Too late.",
+        "Ancient fire, newer target.",
+        "I rule every cloud.",
+        "Nyxara descends.",
+        "Bow to the void."
+      ]
+    },
+    "skeleton": {
+      "skeleton": [
+        "Headshot.",
+        "Didn't even aim.",
+        "Bullseye, bone style.",
+        "Heh heh heh. Clean.",
+        "Rattle rattle, you're toast.",
+        "That's one hundred percent accuracy. My bones are proud.",
+        "Bone-afide sniper.",
+        "Hah! Right in the crown!",
+        "I'm all skin and no skin.",
+        "Arrow delivered. Sign here.",
+        "Funny bone? Every bone.",
+        "Nyeh-heh! Another one!"
+      ]
+    },
+    "ultimate": {
+      "magin": [
+        "Squad ultimate! Now!",
+        "Everyone, together!",
+        "Full power, full roast!",
+        "Combine your strength. If you have none, combine your vibes.",
+        "One squad, one beam!",
+        "The ancient technique: everybody hits at once.",
+        "Charge it! Release it! Apologise to nobody!",
+        "This is the move my master forbade. Do it.",
+        "Hold hands. Not literally. Fire!",
+        "All aura, no restraint!",
+        "Together we are loud. Be loud.",
+        "Ultimate! The word means: big."
+      ]
+    },
+    "rally": {
+      "magin": [
+        "On me, squad!",
+        "Again! Harder!",
+        "Don't stop now!",
+        "Tired? Rest after winning. Winning is restful.",
+        "If you cannot see the enemy, close your eyes. Now you match.",
+        "Keep going. Stopping is just going, but backwards.",
+        "Every roast is a step. Walk faster.",
+        "Squad! Remember why we fight. I forgot. Fight anyway.",
+        "Push! They are almost sad!",
+        "Your fingers are weapons. Type like it.",
+        "Breathe. Focus. Shout.",
+        "{name}, show them the move. Any move."
+      ]
+    },
+    "ghost": {
+      "skeleton": [
+        "Boo. Missed me?",
+        "Dead, not done.",
+        "Haunting hours.",
+        "Heh heh, I'm see-through and still better than you.",
+        "Ghost mode: activated. Rattle mode: also.",
+        "You can't kill what's already giggling.",
+        "Back from the bone yard!",
+        "Spooky? Spoooooky.",
+        "Hi Razz. Remember me?",
+        "I lost my body. Not my aim.",
+        "Wooo. That's ghost for gotcha.",
+        "Haunting you is my cardio."
+      ]
+    }
+  }
+}

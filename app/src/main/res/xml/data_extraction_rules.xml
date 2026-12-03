@@ -1,19 +1,38 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
--->
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ⚑ LANDMARK Storage engine · backup + device transfer (API 31+). v-2:2: same rules as backup_rules.xml. -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <include domain="sharedpref" path="."/>
+        <include domain="database" path="."/>
+        <include domain="file" path="."/>
+        <!-- Secrets & device-bound data (Keystore keys don't move to a new phone; tokens go stale). -->
+        <exclude domain="sharedpref" path="magin_ai_keys.xml"/>
+        <exclude domain="sharedpref" path="absolution_vault_secrets.xml"/>
+        <exclude domain="sharedpref" path="absolution_owner.xml"/>
+        <exclude domain="sharedpref" path="com.google.firebase.auth.api.Preferences.xml"/>
+        <exclude domain="sharedpref" path="meme_feed.xml"/>
+        <!-- Big re-downloadable files (AI models, voice packs, film): never fill the user's backup. -->
+        <exclude domain="file" path="kokoro_voice_pack/"/>
+        <exclude domain="file" path="magin_ai_core/"/>
+        <exclude domain="file" path="offline_llm/"/>
+        <exclude domain="file" path="film/"/>
+        <exclude domain="file" path="voice_cache/"/>
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <include domain="sharedpref" path="."/>
+        <include domain="database" path="."/>
+        <include domain="file" path="."/>
+        <!-- Secrets & device-bound data (Keystore keys don't move to a new phone; tokens go stale). -->
+        <exclude domain="sharedpref" path="magin_ai_keys.xml"/>
+        <exclude domain="sharedpref" path="absolution_vault_secrets.xml"/>
+        <exclude domain="sharedpref" path="absolution_owner.xml"/>
+        <exclude domain="sharedpref" path="com.google.firebase.auth.api.Preferences.xml"/>
+        <exclude domain="sharedpref" path="meme_feed.xml"/>
+        <!-- Big re-downloadable files (AI models, voice packs, film): never fill the user's backup. -->
+        <exclude domain="file" path="kokoro_voice_pack/"/>
+        <exclude domain="file" path="magin_ai_core/"/>
+        <exclude domain="file" path="offline_llm/"/>
+        <exclude domain="file" path="film/"/>
+        <exclude domain="file" path="voice_cache/"/>
     </device-transfer>
-    -->
 </data-extraction-rules>

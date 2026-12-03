@@ -57,6 +57,14 @@ object Lounge {
 
     data class VoiceNote(val id: String, val fromId: String, val fromName: String, val ms: Long, val bass: Boolean, val b64: String, val at: Long)
 
+    /** v-2:2 Lounge safety: last reason a post was refused (shown as a toast). */
+    @Volatile var lastRefusal: String? = null
+        private set
+
+    /** Pre-check before recording / playing: null = OK. */
+    fun whyCantTalk(context: Context): String? =
+        com.example.engine.social.LoungeSafety.whyCantTalk(context, ChatEngine.get(context).currentUserId, _listeners.value)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var app: Context? = null
     private var inboxJob: Job? = null
@@ -87,6 +95,7 @@ object Lounge {
     @Synchronized
     fun open(context: Context) {
         app = context.applicationContext
+        com.example.engine.social.LoungeSafety.init(context)
         openCount++
         if (openCount > 1) return
         ArcadeNet.open(context, CONVERSATION_ID)
@@ -134,6 +143,7 @@ object Lounge {
                     stopRadioPlayer()
                     return
                 }
+                if (!com.example.engine.social.LoungeSafety.acceptsControlFrom(o.optString("from"))) return
                 val np = NowPlaying(kind, o.optString("src"), o.optString("title"), o.optLong("start", System.currentTimeMillis()), o.optString("by", "Someone"), o.optBoolean("paused"))
                 val prev = _now.value
                 // Newest state wins (retained replays can arrive after a live update).
@@ -146,6 +156,7 @@ object Lounge {
                 val b64 = o.optString("b64")
                 if (b64.length < 200 || b64.length > 230_000) return
                 val vn = VoiceNote(o.optString("id", UUID.randomUUID().toString()), o.optString("from"), o.optString("n", "Someone"), o.optLong("ms"), o.optBoolean("bass"), b64, System.currentTimeMillis())
+                if (!com.example.engine.social.LoungeSafety.visible(vn.fromId, vn.id)) return
                 if (_voice.value.any { it.id == vn.id }) return
                 _voice.value = (_voice.value + vn).takeLast(20)
             }
@@ -160,6 +171,9 @@ object Lounge {
     // ------------------------------------------------------------------ now playing
 
     fun play(context: Context, kind: String, src: String, title: String) {
+        whyCantTalk(context)?.let { lastRefusal = it; return }
+        lastRefusal = null
+        com.example.engine.social.LoungeSafety.notePosted()
         val np = NowPlaying(kind, src, title.take(80), System.currentTimeMillis(), Identity.displayName(context))
         _now.value = np
         ArcadeNet.send(
@@ -208,6 +222,13 @@ object Lounge {
     private var radio: MediaPlayer? = null
     private var radioSrc: String? = null
 
+    // v-2:2 Sound engine: unplugged headphones / a phone call stop the radio.
+    private val focusListener = object : com.example.engine.sound.SoundFocus.Listener {
+        override fun onPause(transient: Boolean) { if (radio != null) { _listening.value = false; stopRadioPlayer() } }
+        override fun onResume() {}
+    }
+    init { com.example.engine.sound.SoundFocus.addListener(focusListener) }
+
     @Synchronized
     private fun startRadioPlayer(context: Context, src: String) {
         if (radio != null && radioSrc == src) return
@@ -219,6 +240,7 @@ object Lounge {
             mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             mp.setDataSource(src)
             mp.setOnPreparedListener { it.start(); _buffering.value = false }
+            com.example.engine.sound.SoundFocus.requestMusic()
             mp.setOnErrorListener { _, _, _ -> _buffering.value = false; stopRadioPlayer(); true }
             mp.prepareAsync()
             radio = mp
@@ -236,6 +258,8 @@ object Lounge {
     // ------------------------------------------------------------------ voice notes
 
     suspend fun sendVoice(context: Context, file: File, durationMs: Long, bass: Boolean): Boolean {
+        whyCantTalk(context)?.let { lastRefusal = it; return false }
+        lastRefusal = null
         val bytes = withContext(Dispatchers.IO) { runCatching { file.readBytes() }.getOrNull() } ?: return false
         if (bytes.size < 300 || bytes.size > 120_000) return false
         val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
@@ -248,6 +272,7 @@ object Lounge {
             JSONObject().put("t", "vn").put("id", id).put("n", vn.fromName).put("ms", durationMs).put("bass", bass).put("b64", b64),
             reliable = true
         )
+        com.example.engine.social.LoungeSafety.notePosted()
         XpLedger.add(3, "voice_note")
         return true
     }
@@ -276,8 +301,9 @@ object Lounge {
                     }
                     mp.setOnCompletionListener { _playingVoice.value = null; runCatching { it.release() }; if (voicePlayer === it) voicePlayer = null }
                     mp.start()
-                    // Duck the radio while someone talks.
+                    // Duck the radio (and app music) while someone talks.
                     radio?.setVolume(0.25f, 0.25f)
+                    com.example.engine.sound.SoundFocus.duck("lounge_vn")
                     voicePlayer = mp
                     _playingVoice.value = vn.id
                 }.onFailure { _playingVoice.value = null }
@@ -285,6 +311,7 @@ object Lounge {
             // restore radio volume
             delay(vn.ms.coerceIn(500, MAX_VOICE_MS) + 400)
             runCatching { radio?.setVolume(1f, 1f) }
+            com.example.engine.sound.SoundFocus.unduck("lounge_vn")
         }
     }
 }

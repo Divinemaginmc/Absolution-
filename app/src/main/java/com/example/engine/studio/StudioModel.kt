@@ -485,3 +485,27 @@ object StudioCodec {
         return StudioPack(els, motion, welcome, theme)
     }
 }
+
+/**
+ * ⚑ LANDMARK Director hide (v-2:2): pure maths for the small Director icon shown while the Director is
+ * hidden. It snaps to the nearest left/right edge and never sits under the status bar, the navigation
+ * bar / keyboard, or the app's own bottom dock. Positions are px of the icon's top-left corner.
+ */
+internal object DirectorFab {
+    data class Pos(val x: Float, val y: Float)
+
+    fun snap(x: Float, y: Float, size: Float, screenW: Float, screenH: Float, topInset: Float, bottomInset: Float, margin: Float): Pos {
+        val left = margin
+        val right = (screenW - size - margin).coerceAtLeast(left)
+        val nx = if (x + size / 2f < screenW / 2f) left else right
+        val minY = topInset + margin
+        val maxY = (screenH - bottomInset - size - margin).coerceAtLeast(minY)
+        return Pos(nx, y.coerceIn(minY, maxY))
+    }
+
+    /** Saved as fractions so a rotation / different screen still lands sensibly. */
+    fun toFraction(p: Pos, screenW: Float, screenH: Float): Pair<Float, Float> =
+        (if (screenW > 0f) p.x / screenW else 1f).coerceIn(0f, 1f) to (if (screenH > 0f) p.y / screenH else 0.6f).coerceIn(0f, 1f)
+
+    fun fromFraction(fx: Float, fy: Float, screenW: Float, screenH: Float): Pos = Pos(fx * screenW, fy * screenH)
+}

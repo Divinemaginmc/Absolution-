@@ -312,6 +312,7 @@ class ChatEngine private constructor(
     val currentUserName: String get() = myName
 
     init {
+        scope.launch { runCatching { ChatCrypto.init(appContext) } } // v-2:2 E2E keys (first on the chat thread)
         scope.launch {
             myBadge = appContext.getSharedPreferences("absolution_chat", Context.MODE_PRIVATE)
                 .getString("badge", ChatProtocol.BADGES.first())
@@ -869,7 +870,14 @@ class ChatEngine private constructor(
             replyToText = message.replyToText,
             badge = message.senderBadge
         )
-        val bytes = wire.toJson().toByteArray(Charsets.UTF_8)
+        // v-2:2 Chat privacy: E2E envelope when the peer can read it (v-2:2+), plain JSON otherwise.
+        val plain = wire.toJson()
+        val sealed = when {
+            conversation.kind == ChatKind.DM -> ChatCrypto.sealDm(myId, conversation.targetId, plain)
+            ChatCrypto.roomE2eOn() -> ChatCrypto.sealRoom(myId, conversation.targetId, plain)
+            else -> null
+        }
+        val bytes = (sealed ?: plain).toByteArray(Charsets.UTF_8)
         s.publish(topic, bytes, qos = 1) { packetId ->
             if (packetId > 0) scope.launch { pendingAcks[packetId] = message.id }
         }
@@ -901,7 +909,8 @@ class ChatEngine private constructor(
             topic.startsWith("${ChatProtocol.ROOT}/users/") -> handleUserCard(topic.substringAfterLast('/'), raw)
             else -> {
                 if (retained && raw.isBlank()) return
-                val wire = WireMessage.parse(raw) ?: return
+                val plain = ChatCrypto.open(topic, raw, myId) ?: return // forged / not for me / unreadable
+                val wire = WireMessage.parse(plain) ?: return
                 if (wire.type == "receipt") {
                     handleReceipt(wire)
                 } else if (wire.type == "reaction") {
@@ -1054,6 +1063,7 @@ class ChatEngine private constructor(
         } else {
             val card = runCatching {
                 val o = JSONObject(raw)
+                ChatCrypto.rememberPeer(user, o.optString("pk").takeIf { it.isNotBlank() })
                 DirectoryUser(
                     id = user,
                     name = o.optString("name").ifBlank { user }.take(40),
@@ -1156,6 +1166,7 @@ class ChatEngine private constructor(
                 put("name", myName)
                 myBadge?.let { put("badge", it) }
                 myAccountHash?.let { put("account", it) }
+                ChatCrypto.publicKeyB64?.let { put("pk", it) } // v-2:2 E2E public key
                 put("ts", ChatProtocol.toIso(System.currentTimeMillis()))
             }.toString().toByteArray(Charsets.UTF_8),
             qos = 0,

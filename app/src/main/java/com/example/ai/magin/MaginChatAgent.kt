@@ -306,7 +306,7 @@ object MaginChatAgent {
         }
     }
 
-    /** Reddit search (SFW, direct jpg/png/gif/webp only) for MAGIN-X's `[ACTION:IMAGE:…]`. */
+    /** Picture search (KLIPY → GIPHY → Openverse → Imgflip, safe filters) for MAGIN-X's `[ACTION:IMAGE:…]`. */
     suspend fun findImage(query: String): String? = runCatching {
         MemeFeed.imageSearch(query).firstOrNull()?.url
     }.getOrNull()

@@ -8,7 +8,10 @@ import com.example.ui.chat.ChatFxPrefs
 import com.example.ui.chat.MinecraftSounds
 import com.example.ui.chat.Sfx
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
@@ -61,6 +64,19 @@ object StudioEngine {
     val registry: StateFlow<Map<String, Registered>> = _registry.asStateFlow()
 
     /** Bumped by "Replay" so enter animations play again. */
+    // ⚑ LANDMARK: Director screen jump. The Screens tool asks the app shell (RecallHomeScreen) to open a tab
+    // while editing stays on, so the owner can edit every tab without leaving the Director.
+    /** App screens the Director can jump to: tab name (RecallTab.name) → label. */
+    val screens: List<Pair<String, String>> = listOf("ADD" to "Plus", "MEMORIES" to "Memory", "YOUTUBE" to "Watch", "MESSAGES" to "Messages")
+    private val _jump = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    /** Tab names the app shell should switch to. */
+    val jump: SharedFlow<String> = _jump.asSharedFlow()
+    private val _screen = MutableStateFlow("ADD")
+    /** The tab the app shell is showing now (reported by RecallHomeScreen). */
+    val screen: StateFlow<String> = _screen.asStateFlow()
+    fun jumpTo(tab: String) { _selected.value = null; _passThrough.value = false; _jump.tryEmit(tab) }
+    fun reportScreen(tab: String) { _screen.value = tab }
+
     private val _replay = MutableStateFlow(0)
     val replay: StateFlow<Int> = _replay.asStateFlow()
 
@@ -181,6 +197,22 @@ object StudioEngine {
 
     fun select(id: String?) { _selected.value = id }
     fun setPassThrough(on: Boolean) { _passThrough.value = on; if (on) _selected.value = null }
+
+    // ⚑ LANDMARK Director hide (v-2:2): hidden = the Director draws only its small icon and takes no touches
+    // or Back presses; edits keep showing live. (Same state as the old "use the app" mode, which it replaces.)
+    val hidden: StateFlow<Boolean> get() = passThrough
+    fun hide() = setPassThrough(true)
+    fun show() = setPassThrough(false)
+
+    /** Red dot on the icon: the working copy differs from what everyone sees. */
+    fun hasUnpublishedEdits(): Boolean = _pack.value != published
+
+    /** Icon position as screen fractions (saved; default right edge, 62 % down). */
+    fun fabPosition(): Pair<Float, Float> {
+        val p = app?.let { prefs(it) } ?: return 1f to 0.62f
+        return p.getFloat("fab_fx", 1f) to p.getFloat("fab_fy", 0.62f)
+    }
+    fun saveFabPosition(fx: Float, fy: Float) { app?.let { prefs(it).edit().putFloat("fab_fx", fx).putFloat("fab_fy", fy).apply() } }
     fun replay() { _replay.value++ }
     fun previewWelcome(on: Boolean) { _welcomePreview.value = on }
 

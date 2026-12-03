@@ -24,6 +24,8 @@ object OwnerAccess {
 
     private const val PREFS = "absolution_owner"
     private const val KEY = "k"
+    private const val VAULT_KEY = "owner_secret"
+    private const val TOKEN_PREFIX = "ost_"
 
     @Volatile private var appCtx: Context? = null
     private val _unlocked = MutableStateFlow(false)
@@ -32,14 +34,33 @@ object OwnerAccess {
     fun init(context: Context) {
         val ctx = context.applicationContext
         appCtx = ctx
-        _unlocked.value = !ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null).isNullOrBlank()
+        // v-2:2: the owner secret is encrypted in the Vault (moved out of plain prefs once).
+        _unlocked.value = !com.example.engine.settings.Vault.migratePlain(ctx, PREFS, KEY, VAULT_KEY).isNullOrBlank()
     }
 
-    private fun key(): String? = appCtx?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.getString(KEY, null)
 
     fun lock() {
-        appCtx?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.remove(KEY)?.apply()
+        val ctx = appCtx
+        val tok = ctx?.let { com.example.engine.settings.Vault.get(it, VAULT_KEY) }
+        ctx?.let { com.example.engine.settings.Vault.remove(it, VAULT_KEY) }
         _unlocked.value = false
+        // v-2:2: "Lock console" also revokes the session token on the server.
+        if (tok != null && tok.startsWith(TOKEN_PREFIX)) {
+            Thread { runCatching { SupabaseRpc.rpc("admin_logout", JSONObject().put("p_key", tok)) } }.start()
+        }
+    }
+
+    /** Owner phones from before v-2:2 kept the passphrase: swap it for a session token once. */
+    private fun upgradeLegacySecret(): String? {
+        val ctx = appCtx ?: return null
+        val stored = com.example.engine.settings.Vault.get(ctx, VAULT_KEY) ?: return null
+        if (stored.startsWith(TOKEN_PREFIX)) return stored
+        val raw = SupabaseRpc.rpc("admin_login", JSONObject().put("p_key", stored)) ?: return stored
+        val o = runCatching { JSONObject(raw) }.getOrNull() ?: return stored
+        val tok = o.optString("token")
+        return if (o.optBoolean("ok") && tok.startsWith(TOKEN_PREFIX)) {
+            com.example.engine.settings.Vault.put(ctx, VAULT_KEY, tok); tok
+        } else { lock(); null }
     }
 
     /** @return null on success, otherwise a human-readable error. */
@@ -50,14 +71,17 @@ object OwnerAccess {
             ?: return@withContext "Can't reach the monitoring server. Check your connection."
         val o = runCatching { JSONObject(raw) }.getOrNull() ?: return@withContext "Unexpected server reply."
         if (o.optBoolean("ok")) {
-            appCtx?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.putString(KEY, p)?.apply()
+            // v-2:2: keep ONLY the 12 h session token (encrypted, excluded from backup), never the passphrase.
+            val tok = o.optString("token")
+            if (!tok.startsWith(TOKEN_PREFIX)) return@withContext "Server is out of date (no session token)."
+            appCtx?.let { com.example.engine.settings.Vault.put(it, VAULT_KEY, tok) }
             _unlocked.value = true
             null
         } else o.optString("error").ifBlank { "Wrong passphrase." }
     }
 
     private suspend fun call(fn: String, extra: JSONObject.() -> Unit = {}): Result<JSONObject> = withContext(Dispatchers.IO) {
-        val k = key() ?: return@withContext Result.failure(IllegalStateException("Console locked."))
+        val k = upgradeLegacySecret() ?: return@withContext Result.failure(IllegalStateException("Console locked."))
         val body = JSONObject().put("p_key", k).apply(extra)
         val raw = SupabaseRpc.rpc(fn, body)
             ?: return@withContext Result.failure(IllegalStateException("Can't reach the monitoring server."))
@@ -96,6 +120,25 @@ object OwnerAccess {
     suspend fun endAnnouncement(id: Long): Result<Unit> = call("admin_end_announcement") { put("p_id", id) }.map { }
 
     suspend fun clearCrashes(): Result<Unit> = call("admin_clear_crashes").map { }
+
+    // ------------------------------------------------------------------ v-2:2 Control + Reports
+    /** Remote switch: [value] = null removes it (phones fall back to built-in defaults). */
+    suspend fun setSwitch(k: String, value: Any?): Result<Unit> =
+        call("admin_config_set") { put("p_k", k); put("p_v", value ?: JSONObject.NULL) }.map { }
+
+    suspend fun endAllSessions(): Result<Unit> = call("admin_logout_all").map { lock() }
+
+    data class AdminReport(val id: Long, val kind: String, val uid: String, val target: String, val body: String, val version: String, val device: String, val open: Boolean, val at: Long)
+
+    suspend fun reports(): Result<List<AdminReport>> = call("admin_reports").map { o ->
+        val a = o.optJSONArray("items") ?: JSONArray()
+        (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
+            fun s(k: String) = if (it.isNull(k)) "" else it.optString(k)
+            AdminReport(it.optLong("id"), s("kind"), s("uid"), s("target"), s("body"), s("version"), s("device"), s("status") != "done", parseTs(s("created_at")))
+        }
+    }
+
+    suspend fun reportDone(id: Long): Result<Unit> = call("admin_report_done") { put("p_id", id) }.map { }
 
     // ------------------------------------------------------------------------------- models
 

@@ -26,7 +26,7 @@ import kotlin.coroutines.resume
 
 /**
  * Voice API keys: a key pasted in Settings wins over the build-time key from `.env`
- * (`GROQ_API_KEY`, `POLLINATIONS_API_KEY`). Stored in app-private SharedPreferences only.
+ * (`GROQ_API_KEY`, `POLLINATIONS_API_KEY`). Pasted keys are stored encrypted in the Vault.
  */
 object VoiceKeys {
     private const val PREFS = "absolution_voice_keys"
@@ -36,14 +36,13 @@ object VoiceKeys {
         private set
 
     fun init(context: Context) {
-        runtimeGroqKey = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(K_GROQ, "").orEmpty().trim()
+        runtimeGroqKey = com.example.engine.settings.Vault
+            .migratePlain(context, PREFS, K_GROQ, "groq_api_key").orEmpty().trim()
     }
 
     fun setGroqKey(context: Context, key: String) {
         val clean = key.trim()
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .apply { if (clean.isBlank()) remove(K_GROQ) else putString(K_GROQ, clean) }.apply()
+        com.example.engine.settings.Vault.put(context, "groq_api_key", clean)
         runtimeGroqKey = clean
         GroqTts.onKeyChanged()
     }
@@ -95,7 +94,8 @@ object GroqTts {
     data class Status(val ok: Boolean, val message: String, val remaining: Int)
 
     private val client by lazy {
-        OkHttpClient.Builder().connectTimeout(6, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).callTimeout(20, TimeUnit.SECONDS).build()
+        OkHttpClient.Builder().connectTimeout(6, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).callTimeout(20, TimeUnit.SECONDS)
+            .addInterceptor(com.example.core.net.NetGuard.interceptor(strict = true)).build()
     }
     @Volatile private var app: Context? = null
     @Volatile private var benchedUntil = 0L
@@ -334,7 +334,8 @@ object Wav {
  */
 object PollinationsTts {
     private val client by lazy {
-        OkHttpClient.Builder().connectTimeout(6, TimeUnit.SECONDS).readTimeout(14, TimeUnit.SECONDS).build()
+        OkHttpClient.Builder().connectTimeout(6, TimeUnit.SECONDS).readTimeout(14, TimeUnit.SECONDS)
+            .addInterceptor(com.example.core.net.NetGuard.interceptor(strict = true)).build()
     }
     @Volatile private var benchedUntil = 0L
 

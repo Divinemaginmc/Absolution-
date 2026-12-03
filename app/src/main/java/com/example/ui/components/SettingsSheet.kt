@@ -169,7 +169,8 @@ private enum class SettingsBranch(val title: String, val subtitle: String) {
     CODEX("Absolution Codex", "The living architecture of arcane sovereignty"),
     ENGINES("AbsoluteMagin Engines", "Engines, versions, storage cleanup & Experimental"),
     TRANSITIONS("Transition Studio", "Edit every screen transition like a video editor"),
-    DIRECTOR("Absolution Director 🔑", "Owner editor: edit placement, looks, motion & text of the whole app")
+    DIRECTOR("Absolution Director 🔑", "Owner editor: edit placement, looks, motion & text of the whole app"),
+    HELP_DATA("Help, privacy & data", "Report a problem · Data Saver · Smoothness · Reminders · Updates · Delete account")
 }
 
 private data class BranchTileSpec(
@@ -259,6 +260,13 @@ fun SettingsSheet(
 
     val branchTiles = remember {
         listOf(
+            BranchTileSpec(
+                branch = SettingsBranch.HELP_DATA,
+                icon = Icons.Rounded.Settings,
+                badgeBg = Color(0xFF7DFFAF),
+                badgeTint = Color(0xFF2BE4FF),
+                keywords = "help report problem bug feedback privacy data saver gps location exif video autoplay smoothness refresh 90 120 hz quality reminders alarms exact update version film download delete account"
+            ),
             BranchTileSpec(
                 branch = SettingsBranch.DIRECTOR,
                 icon = Icons.Rounded.AutoFixHigh,
@@ -1743,6 +1751,8 @@ fun SettingsSheet(
                                             Text(if (isGuestMode) "Switch Account" else "Sign Out", fontWeight = FontWeight.Bold)
                                         }
                                     }
+                                    // v-2:2 Identity: account deletion (also under Help, privacy & data).
+                                    com.example.engine.settings.DeleteAccountButton()
                                 }
 
                                 SettingsBranch.ENGINES -> {
@@ -1755,6 +1765,10 @@ fun SettingsSheet(
 
                                 SettingsBranch.DIRECTOR -> {
                                     com.example.engine.studio.DirectorPanel(onStartEditing = onDismiss)
+                                }
+
+                                SettingsBranch.HELP_DATA -> {
+                                    com.example.engine.settings.EssentialsPanel()
                                 }
 
                                 SettingsBranch.CODEX -> {

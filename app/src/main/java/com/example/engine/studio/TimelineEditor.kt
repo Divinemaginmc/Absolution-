@@ -132,7 +132,7 @@ import kotlin.math.sin
  */
 
 internal enum class DirTool(val label: String, val glyph: String) {
-    EDIT("Edit", "✥"), ANIMATION("Animation", "◐"), TEXT("Text", "T"), EFFECTS("Effects", "✦"), SOUND("Sound", "♪"),
+    SCREENS("Screens", "▦"), EDIT("Edit", "✥"), ANIMATION("Animation", "◐"), TEXT("Text", "T"), EFFECTS("Effects", "✦"), SOUND("Sound", "♪"),
     LAYERS("Layers", "☰"), THEME("Theme", "◑"), TRANSITIONS("Transitions", "⧉"),
 }
 
@@ -160,6 +160,7 @@ internal fun TimelineEditor() {
     val reg by StudioEngine.registry.collectAsState()
     val sel by StudioEngine.selected.collectAsState()
     val pass by StudioEngine.passThrough.collectAsState()
+    val screenNow by StudioEngine.screen.collectAsState()
     val canUndo by StudioEngine.canUndo.collectAsState()
     val canRedo by StudioEngine.canRedo.collectAsState()
     val replay by StudioEngine.replay.collectAsState()
@@ -224,7 +225,8 @@ internal fun TimelineEditor() {
         }
     }
 
-    BackHandler {
+    // While using the app, Back belongs to the app (leave a chat, close a sheet…).
+    BackHandler(enabled = !pass) {
         when {
             showPublish -> showPublish = false
             tool != null -> tool = null
@@ -394,12 +396,12 @@ internal fun TimelineEditor() {
         }
 
         // ── Top bar ───────────────────────────────────────────────────────────────────────────────────
-        DirTopBar(
+        if (!pass) DirTopBar(
             p = p, pass = pass,
             subtitle = when {
                 pass -> "Using the app · switch screens, then EDIT"
                 sel != null -> groups.firstOrNull { it.first == sel }?.let { (_, l, list) -> if (list.size > 1) "$l ×${list.size} · edits all" else l } ?: (StudioEngine.catalog.value[sel] ?: sel!!)
-                else -> "Tap anything on the preview"
+                else -> (StudioEngine.screens.firstOrNull { it.first == screenNow }?.second ?: "Screen") + " · tap anything · ▦ Screens to switch"
             },
             onClose = { StudioEngine.stopEditing() },
             onPublish = { showPublish = true },
@@ -407,7 +409,9 @@ internal fun TimelineEditor() {
         )
 
         // ── Bottom dock: transport · timeline or tool sheet · tool bar ────────────────────────────────
-        Column(
+        if (pass) {
+            DirectorFabButton(p, onPublish = { showPublish = true })
+        } else Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .background(DOCK, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
                 .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
@@ -455,6 +459,123 @@ internal fun TimelineEditor() {
     }
 }
 
+// ═══════════════════════════════════════════════════════════════════════════════════ screens
+
+/** ⚑ LANDMARK: Director Screens tool. Jump to any tab and keep editing, or hand the touch back to the app. */
+@Composable
+private fun ScreensSheet(p: AbsPalette, onDone: () -> Unit) {
+    val current by StudioEngine.screen.collectAsState()
+    Text("Open a screen to edit it. Your edits on every screen are kept and PUBLISH sends them all.", style = hint())
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        StudioEngine.screens.forEach { (name, label) ->
+            val on = name == current
+            Box(
+                Modifier.weight(1f).background(if (on) p.primary else Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                    .clickable { StudioEngine.jumpTo(name); onDone() }.padding(vertical = 12.dp).testTag("dir_screen_$name"),
+                contentAlignment = Alignment.Center,
+            ) { Text(label, style = chip(if (on) inkOn(p.primary) else Color.White).copy(fontSize = 12.sp), maxLines = 1) }
+        }
+    }
+    Box(
+        Modifier.fillMaxWidth().border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+            .clickable { onDone(); StudioEngine.hide() }.padding(vertical = 11.dp).testTag("dir_use_app"),
+        contentAlignment = Alignment.Center,
+    ) { Text("◐ Hide Director (use the app · small ✎ icon brings it back)", style = chip(Color.White).copy(fontSize = 11.5.sp)) }
+}
+
+/**
+ * ⚑ LANDMARK Director hide (v-2:2): the only thing drawn while the Director is hidden. 40 dp glass button
+ * with the wand glyph and a theme ring; red dot = unpublished edits. Drag anywhere → snaps to the nearest
+ * edge (clear of system bars + the app dock), position saved; fades to 45 % after 3 s; tap = Director back
+ * on this screen; long-press = Screens · Publish… · Exit. Sibling overlay (never wraps a WebView).
+ */
+@Composable
+private fun DirectorFabButton(p: AbsPalette, onPublish: () -> Unit) {
+    val density = LocalDensity.current.density
+    val haptic = LocalHapticFeedback.current
+    var menu by remember { mutableStateOf(false) }
+    var touchTick by remember { mutableIntStateOf(0) }
+    var dim by remember { mutableStateOf(false) }
+    LaunchedEffect(touchTick) { dim = false; kotlinx.coroutines.delay(3000); dim = true }
+    val alpha by androidx.compose.animation.core.animateFloatAsState(if (dim && !menu) 0.45f else 1f, tween(260), label = "fabA")
+    val dirty = remember(touchTick) { StudioEngine.hasUnpublishedEdits() }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val w = constraints.maxWidth.toFloat(); val h = constraints.maxHeight.toFloat()
+        val size = 40f * density; val margin = 10f * density
+        val topInset = 44f * density; val bottomInset = 120f * density // status bar · nav bar + app dock
+        val start = remember(w, h) {
+            val (fx, fy) = StudioEngine.fabPosition()
+            val f = DirectorFab.fromFraction(fx, fy, w, h)
+            DirectorFab.snap(f.x, f.y, size, w, h, topInset, bottomInset, margin)
+        }
+        val pos = remember(w, h) { Animatable(Offset(start.x, start.y), Offset.VectorConverter) }
+        val scope = rememberCoroutineScope()
+        Box(
+            Modifier
+                .offset { IntOffset(pos.value.x.roundToInt(), pos.value.y.roundToInt()) }
+                .size(40.dp)
+                .graphicsLayer { this.alpha = alpha }
+                .background(Color(0xCC15151F), CircleShape)
+                .border(1.5.dp, p.primary.copy(alpha = 0.85f), CircleShape)
+                .pointerInput(w, h) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        touchTick++
+                        val downAt = System.currentTimeMillis()
+                        var moved = 0f
+                        var longFired = false
+                        while (true) {
+                            // A finger held still sends no events, so wait with a timeout to fire the long-press.
+                            val waitLong = !longFired && moved <= 8f * density
+                            val ev = if (waitLong) {
+                                withTimeoutOrNull((480L - (System.currentTimeMillis() - downAt)).coerceAtLeast(1L)) { awaitPointerEvent() }
+                            } else awaitPointerEvent()
+                            if (ev == null) {
+                                longFired = true
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menu = true
+                                continue
+                            }
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!ch.pressed) break
+                            val d = ch.positionChange()
+                            moved += d.getDistance()
+                            if (moved > 8f * density) {
+                                ch.consume()
+                                scope.launch { pos.snapTo(Offset((pos.value.x + d.x).coerceIn(0f, w - size), (pos.value.y + d.y).coerceIn(0f, h - size))) }
+                            } else if (!longFired && System.currentTimeMillis() - downAt > 480) {
+                                longFired = true
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menu = true
+                            }
+                        }
+                        if (moved > 8f * density) {
+                            val t = DirectorFab.snap(pos.value.x, pos.value.y, size, w, h, topInset, bottomInset, margin)
+                            scope.launch { pos.animateTo(Offset(t.x, t.y), spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)) }
+                            val (fx, fy) = DirectorFab.toFraction(t, w, h)
+                            StudioEngine.saveFabPosition(fx, fy)
+                        } else if (!longFired) {
+                            StudioEngine.show()
+                        }
+                        touchTick++
+                    }
+                }
+                .testTag("dir_fab"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("✎", style = TextStyle(fontSize = 17.sp, color = Color.White))
+            if (dirty) Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(8.dp).background(Color(0xFFFF3B3B), CircleShape))
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false; touchTick++ }) {
+                StudioEngine.screens.forEach { (name, label) ->
+                    DropdownMenuItem(text = { Text("▦ $label") }, onClick = { menu = false; StudioEngine.jumpTo(name) })
+                }
+                DropdownMenuItem(text = { Text("⇪ Publish…") }, onClick = { menu = false; onPublish() })
+                DropdownMenuItem(text = { Text("✕ Exit Director") }, onClick = { menu = false; StudioEngine.stopEditing() })
+            }
+        }
+    }
+}
+
 // ═══════════════════════════════════════════════════════════════════════════════════ top bar
 
 @Composable
@@ -485,14 +606,17 @@ private fun DirTopBar(p: AbsPalette, pass: Boolean, subtitle: String, onClose: (
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(
-                    text = { Text(if (pass) "✎ Back to editing" else "☝ Use the app (switch screens)") },
-                    onClick = { menu = false; StudioEngine.setPassThrough(!pass) },
+                    text = { Text(if (pass) "✎ Back to editing" else "◐ Hide Director") },
+                    onClick = { menu = false; if (pass) StudioEngine.show() else StudioEngine.hide() },
                 )
                 DropdownMenuItem(text = { Text("▶ Preview the welcome intro") }, onClick = { menu = false; StudioEngine.previewWelcome(true) })
                 DropdownMenuItem(text = { Text("⟲ Revert to the published design") }, onClick = { menu = false; StudioEngine.revertToPublished() })
                 DropdownMenuItem(text = { Text("✕ Reset every element (undoable)") }, onClick = { menu = false; StudioEngine.resetAll() })
             }
         }
+        Spacer(Modifier.width(6.dp))
+        // ◐ Hide: the whole Director disappears, leaving a small ✎ icon.
+        TopBtn("◐", true, p, "dir_hide") { StudioEngine.hide() }
         Spacer(Modifier.width(6.dp))
         Box(
             Modifier.background(p.primary, RoundedCornerShape(14.dp)).clickable(onClick = onPublish)
@@ -940,7 +1064,7 @@ private fun ToolBar(p: AbsPalette, pass: Boolean, tool: DirTool?, onTool: (DirTo
 private fun ToolSheet(
     tool: DirTool, p: AbsPalette, pack: StudioPack, reg: Map<String, StudioEngine.Registered>, sel: String?, ph: MutableFloatState, onDone: () -> Unit,
 ) {
-    val needsSel = tool !in setOf(DirTool.LAYERS, DirTool.THEME, DirTool.TRANSITIONS)
+    val needsSel = tool !in setOf(DirTool.SCREENS, DirTool.LAYERS, DirTool.THEME, DirTool.TRANSITIONS)
     val label = sel?.let { id -> reg.values.firstOrNull { it.id == id }?.label ?: StudioEngine.catalog.value[id] ?: id }
     Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp).testTag("dir_sheet_${tool.name}")) {
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -963,6 +1087,7 @@ private fun ToolSheet(
             }
             val s = id?.let { pack.style(it) } ?: ElementStyle()
             when (tool) {
+                DirTool.SCREENS -> ScreensSheet(p, onDone)
                 DirTool.EDIT -> MovePanel(id!!, s, p)
                 DirTool.ANIMATION -> AnimationSheet(id!!, s, p, ph)
                 DirTool.TEXT -> TextPanel(id!!, s, p, reg.values.any { it.id == id && it.text })

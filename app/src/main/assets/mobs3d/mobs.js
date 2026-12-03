@@ -56,7 +56,10 @@
   }
 
   var W = window.innerWidth || 360, H = window.innerHeight || 720;
-  var LOW_END = (navigator.hardwareConcurrency || 4) < 6;
+  // v-2:2 World Governor: the phone's real tier (RAM / refresh / cores / heat, from the Animation engine)
+  // arrives in the URL (#tier=…). Core count alone marked almost every phone "high-end" → lag + heat.
+  var BOOT_TIER = ((location.hash || '').match(/tier=([a-z]+)/) || [])[1] || '';
+  var LOW_END = BOOT_TIER ? (BOOT_TIER === 'battery' || BOOT_TIER === 'balanced') : (navigator.hardwareConcurrency || 4) < 6;
 
   // ------------------------------------------------------------------ audio (layered Web Audio synth)
   var Audio = (function () {

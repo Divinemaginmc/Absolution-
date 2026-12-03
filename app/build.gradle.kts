@@ -147,6 +147,8 @@ dependencies {
   implementation(libs.androidx.compose.ui.graphics)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation("androidx.core:core-ktx:1.13.1")
+  // v-2:2 Media engine: strip GPS from shared photos (lossless metadata rewrite).
+  implementation("androidx.exifinterface:exifinterface:1.3.7")
   implementation("androidx.appcompat:appcompat:1.7.0")
   implementation("androidx.activity:activity-ktx:1.9.1")
   implementation("androidx.documentfile:documentfile:1.0.1")

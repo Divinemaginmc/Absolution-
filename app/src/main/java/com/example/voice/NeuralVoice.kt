@@ -92,12 +92,14 @@ object NeuralVoice {
         if (tagged.isBlank()) return null
         val key = ch.id + "|" + tagged
         cache.get(key)?.let { return it }
+        // v-2:2 Voice router: ONE disk cache for every engine's clips (repeat lines cost no API calls).
+        VoiceDiskCache.read(app, key)?.let { cache.put(key, it); _engines.value = _engines.value + (ch.id to it.source + " (cached)"); return it }
         val online = MaginConnectivity.isOnline
         // Orpheus [tags] are performed by Groq only; every other engine gets them stripped.
         val clean = GroqTts.stripTags(tagged)
         if (clean.isBlank()) return null
         var clip: Clip? = null
-        if (online && GroqTts.hasKey) {
+        if (online && GroqTts.hasKey && com.example.engine.ops.RemoteConfig.bool("ai.groq", true)) {
             clip = runCatching { GroqTts.synthesize(ch, tagged, priority) }.getOrNull()
                 ?.let { Clip(it, "audio/wav", "Groq Orpheus · ${ch.groqVoice}", com.example.ai.brains.Variety.rateJitter(ch.groqRate), ch.groqFx) }
         }
@@ -119,6 +121,7 @@ object NeuralVoice {
         }
         if (clip != null) {
             cache.put(key, clip)
+            VoiceDiskCache.write(app, key, clip)
             _engines.value = _engines.value + (ch.id to clip.source)
         } else {
             _engines.value = _engines.value + (ch.id to "Android TTS (fallback)")
@@ -170,4 +173,53 @@ internal object AndroidTtsFallback {
     }
 
     fun stop() { runCatching { tts?.stop() } }
+}
+
+/**
+ * ⚑ LANDMARK Voice engine · disk cache (v-2:2). Every rendered clip (Groq, Edge, Pollinations, Kokoro,
+ * Polly) is stored once under `cache/voice_cache/` (60 MB cap, oldest first out). Android may clear it
+ * when storage is low; it is never backed up.
+ */
+internal object VoiceDiskCache {
+    private const val MAX_BYTES = 60L * 1024 * 1024
+
+    private fun dir(c: Context?): java.io.File? = c?.let { java.io.File(it.cacheDir, "voice_cache").apply { mkdirs() } }
+
+    internal fun name(key: String): String =
+        java.security.MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    fun read(c: Context?, key: String): NeuralVoice.Clip? = runCatching {
+        val d = dir(c) ?: return null
+        val n = name(key)
+        val data = java.io.File(d, "$n.bin")
+        val meta = java.io.File(d, "$n.json")
+        if (!data.exists() || !meta.exists()) return null
+        val m = org.json.JSONObject(meta.readText())
+        data.setLastModified(System.currentTimeMillis())
+        NeuralVoice.Clip(data.readBytes(), m.optString("mime"), m.optString("source"), m.optDouble("rate", 1.0).toFloat(), m.optString("fx").ifBlank { null })
+    }.getOrNull()
+
+    fun write(c: Context?, key: String, clip: NeuralVoice.Clip) {
+        runCatching {
+            val d = dir(c) ?: return
+            val n = name(key)
+            java.io.File(d, "$n.bin").writeBytes(clip.bytes)
+            java.io.File(d, "$n.json").writeText(
+                org.json.JSONObject().put("mime", clip.mime).put("source", clip.source).put("rate", clip.rate.toDouble()).put("fx", clip.fx ?: "").toString()
+            )
+            trim(d)
+        }
+    }
+
+    private fun trim(d: java.io.File) {
+        val files = d.listFiles()?.filter { it.name.endsWith(".bin") } ?: return
+        var total = files.sumOf { it.length() }
+        if (total <= MAX_BYTES) return
+        for (f in files.sortedBy { it.lastModified() }) {
+            if (total <= MAX_BYTES * 8 / 10) break
+            total -= f.length()
+            f.delete()
+            java.io.File(d, f.name.removeSuffix(".bin") + ".json").delete()
+        }
+    }
 }

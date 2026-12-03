@@ -666,20 +666,40 @@ class RecallViewModel(
     }
 
     private fun startReminderMonitor() {
+        // v-2:2 Planner: real Android alarms (ring with the app closed, survive reboots).
+        viewModelScope.launch {
+            memoriesState.collect { st ->
+                val ctx = appContext ?: return@collect
+                val list = (st as? UiState.Success)?.data ?: return@collect
+                // ✓ Done taps from reminder notifications while the app was closed.
+                val done = com.example.engine.planner.ReminderScheduler.takePendingDone(ctx)
+                if (done.isNotEmpty()) list.filter { it.id in done && it.statusEnum != MemoryStatus.COMPLETED }.forEach { setStatus(it, MemoryStatus.COMPLETED) }
+                val reminders = list.mapNotNull { item ->
+                    val at = item.snoozedUntilMillis ?: item.reminderAtMillis
+                    if (item.statusEnum == MemoryStatus.ACTIVE && at != null && item.id !in done)
+                        com.example.engine.planner.ReminderScheduler.Reminder(item.id, item.title, item.content.take(120), at) else null
+                }
+                runCatching { com.example.engine.planner.ReminderScheduler.sync(ctx, reminders, settings.value.alarmSound.name) }
+            }
+        }
         viewModelScope.launch {
             delay(1_500L)
             while (true) {
                 val list = (memoriesState.value as? UiState.Success)?.data.orEmpty()
                 val now = System.currentTimeMillis()
+                val ctx0 = appContext
                 val due = list.filter { item ->
                     val effectiveDueAt = item.snoozedUntilMillis ?: item.reminderAtMillis
                     item.statusEnum == MemoryStatus.ACTIVE &&
                         effectiveDueAt != null &&
                         effectiveDueAt <= now &&
-                        !notifiedReminderIds.contains(item.id)
+                        !notifiedReminderIds.contains(item.id) &&
+                        // Saved "fired" keys: an old reminder never rings again after a restart.
+                        (ctx0 == null || !com.example.engine.planner.ReminderScheduler.wasFired(ctx0, item.id, effectiveDueAt))
                 }
                 due.forEach { item ->
                     notifiedReminderIds.add(item.id)
+                    ctx0?.let { com.example.engine.planner.ReminderScheduler.markFired(it, item.id, item.snoozedUntilMillis ?: item.reminderAtMillis ?: 0L) }
                     enqueueToast("Overdue reminder: ${item.title}")
                     appContext?.let { ctx ->
                         NotificationHelper.showTaskReminderNotification(

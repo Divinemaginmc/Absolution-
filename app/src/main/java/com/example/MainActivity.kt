@@ -113,6 +113,14 @@ class MainActivity : ComponentActivity() {
         com.example.core.telemetry.Telemetry.init(this)
         com.example.core.telemetry.Announcements.init(this)
         com.example.core.telemetry.OwnerAccess.init(this)
+        // v-2:2 Ops: remote switches (last saved copy first, then refreshed from Supabase).
+        runCatching { com.example.engine.ops.RemoteConfig.init(this) }
+        // v-2:2 Cinema: fetch the film in the background on Wi-Fi (no longer inside the APK).
+        runCatching { com.example.engine.cinema.FilmStore.ensure(this) }
+        // v-2:2 Sound: audio focus + unplug pause + ducking.
+        runCatching { com.example.engine.sound.SoundFocus.attach(this) }
+        runCatching { com.example.engine.settings.MediaPrefs.init(this)
+        com.example.core.net.NetGuard.init(this) }
         // Absolution Director (Theme engine admin level): published design + owner's working copy.
         runCatching { com.example.engine.studio.StudioEngine.ensure(this) }
         com.example.ai.AiKeyStore.init(this)
@@ -624,6 +632,7 @@ fun AppContent(
                     )
                 }
                 com.example.engine.studio.StudioOverlay()
+                if (!showLaunchWelcome) com.example.engine.ops.WhatsNewDialog()
             }
         }
     }

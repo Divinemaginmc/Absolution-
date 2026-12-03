@@ -5,7 +5,7 @@ import android.content.Context
 /**
  * Optional on-device override for the Pro AI (NVIDIA NIM) key, so a key can be pasted in
  * Settings without rebuilding. The build-time key (`NVIDIA_API_KEY` in `.env` / the CI secret)
- * is used when no override is set. Stored in app-private SharedPreferences only.
+ * is used when no override is set. Stored encrypted in the Vault (Android Keystore AES-GCM).
  */
 object AiKeyStore {
     private const val PREFS = "magin_ai_keys"
@@ -16,20 +16,14 @@ object AiKeyStore {
         private set
 
     fun init(context: Context) {
-        runtimeNvidiaKey = context.applicationContext
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_NVIDIA, "")
-            .orEmpty()
-            .trim()
+        // v-2:2: the pasted key lives encrypted in the Vault (moved out of plain prefs once).
+        runtimeNvidiaKey = com.example.engine.settings.Vault
+            .migratePlain(context, PREFS, KEY_NVIDIA, "nvidia_api_key").orEmpty().trim()
     }
 
     fun setNvidiaKey(context: Context, key: String) {
         val clean = key.trim()
-        context.applicationContext
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .apply { if (clean.isBlank()) remove(KEY_NVIDIA) else putString(KEY_NVIDIA, clean) }
-            .apply()
+        com.example.engine.settings.Vault.put(context, "nvidia_api_key", clean)
         runtimeNvidiaKey = clean
     }
 

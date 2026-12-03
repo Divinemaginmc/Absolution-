@@ -25,6 +25,27 @@ object MaginMusicEngine {
     private const val TAG = "MaginMusicEngine"
     private const val SAMPLE_RATE = 24000
 
+    // v-2:2 Sound engine: audio focus, unplug pause and voice ducking (engine/sound/SoundFocus).
+    private var lastScope: CoroutineScope? = null
+    private var pausedByFocus: MusicTrack? = null
+    private val focusListener = object : com.example.engine.sound.SoundFocus.Listener {
+        override fun onPause(transient: Boolean) {
+            val t = _currentTrack.value
+            if (!_isPlaying.value || t == MusicTrack.OFF) return
+            pausedByFocus = if (transient) t else null
+            _isPlaying.value = false
+            playJob?.cancel(); playJob = null
+            if (!transient) com.example.engine.sound.SoundFocus.abandonMusic()
+        }
+        override fun onResume() {
+            val t = pausedByFocus ?: return
+            val sc = lastScope ?: return
+            pausedByFocus = null
+            playTrack(t, sc, _volume.value)
+        }
+    }
+    init { com.example.engine.sound.SoundFocus.addListener(focusListener) }
+
     private var playJob: Job? = null
     private var jingleJob: Job? = null
     private var pausedTrackForMedia: MusicTrack? = null
@@ -66,6 +87,8 @@ object MaginMusicEngine {
         }
 
         playJob?.cancel()
+        lastScope = scope
+        com.example.engine.sound.SoundFocus.requestMusic()
         _currentTrack.value = track
         _isPlaying.value = true
 
@@ -103,7 +126,7 @@ object MaginMusicEngine {
                 val chunk = ShortArray(chunkSamples)
                 var cursor = 0
                 while (isActive && _isPlaying.value) {
-                    val vol = _volume.value.coerceIn(0f, 1f)
+                    val vol = (_volume.value * com.example.engine.sound.SoundFocus.volumeFactor.value).coerceIn(0f, 1f)
                     for (i in chunk.indices) {
                         val raw = pattern[cursor]
                         chunk[i] = (raw * vol).toInt()
@@ -138,6 +161,8 @@ object MaginMusicEngine {
         _currentTrack.value = MusicTrack.OFF
         playJob?.cancel()
         playJob = null
+        pausedByFocus = null
+        com.example.engine.sound.SoundFocus.abandonMusic()
     }
 
     fun pauseForMedia(scope: CoroutineScope) {

@@ -368,7 +368,8 @@ fun isImageMessage(text: String): Boolean {
     if (path.endsWith(".jpg") || path.endsWith(".jpeg") || path.endsWith(".png") || path.endsWith(".webp") || path.endsWith(".gif")) return true
     if (isVideoLink(t)) return true
     val host = runCatching { android.net.Uri.parse(t).host?.lowercase() }.getOrNull() ?: return false
-    return host == "i.redd.it" || host == "i.imgur.com" || host == "i.imgflip.com" || host == "preview.redd.it"
+    return host == "i.redd.it" || host == "i.imgur.com" || host == "i.imgflip.com" || host == "preview.redd.it" ||
+        host.endsWith(".klipy.com") || host.endsWith(".giphy.com")
 }
 
 /** Direct video file link (mp4 / webm / gifv) — rendered as a poster frame with a ▶ badge. */

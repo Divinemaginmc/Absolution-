@@ -459,6 +459,11 @@ class NvidiaNimClient(
             }
 
             val url = URL("${baseUrl.trimEnd('/')}/chat/completions")
+            // v-2:2 Core Net: one allowlist + per-API budget (NVIDIA).
+            if (!com.example.core.net.NetGuard.allowed(url.host)) return AttemptOutcome(errorSummary = "Blocked host ${url.host}")
+            com.example.core.net.NetGuard.apiFor(url.host)?.let { api ->
+                if (!com.example.core.net.NetGuard.take(api)) return AttemptOutcome(errorSummary = "Budget for ${api.wire} is spent for now")
+            }
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true

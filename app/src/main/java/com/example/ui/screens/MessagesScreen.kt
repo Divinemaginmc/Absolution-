@@ -2146,6 +2146,7 @@ private fun ChatThread(
         MemePickerSheet(
             onSend = { meme ->
                 showMemes = false
+                com.example.data.MemeFeed.registerShare(meme)
                 send(meme.url)
             },
             onDismiss = { showMemes = false }
@@ -2640,19 +2641,19 @@ private fun ChatImage(url: String) {
     // Strict sanitizer: &amp; decoded, .gifv → .gif, no Referer, mp4 → inline muted looping video.
     val src = remember(url) { com.example.ui.chat.MediaSanitizer.clean(url) }
     val video = remember(src) { com.example.ui.chat.MediaSanitizer.isVideo(src) }
-    var loaded by remember(url) { mutableStateOf(false) }
-    var failed by remember(url) { mutableStateOf(false) }
+    var retry by remember(url) { mutableIntStateOf(0) }
+    var loaded by remember(url, retry) { mutableStateOf(false) }
+    var failed by remember(url, retry) { mutableStateOf(false) }
     if (failed) {
-        // Failed media hides itself; a small imgflip fallback chip takes its place.
-        val fallback = remember(url) { com.example.ui.chat.MediaSanitizer.fallbackFor(url) }
+        // Never a dark box: a "tap to retry" card takes its place (v-2:2 meme fix).
         Text(
-            "🖼️ Media unavailable · open imgflip",
+            "🖼️ Couldn't load this picture · tap to retry",
             color = Sky.Cyan,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier
                 .clip(RoundedCornerShape(10.dp))
-                .clickable { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(fallback)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                .clickable { retry++ }
                 .padding(horizontal = 10.dp, vertical = 8.dp)
                 .testTag("chat_media_fallback")
         )
@@ -2664,7 +2665,18 @@ private fun ChatImage(url: String) {
             .heightIn(min = if (loaded) 0.dp else 160.dp)
             .clip(RoundedCornerShape(12.dp))
     ) {
-        if (video) {
+        // v-2:2: videos never auto-play: a ▶ card first, the clip starts only after a tap.
+        var tappedPlay by remember(src) { mutableStateOf(false) }
+        if (video && !tappedPlay) {
+            LaunchedEffect(src) { loaded = true }
+            Box(
+                Modifier.width(240.dp).height(160.dp)
+                    .background(Color(0xFF101018))
+                    .clickable { loaded = false; tappedPlay = true }
+                    .testTag("chat_video_tap_to_play"),
+                contentAlignment = Alignment.Center
+            ) { Text("▶  Tap to play", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+        } else if (video) {
             com.example.ui.chat.InlineLoopVideo(
                 url = src,
                 onError = { failed = true },
@@ -2673,8 +2685,9 @@ private fun ChatImage(url: String) {
             )
         } else {
             AsyncImage(
-                model = remember(src) {
+                model = remember(src, retry) {
                     ImageRequest.Builder(context).data(src).crossfade(120).apply {
+                        if (retry > 0) memoryCachePolicy(coil.request.CachePolicy.WRITE_ONLY)
                         com.example.ui.chat.MediaSanitizer.HEADERS.forEach { (k, v) -> setHeader(k, v) }
                     }.build()
                 },

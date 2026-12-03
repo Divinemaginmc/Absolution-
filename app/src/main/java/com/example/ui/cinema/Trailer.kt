@@ -200,12 +200,13 @@ fun TrailerHost() {
             }
             onDispose { }
         }
-        val filmRes = remember { Trailer.filmResId(context) }
-        var useFilm by remember { mutableStateOf(filmRes != 0) }
+        // v-2:2: the film is downloaded on Wi-Fi (Cinema FilmStore); real-time trailer until then.
+        val filmUri = remember { com.example.engine.cinema.FilmStore.filmUri(context) }
+        var useFilm by remember { mutableStateOf(filmUri != null) }
         Box(Modifier.fillMaxSize().background(Color.Black).testTag("trailer_player")) {
             if (useFilm) {
                 FilmPlayer(
-                    resId = filmRes,
+                    uri = filmUri!!,
                     mode = mode,
                     onClose = { reason -> Trailer.close(context, reason) },
                     onError = { Log.w("Trailer", "film playback failed, using real-time trailer"); useFilm = false },

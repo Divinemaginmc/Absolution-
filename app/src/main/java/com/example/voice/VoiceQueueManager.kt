@@ -137,12 +137,14 @@ object VoiceQueueManager {
                 peek()?.let { nx -> prefetch.computeIfAbsent(nx.id) { scope.async { NeuralVoice.render(nx.ch, nx.spoken, nx.priority) } } }
                 if (gen != generation) continue
                 _speaking.value = Speaking(line.id, line.ch.id, line.display)
+                com.example.engine.sound.SoundFocus.duck("voice")
                 play(line, clip)
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 Log.d(TAG, "line failed: ${t.message}")
             } finally {
                 if (_speaking.value?.lineId == line.id) _speaking.value = null
+                com.example.engine.sound.SoundFocus.unduck("voice")
             }
             delay((150L..300L).random())
         }

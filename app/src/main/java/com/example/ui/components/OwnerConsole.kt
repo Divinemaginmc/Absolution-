@@ -219,7 +219,7 @@ internal fun OwnerUnlockDialog(onUnlocked: () -> Unit, onDismiss: () -> Unit) {
     )
 }
 
-private enum class OcTab(val label: String) { LIVE("Live"), USERS("Users"), CRASHES("Crashes"), BROADCAST("Broadcast") }
+private enum class OcTab(val label: String) { LIVE("Live"), USERS("Users"), CRASHES("Crashes"), REPORTS("Reports"), CONTROL("Control"), BROADCAST("Broadcast") }
 
 @Composable
 fun OwnerConsoleDialog(onDismiss: () -> Unit) {
@@ -318,6 +318,8 @@ fun OwnerConsoleDialog(onDismiss: () -> Unit) {
                                     refreshNonce++
                                 }
                             }
+                            OcTab.REPORTS -> ReportsTab()
+                            OcTab.CONTROL -> ControlTab()
                             OcTab.BROADCAST -> BroadcastTab(d) { refreshNonce++ }
                         }
                     }

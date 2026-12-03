@@ -97,7 +97,7 @@ object MobStage {
                 owner.lifecycle.removeObserver(this)
             }
         })
-        wv.loadUrl(URL)
+        wv.loadUrl(URL + "#tier=" + com.example.engine.anim.AnimationEngine.tier.value.name.lowercase())
     }
 
     @SuppressLint("SetJavaScriptEnabled")

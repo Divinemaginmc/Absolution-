@@ -491,6 +491,13 @@ fun RecallHomeScreen(
             barRevealNonce++
         }
     }
+    // ⚑ LANDMARK: Director → app shell. The Director's Screens tool switches tabs while editing stays on.
+    LaunchedEffect(Unit) {
+        com.example.engine.studio.StudioEngine.jump.collect { name ->
+            RecallTab.entries.firstOrNull { it.name == name }?.let { showSettingsSheet = false; navigateToTab(it) }
+        }
+    }
+    LaunchedEffect(currentTab) { com.example.engine.studio.StudioEngine.reportScreen(currentTab.name) }
 
     BackHandler(enabled = currentTab != RecallTab.ADD && !isYouTubeFullscreen) {
         navigateToTab(RecallTab.ADD)
