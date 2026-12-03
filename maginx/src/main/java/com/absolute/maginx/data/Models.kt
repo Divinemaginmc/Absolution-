@@ -1,0 +1,56 @@
+package com.absolute.maginx.data
+
+/** A web source used to ground an answer (shown as chips under the reply). */
+data class Source(val title: String, val url: String, val snippet: String)
+
+data class ChatMsg(
+    val id: String,
+    /** "user" or "assistant". */
+    val role: String,
+    val text: String,
+    val time: Long,
+    /** Local file paths: photos the user attached, or images MAGIN X generated. */
+    val images: List<String> = emptyList(),
+    val fileName: String? = null,
+    val fileText: String? = null,
+    /** Hidden "thinking" of reasoning models, shown folded. */
+    val reasoning: String = "",
+    /** Which gateway/model answered, e.g. "Gemini · gemini-3.8-flash". */
+    val via: String = "",
+    val ms: Long = 0L,
+    val sources: List<Source> = emptyList(),
+    /** 1 = thumbs up, -1 = thumbs down. */
+    val rating: Int = 0,
+    val error: Boolean = false,
+    val memoryNote: String? = null
+)
+
+data class ChatThread(
+    val id: String,
+    val title: String,
+    val created: Long,
+    val updated: Long,
+    val persona: String,
+    val projectId: String? = null,
+    val pinned: Boolean = false,
+    val messages: List<ChatMsg> = emptyList()
+)
+
+data class Project(
+    val id: String,
+    val name: String,
+    val emoji: String,
+    val instructions: String,
+    val created: Long
+)
+
+data class Memory(val id: String, val text: String, val time: Long)
+
+data class LibItem(
+    val path: String,
+    val name: String,
+    /** "image" or "file". */
+    val kind: String,
+    val time: Long,
+    val size: Long
+)

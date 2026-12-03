@@ -44,6 +44,12 @@ When something here ships, move it to the release checklist and delete it from t
 | A29 | **More admin features** (3 Dec) | ◐ Owner Console → Handles added in v-2:4; rest to plan | plan to write: ADMIN_PLAN |
 | A30 | **Watch tab** (SnapTube-like): YouTube + TikTok by default, Instagram after sign-in, AI picks from all of them (3 Dec, "plan it") | ✗ plan only until approved | plan to write: WATCH_TAB_PLAN |
 
+### MAGIN X side app (v-1:0 shipped 3 Dec; still missing)
+- Remote (control PC) and Scheduled tasks: drawer rows show "Soon".
+- Real Google sign-in and cloud sync of chats (currently on-device only).
+- Compare/Arena mode, Openverse media + Sound & Voice tabs, premium studio (owner-only gateway).
+- Voice waveform / Gemini Live voice; share-chat links; shared `:magin-core` with Absolution.
+
 ## B. Engine plans not built (by engine)
 - **MAGIN-X:** one front door `MaginX.run(task)`; priority queue for free limits; brain board in Owner Console; tools (MAGIN-X *does* things); mic in the MAGIN-X chat; **Talk mode**.
 - **Core:** Scheduler + Jobs (work that survives closing); Clock; Guard / Device / Bus; build check that blocks stray HTTP clients / prefs / threads outside Core.

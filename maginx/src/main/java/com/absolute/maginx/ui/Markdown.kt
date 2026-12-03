@@ -1,0 +1,229 @@
+package com.absolute.maginx.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** Block-level Markdown pieces (pure; unit-tested via [MdParser]). */
+sealed class MdBlock {
+    data class Heading(val level: Int, val text: String) : MdBlock()
+    data class Para(val text: String) : MdBlock()
+    data class Bullet(val text: String, val ordered: String?, val indent: Int) : MdBlock()
+    data class Code(val lang: String, val code: String) : MdBlock()
+    data class Quote(val text: String) : MdBlock()
+    data class Table(val rows: List<List<String>>) : MdBlock()
+    object Rule : MdBlock()
+}
+
+object MdParser {
+    private val ordered = Regex("^(\\s*)(\\d+)[.)]\\s+(.*)$")
+    private val bullet = Regex("^(\\s*)[-*•]\\s+(.*)$")
+
+    fun parse(src: String): List<MdBlock> {
+        val out = mutableListOf<MdBlock>()
+        val lines = src.replace("\r", "").split('\n')
+        var i = 0
+        val para = StringBuilder()
+        fun flush() {
+            if (para.isNotBlank()) out += MdBlock.Para(para.toString().trim())
+            para.clear()
+        }
+        while (i < lines.size) {
+            val line = lines[i]
+            val t = line.trim()
+            when {
+                t.startsWith("```") -> {
+                    flush()
+                    val lang = t.removePrefix("```").trim()
+                    val code = StringBuilder()
+                    i++
+                    while (i < lines.size && !lines[i].trim().startsWith("```")) {
+                        if (code.isNotEmpty()) code.append('\n')
+                        code.append(lines[i])
+                        i++
+                    }
+                    out += MdBlock.Code(lang, code.toString())
+                }
+                t.isEmpty() -> flush()
+                t.startsWith("#") && t.trimStart('#').startsWith(" ") -> {
+                    flush()
+                    val level = t.takeWhile { it == '#' }.length.coerceAtMost(4)
+                    out += MdBlock.Heading(level, t.drop(level).trim())
+                }
+                t == "---" || t == "***" || t == "___" -> { flush(); out += MdBlock.Rule }
+                t.startsWith(">") -> { flush(); out += MdBlock.Quote(t.removePrefix(">").trim()) }
+                t.startsWith("|") && t.endsWith("|") -> {
+                    flush()
+                    val rows = mutableListOf<List<String>>()
+                    while (i < lines.size && lines[i].trim().startsWith("|")) {
+                        val r = lines[i].trim().trim('|').split('|').map { it.trim() }
+                        if (!r.all { cell -> cell.isNotEmpty() && cell.all { it == '-' || it == ':' } }) rows += r
+                        i++
+                    }
+                    i--
+                    out += MdBlock.Table(rows)
+                }
+                ordered.matches(line) -> {
+                    flush()
+                    val m = ordered.find(line)!!
+                    out += MdBlock.Bullet(m.groupValues[3], m.groupValues[2], m.groupValues[1].length / 2)
+                }
+                bullet.matches(line) -> {
+                    flush()
+                    val m = bullet.find(line)!!
+                    out += MdBlock.Bullet(m.groupValues[2], null, m.groupValues[1].length / 2)
+                }
+                else -> {
+                    if (para.isNotEmpty()) para.append('\n')
+                    para.append(line.trimEnd())
+                }
+            }
+            i++
+        }
+        flush()
+        return out
+    }
+}
+
+private val inlineRx = Regex("(\\*\\*[^*]+\\*\\*|`[^`]+`|\\[[^\\]]+]\\([^)]+\\)|\\*[^*\\s][^*]*\\*|\\[\\d+])")
+
+fun mdInline(text: String, onLink: Boolean = true): AnnotatedString = buildAnnotatedString {
+    var last = 0
+    for (m in inlineRx.findAll(text)) {
+        append(text.substring(last, m.range.first))
+        val s = m.value
+        when {
+            s.startsWith("**") -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(s.removeSurrounding("**")) }
+            s.startsWith("`") -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = Color(0xFF2B2B2B), fontSize = 14.sp)) {
+                append(" " + s.removeSurrounding("`") + " ")
+            }
+            s.startsWith("[") && s.contains("](") -> {
+                val label = s.substring(1, s.indexOf("]("))
+                withStyle(SpanStyle(color = Mx.Blue, textDecoration = if (onLink) TextDecoration.Underline else null)) { append(label) }
+            }
+            s.startsWith("[") -> withStyle(SpanStyle(color = Mx.Sub, fontSize = 12.sp)) { append(s) }
+            else -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(s.removeSurrounding("*")) }
+        }
+        last = m.range.last + 1
+    }
+    append(text.substring(last))
+}
+
+@Composable
+fun Markdown(text: String, modifier: Modifier = Modifier) {
+    val blocks = MdParser.parse(text)
+    SelectionContainer {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            blocks.forEach { b -> MdBlockView(b) }
+        }
+    }
+}
+
+@Composable
+private fun MdBlockView(b: MdBlock) {
+    when (b) {
+        is MdBlock.Heading -> Text(
+            mdInline(b.text),
+            color = Mx.Text,
+            fontWeight = FontWeight.Bold,
+            fontSize = when (b.level) { 1 -> 22.sp; 2 -> 19.sp; else -> 17.sp },
+            modifier = Modifier.padding(top = 4.dp)
+        )
+        is MdBlock.Para -> Text(mdInline(b.text), color = Mx.Text, fontSize = 16.sp, lineHeight = 25.sp)
+        is MdBlock.Bullet -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
+            Text(if (b.ordered != null) "${b.ordered}." else "•", color = Mx.Text, fontSize = 16.sp, modifier = Modifier.width(24.dp))
+            Text(mdInline(b.text), color = Mx.Text, fontSize = 16.sp, lineHeight = 25.sp)
+        }
+        is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
+            Box(Modifier.width(3.dp).fillMaxHeight().background(Mx.Line))
+            Spacer(Modifier.width(10.dp))
+            Text(mdInline(b.text), color = Mx.Sub, fontSize = 16.sp, fontStyle = FontStyle.Italic)
+        }
+        is MdBlock.Code -> CodeBlock(b.lang, b.code)
+        is MdBlock.Table -> TableBlock(b.rows)
+        MdBlock.Rule -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Mx.Line).padding(top = 1.dp))
+    }
+}
+
+@Composable
+private fun CodeBlock(lang: String, code: String) {
+    val clip = LocalClipboardManager.current
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF0D0D0D))) {
+        Row(
+            Modifier.fillMaxWidth().background(Mx.Surface2).padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(lang.ifBlank { "code" }, color = Mx.Sub, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Row(Modifier.clickable { clip.setText(AnnotatedString(code)) }, verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.ContentCopy, null, tint = Mx.Sub, modifier = Modifier.padding(end = 4.dp).size(14.dp))
+                Text("Copy", color = Mx.Sub, fontSize = 12.sp)
+            }
+        }
+        Text(
+            code,
+            color = Color(0xFFE6E6E6),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
+            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(12.dp)
+        )
+    }
+}
+
+@Composable
+private fun TableBlock(rows: List<List<String>>) {
+    if (rows.isEmpty()) return
+    val cols = rows.maxOf { it.size }
+    Column(
+        Modifier.clip(RoundedCornerShape(10.dp)).background(Mx.Surface).horizontalScroll(rememberScrollState())
+    ) {
+        rows.forEachIndexed { r, row ->
+            Row(Modifier.background(if (r == 0) Mx.Surface2 else Color.Transparent)) {
+                for (c in 0 until cols) {
+                    Text(
+                        mdInline(row.getOrElse(c) { "" }),
+                        color = Mx.Text,
+                        fontSize = 14.sp,
+                        fontWeight = if (r == 0) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.width(140.dp).padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+    }
+}

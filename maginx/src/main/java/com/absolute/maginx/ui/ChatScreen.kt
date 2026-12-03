@@ -1,0 +1,589 @@
+package com.absolute.maginx.ui
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Photo
+import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.absolute.maginx.MxViewModel
+import com.absolute.maginx.ai.Persona
+import com.absolute.maginx.ai.Personas
+import com.absolute.maginx.data.ChatMsg
+import com.absolute.maginx.util.Media
+import java.io.File
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onVoice: () -> Unit, onImage: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val thread = vm.current
+    val messages = thread?.messages.orEmpty()
+    val persona = Personas.byId(vm.currentPersonaId)
+    var text by rememberSaveable { mutableStateOf("") }
+    var showPlus by remember { mutableStateOf(false) }
+    var showPersona by remember { mutableStateOf(false) }
+
+    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!said.isNullOrBlank()) text = if (text.isBlank()) said else "$text $said"
+    }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) Media.importPhoto(ctx, uri, vm.store.photosDir)?.let { vm.pendingPhotos.add(it.absolutePath) }
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp: Bitmap? ->
+        if (bmp != null) Media.saveBitmap(bmp, vm.store.photosDir)?.let { vm.pendingPhotos.add(it.absolutePath) }
+    }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            Media.importFile(ctx, uri, vm.store.libraryDir)?.let { f ->
+                if (Media.isImage(f.path)) vm.pendingPhotos.add(f.absolutePath) else vm.pendingFile = f
+                vm.refreshLibrary()
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(Mx.Bg).imePadding()) {
+        // ---------------------------------------------------------------- top bar
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Pill(onClick = onMenu) { Icon(Icons.Outlined.Menu, "Menu", tint = Mx.Text, modifier = Modifier.size(20.dp)) }
+            Spacer(Modifier.weight(1f))
+            Pill(onClick = { showPersona = true }) {
+                Text(persona.emoji, fontSize = 14.sp)
+                Text(persona.name, color = Mx.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Icon(Icons.Outlined.ExpandMore, null, tint = Mx.Sub, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            RoundIcon(Icons.Outlined.EditNote, "New chat", { vm.newChat() }, bg = Color.Transparent)
+        }
+
+        // ---------------------------------------------------------------- body
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (messages.isEmpty()) {
+                EmptyState(persona) { prompt -> vm.send(prompt) }
+            } else {
+                MessageList(vm, messages, onImage)
+            }
+        }
+
+        // ---------------------------------------------------------------- composer
+        Composer(
+            vm = vm,
+            text = text,
+            onText = { text = it },
+            persona = persona,
+            onPlus = { showPlus = true },
+            onPersona = { showPersona = true },
+            onMic = {
+                val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "Talk to MAGIN X")
+                runCatching { speech.launch(i) }
+            },
+            onSend = {
+                vm.send(text)
+                text = ""
+            },
+            onVoice = onVoice
+        )
+    }
+
+    if (showPlus) {
+        ModalBottomSheet(onDismissRequest = { showPlus = false }, sheetState = rememberModalBottomSheetState(), containerColor = Mx.Surface) {
+            PlusSheet(
+                vm = vm,
+                onCamera = { showPlus = false; runCatching { camera.launch(null) } },
+                onPhotos = { showPlus = false; photoPicker.launch("image/*") },
+                onFiles = { showPlus = false; filePicker.launch("*/*") },
+                onPersona = { showPlus = false; showPersona = true },
+                onDone = { showPlus = false }
+            )
+        }
+    }
+    if (showPersona) {
+        ModalBottomSheet(onDismissRequest = { showPersona = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Mx.Surface) {
+            PersonaSheet(selected = persona.id) { id ->
+                vm.setPersona(id)
+                showPersona = false
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(persona: Persona, onPick: (String) -> Unit) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            MxOrb(54.dp, glow = true)
+            Spacer(Modifier.height(16.dp))
+            Text("What's on your mind?", color = Mx.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            if (persona.id != "default") {
+                Spacer(Modifier.height(6.dp))
+                Text("${persona.emoji}  ${persona.name} · ${persona.tagline}", color = Mx.Sub, fontSize = 14.sp, textAlign = TextAlign.Center)
+            }
+            if (persona.id == "psychology") {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Not a therapist. In a crisis, call your local emergency number.",
+                    color = Mx.Faint, fontSize = 12.sp, textAlign = TextAlign.Center
+                )
+            }
+        }
+        Column(Modifier.padding(bottom = 8.dp)) {
+            persona.suggestions.take(3).forEach { (emoji, prompt) ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onPick(prompt) }.padding(horizontal = 6.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(emoji, fontSize = 18.sp)
+                    Spacer(Modifier.size(14.dp))
+                    Text(prompt, color = Mx.Text, fontSize = 16.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageList(vm: MxViewModel, messages: List<ChatMsg>, onImage: (String) -> Unit) {
+    val state = rememberLazyListState()
+    val lastLen = messages.lastOrNull()?.text?.length ?: 0
+    LaunchedEffect(messages.size, lastLen / 80) {
+        if (messages.isNotEmpty()) state.animateScrollToItem(messages.size - 1, scrollOffset = 100_000)
+    }
+    val lastAssistantId = messages.lastOrNull { it.role == "assistant" }?.id
+    LazyColumn(
+        state = state,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        items(messages, key = { it.id }) { m ->
+            if (m.role == "user") UserBubble(m, onImage)
+            else AssistantMessage(vm, m, isLast = m.id == lastAssistantId, onImage = onImage)
+        }
+    }
+}
+
+@Composable
+private fun UserBubble(m: ChatMsg, onImage: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        if (m.images.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                m.images.forEach { p ->
+                    AsyncImage(
+                        model = File(p), contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(120.dp).clip(RoundedCornerShape(16.dp)).clickable { onImage(p) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
+        if (m.fileName != null) {
+            FileChip(m.fileName)
+            Spacer(Modifier.height(6.dp))
+        }
+        if (m.text.isNotBlank()) {
+            Text(
+                m.text,
+                color = Mx.Text,
+                fontSize = 16.sp,
+                lineHeight = 23.sp,
+                modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(22.dp)).background(Mx.UserBubble).padding(horizontal = 16.dp, vertical = 10.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FileChip(name: String, onRemove: (() -> Unit)? = null) {
+    Row(
+        Modifier.clip(RoundedCornerShape(14.dp)).background(Mx.Surface2).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFE5484D)), contentAlignment = Alignment.Center) {
+            Icon(Icons.AutoMirrored.Outlined.InsertDriveFile, null, tint = Color.White, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.size(10.dp))
+        Text(name, color = Mx.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp))
+        if (onRemove != null) {
+            Spacer(Modifier.size(6.dp))
+            Icon(Icons.Outlined.Close, "Remove", tint = Mx.Sub, modifier = Modifier.size(18.dp).clickable(onClick = onRemove))
+        }
+    }
+}
+
+@Composable
+private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onImage: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val clip = LocalClipboardManager.current
+    val uri = LocalUriHandler.current
+    val live = isLast && vm.streaming
+    var showThink by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxWidth()) {
+        if (m.reasoning.isNotBlank()) {
+            Row(
+                Modifier.clip(RoundedCornerShape(10.dp)).clickable { showThink = !showThink }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Outlined.Lightbulb, null, tint = Mx.Sub, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.size(6.dp))
+                Text(if (live && m.text.isEmpty()) "Thinking…" else "Reasoned", color = Mx.Sub, fontSize = 14.sp)
+                Icon(if (showThink) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = Mx.Sub, modifier = Modifier.size(18.dp))
+            }
+            if (showThink) {
+                Text(
+                    m.reasoning, color = Mx.Sub, fontSize = 14.sp, lineHeight = 20.sp,
+                    modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 8.dp)
+                )
+            }
+        }
+        if (m.memoryNote != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+                Icon(Icons.Outlined.Check, null, tint = Mx.Sub, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.size(4.dp))
+                Text(m.memoryNote, color = Mx.Sub, fontSize = 13.sp)
+            }
+        }
+        if (m.text.isEmpty() && live) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PulseDot()
+                if (vm.status.isNotBlank()) {
+                    Spacer(Modifier.size(10.dp))
+                    Text(vm.status, color = Mx.Sub, fontSize = 14.sp)
+                }
+            }
+        } else {
+            Markdown(m.text)
+        }
+        m.images.forEach { p ->
+            Spacer(Modifier.height(10.dp))
+            AsyncImage(
+                model = File(p), contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(RoundedCornerShape(18.dp)).clickable { onImage(p) }
+            )
+        }
+        if (m.sources.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                m.sources.forEachIndexed { i, s ->
+                    Row(
+                        Modifier.clip(RoundedCornerShape(50)).background(Mx.Surface2).clickable { runCatching { uri.openUri(s.url) } }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("${i + 1}", color = Mx.Sub, fontSize = 12.sp)
+                        Spacer(Modifier.size(6.dp))
+                        Text(s.title, color = Mx.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
+                    }
+                }
+            }
+        }
+        if (m.error && isLast && !vm.streaming) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(Color.White).clickable { vm.regenerate() }.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Outlined.Refresh, null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(6.dp))
+                Text("Retry", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        if (!live && m.text.isNotBlank() && !m.error) {
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SmallAction(Icons.Outlined.ContentCopy, "Copy") { clip.setText(AnnotatedString(m.text)) }
+                SmallAction(Icons.AutoMirrored.Outlined.VolumeUp, "Read aloud") { if (vm.speaker.isSpeaking()) vm.speaker.stop() else vm.speaker.speak(m.text) }
+                SmallAction(if (m.rating == 1) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Good") { vm.rate(m.id, 1) }
+                SmallAction(if (m.rating == -1) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown, "Bad") { vm.rate(m.id, -1) }
+                if (isLast) SmallAction(Icons.Outlined.Refresh, "Regenerate") { vm.regenerate() }
+                SmallAction(Icons.Outlined.Share, "Share") {
+                    val img = m.images.firstOrNull()
+                    if (img != null) Media.share(ctx, File(img), "image/jpeg") else Media.shareText(ctx, m.text)
+                }
+            }
+            if (m.via.isNotBlank()) {
+                Text(
+                    m.via + if (m.ms > 0) " · ${"%.1f".format(m.ms / 1000.0)}s" else "",
+                    color = Mx.Faint, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallAction(icon: ImageVector, desc: String, onClick: () -> Unit) {
+    Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, desc, tint = Mx.Sub, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+fun PulseDot() {
+    val t = rememberInfiniteTransition(label = "pulse")
+    val a by t.animateFloat(0.35f, 1f, infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "a")
+    Box(Modifier.size(14.dp).alpha(a).clip(CircleShape).background(Mx.Text))
+}
+
+@Composable
+private fun Composer(
+    vm: MxViewModel,
+    text: String,
+    onText: (String) -> Unit,
+    persona: Persona,
+    onPlus: () -> Unit,
+    onPersona: () -> Unit,
+    onMic: () -> Unit,
+    onSend: () -> Unit,
+    onVoice: () -> Unit
+) {
+    val hasContent = text.isNotBlank() || vm.pendingPhotos.isNotEmpty() || vm.pendingFile != null
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp)) {
+        // attachments
+        if (vm.pendingPhotos.isNotEmpty() || vm.pendingFile != null) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(start = 52.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                vm.pendingPhotos.forEach { p ->
+                    Box {
+                        AsyncImage(File(p), null, contentScale = ContentScale.Crop, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)))
+                        Box(
+                            Modifier.align(Alignment.TopEnd).padding(3.dp).size(20.dp).clip(CircleShape).background(Color.Black).clickable { vm.pendingPhotos.remove(p) },
+                            contentAlignment = Alignment.Center
+                        ) { Icon(Icons.Outlined.Close, "Remove", tint = Color.White, modifier = Modifier.size(14.dp)) }
+                    }
+                }
+                vm.pendingFile?.let { f -> FileChip(f.name) { vm.pendingFile = null } }
+            }
+        }
+        // mode chips (personality chip always visible)
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(start = 52.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            ModeChip("${persona.emoji} ${persona.name}", true, onPersona)
+            if (vm.webToggle) ModeChip("🌐 Search", true) { vm.webToggle = false }
+            if (vm.imageMode) ModeChip("🎨 Image", true) { vm.imageMode = false }
+            if (vm.deep) ModeChip("💡 Think longer", true) { vm.setDeepPref(false) }
+        }
+        Row(verticalAlignment = Alignment.Bottom) {
+            RoundIcon(Icons.Outlined.Add, "Add", onPlus, size = 44.dp, bg = Mx.Surface2)
+            Spacer(Modifier.size(8.dp))
+            Row(
+                Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(24.dp)).background(Mx.Surface2).padding(start = 16.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.weight(1f).padding(vertical = 11.dp)) {
+                    if (text.isEmpty()) Text(if (vm.imageMode) "Describe an image" else "Ask MAGIN X", color = Mx.Sub, fontSize = 16.sp)
+                    BasicTextField(
+                        value = text,
+                        onValueChange = onText,
+                        textStyle = TextStyle(color = Mx.Text, fontSize = 16.sp, lineHeight = 22.sp),
+                        cursorBrush = SolidColor(Mx.Blue),
+                        maxLines = 6,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Box(Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onMic), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Mic, "Dictate", tint = Mx.Text, modifier = Modifier.size(22.dp))
+                }
+            }
+            Spacer(Modifier.size(8.dp))
+            when {
+                vm.streaming -> RoundIcon(Icons.Outlined.Stop, "Stop", { vm.stop() }, size = 44.dp, bg = Color.White, tint = Color.Black)
+                hasContent -> RoundIcon(Icons.Outlined.ArrowUpward, "Send", onSend, size = 44.dp, bg = Color.White, tint = Color.Black)
+                else -> RoundIcon(Icons.Outlined.GraphicEq, "Voice mode", onVoice, size = 44.dp, bg = Mx.Blue, tint = Color.White)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeChip(label: String, on: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        color = if (on) Color(0xFF9EC3FF) else Mx.Text,
+        fontSize = 13.sp,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) Color(0xFF16263F) else Mx.Surface2)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp)
+    )
+}
+
+@Composable
+private fun PlusSheet(
+    vm: MxViewModel,
+    onCamera: () -> Unit,
+    onPhotos: () -> Unit,
+    onFiles: () -> Unit,
+    onPersona: () -> Unit,
+    onDone: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PlusTile(Icons.Outlined.CameraAlt, "Camera", Modifier.weight(1f), onCamera)
+            PlusTile(Icons.Outlined.Photo, "Photos", Modifier.weight(1f), onPhotos)
+            PlusTile(Icons.AutoMirrored.Outlined.InsertDriveFile, "Files", Modifier.weight(1f), onFiles)
+        }
+        Spacer(Modifier.height(10.dp))
+        PlusRow(Icons.Outlined.Image, "Create image", "Turn words into pictures", vm.imageMode) { vm.imageMode = !vm.imageMode; onDone() }
+        PlusRow(Icons.Outlined.Language, "Web search", "Look it up and cite sources", vm.webToggle) { vm.webToggle = !vm.webToggle; onDone() }
+        PlusRow(Icons.Outlined.Lightbulb, "Think longer", "Deeper reasoning, slower", vm.deep) { vm.setDeepPref(!vm.deep); onDone() }
+        PlusRow(Icons.Outlined.Psychology, "Personality", Personas.byId(vm.currentPersonaId).name, false, onPersona)
+    }
+}
+
+@Composable
+private fun PlusTile(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(18.dp)).background(Mx.Surface2).clickable(onClick = onClick).padding(vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, null, tint = Mx.Text, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(label, color = Mx.Text, fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun PlusRow(icon: ImageVector, title: String, sub: String, on: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = if (on) Mx.Blue else Mx.Text, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.size(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = if (on) Mx.Blue else Mx.Text, fontSize = 16.sp)
+            Text(sub, color = Mx.Sub, fontSize = 13.sp)
+        }
+        if (on) Icon(Icons.Outlined.Check, null, tint = Mx.Blue, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+fun PersonaSheet(selected: String, onPick: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.AutoAwesome, null, tint = Mx.Text, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.size(8.dp))
+            Text("Personality", color = Mx.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Text("Change how MAGIN X thinks and talks.", color = Mx.Sub, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        Spacer(Modifier.height(6.dp))
+        Personas.all.forEach { p ->
+            val on = p.id == selected
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp).clip(RoundedCornerShape(16.dp))
+                    .background(if (on) Mx.Surface2 else Color.Transparent).clickable { onPick(p.id) }.padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(Mx.Pill), contentAlignment = Alignment.Center) { Text(p.emoji, fontSize = 20.sp) }
+                Spacer(Modifier.size(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(p.name, color = Mx.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    Text(p.tagline, color = Mx.Sub, fontSize = 13.sp)
+                    if (p.id == "psychology") Text("Supportive chat, not therapy or medical advice.", color = Mx.Faint, fontSize = 12.sp)
+                }
+                if (on) Icon(Icons.Outlined.Check, null, tint = Mx.Blue, modifier = Modifier.size(22.dp))
+            }
+        }
+    }
+}
