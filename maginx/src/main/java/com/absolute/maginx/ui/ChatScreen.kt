@@ -396,6 +396,7 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
     var showThink by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var reporting by remember { mutableStateOf(false) }
+    var quick by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth()) {
         if (m.reasoning.isNotBlank()) {
@@ -482,6 +483,18 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
                 SmallAction(Icons.Outlined.Share, "Share") {
                     val img = m.images.firstOrNull()
                     if (img != null) Media.share(ctx, File(img), "image/jpeg") else Media.shareText(ctx, m.text)
+                }
+                // Quick tasks on this answer: one tap sends the follow-up for you.
+                Box {
+                    SmallAction(Icons.Outlined.AutoAwesome, "Quick actions") { quick = true }
+                    DropdownMenu(expanded = quick, onDismissRequest = { quick = false }, modifier = Modifier.background(Mx.Surface2)) {
+                        QUICK_ACTIONS.forEach { (label, prompt) ->
+                            DropdownMenuItem(
+                                text = { Text(label) }, enabled = !vm.streaming,
+                                onClick = { quick = false; vm.send(prompt) }
+                            )
+                        }
+                    }
                 }
                 Box {
                     SmallAction(Icons.Outlined.MoreHoriz, "More") { more = true }
@@ -742,3 +755,14 @@ fun PersonaSheet(selected: String, heat: String = "", onHeat: (String) -> Unit =
         }
     }
 }
+
+/** Quick tasks under every answer (label to the follow-up prompt it sends). */
+val QUICK_ACTIONS: List<Pair<String, String>> = listOf(
+    "📝 Summarize" to "Summarize your last answer in 5 short bullet points.",
+    "✍️ Rewrite" to "Rewrite your last answer so it is clearer, tighter and better written. Keep every fact.",
+    "🧒 Explain simply" to "Explain your last answer simply, like I'm 12, with one everyday example.",
+    "🗾 Translate to Japanese" to "Translate your last answer into natural Japanese, then add romaji under each line.",
+    "🌍 Translate to English" to "Translate your last answer into clear, natural English.",
+    "💡 Brainstorm more" to "Brainstorm 10 more fresh ideas building on your last answer. Number them, one line each.",
+    "📋 Make it a checklist" to "Turn your last answer into a step-by-step checklist I can follow."
+)
