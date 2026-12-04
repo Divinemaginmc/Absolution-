@@ -217,6 +217,7 @@ object ImageGen {
         }
         fun req(path: String) = Request.Builder().url("$HORDE$path")
             .header("apikey", "0000000000").header("Client-Agent", HORDE_AGENT)
+            .header("User-Agent", "MAGIN-X/1.2 (Android)")
         var id = ""
         return runCatching {
             val body = JSONObject()

@@ -265,7 +265,7 @@ def providers():
             out.append(f"mai t2i {type(e).__name__}")
         ok_all &= good
     try:
-        h = {"apikey": "0000000000", "Client-Agent": "MAGIN-X:1.2:github.com/Divinemaginmc/Absolution-"}
+        h = {"apikey": "0000000000", "Client-Agent": "MAGIN-X:1.2:github.com/Divinemaginmc/Absolution-", "User-Agent": "MAGIN-X-CI/1.3"}
         st, body = post_json("https://aihorde.net/api/v2/generate/async",
                              {"prompt": "a red apple on a table", "params": {"width": 576, "height": 576, "steps": 25, "n": 1},
                               "nsfw": False, "censor_nsfw": True, "r2": True}, h, timeout=30)
@@ -281,9 +281,12 @@ def providers():
         else:
             good = False
             out.append(f"horde {st} {body[:90]}")
+    except urllib.error.HTTPError as e:
+        good = False
+        out.append(f"horde HTTP {e.code} {e.url.rsplit('/', 2)[-2]} {e.read()[:120]!r}")
     except Exception as e:  # noqa: BLE001
         good = False
-        out.append(f"horde {type(e).__name__}")
+        out.append(f"horde {type(e).__name__} {e}")
     ok_all &= good
     return ok_all, " | ".join(out)
 

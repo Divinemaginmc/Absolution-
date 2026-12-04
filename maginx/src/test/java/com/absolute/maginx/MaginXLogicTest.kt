@@ -245,6 +245,7 @@ class MaginXLogicTest {
         val c = engine.candidates("auto", deep = false, vision = false)
         val firstFour = c.take(4).map { it.first.id }
         assertEquals(listOf("grexlabs", "kilo", "llm7", "pollinations"), firstFour)
+        assertEquals("kilogw", c.map { it.first.id }.distinct().last())
         assertEquals(c.size, c.toSet().size)
         assertTrue(engine.candidates("llm7", false, false).all { it.first.id == "llm7" })
     }
