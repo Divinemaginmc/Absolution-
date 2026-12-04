@@ -410,4 +410,14 @@ class MaginXLogicTest {
         // A half-streamed image prompt is never drawn.
         assertEquals(MdBlock.Image("RTX fore", false), MdParser.parse("```image\nRTX fore").last())
     }
+
+    @Test
+    fun everyPersonalityGetsTheInteractionStandard() {
+        Personas.all.forEach { p ->
+            val s = sys(p.id)
+            assertTrue(p.id, s.contains("# HOW YOU INTERACT"))
+            assertTrue(p.id, s.contains("ask ONE focused question"))
+            assertTrue(p.id, s.contains("never claim you searched, sent, saved"))
+        }
+    }
 }
