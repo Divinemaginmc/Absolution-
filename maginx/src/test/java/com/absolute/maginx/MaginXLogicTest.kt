@@ -11,6 +11,8 @@ import com.absolute.maginx.ai.Templates
 import com.absolute.maginx.ai.Personas
 import com.absolute.maginx.ai.PromptBuilder
 import com.absolute.maginx.data.Source
+import com.absolute.maginx.data.CloudChat
+import com.absolute.maginx.data.SyncMerge
 import com.absolute.maginx.ui.MdBlock
 import com.absolute.maginx.ui.MdParser
 import com.absolute.maginx.voice.EdgeTtsDrm
@@ -366,5 +368,17 @@ class MaginXLogicTest {
         assertTrue(PromptBuilder.wantsPhotoEdit("make me look like a samurai"))
         assertFalse(PromptBuilder.wantsPhotoEdit("what is in this picture?"))
         assertFalse(PromptBuilder.wantsPhotoEdit("make a story about this picture"))
+    }
+
+    @Test
+    fun chatSyncMergeKeepsLocalEditsAndAppliesCloudChanges() {
+        val remote = listOf(
+            CloudChat("a", 10, false, "{\"id\":\"a\"}"),   // new from another phone -> add
+            CloudChat("b", 11, false, "{\"id\":\"b\"}"),   // edited here, not uploaded yet -> phone wins
+            CloudChat("c", 12, true, null),                // deleted elsewhere, exists here -> remove
+            CloudChat("d", 13, true, null)                 // deleted elsewhere, never here -> nothing
+        )
+        val plan = SyncMerge.plan(remote, localIds = setOf("b", "c"), dirty = setOf("b"))
+        assertEquals(listOf(SyncMerge.Action.Upsert("a", "{\"id\":\"a\"}"), SyncMerge.Action.Remove("c")), plan)
     }
 }

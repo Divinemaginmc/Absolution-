@@ -26,9 +26,15 @@ class MainActivity : ComponentActivity() {
         setContent { MxTheme { MxApp(vm) } }
     }
 
+    override fun onStart() {
+        super.onStart()
+        vm.onForeground(true)
+    }
+
     override fun onStop() {
         super.onStop()
         vm.speaker.stop()
+        vm.onForeground(false)
     }
 }
 

@@ -56,6 +56,7 @@ import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Memory
@@ -121,6 +122,7 @@ import java.io.File
 /** All pages of the app (simple state navigation, no nav library). */
 sealed class Page {
     object Home : Page()
+    object Owner : Page()
     object Images : Page()
     object Library : Page()
     object Customize : Page()
@@ -955,6 +957,8 @@ fun ProjectDetailScreen(vm: MxViewModel, id: String, onBack: () -> Unit, onOpenC
 @Composable
 fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
     var confirmClear by remember { mutableStateOf(false) }
+    var aboutTaps by remember { mutableIntStateOf(0) }
+    var ownerAsk by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -972,15 +976,8 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
     }
     Column(Modifier.fillMaxSize().background(Mx.Bg).verticalScroll(rememberScrollState())) {
         PageBar("Settings", onBack)
-        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            val name = vm.aboutName.ifBlank { "You" }
-            Box(Modifier.size(72.dp).clip(CircleShape).background(Color(0xFF6E56CF)), contentAlignment = Alignment.Center) {
-                Text(name.take(1).uppercase(), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(name, color = Mx.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            Text("Free · on-device history", color = Mx.Sub, fontSize = 13.sp)
-        }
+        AccountHeader(vm)
+        AccountGroup(vm)
         SectionLabel("Personalization")
         Group {
             ListRow(Icons.Outlined.Tune, "Customize", null) { go(Page.Customize) }
@@ -1025,17 +1022,35 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
         }
         SectionLabel("Data controls")
         Group {
-            ListRow(Icons.Outlined.Delete, "Delete all chats", "${vm.threads.size} chats on this phone", titleColor = Mx.Danger, chevron = false) { confirmClear = true }
+            ToggleRow(Icons.Outlined.Insights, "Share usage stats", "Anonymous counts (app version, phone model, messages sent). Never your chats.", vm.usageStats) { vm.setUsageStatsPref(it) }
+            RowDivider()
+            ListRow(
+                Icons.Outlined.Delete, "Delete all chats",
+                "${vm.threads.size} chats on this phone" + if (vm.account != null) " · also removed from your account" else "",
+                titleColor = Mx.Danger, chevron = false
+            ) { confirmClear = true }
         }
         SectionLabel("About")
         Group {
-            ListRow(Icons.Outlined.Info, BuildConfig.MX_LABEL, "Part of the Absolution family · free AI engines", chevron = false) {}
+            ListRow(Icons.Outlined.Info, BuildConfig.MX_LABEL, "Part of the Absolution family · free AI engines", chevron = false) {
+                // Hidden owner console: tap the version 7 times.
+                if (vm.ownerToken != null) go(Page.Owner)
+                else {
+                    aboutTaps += 1
+                    if (aboutTaps >= 7) { aboutTaps = 0; ownerAsk = true }
+                }
+            }
+            if (vm.ownerToken != null) {
+                RowDivider()
+                ListRow(Icons.Outlined.Insights, "Owner console", "Users, devices, reports, announcements", chevron = true) { go(Page.Owner) }
+            }
         }
         Text(
             "MAGIN X can make mistakes. Check important info. Not affiliated with OpenAI.",
             color = Mx.Faint, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp)
         )
     }
+    if (ownerAsk) OwnerUnlockDialog(vm, onDismiss = { ownerAsk = false }, onOk = { ownerAsk = false; go(Page.Owner) })
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false }, containerColor = Mx.Surface2,

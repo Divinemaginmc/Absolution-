@@ -31,6 +31,10 @@ import com.absolute.maginx.data.Memory
 import com.absolute.maginx.data.Project
 import com.absolute.maginx.data.Source
 import com.absolute.maginx.data.Store
+import com.absolute.maginx.data.Cloud
+import com.absolute.maginx.data.GoogleAuth
+import com.absolute.maginx.data.MxAccount
+import com.absolute.maginx.data.SyncMerge
 import com.absolute.maginx.util.Media
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -167,13 +171,14 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     private fun replace(t: ChatThread, persist: Boolean = true) {
         val i = threads.indexOfFirst { it.id == t.id }
         if (i >= 0) threads[i] = t else threads.add(0, t)
-        if (persist) store.saveThread(t)
+        if (persist) { store.saveThread(t); markDirty(t.id) }
     }
 
     fun deleteThread(id: String) {
         if (currentId == id) newChat()
         threads.removeAll { it.id == id }
         store.deleteThread(id)
+        markDirty(id)
     }
 
     fun renameThread(id: String, title: String) {
@@ -248,8 +253,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearAllChats() {
         newChat()
+        val ids = threads.map { it.id }
         threads.clear()
         store.deleteAllThreads()
+        ids.forEach { markDirty(it) }
     }
 
     fun rate(msgId: String, value: Int) {
@@ -263,7 +270,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         if (streaming) {
             streaming = false
             status = ""
-            current?.let { store.saveThread(it) }
+            current?.let { store.saveThread(it); markDirty(it.id) }
         }
     }
 
@@ -304,6 +311,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             vibe = v
             notes += if (v.isBlank()) "Back to normal" else "Vibe on: $v"
         }
+        msgsSinceBeat++
         val withUser = thread.copy(messages = thread.messages + user, updated = now, vibe = vibe)
         replace(withUser)
         val forceImage = imageMode
@@ -356,9 +364,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val imgPrompt = if (forceImage && user.text.isNotBlank()) user.text else PromptBuilder.imagePrompt(user.text)
                 if (imgPrompt != null) {
                     status = "Creating image…"
-                    val f = ImageGen.generate(imgPrompt, ImageGen.aspects[0], keyFor("POLLINATIONS_API_KEY"), store.imagesDir)
+                    val (f, imgVia) = makeImage(imgPrompt, ImageGen.aspects[0])
                     updateMsg(threadId, reply.id, persist = true) {
-                        if (f != null) it.copy(text = "Here's your image of **$imgPrompt**.", images = listOf(f.absolutePath), via = "Pollinations · flux")
+                        if (f != null) it.copy(text = "Here's your image of **$imgPrompt**.", images = listOf(f.absolutePath), via = imgVia)
                         else it.copy(text = "I couldn't create that image right now. Tap Retry in a moment.", error = true)
                     }
                     refreshLibrary()
@@ -436,7 +444,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 streaming = false
                 status = ""
-                threads.firstOrNull { it.id == threadId }?.let { store.saveThread(it) }
+                threads.firstOrNull { it.id == threadId }?.let { store.saveThread(it); markDirty(it.id) }
             }
         }
     }
@@ -538,6 +546,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 backupMessage = "That file isn't a MAGIN X backup."
             } else {
                 threads.clear(); threads.addAll(store.loadThreads())
+                threads.forEach { markDirty(it.id) }
                 memories.clear(); memories.addAll(store.loadMemories())
                 projects.clear(); projects.addAll(store.loadProjects())
                 refreshLibrary()
@@ -633,7 +642,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         imageError = null
         lastEdit = null
         viewModelScope.launch {
-            val f = ImageGen.generate(prompt, aspect, keyFor("POLLINATIONS_API_KEY"), store.imagesDir)
+            val (f, _) = makeImage(prompt, aspect)
             imageBusy = false
             if (f == null) imageError = "Couldn't create the image. Try again in a moment."
             else lastImage = f.absolutePath
@@ -669,6 +678,352 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     fun askAbout(item: LibItem) {
         newChat()
         if (item.kind == "image") pendingPhotos.add(item.path) else pendingFile = File(item.path)
+    }
+
+    // ------------------------------------------------------------------ account (Google) + chat sync
+
+    val cloud = Cloud(BuildKeys.get("SUPABASE_URL"), BuildKeys.get("SUPABASE_ANON_KEY"))
+    val cloudReady: Boolean get() = cloud.configured
+    private val webClientId: String get() = BuildKeys.get("MX_GOOGLE_WEB_CLIENT_ID")
+    private val installId: String = store.str("mx_install").ifBlank {
+        UUID.randomUUID().toString().also { store.putStr("mx_install", it) }
+    }
+    private var sessionToken: String? = store.str("mx_tok").takeIf { it.startsWith("mxs_") }
+    var account by mutableStateOf(
+        sessionToken?.let { MxAccount(store.str("mx_email"), store.str("mx_name"), store.str("mx_pic")) }
+    )
+    var signingIn by mutableStateOf(false)
+    var syncing by mutableStateOf(false)
+    var syncLabel by mutableStateOf(store.str("mx_sync_label"))
+    var cloudChatCount by mutableIntStateOf(-1)
+    /** One-shot message shown as a toast anywhere in the app. */
+    var toast by mutableStateOf<String?>(null)
+    var usageStats by mutableStateOf(store.bool("usage_stats", true))
+    var hdImages by mutableStateOf(store.bool("hd_images", true))
+    var announcement by mutableStateOf<Cloud.Announcement?>(null)
+
+    /** Chats changed on this phone but not uploaded yet: id -> change counter (persisted as ids only). */
+    private val dirty = HashMap<String, Int>().apply {
+        store.str("mx_dirty").split(',').filter { it.isNotBlank() }.forEach { put(it, 0) }
+    }
+    private var pushJob: Job? = null
+    private var beatJob: Job? = null
+    private var msgsSinceBeat = 0
+    private var lastSync = 0L
+    private var newSession = true
+
+    private fun saveDirty() { store.putStr("mx_dirty", synchronized(dirty) { dirty.keys.joinToString(",") }) }
+
+    private fun markDirty(id: String) {
+        if (sessionToken == null) return
+        synchronized(dirty) { dirty[id] = (dirty[id] ?: 0) + 1 }
+        saveDirty()
+        schedulePush()
+    }
+
+    private fun markAllDirty() {
+        synchronized(dirty) { threads.forEach { dirty[it.id] = (dirty[it.id] ?: 0) + 1 } }
+        saveDirty()
+    }
+
+    private fun schedulePush(delayMs: Long = 4000) {
+        pushJob?.cancel()
+        pushJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(delayMs)
+            val tok = sessionToken ?: return@launch
+            if (pushDirty(tok)) setSynced()
+        }
+    }
+
+    private fun setSynced() {
+        syncLabel = "Synced " + SimpleDateFormat("HH:mm", Locale.ENGLISH).format(Date())
+        store.putStr("mx_sync_label", syncLabel)
+    }
+
+    /** Uploads every pending chat (or its deletion). False = offline; the queue stays for next time. */
+    private suspend fun pushDirty(tok: String): Boolean {
+        val pending = synchronized(dirty) { dirty.toMap() }
+        for ((id, rev) in pending) {
+            if (streaming && id == currentId) continue
+            val t = threads.firstOrNull { it.id == id }
+            val blob = t?.let { store.threadBlob(it) }
+            val ok = withContext(Dispatchers.IO) {
+                if (blob == null) cloud.delete(tok, id, System.currentTimeMillis())
+                else cloud.put(tok, id, System.currentTimeMillis(), blob)
+            }
+            if (!ok) return false
+            synchronized(dirty) { if (dirty[id] == rev) dirty.remove(id) }
+        }
+        saveDirty()
+        return true
+    }
+
+    /** Applies every cloud change since the last pull (newer chats from your other phones). */
+    private suspend fun pullAll(tok: String): Boolean {
+        var since = store.str("mx_since", "0").toLongOrNull() ?: 0L
+        var changed = false
+        var pages = 0
+        while (pages++ < 40) {
+            val batch = withContext(Dispatchers.IO) { cloud.pull(tok, since) } ?: return false
+            if (batch.isEmpty()) break
+            val busy = synchronized(dirty) { dirty.keys.toHashSet() }.apply { if (streaming) currentId?.let { add(it) } }
+            SyncMerge.plan(batch, threads.map { it.id }.toSet(), busy).forEach { a ->
+                when (a) {
+                    is SyncMerge.Action.Upsert -> store.threadFromBlob(a.blob)?.let { t ->
+                        val i = threads.indexOfFirst { it.id == t.id }
+                        if (i >= 0) threads[i] = t else threads.add(t)
+                        store.saveThread(t)
+                        changed = true
+                    }
+                    is SyncMerge.Action.Remove -> {
+                        if (currentId == a.id) newChat()
+                        threads.removeAll { it.id == a.id }
+                        store.deleteThread(a.id)
+                        changed = true
+                    }
+                }
+            }
+            since = maxOf(since, batch.maxOf { it.updated })
+            store.putStr("mx_since", since.toString())
+            if (batch.size < 150) break
+        }
+        if (changed) {
+            val sorted = threads.sortedByDescending { it.updated }
+            threads.clear(); threads.addAll(sorted)
+        }
+        return true
+    }
+
+    /** Push local changes, then pull the cloud's. Safe to call any time. */
+    fun syncNow(quiet: Boolean = false) {
+        val tok = sessionToken ?: return
+        if (syncing) return
+        syncing = true
+        if (!quiet) syncLabel = "Syncing…"
+        viewModelScope.launch {
+            val ok = pushDirty(tok) && pullAll(tok)
+            lastSync = System.currentTimeMillis()
+            if (ok) {
+                setSynced()
+                withContext(Dispatchers.IO) { cloud.me(tok) }?.let { (_, n) -> if (n >= 0) cloudChatCount = n }
+            } else {
+                val me = withContext(Dispatchers.IO) { cloud.me(tok) }
+                if (me != null && me.second < 0) {
+                    clearSession()
+                    toast = "Your MAGIN X sign-in ended. Sign in with Google again to keep syncing."
+                } else {
+                    syncLabel = "Offline · will sync later"
+                }
+            }
+            syncing = false
+        }
+    }
+
+    fun signInWithGoogle(activity: android.app.Activity) {
+        if (signingIn) return
+        if (!cloud.configured) { toast = "Accounts aren't available in this build."; return }
+        signingIn = true
+        viewModelScope.launch {
+            when (val g = GoogleAuth.signIn(activity, webClientId)) {
+                is GoogleAuth.Result.Cancelled -> Unit
+                is GoogleAuth.Result.Error -> toast = g.message
+                is GoogleAuth.Result.Token -> {
+                    when (val r = withContext(Dispatchers.IO) { cloud.signInWithGoogle(g.idToken) }) {
+                        is Cloud.SignIn.Fail -> toast = r.message
+                        is Cloud.SignIn.Ok -> {
+                            sessionToken = r.token
+                            store.putStr("mx_tok", r.token)
+                            store.putStr("mx_email", r.account.email)
+                            store.putStr("mx_name", r.account.name)
+                            store.putStr("mx_pic", r.account.picture)
+                            store.putStr("mx_since", "0")
+                            account = r.account
+                            if (aboutName.isBlank() && r.account.name.isNotBlank()) {
+                                saveInstructions(r.account.name.substringBefore(' '), aboutWork, aboutMore, style)
+                            }
+                            markAllDirty()
+                            toast = "Signed in as ${r.account.email}. Your chats are now saved to your account."
+                            syncNow()
+                            heartbeatOnce()
+                        }
+                    }
+                }
+            }
+            signingIn = false
+        }
+    }
+
+    private fun clearSession() {
+        sessionToken = null
+        account = null
+        cloudChatCount = -1
+        listOf("mx_tok", "mx_email", "mx_name", "mx_pic", "mx_since", "mx_dirty", "mx_sync_label").forEach { store.putStr(it, "") }
+        synchronized(dirty) { dirty.clear() }
+        syncLabel = ""
+    }
+
+    /** Signs out on this phone. Chats stay on the phone and in the account. */
+    fun signOut() {
+        val tok = sessionToken ?: return
+        viewModelScope.launch {
+            pushDirty(tok)
+            withContext(Dispatchers.IO) { cloud.logout(tok) }
+            GoogleAuth.signOut(getApplication<Application>())
+            clearSession()
+            toast = "Signed out. Your chats stay on this phone and in your account."
+        }
+    }
+
+    /** Deletes the account and every chat saved in it (chats on this phone stay). */
+    fun deleteAccount() {
+        val tok = sessionToken ?: return
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { cloud.deleteAccount(tok) }
+            if (ok) {
+                GoogleAuth.signOut(getApplication<Application>())
+                clearSession()
+                toast = "Account and cloud chats deleted. Chats on this phone are untouched."
+            } else toast = "Couldn't reach the server. Try again."
+        }
+    }
+
+    fun setUsageStatsPref(v: Boolean) { usageStats = v; store.putBool("usage_stats", v) }
+    fun setHdPref(v: Boolean) { hdImages = v; store.putBool("hd_images", v) }
+
+    fun dismissAnnouncement() {
+        announcement?.let { store.putStr("mx_ann_seen", it.id.toString()) }
+        announcement = null
+    }
+
+    /** Called by MainActivity on start/stop: heartbeat every 2 min while open, sync when coming back. */
+    fun onForeground(visible: Boolean) {
+        beatJob?.cancel()
+        if (!visible) {
+            sessionToken?.let { tok -> if (synchronized(dirty) { dirty.isNotEmpty() }) viewModelScope.launch { pushDirty(tok) } }
+            return
+        }
+        if (sessionToken != null && System.currentTimeMillis() - lastSync > 45_000) syncNow(quiet = true)
+        beatJob = viewModelScope.launch {
+            while (true) {
+                heartbeatOnce()
+                kotlinx.coroutines.delay(120_000)
+            }
+        }
+    }
+
+    private fun heartbeatOnce() {
+        if (!cloud.configured || !usageStats) return
+        val msgs = msgsSinceBeat
+        msgsSinceBeat = 0
+        val fresh = newSession
+        newSession = false
+        viewModelScope.launch {
+            val ann = withContext(Dispatchers.IO) {
+                cloud.heartbeat(
+                    installId, sessionToken, BuildConfig.MX_LABEL, "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
+                    android.os.Build.VERSION.RELEASE ?: "", Locale.getDefault().toLanguageTag(), fresh, msgs, currentPersonaId
+                )
+            }
+            if (ann != null && ann.id.toString() != store.str("mx_ann_seen")) announcement = ann
+        }
+    }
+
+    /** "Report" on a reply (Play policy for AI apps): sends the reply + the prompt to the owner console. */
+    fun reportMessage(msgId: String, reason: String) {
+        val t = current ?: return
+        val i = t.messages.indexOfFirst { it.id == msgId }
+        if (i < 0) return
+        val m = t.messages[i]
+        val prompt = t.messages.take(i).lastOrNull { it.role == "user" }?.text.orEmpty()
+        val body = "Reason: $reason\nPersona: ${t.persona}\nEngine: ${m.via}\n\nUser asked:\n${prompt.take(1500)}\n\nMAGIN X replied:\n${m.text.take(3500)}"
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { cloud.report(installId, sessionToken, "reply", body, BuildConfig.MX_LABEL) }
+            toast = if (ok) "Thanks, reported. The team will review it." else "Couldn't send the report. Check your internet."
+        }
+    }
+
+    /** Best image engine available: FLUX HD (signed in) first, then the free Pollinations engines. */
+    private suspend fun makeImage(prompt: String, aspect: ImageGen.Aspect): Pair<File?, String> {
+        val tok = sessionToken
+        if (tok != null && hdImages && cloud.configured) {
+            val shape = when { aspect.w == aspect.h -> "square"; aspect.w < aspect.h -> "portrait"; else -> "landscape" }
+            val hd = withContext(Dispatchers.IO) { cloud.hdImage(tok, prompt, shape) }
+            if (hd is Cloud.Hd.Ok) {
+                val f = File(store.imagesDir, "mx_hd_${System.currentTimeMillis()}.jpg")
+                val saved = withContext(Dispatchers.IO) { runCatching { f.writeBytes(hd.bytes); f }.getOrNull() }
+                if (saved != null) return saved to "${hd.model} · HD"
+            }
+        }
+        val f = ImageGen.generate(prompt, aspect, keyFor("POLLINATIONS_API_KEY"), store.imagesDir)
+        return f to "Pollinations"
+    }
+
+    // ------------------------------------------------------------------ owner console (hidden)
+
+    var ownerToken by mutableStateOf(store.str("mx_owner_tok").takeIf { it.startsWith("ost_") })
+    var ownerData by mutableStateOf<org.json.JSONObject?>(null)
+    var ownerBusy by mutableStateOf(false)
+    var ownerError by mutableStateOf<String?>(null)
+
+    fun ownerUnlock(passphrase: String, onOk: () -> Unit) {
+        if (ownerBusy || passphrase.isBlank()) return
+        ownerBusy = true
+        ownerError = null
+        viewModelScope.launch {
+            val (tok, err) = withContext(Dispatchers.IO) { cloud.ownerLogin(passphrase.trim()) }
+            ownerBusy = false
+            if (tok != null) {
+                ownerToken = tok
+                store.putStr("mx_owner_tok", tok)
+                onOk()
+                ownerRefresh()
+            } else ownerError = err
+        }
+    }
+
+    fun ownerRefresh() {
+        val tok = ownerToken ?: return
+        ownerBusy = true
+        viewModelScope.launch {
+            val o = withContext(Dispatchers.IO) { cloud.ownerOverview(tok) }
+            ownerBusy = false
+            when {
+                o == null -> ownerError = "No connection"
+                o.has("error") -> { ownerError = o.optString("error"); ownerLockLocal() }
+                else -> { ownerData = o; ownerError = null }
+            }
+        }
+    }
+
+    private fun ownerLockLocal() {
+        ownerToken = null
+        ownerData = null
+        store.putStr("mx_owner_tok", "")
+    }
+
+    fun ownerLock() {
+        val tok = ownerToken
+        ownerLockLocal()
+        if (tok != null) viewModelScope.launch(Dispatchers.IO) { cloud.ownerLogout(tok) }
+    }
+
+    fun ownerAnnounce(title: String, body: String, hours: Int) {
+        val tok = ownerToken ?: return
+        viewModelScope.launch {
+            val err = withContext(Dispatchers.IO) { cloud.ownerAnnounce(tok, title.trim(), body.trim(), hours) }
+            toast = err ?: "Announcement is live for every MAGIN X user"
+            ownerRefresh()
+        }
+    }
+
+    fun ownerEndAnnouncement(id: Long?) {
+        val tok = ownerToken ?: return
+        viewModelScope.launch { withContext(Dispatchers.IO) { cloud.ownerEndAnnouncement(tok, id) }; ownerRefresh() }
+    }
+
+    fun ownerReportDone(id: Long) {
+        val tok = ownerToken ?: return
+        viewModelScope.launch { withContext(Dispatchers.IO) { cloud.ownerReportDone(tok, id) }; ownerRefresh() }
     }
 
     override fun onCleared() {

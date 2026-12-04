@@ -14,8 +14,8 @@ android {
     minSdk = 24
     targetSdk = 36
     versionCode = System.getenv("VERSION_CODE")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
-    versionName = "1.1"
-    buildConfigField("String", "MX_LABEL", "\"MAGIN X v-1:1\"")
+    versionName = "1.2"
+    buildConfigField("String", "MX_LABEL", "\"MAGIN X v-1:2\"")
   }
 
   signingConfigs {
@@ -59,10 +59,12 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  // SUPABASE_URL / SUPABASE_ANON_KEY (publishable) ARE baked: accounts, chat sync, owner console - all through
+  // validated RPCs. MX_GOOGLE_WEB_CLIENT_ID is added to .env by CI from google-services.json.
   // Free-tier chat keys only. Paid/premium keys stay owner-side (gateway), never in this APK.
   listOf(
     "JSON2VIDEO_API_KEY", "KIE_API_KEY", "WAVESPEED_API_KEY", "FAL_KEY", "VOICEACT_API_KEY",
-    "SUPABASE_URL", "SUPABASE_ANON_KEY", "KLIPY_API_KEY", "GIPHY_API_KEY", "NVIDIA_API_KEY"
+    "KLIPY_API_KEY", "GIPHY_API_KEY", "NVIDIA_API_KEY"
   ).forEach { ignoreList.add(it) }
 }
 
@@ -80,5 +82,8 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.okhttp)
   implementation(libs.coil.compose)
+  implementation(libs.androidx.credentials)
+  implementation(libs.androidx.credentials.play.services)
+  implementation(libs.googleid)
   testImplementation(libs.junit)
 }

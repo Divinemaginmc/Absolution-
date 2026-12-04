@@ -41,6 +41,10 @@ class Store(context: Context) {
 
     fun deleteThread(id: String) { File(threadDir, "$id.json").delete() }
 
+    /** Cloud sync: the exact JSON kept on the phone, and back. */
+    fun threadBlob(t: ChatThread): String = threadJson(t).toString()
+    fun threadFromBlob(blob: String): ChatThread? = runCatching { threadFrom(JSONObject(blob)) }.getOrNull()
+
     fun deleteAllThreads() { threadDir.listFiles()?.forEach { it.delete() } }
 
     /** Template previews generated on this phone (fallback when the APK has no bundled preview). */

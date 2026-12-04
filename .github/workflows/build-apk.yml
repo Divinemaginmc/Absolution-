@@ -193,6 +193,44 @@ jobs:
             fi
           done
 
+      # MAGIN X Google sign-in: the web OAuth client ID (public, it ships in every Google-sign-in APK) comes from
+      # google-services.json; the SHA-1 of the signing key is printed so the owner can register MAGIN X in Firebase.
+      - name: MAGIN X - Google sign-in config
+        continue-on-error: true
+        run: |
+          if [ -f app/google-services.json ]; then
+            python3 - <<'PY'
+          import json, pathlib
+          d = json.loads(pathlib.Path("app/google-services.json").read_text())
+          web = ""
+          pkgs = []
+          for c in d.get("client") or []:
+              pkgs.append((c.get("client_info") or {}).get("android_client_info", {}).get("package_name", ""))
+              for oc in c.get("oauth_client") or []:
+                  if oc.get("client_type") == 3 and not web:
+                      web = oc.get("client_id", "")
+              for oc in ((c.get("services") or {}).get("appinvite_service") or {}).get("other_platform_oauth_client") or []:
+                  if oc.get("client_type") == 3 and not web:
+                      web = oc.get("client_id", "")
+          proj = (d.get("project_info") or {}).get("project_id", "?")
+          if web:
+              with open(".env", "a") as f:
+                  f.write("MX_GOOGLE_WEB_CLIENT_ID=" + web + "\n")
+              print(f"::notice title=MAGIN X Google web client::{web} (Firebase project {proj})")
+          else:
+              print(f"::warning title=MAGIN X Google sign-in::No web OAuth client (type 3) in google-services.json (project {proj}) - enable Google sign-in in Firebase Authentication.")
+          print(f"::notice title=MAGIN X Firebase apps::{', '.join(p for p in pkgs if p)}")
+          PY
+          else
+            echo "::warning title=MAGIN X Google sign-in::No google-services.json - MAGIN X builds without Google sign-in."
+          fi
+          if [ -f debug.keystore ]; then
+            SHA1=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android 2>/dev/null | grep -m1 'SHA1:' | sed 's/.*SHA1: *//')
+            SHA256=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android 2>/dev/null | grep -m1 'SHA256:' | sed 's/.*SHA256: *//')
+            echo "::notice title=MAGIN X signing SHA-1::$SHA1 (package com.absolute.maginx)"
+            echo "::notice title=MAGIN X signing SHA-256::$SHA256"
+          fi
+
       - name: Clean obsolete legacy files (if synced over an older branch)
         run: |
           rm -f \

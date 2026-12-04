@@ -1,0 +1,87 @@
+// MAGIN X - HD images (FLUX.1 on NVIDIA NIM) for signed-in users.
+//
+// The NVIDIA key stays here (secret NVIDIA_API_KEY), never in the APK. Every call needs a MAGIN X
+// session token (mxs_..., from Google sign-in) and spends one of the account's 25 HD images per day
+// (checked in the database by mx_hd_take). The app falls back to the normal free image engine when
+// this returns an error.
+//
+// POST { token, prompt, aspect: "square" | "portrait" | "landscape", fast?: boolean }
+//   -> { ok: true, b64, model, left } or { ok: false, error }
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+}
+
+const SIZES: Record<string, [number, number]> = {
+  square: [1024, 1024],
+  portrait: [768, 1344],
+  landscape: [1344, 768],
+};
+
+async function nim(model: string, prompt: string, w: number, h: number, steps: number, key: string) {
+  const body: Record<string, unknown> = { prompt, width: w, height: h, seed: 0, steps };
+  if (model === "flux.1-dev") { body.mode = "base"; body.cfg_scale = 3.5; body.samples = 1; }
+  const r = await fetch(`https://ai.api.nvidia.com/v1/genai/black-forest-labs/${model}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) return { ok: false, status: r.status, text: (await r.text()).slice(0, 300) };
+  const j = await r.json();
+  const b64 = j?.artifacts?.[0]?.base64 ?? j?.image ?? "";
+  const reason = j?.artifacts?.[0]?.finishReason ?? "";
+  if (!b64 || (reason && reason !== "SUCCESS")) return { ok: false, status: 422, text: `finish ${reason || "empty"}` };
+  return { ok: true, b64 };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ ok: false, error: "POST only" }, 405);
+
+  let token = "", prompt = "", aspect = "square", fast = false;
+  try {
+    const b = await req.json();
+    token = String(b?.token ?? "");
+    prompt = String(b?.prompt ?? "").trim().slice(0, 2000);
+    aspect = String(b?.aspect ?? "square");
+    fast = Boolean(b?.fast);
+  } catch (_) {
+    return json({ ok: false, error: "Bad request" }, 400);
+  }
+  if (!prompt) return json({ ok: false, error: "Describe the image." }, 400);
+
+  const nvKey = Deno.env.get("NVIDIA_API_KEY") ?? "";
+  if (!nvKey) return json({ ok: false, error: "HD images are not switched on." }, 503);
+
+  const url = Deno.env.get("SUPABASE_URL") ?? "";
+  const key = Deno.env.get("SUPABASE_ANON_KEY") || req.headers.get("apikey") || "";
+  const q = await fetch(`${url}/rest/v1/rpc/mx_hd_take`, {
+    method: "POST",
+    headers: { apikey: key, "Content-Type": "application/json" },
+    body: JSON.stringify({ p_secret: Deno.env.get("MX_FN_SECRET") ?? "", p_tok: token }),
+  });
+  const quota = q.ok ? await q.json() : { ok: false, error: "Account server is busy." };
+  if (!quota?.ok) return json({ ok: false, error: quota?.error ?? "Not allowed" }, 403);
+
+  const [w, h] = SIZES[aspect] ?? SIZES.square;
+  const plan: Array<[string, number, number, number]> = fast
+    ? [["flux.1-schnell", w, h, 4], ["flux.1-dev", w, h, 28]]
+    : [["flux.1-dev", w, h, 28], ["flux.1-dev", 1024, 1024, 28], ["flux.1-schnell", w, h, 4]];
+  let last = "";
+  for (const [model, ww, hh, steps] of plan) {
+    try {
+      const r = await nim(model, prompt, ww, hh, steps, nvKey);
+      if (r.ok) return json({ ok: true, b64: r.b64, model: `FLUX.1 ${model.split("-")[1]}`, left: quota.left });
+      last = `${model}: ${r.status} ${r.text}`;
+    } catch (e) {
+      last = `${model}: ${String(e).slice(0, 200)}`;
+    }
+  }
+  return json({ ok: false, error: "HD engine is busy right now.", detail: last }, 502);
+});

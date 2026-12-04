@@ -71,6 +71,7 @@ import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
@@ -394,6 +395,7 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
     val live = isLast && vm.streaming
     var showThink by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth()) {
         if (m.reasoning.isNotBlank()) {
@@ -496,7 +498,12 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
                             text = { Text("Search the web") }, leadingIcon = { Icon(Icons.Outlined.Language, null) },
                             enabled = !vm.streaming, onClick = { more = false; vm.regenerateAt(m.id, web = true) }
                         )
+                        DropdownMenuItem(
+                            text = { Text("Report", color = Mx.Danger) }, leadingIcon = { Icon(Icons.Outlined.Flag, null, tint = Mx.Danger) },
+                            onClick = { more = false; reporting = true }
+                        )
                     }
+                    if (reporting) ReportDialog(onDismiss = { reporting = false }, onSend = { reason -> vm.reportMessage(m.id, reason) })
                 }
             }
             if (m.via.isNotBlank()) {

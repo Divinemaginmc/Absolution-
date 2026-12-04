@@ -7,7 +7,7 @@ crypto (CoinGecko), dictionary (Free Dictionary API), anime (Jikan), books (Open
 (gen.pollinations.ai /v1/images/edits with POLLINATIONS_API_KEY).
 Usage: python3 tools/maginx_probe.py
 """
-import base64, glob, json, os, re, time, urllib.parse, urllib.request, uuid
+import base64, glob, json, os, re, time, urllib.error, urllib.parse, urllib.request, uuid
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
@@ -120,7 +120,71 @@ def photo_edit():
     return False, " | ".join(results)
 
 
+def env_value(name):
+    v = os.environ.get(name, "").strip()
+    if v:
+        return v
+    for fn in (".env", ".env.example"):
+        p = os.path.join(ROOT, fn)
+        if os.path.exists(p):
+            for line in open(p, encoding="utf-8"):
+                if line.startswith(name + "="):
+                    return line.split("=", 1)[1].strip()
+    return ""
+
+
+def post_json(url, body, headers=None, timeout=60):
+    h = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "MAGIN-X-CI/1.3"}
+    h.update(headers or {})
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST", headers=h)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8", "replace")
+
+
+def flux_hd():
+    """FLUX.1 on NVIDIA NIM (the engine behind the maginx-image edge function)."""
+    key = env_value("NVIDIA_API_KEY")
+    if not key:
+        return False, "no NVIDIA_API_KEY"
+    out = []
+    for model, body in (("flux.1-dev", {"prompt": "a red fox in a snowy forest, golden hour, detailed", "width": 1024, "height": 1024,
+                                        "mode": "base", "cfg_scale": 3.5, "samples": 1, "seed": 0, "steps": 28}),
+                        ("flux.1-schnell", {"prompt": "a red fox in a snowy forest, golden hour, detailed", "width": 1024, "height": 1024,
+                                            "seed": 0, "steps": 4})):
+        t = time.time()
+        code, text = post_json(f"https://ai.api.nvidia.com/v1/genai/black-forest-labs/{model}", body,
+                               {"Authorization": "Bearer " + key}, timeout=120)
+        if code == 200:
+            try:
+                o = json.loads(text)
+                b = (o.get("artifacts") or [{}])[0].get("base64", "")
+                out.append(f"{model} OK {len(base64.b64decode(b))} bytes in {time.time() - t:.1f}s")
+                continue
+            except Exception as e:  # noqa: BLE001
+                out.append(f"{model} bad JSON {e}")
+                continue
+        out.append(f"{model} HTTP {code} {text[:140]}")
+    return any(" OK " in x for x in out), " | ".join(out)
+
+
+def cloud():
+    """Supabase: account + HD edge functions are deployed and reject unauthenticated calls."""
+    url, key = env_value("SUPABASE_URL").rstrip("/"), env_value("SUPABASE_ANON_KEY")
+    if not url or not key:
+        return False, "no SUPABASE_URL / SUPABASE_ANON_KEY"
+    h = {"apikey": key}
+    a = post_json(url + "/functions/v1/maginx-auth", {"id_token": ""}, h, timeout=30)
+    i = post_json(url + "/functions/v1/maginx-image", {"token": "", "prompt": "test"}, h, timeout=30)
+    hb = post_json(url + "/rest/v1/rpc/mx_me", {"p_tok": "mxs_probe"}, h, timeout=30)
+    ok = a[0] == 400 and i[0] == 403 and "Sign in" in i[1] and hb[0] == 200 and "signed_out" in hb[1]
+    return ok, f"auth fn {a[0]} {a[1][:80]} | image fn {i[0]} {i[1][:80]} | rpc {hb[0]} {hb[1][:60]}"
+
+
 if __name__ == "__main__":
     for title, fn in (("web search", ddg), ("weather", weather), ("currency", currency), ("crypto", crypto),
-                      ("dictionary", dictionary), ("anime", anime), ("books", books), ("photo edit", photo_edit)):
+                      ("dictionary", dictionary), ("anime", anime), ("books", books), ("photo edit", photo_edit), ("FLUX HD", flux_hd),
+                      ("cloud", cloud)):
         check(title, fn)

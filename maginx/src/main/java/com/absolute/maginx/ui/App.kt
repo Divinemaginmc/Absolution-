@@ -2,6 +2,8 @@ package com.absolute.maginx.ui
 
 import android.content.Intent
 import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -74,7 +76,13 @@ fun MxApp(vm: MxViewModel) {
         ) { stage ->
             when (stage) {
                 0 -> Splash()
-                1 -> Welcome(onContinue = { name -> if (name != null) vm.saveInstructions(name, vm.aboutWork, vm.aboutMore, vm.style); vm.finishWelcome() })
+                1 -> {
+                    val act = LocalContext.current as? android.app.Activity
+                    Welcome(
+                        onContinue = { name -> if (name != null) vm.saveInstructions(name, vm.aboutWork, vm.aboutMore, vm.style); vm.finishWelcome() },
+                        onGoogle = if (vm.cloudReady && act != null) ({ vm.signInWithGoogle(act); vm.finishWelcome() }) else null
+                    )
+                }
                 else -> Shell(vm)
             }
         }
@@ -89,7 +97,7 @@ private fun Splash() {
 }
 
 @Composable
-private fun Welcome(onContinue: (String?) -> Unit) {
+private fun Welcome(onContinue: (String?) -> Unit, onGoogle: (() -> Unit)? = null) {
     var askName by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding().padding(24.dp)) {
@@ -105,7 +113,13 @@ private fun Welcome(onContinue: (String?) -> Unit) {
             Spacer(Modifier.height(12.dp))
             WelcomeButton("Continue", Color.White, Color.Black) { onContinue(name.trim().ifBlank { null }) }
         } else {
-            WelcomeButton("Get started", Color.White, Color.Black) { askName = true }
+            if (onGoogle != null) {
+                WelcomeButton("Continue with Google", Color.White, Color.Black) { onGoogle() }
+                Spacer(Modifier.height(10.dp))
+                WelcomeButton("Get started without an account", Mx.Surface2, Color.White) { askName = true }
+            } else {
+                WelcomeButton("Get started", Color.White, Color.Black) { askName = true }
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 "Skip",
@@ -114,8 +128,8 @@ private fun Welcome(onContinue: (String?) -> Unit) {
             )
         }
         Text(
-            "By continuing, you agree to the Terms and acknowledge the Privacy Policy. Chats stay on this phone; " +
-                "messages are sent to free AI engines to get answers.",
+            "By continuing, you agree to the Terms and acknowledge the Privacy Policy. Chats stay on this phone unless you " +
+                "sign in with Google to save them to your account; messages are sent to free AI engines to get answers.",
             color = Mx.Faint, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
         )
     }
@@ -171,10 +185,16 @@ private fun Shell(vm: MxViewModel) {
                 Page.Connect -> ConnectScreen(vm, onBack = { back() })
                 Page.Voice -> VoiceScreen(vm, onClose = { back() }, onVoices = { go(Page.Voices) })
                 Page.Voices -> VoicesScreen(vm, onBack = { back() })
+                Page.Owner -> OwnerScreen(vm, onBack = { back() })
             }
         }
     }
     viewer?.let { path -> ImageViewer(vm, path) { viewer = null } }
+    if (page == Page.Home) AnnouncementDialog(vm)
+    val ctx = LocalContext.current
+    LaunchedEffect(vm.toast) {
+        vm.toast?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show(); vm.toast = null }
+    }
 }
 
 /** Voice mode: tap the orb, talk, MAGIN X answers out loud. Loops until closed. */
