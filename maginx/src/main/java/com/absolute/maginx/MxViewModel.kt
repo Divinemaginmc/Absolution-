@@ -21,6 +21,7 @@ import com.absolute.maginx.ai.PromptBuilder
 import com.absolute.maginx.ai.Speaker
 import com.absolute.maginx.ai.Template
 import com.absolute.maginx.ai.Templates
+import com.absolute.maginx.ai.TopicRouter
 import com.absolute.maginx.ai.WebSearch
 import android.net.Uri
 import com.absolute.maginx.data.Backup
@@ -61,8 +62,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     private val engine = ChatEngine { name -> keyFor(name) }
     /** Chosen voice preset id ("auto" = matches the personality). Default: the Shadow Monarch voice. */
     var voiceChoice by mutableStateOf(store.str("voice_preset", "shadow"))
-    val speaker = Speaker(app) { VoicePresets.resolve(voiceChoice, currentPersonaId) }
-    val activeVoice: VoicePreset get() = VoicePresets.resolve(voiceChoice, currentPersonaId)
+    val speaker = Speaker(app) { VoicePresets.resolve(voiceChoice, effectivePersonaId) }
+    val activeVoice: VoicePreset get() = VoicePresets.resolve(voiceChoice, effectivePersonaId)
+    /** The personality actually answering: Auto resolves to what it last picked. */
+    val effectivePersonaId: String get() = currentPersonaId.let { if (it == "auto") lastAutoPersona else it }
 
     val threads = mutableStateListOf<ChatThread>()
     val projects = mutableStateListOf<Project>()
@@ -70,7 +73,15 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     val library = mutableStateListOf<LibItem>()
 
     var currentId by mutableStateOf<String?>(null)
-    var draftPersona by mutableStateOf(store.str("persona", "default"))
+    /** Default personality for new chats. "auto" = TopicRouter picks the mode per message (4 Dec: the new default). */
+    var draftPersona by mutableStateOf(
+        store.str("persona", "auto").let { p ->
+            if (!store.bool("auto_mode_v1", false)) {
+                store.putBool("auto_mode_v1", true)
+                if (p == "default") "auto".also { store.putStr("persona", it) } else p
+            } else p
+        }
+    )
     var draftProject by mutableStateOf<String?>(null)
     var streaming by mutableStateOf(false)
     var status by mutableStateOf("")
@@ -130,6 +141,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     val currentPersonaId: String get() = current?.persona ?: draftPersona
 
+    /** What Auto mode picked for the latest message (drives the voice and the header chip). */
+    var lastAutoPersona by mutableStateOf("default")
+
     fun keyFor(name: String): String = store.str("key_$name").trim().ifBlank { BuildKeys.get(name) }
 
     fun gatewayReady(id: String): Boolean = Gateways.byId(id)?.let { engine.ready(it) } ?: false
@@ -142,7 +156,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         stop()
         currentId = null
         draftProject = projectId
-        draftPersona = store.str("persona", "default")
+        draftPersona = store.str("persona", "auto")
         pendingPhotos.clear()
         pendingFile = null
         imageMode = false
@@ -344,7 +358,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         )
         replace(thread.copy(messages = thread.messages + reply), persist = false)
         val threadId = thread.id
-        val persona = Personas.byId(thread.persona)
+        // Auto mode: route this message to the best personality; a chosen personality stays locked.
+        val autoMode = thread.persona == "auto"
+        val persona = if (autoMode) {
+            val prev = thread.messages.lastOrNull { it.role == "user" && it.id != user.id }?.text.orEmpty()
+            Personas.byId(TopicRouter.route(user.text, prev))
+        } else Personas.byId(thread.persona)
+        if (autoMode) lastAutoPersona = persona.id
         streaming = true
         job = viewModelScope.launch {
             try {
@@ -437,7 +457,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 } else {
                     updateMsg(threadId, reply.id, persist = true) {
-                        it.copy(text = result.text, reasoning = result.reasoning, via = result.via, ms = result.ms, sources = sources)
+                        it.copy(
+                            text = result.text, reasoning = result.reasoning, ms = result.ms, sources = sources,
+                            via = if (autoMode) "${persona.emoji} ${persona.name} · ${result.via}" else result.via
+                        )
                     }
                     if (autoSpeak) speaker.speak(result.text)
                 }

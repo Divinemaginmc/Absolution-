@@ -713,7 +713,7 @@ fun PersonaSheet(selected: String, heat: String = "", onHeat: (String) -> Unit =
             Spacer(Modifier.size(8.dp))
             Text("Personality", color = Mx.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         }
-        Text("Change how MAGIN X thinks and talks.", color = Mx.Sub, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        Text("Auto picks the best mode for every message. Choose any other mode to lock MAGIN X into it.", color = Mx.Sub, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         Spacer(Modifier.height(6.dp))
         Personas.all.forEach { p ->
             val on = p.id == selected
@@ -728,6 +728,7 @@ fun PersonaSheet(selected: String, heat: String = "", onHeat: (String) -> Unit =
                     Text(p.name, color = Mx.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                     Text(p.tagline, color = Mx.Sub, fontSize = 13.sp)
                     if (p.id == "psychology") Text("Supportive chat, not therapy or medical advice.", color = Mx.Faint, fontSize = 12.sp)
+                    if (p.id == "auto") Text("Recommended · Psychology, Roast, Creative, Code, Study and more, on their own", color = Mx.Faint, fontSize = 12.sp)
                 }
                 if (on) Icon(Icons.Outlined.Check, null, tint = Mx.Blue, modifier = Modifier.size(22.dp))
             }

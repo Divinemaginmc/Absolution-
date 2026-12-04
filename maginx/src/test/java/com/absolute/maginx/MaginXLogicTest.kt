@@ -382,4 +382,32 @@ class MaginXLogicTest {
         val plan = SyncMerge.plan(remote, localIds = setOf("b", "c"), dirty = setOf("b"))
         assertEquals(listOf(SyncMerge.Action.Upsert("a", "{\"id\":\"a\"}"), SyncMerge.Action.Remove("c")), plan)
     }
+
+    // ------------------------------------------------------------------ 4 Dec: Auto mode + Creative Director
+
+    @Test
+    fun autoModeRoutesByTopic() {
+        assertEquals("creative", com.absolute.maginx.ai.TopicRouter.route("Plan a 10-minute Minecraft anime film with three villains"))
+        assertEquals("roast", com.absolute.maginx.ai.TopicRouter.route("Help me roast my friend who's always late"))
+        assertEquals("psychology", com.absolute.maginx.ai.TopicRouter.route("Why do I always overthink everything?"))
+        assertEquals("coder", com.absolute.maginx.ai.TopicRouter.route("My Kotlin build fails with a NullPointerException"))
+        assertEquals("learning", com.absolute.maginx.ai.TopicRouter.route("Explain black holes like I'm 12"))
+        assertEquals("story", com.absolute.maginx.ai.TopicRouter.route("Write me a poem about Tokyo rain"))
+        assertEquals("mentor", com.absolute.maginx.ai.TopicRouter.route("Give me 5 side-hustle ideas"))
+        assertEquals("default", com.absolute.maginx.ai.TopicRouter.route("hey what's up"))
+        // Follow-ups keep the previous topic; wellbeing always wins.
+        assertEquals("creative", com.absolute.maginx.ai.TopicRouter.route("make it longer", "Plan a trailer for my game"))
+        assertEquals("psychology", com.absolute.maginx.ai.TopicRouter.route("roast my code, I feel worthless lately"))
+        assertTrue(Personas.all.first().id == "auto")
+        assertEquals("Creative Director", Personas.byId("creative").name)
+    }
+
+    @Test
+    fun statsAndConceptImageBlocksParse() {
+        val b = MdParser.parse("Plan\n\n```image\nRTX forest at dawn\n```\n\n```stats\nRuntime: 10:00\nResolution: 4K\n```")
+        assertEquals(MdBlock.Image("RTX forest at dawn", true), b[1])
+        assertEquals(MdBlock.Stats(listOf("Runtime" to "10:00", "Resolution" to "4K")), b[2])
+        // A half-streamed image prompt is never drawn.
+        assertEquals(MdBlock.Image("RTX fore", false), MdParser.parse("```image\nRTX fore").last())
+    }
 }

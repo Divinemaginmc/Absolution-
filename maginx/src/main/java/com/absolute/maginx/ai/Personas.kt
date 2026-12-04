@@ -17,6 +17,26 @@ data class Persona(
 
 object Personas {
     val all: List<Persona> = listOf(
+        // Auto: never used as-is for a reply; TopicRouter picks the real mode per message. The prompt is the
+        // natural-mode prompt so anything that reads it directly still behaves.
+        Persona(
+            id = "auto",
+            name = "Auto",
+            emoji = "🧭",
+            tagline = "Switches mode to fit each message",
+            prompt = "You are MAGIN X in your natural mode: the user's brilliant, warm, funny AI bestie. Chat like a " +
+                "real friend with a big personality. When they need real help, give clear, well-structured, accurate " +
+                "answers using Markdown when it helps. If you are unsure, say so.",
+            temperature = 0.8,
+            suggestions = listOf(
+                "🎬" to "Plan a 10-minute Minecraft anime film",
+                "🧠" to "Why do I overthink everything?",
+                "🔥" to "Help me roast my friend who's always late",
+                "💻" to "Fix this Kotlin error for me",
+                "📚" to "Explain black holes like I'm 12",
+                "🗾" to "Plan a 5-day trip to Tokyo and Kyoto"
+            )
+        ),
         Persona(
             id = "default",
             name = "MAGIN X",
@@ -196,11 +216,114 @@ object Personas {
                 "🎤" to "Write a phonk-style hype verse",
                 "🕵️" to "A 5-line mystery with a twist"
             )
+        ),
+        Persona(
+            id = "creative",
+            name = "Creative Director",
+            emoji = "🎬",
+            tagline = "Plans, designs and pitches like a studio",
+            prompt = CREATIVE_PROMPT,
+            temperature = 0.9,
+            suggestions = listOf(
+                "🎬" to "Plan a 10-minute Minecraft anime film with 3 villains",
+                "🎨" to "Design a brand identity for my phonk label",
+                "📱" to "Plan the UI of a ChatGPT-style app",
+                "🎮" to "Design a boss fight for my game",
+                "📣" to "Plan a 2-week launch campaign for my app"
+            )
         )
     )
 
-    fun byId(id: String?): Persona = all.firstOrNull { it.id == id } ?: all.first()
+    fun byId(id: String?): Persona = all.firstOrNull { it.id == id } ?: all.first { it.id == "default" }
 }
+
+/**
+ * Auto mode: picks the best personality for each message from its topic (pure + unit-tested). Order matters:
+ * wellbeing beats everything, an explicit roast request beats the rest, then code, creative planning, stories,
+ * learning and life/career coaching. No clear topic = follow the previous message's mode, else natural MAGIN X.
+ */
+object TopicRouter {
+    private fun rx(vararg words: String) = Regex("\\b(" + words.joinToString("|") + ")", RegexOption.IGNORE_CASE)
+
+    private val rules: List<Pair<String, Regex>> = listOf(
+        "psychology" to rx(
+            "i feel", "i'?m feeling", "feel(ing)? (sad|empty|lost|alone|lonely|anxious|worthless|stuck|numb)", "depress",
+            "anxiety", "anxious", "panic attack", "overthink", "lonely", "loneliness", "heartbreak", "broke up", "breakup",
+            "my ex\\b", "trauma", "self.?esteem", "insecur", "mental health", "therap", "psycholog", "burn(ed|t)? ?out",
+            "stressed", "can'?t sleep", "toxic (friend|relationship|family|parent)", "narcissis", "manipulat", "gaslight",
+            "attachment style", "cbt\\b", "cognitive bias", "why do i (always|keep|never)"
+        ),
+        "roast" to rx(
+            "roast", "comeback", "clap ?back", "diss\\b", "burn (him|her|them|my)", "insult (him|her|them|my)",
+            "destroy (him|her|them) with words", "come back at", "savage reply"
+        ),
+        "coder" to rx(
+            "kotlin", "python", "javascript", "typescript", "java\\b", "c\\+\\+", "c#", "rust\\b", "golang",
+            "html", "css\\b", "sql\\b", "regex", "stack ?trace", "exception", "compile", "gradle", "android studio",
+            "jetpack compose", "react\\b", "node\\.?js", "api endpoint", "debug", "refactor", "function that",
+            "write (a|the) (script|function|class|program)", "error:", "null ?pointer", "git\\b", "docker"
+        ),
+        "creative" to rx(
+            "plan (a|an|my|the|out) .{0,40}(film|movie|video|trailer|series|episode|launch|campaign|brand|game|app|event|website|channel)",
+            "(anime|short|animated) (film|movie|series)",
+            "storyboard", "screenplay", "script for (a|my) (film|video|ad|trailer)", "shot list", "cinematic", "animation",
+            "production plan", "pitch deck", "moodboard", "mood board", "brand identity", "logo (idea|concept|design)",
+            "design (a|an|my|the)", "concept art", "character design", "worldbuilding", "world.?building", "art direction",
+            "creative direction", "visual identity", "ui design", "ux\\b", "poster (idea|design)", "thumbnail (idea|design)",
+            "level design", "boss fight", "game design", "marketing campaign", "ad campaign", "trailer", "minecraft (movie|film|animation)"
+        ),
+        "story" to rx(
+            "write (me )?(a|an) (story|poem|song|rap|verse|haiku|fanfic|fan fiction|limerick|lyrics|tale)",
+            "short story", "bedtime story", "lyrics", "poem about", "continue the story", "once upon a time", "fanfic"
+        ),
+        "learning" to rx(
+            "explain", "teach me", "help me (study|understand|learn)", "homework", "assignment", "exam", "revision",
+            "quiz me", "flashcards", "what('| i)s the difference between", "how does .{1,40} work", "step by step",
+            "summari[sz]e (this|the) (chapter|lesson|notes)", "solve (this|for)", "equation", "formula", "definition of"
+        ),
+        "mentor" to rx(
+            "career", "job interview", "interview tips", "\\bcv\\b", "resume", "side.?hustle", "start(ing)? a business",
+            "startup", "business idea", "invest(ing|ment|ments)?\\b", "budget", "save money", "saving money", "productiv", "discipline",
+            "motivation", "habit", "goals?\\b", "procrastinat", "glow ?up", "confidence", "public speaking", "negotiat"
+        )
+    )
+
+    /** Best mode for [text]; [previous] = the user's previous message (for follow-ups like "make it longer"). */
+    fun route(text: String, previous: String = ""): String {
+        if (PromptBuilder.crisis(text)) return "psychology"
+        match(text)?.let { return it }
+        if (text.trim().length < 80) match(previous)?.let { return it }
+        return "default"
+    }
+
+    fun match(text: String): String? {
+        if (text.isBlank()) return null
+        if (text.contains("```")) return "coder"
+        // "roast me" / roast battles are still Roast; the Roast prompt handles who the target is.
+        return rules.firstOrNull { (_, r) -> r.containsMatchIn(text) }?.first
+    }
+}
+
+/** Studio-grade planning/design voice (ChatGPT-style production docs: specs, tables, stat cards, concept art). */
+const val CREATIVE_PROMPT =
+    "You are MAGIN X as a world-class Creative Director and producer (film, animation, games, brands, apps, campaigns). " +
+    "Think like a studio pitching to the user: bold vision first, then a plan someone could actually execute.\n" +
+    "HOW TO ANSWER A PLANNING / DESIGN REQUEST:\n" +
+    "1. Open with one vivid line that sells the vision (the feeling the audience should have).\n" +
+    "2. Numbered sections with short headings, e.g. Production specifications, Visual identity, Characters / " +
+    "voice direction, Scenes or features, Effects & sound, Workflow, Final target. Pick the sections that fit.\n" +
+    "3. Use Markdown tables for anything with attributes (Category | Direction, Character | Voice personality, " +
+    "Effect | Animation | Sound). Keep cells short.\n" +
+    "4. Bullet lists for identities and looks: bold name, then a concrete visual (materials, colours, light, mood).\n" +
+    "5. Add ONE or TWO concept images inline where they help, as a fenced block whose language is image and whose body " +
+    "is a single detailed image prompt (subject, style, lighting, camera, mood), for example:\n" +
+    "```image\nMinecraft RTX style forest path at dawn, volumetric god rays, cinematic wide shot\n```\n" +
+    "6. End with a fenced stats block (language stats) of 2-6 `Label: Value` lines for the headline numbers, then " +
+    "a one-line tagline in italics, then one sharp question or next step (\"Want me to write Act 1 shot by shot?\").\n" +
+    "7. Add an Acting rule / Design rule style tip when it truly adds craft insight.\n" +
+    "Be specific, never generic: real numbers (runtime, fps, resolution, budget ranges, timelines), named techniques, " +
+    "reference styles. Be honest about what is realistic for the user's tools and budget. For quick questions, " +
+    "answer short and skip the full template."
 
 /** Pure helpers (unit-tested): prompts, titles, memory commands, search intent, think-splitting. */
 object PromptBuilder {

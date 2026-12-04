@@ -1,6 +1,12 @@
 package com.absolute.maginx.ui
 
 import androidx.compose.foundation.background
+import coil.compose.SubcomposeAsyncImage
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +53,10 @@ sealed class MdBlock {
     data class Code(val lang: String, val code: String) : MdBlock()
     data class Quote(val text: String) : MdBlock()
     data class Table(val rows: List<List<String>>) : MdBlock()
+    /** ```stats block: "Label: Value" lines, shown as big-number cards. */
+    data class Stats(val items: List<Pair<String, String>>) : MdBlock()
+    /** ```image block: a concept-art prompt drawn inline. [ready] = the fence is closed (never draw half a prompt). */
+    data class Image(val prompt: String, val ready: Boolean) : MdBlock()
     object Rule : MdBlock()
 }
 
@@ -77,7 +87,18 @@ object MdParser {
                         code.append(lines[i])
                         i++
                     }
-                    out += MdBlock.Code(lang, code.toString())
+                    val closed = i < lines.size
+                    out += when (lang.lowercase()) {
+                        "stats" -> MdBlock.Stats(
+                            code.lines().mapNotNull { l ->
+                                val k = l.substringBefore(':', "").trim().trim('-', '*', ' ')
+                                val v = l.substringAfter(':', "").trim()
+                                if (k.isEmpty() || v.isEmpty()) null else k to v
+                            }.take(8)
+                        )
+                        "image" -> MdBlock.Image(code.toString().trim().replace('\n', ' '), closed && code.isNotBlank())
+                        else -> MdBlock.Code(lang, code.toString())
+                    }
                 }
                 t.isEmpty() -> flush()
                 t.startsWith("#") && t.trimStart('#').startsWith(" ") -> {
@@ -176,6 +197,8 @@ private fun MdBlockView(b: MdBlock) {
         }
         is MdBlock.Code -> CodeBlock(b.lang, b.code)
         is MdBlock.Table -> TableBlock(b.rows)
+        is MdBlock.Stats -> StatsBlock(b.items)
+        is MdBlock.Image -> ConceptImage(b.prompt, b.ready)
         MdBlock.Rule -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Mx.Line).padding(top = 1.dp))
     }
 }
@@ -225,5 +248,55 @@ private fun TableBlock(rows: List<List<String>>) {
                 }
             }
         }
+    }
+}
+
+/** Big-number cards in a two-column grid (like a "Final production target" panel). */
+@Composable
+private fun StatsBlock(items: List<Pair<String, String>>) {
+    if (items.isEmpty()) return
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Mx.Surface)
+            .border(1.dp, Mx.Line, RoundedCornerShape(16.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        items.chunked(2).forEachIndexed { r, pair ->
+            Row(Modifier.fillMaxWidth()) {
+                pair.forEachIndexed { c, (label, value) ->
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            value, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                            color = if (r == 0) Color(0xFF22C55E) else Mx.Text
+                        )
+                        Text(label, color = Mx.Sub, fontSize = 13.sp)
+                    }
+                    if (c == 0 && pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+/** Inline concept art from an ```image prompt (free Pollinations endpoint; the same prompt always draws the same art). */
+@Composable
+private fun ConceptImage(prompt: String, ready: Boolean) {
+    val shape = RoundedCornerShape(16.dp)
+    val box = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(shape).background(Mx.Surface)
+    if (!ready || prompt.isBlank()) {
+        Box(box, contentAlignment = Alignment.Center) { Text("Sketching concept art…", color = Mx.Sub, fontSize = 13.sp) }
+        return
+    }
+    val url = remember(prompt) {
+        val seed = (prompt.hashCode().toLong() and 0x7fffffffL) % 1_000_000L
+        "https://image.pollinations.ai/prompt/" + java.net.URLEncoder.encode(prompt.take(700), "UTF-8").replace("+", "%20") +
+            "?width=1024&height=576&nologo=true&model=flux&seed=$seed"
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SubcomposeAsyncImage(
+            model = url, contentDescription = prompt, contentScale = ContentScale.Crop, modifier = box,
+            loading = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Drawing concept art…", color = Mx.Sub, fontSize = 13.sp) } },
+            error = { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Concept art unavailable right now", color = Mx.Faint, fontSize = 13.sp) } }
+        )
+        Text(prompt, color = Mx.Faint, fontSize = 12.sp, maxLines = 2)
     }
 }
