@@ -261,7 +261,7 @@ end $$;
 
 create or replace function public.admin_mx_overview(p_key text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare r jsonb; err text := admin_private.check_key(p_key);
+declare v_out jsonb; err text := admin_private.check_key(p_key);
 begin
   if err is not null then return jsonb_build_object('error', err); end if;
   delete from public.mx_daily where day < current_date - 90;
@@ -298,8 +298,8 @@ begin
         from mx_reports r left join mx_accounts a on a.sub = r.sub order by r.done, r.at desc limit 60) r),
     'announcements', (select coalesce(jsonb_agg(n), '[]'::jsonb) from (
         select id, title, body, active, created_at, expires_at from mx_announcements order by created_at desc limit 20) n)
-  ) into r;
-  return r;
+  ) into v_out;
+  return v_out;
 end $$;
 
 create or replace function public.admin_mx_announce(p_key text, p_title text, p_body text, p_hours int) returns jsonb
