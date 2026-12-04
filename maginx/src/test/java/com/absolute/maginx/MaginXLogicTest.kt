@@ -251,6 +251,28 @@ class MaginXLogicTest {
     }
 
     @Test
+    fun nineRouterIsYourOwnEngineAndGoesFirstOnceSetUp() {
+        assertEquals("http://127.0.0.1:20128/v1", Gateways.routerBase("127.0.0.1:20128"))
+        assertEquals("http://localhost:20128/v1", Gateways.routerBase(" http://localhost:20128/v1/ "))
+        assertEquals("http://127.0.0.1:20128/v1", Gateways.routerBase("http://127.0.0.1:20128/v1/chat/completions"))
+        assertEquals("https://pc.tail1234.ts.net/v1", Gateways.routerBase("https://pc.tail1234.ts.net"))
+        assertEquals("", Gateways.routerBase("  "))
+        // Not set up: never tried.
+        assertTrue(ChatEngine { "" }.candidates("auto", false, false).none { it.first.id == Gateways.OWN_ROUTER })
+        // Set up: answers first in Auto, with the user's model, and can be pinned.
+        val cfg = mapOf("NINEROUTER_URL" to "127.0.0.1:20128", "NINEROUTER_API_KEY" to "test", "NINEROUTER_MODEL" to "kr/claude-sonnet-4.5")
+        val engine = ChatEngine { cfg[it].orEmpty() }
+        val c = engine.candidates("auto", false, false)
+        assertEquals(Gateways.OWN_ROUTER to "kr/claude-sonnet-4.5", c.first().first.id to c.first().second)
+        assertEquals("grexlabs", c[1].first.id)
+        assertEquals("kr/claude-sonnet-4.5", engine.candidates("auto", false, vision = true).first().second)
+        assertTrue(engine.candidates(Gateways.OWN_ROUTER, true, false).all { it.first.id == Gateways.OWN_ROUTER })
+        // Key but no model yet: not ready.
+        assertTrue(ChatEngine { if (it == "NINEROUTER_MODEL") "" else cfg[it].orEmpty() }
+            .candidates("auto", false, false).none { it.first.id == Gateways.OWN_ROUTER })
+    }
+
+    @Test
     fun voicePresetsAreHumanNeuralAndShadowMonarchExists() {
         val ids = VoicePresets.all.map { it.id }
         assertEquals(ids.size, ids.toSet().size)

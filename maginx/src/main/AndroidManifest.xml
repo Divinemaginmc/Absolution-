@@ -21,6 +21,7 @@
       android:allowBackup="true"
       android:fullBackupContent="@xml/backup_rules"
       android:dataExtractionRules="@xml/data_extraction_rules"
+      android:networkSecurityConfig="@xml/mx_network"
       android:icon="@drawable/ic_mx_launcher"
       android:roundIcon="@drawable/ic_mx_launcher"
       android:label="MAGIN X"

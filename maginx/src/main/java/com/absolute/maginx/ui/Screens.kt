@@ -761,6 +761,7 @@ fun ConnectScreen(vm: MxViewModel, onBack: () -> Unit) {
     val ctx = LocalContext.current
     var editing by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableIntStateOf(0) }
+    var routerSetup by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Mx.Bg).verticalScroll(rememberScrollState())) {
         PageBar("Connect", onBack)
         Text(
@@ -781,12 +782,27 @@ fun ConnectScreen(vm: MxViewModel, onBack: () -> Unit) {
             Gateways.all.forEach { g ->
                 RowDivider()
                 val ready = tick >= 0 && vm.gatewayReady(g.id)
-                val base = if (ready) (if (g.keyName == null) "Free · no key" else "Key ready") else "Needs a key"
+                val own = g.id == Gateways.OWN_ROUTER
+                val base = when {
+                    own && ready -> "Your router · ${vm.keyFor("NINEROUTER_MODEL")} · answers first in Auto"
+                    own -> "Not set up · tap to connect your 9Router"
+                    ready -> if (g.keyName == null) "Free · no key" else "Key ready"
+                    else -> "Needs a key"
+                }
                 val status = vm.engineStatus[g.id]
                 EngineRow(g.label, if (status != null) "$base · $status" else base, vm.gateway == g.id, ready) {
-                    if (ready) vm.setGatewayPref(g.id) else editing = g.keyName
+                    if (own && !ready) routerSetup = true else if (ready) vm.setGatewayPref(g.id) else editing = g.keyName
                 }
             }
+        }
+        SectionLabel("Your own AI router")
+        Group {
+            val set = tick >= 0 && vm.gatewayReady(Gateways.OWN_ROUTER)
+            ListRow(
+                Icons.Outlined.Key, "9Router",
+                if (set) "Connected · ${vm.keyFor("NINEROUTER_MODEL")} at ${Gateways.routerBase(vm.keyFor("NINEROUTER_URL"))}"
+                else "Use the 9Router on this phone (Termux) or your PC (Tailscale)"
+            ) { routerSetup = true }
         }
         SectionLabel("Your own keys (optional, stored only on this phone)")
         Group {
@@ -799,6 +815,9 @@ fun ConnectScreen(vm: MxViewModel, onBack: () -> Unit) {
                 }
         }
         Spacer(Modifier.height(24.dp))
+    }
+    if (routerSetup) {
+        RouterDialog(vm, onClose = { routerSetup = false; tick++ })
     }
     editing?.let { k ->
         var v by remember(k) { mutableStateOf(vm.userKey(k)) }
@@ -815,6 +834,70 @@ fun ConnectScreen(vm: MxViewModel, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } }
         )
     }
+}
+
+/** 9Router setup: address, API key, model (picked from the router's own list). Stored only on this phone. */
+@Composable
+private fun RouterDialog(vm: MxViewModel, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    var url by remember { mutableStateOf(vm.keyFor("NINEROUTER_URL")) }
+    var key by remember { mutableStateOf(vm.userKey("NINEROUTER_API_KEY")) }
+    var model by remember { mutableStateOf(vm.userKey("NINEROUTER_MODEL")) }
+    var models by remember { mutableStateOf<List<String>>(emptyList()) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onClose, containerColor = Mx.Surface2,
+        title = { Text("Connect 9Router", color = Mx.Text) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "In the 9Router dashboard: API Keys → Create Key (name it MAGIN X), copy it here, then tap Find models. " +
+                        "On this phone the address is http://127.0.0.1:20128/v1. On a PC, use its Tailscale address.",
+                    color = Mx.Sub, fontSize = 13.sp
+                )
+                MxField(url, { url = it }, "Router address")
+                MxField(key, { key = it }, "API key (sk-…)")
+                MxField(model, { model = it }, "Model, e.g. kr/claude-sonnet-4.5")
+                Text(
+                    if (busy) "Asking the router…" else "Find models",
+                    color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(if (busy) Mx.Pill else Color.White)
+                        .clickable(enabled = !busy) {
+                            busy = true; note = null
+                            vm.loadRouterModels(url, key) { ids, err ->
+                                busy = false; models = ids; note = err ?: "${ids.size} models. Tap one to use it."
+                                if (model.isBlank() && ids.isNotEmpty()) model = ids.first()
+                            }
+                        }
+                        .padding(vertical = 10.dp)
+                )
+                note?.let { Text(it, color = if (models.isEmpty()) Color(0xFFFF8A80) else Mx.Sub, fontSize = 13.sp) }
+                models.take(40).forEach { id ->
+                    Text(
+                        (if (id == model) "✓ " else "") + id, color = if (id == model) Mx.Blue else Mx.Text, fontSize = 14.sp,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { model = id }.padding(horizontal = 8.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                vm.setKey("NINEROUTER_URL", Gateways.routerBase(url))
+                vm.setKey("NINEROUTER_API_KEY", key)
+                vm.setKey("NINEROUTER_MODEL", model)
+                Toast.makeText(ctx, if (key.isNotBlank() && model.isNotBlank()) "9Router connected" else "Saved (add a key and a model to use it)", Toast.LENGTH_SHORT).show()
+                onClose()
+            }) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                vm.setKey("NINEROUTER_API_KEY", ""); vm.setKey("NINEROUTER_MODEL", "")
+                if (vm.gateway == Gateways.OWN_ROUTER) vm.setGatewayPref("auto")
+                onClose()
+            }) { Text("Disconnect") }
+        }
+    )
 }
 
 @Composable

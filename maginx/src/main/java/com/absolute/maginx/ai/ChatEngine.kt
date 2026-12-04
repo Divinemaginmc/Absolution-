@@ -140,6 +140,16 @@ object Gateways {
             headers = mapOf("HTTP-Referer" to "https://kilocode.ai", "X-Title" to "Kilo Code"),
             openRouterStyle = true
         ),
+        // The owner's own 9Router (github.com/decolua/9router): an OpenAI-compatible router running on the phone
+        // (Termux, 127.0.0.1:20128) or on a PC reached over Tailscale. Address, key and model are set in Connect.
+        Gateway(
+            id = "ninerouter", label = "9Router",
+            url = "{NINEROUTER_URL}/chat/completions",
+            keyName = "NINEROUTER_API_KEY",
+            needs = listOf("NINEROUTER_URL", "NINEROUTER_MODEL"),
+            models = listOf("{NINEROUTER_MODEL}"),
+            vision = listOf("{NINEROUTER_MODEL}")
+        ),
         Gateway(
             id = "pollinations", label = "Pollinations",
             url = "https://text.pollinations.ai/openai/chat/completions",
@@ -149,6 +159,22 @@ object Gateways {
     )
 
     fun byId(id: String): Gateway? = all.firstOrNull { it.id == id }
+
+    /** Your own router (9Router) answers first in Auto once it is set up. */
+    const val OWN_ROUTER = "ninerouter"
+
+    /**
+     * Turns whatever the user pasted ("127.0.0.1:20128", "http://localhost:20128/v1/", ".../v1/chat/completions")
+     * into an OpenAI base URL ending in /v1. Pure (unit-tested).
+     */
+    fun routerBase(raw: String): String {
+        var u = raw.trim().trimEnd('/')
+        if (u.isEmpty()) return ""
+        if (!u.startsWith("http://", true) && !u.startsWith("https://", true)) u = "http://$u"
+        u = u.removeSuffix("/chat/completions").removeSuffix("/models").trimEnd('/')
+        if (!u.endsWith("/v1")) u += "/v1"
+        return u
+    }
 }
 
 class ChatEngine(private val keyOf: (String) -> String) {
@@ -168,20 +194,30 @@ class ChatEngine(private val keyOf: (String) -> String) {
     fun ready(g: Gateway): Boolean =
         (g.keyName == null || keyOf(g.keyName).isNotBlank()) && g.needs.all { keyOf(it).isNotBlank() }
 
-    private fun urlOf(g: Gateway): String = g.needs.fold(g.url) { u, n -> u.replace("{$n}", keyOf(n)) }
+    private fun urlOf(g: Gateway): String = g.needs.fold(g.url) { u, n ->
+        u.replace("{$n}", if (n.endsWith("_URL")) Gateways.routerBase(keyOf(n)) else keyOf(n))
+    }
+
+    /** Model ids with {NAME} placeholders filled from settings (the router's model is the user's choice). */
+    private fun resolve(models: List<String>): List<String> = models.map { m ->
+        Regex("""\{([A-Z0-9_]+)}""").replace(m) { r -> keyOf(r.groupValues[1]).trim() }
+    }.filter { it.isNotBlank() && !it.contains('{') }
 
     /** The (gateway, model) pairs to try, first model of every gateway before any second model. */
     fun candidates(pinned: String, deep: Boolean, vision: Boolean): List<Pair<Gateway, String>> {
         val ready = Gateways.all.filter { ready(it) && (pinned == "auto" || it.id == pinned) }
+            .sortedBy { if (it.id == Gateways.OWN_ROUTER) 0 else 1 }
         val now = System.currentTimeMillis()
         val fresh = ready.filter { (benchedUntil[it.id] ?: 0L) < now }
         val order = fresh + ready.filter { it !in fresh }
         val lists = order.map { g ->
-            g to when {
-                vision -> g.vision
-                deep -> g.deepModels.ifEmpty { g.models }
-                else -> g.models
-            }
+            g to resolve(
+                when {
+                    vision -> g.vision
+                    deep -> g.deepModels.ifEmpty { g.models }
+                    else -> g.models
+                }
+            )
         }.filter { it.second.isNotEmpty() }
         val out = mutableListOf<Pair<Gateway, String>>()
         val depth = lists.maxOfOrNull { it.second.size } ?: 0
@@ -270,7 +306,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
 
     /** Quick health check for the Engine Status screen: (ok, milliseconds). */
     suspend fun ping(g: Gateway): Pair<Boolean, Long> {
-        val model = g.models.firstOrNull() ?: return false to 0L
+        val model = resolve(g.models).firstOrNull() ?: return false to 0L
         val started = System.currentTimeMillis()
         val out = withTimeoutOrNull(25_000L) {
             runCatching {
@@ -279,6 +315,34 @@ class ChatEngine(private val keyOf: (String) -> String) {
         }
         val ok = out != null && (out.first.isNotBlank() || out.second.isNotBlank())
         return ok to (System.currentTimeMillis() - started)
+    }
+
+    /** Model ids a router offers (GET /v1/models), or an error message. For the 9Router setup dialog. */
+    suspend fun listModels(rawUrl: String, key: String): Pair<List<String>, String?> = withContext(Dispatchers.IO) {
+        val base = Gateways.routerBase(rawUrl)
+        if (base.isEmpty()) return@withContext emptyList<String>() to "Enter the router address first."
+        runCatching {
+            val rb = Request.Builder().url("$base/models").header("User-Agent", "MAGIN-X/1.3 (Android)")
+            if (key.isNotBlank()) rb.header("Authorization", "Bearer ${key.trim()}")
+            client.newCall(rb.build()).execute().use { r ->
+                val body = r.body?.string().orEmpty()
+                when {
+                    r.code == 401 || r.code == 403 -> emptyList<String>() to "The router rejected the API key (HTTP ${r.code})."
+                    !r.isSuccessful -> emptyList<String>() to "The router answered HTTP ${r.code}."
+                    else -> {
+                        val arr = JSONObject(body).optJSONArray("data") ?: JSONArray()
+                        val ids = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() } }
+                        ids to (if (ids.isEmpty()) "Connected, but the router lists no models. Connect a provider in its dashboard." else null)
+                    }
+                }
+            }
+        }.getOrElse { e ->
+            emptyList<String>() to when (e) {
+                is java.net.ConnectException -> "Can't reach $base. Is 9Router running? (On the phone: start it in Termux.)"
+                is java.net.UnknownHostException -> "Unknown host in $base."
+                else -> "Couldn't connect: ${e.message ?: e.javaClass.simpleName}"
+            }
+        }
     }
 
     private fun payload(model: String, messages: List<Msg>, temperature: Double, g: Gateway, deep: Boolean): String =

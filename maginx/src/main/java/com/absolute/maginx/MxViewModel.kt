@@ -49,6 +49,9 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
+/** Settings that have a sensible default when the user hasn't set them. */
+private val KEY_DEFAULTS = mapOf("NINEROUTER_URL" to "http://127.0.0.1:20128/v1")
+
 /** Keys baked from .env(.example) via the secrets plugin; read by reflection so a missing field never breaks the build. */
 object BuildKeys {
     fun get(name: String): String = runCatching {
@@ -144,7 +147,15 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     /** What Auto mode picked for the latest message (drives the voice and the header chip). */
     var lastAutoPersona by mutableStateOf("default")
 
-    fun keyFor(name: String): String = store.str("key_$name").trim().ifBlank { BuildKeys.get(name) }
+    fun keyFor(name: String): String = store.str("key_$name").trim().ifBlank { BuildKeys.get(name) }.ifBlank { KEY_DEFAULTS[name].orEmpty() }
+
+    /** 9Router setup: lists the router's models for the Connect dialog. */
+    fun loadRouterModels(url: String, key: String, done: (List<String>, String?) -> Unit) {
+        viewModelScope.launch {
+            val (ids, err) = engine.listModels(url, key)
+            done(ids, err)
+        }
+    }
 
     fun gatewayReady(id: String): Boolean = Gateways.byId(id)?.let { engine.ready(it) } ?: false
 
