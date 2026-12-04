@@ -510,4 +510,26 @@ class MaginXLogicTest {
         assertTrue(MdParser.parse("Normal [link](https://x.com) text").none { it is MdBlock.Picture })
         assertFalse(PromptBuilder.voiceText("Look ![meme](https://a.io/m.png) nice").contains("http"))
     }
+
+    @Test
+    fun bundledCountriesAndApodFallback() {
+        val all = com.absolute.maginx.ai.MoreTools.parseCountries(File("src/main/resources/maginx/countries.tsv").readText())
+        assertTrue(all.size >= 249)
+        fun f(q: String) = com.absolute.maginx.ai.MoreTools.findCountry(q, all)
+        assertEquals(listOf("Tokyo"), f("Japan")?.capitals)
+        assertEquals("United States", f("America")?.name)
+        assertEquals("United States", f("USA")?.name)
+        assertEquals("United Kingdom", f("uk")?.name)
+        assertEquals("Netherlands", f("Holland")?.name)
+        assertEquals("Germany", f("Deutschland")?.name)
+        assertEquals("Niger", f("Niger")?.name)
+        assertEquals("+254", f("Kenya")?.calling)
+        assertNull(f("Xyzland"))
+        val html = "<center><h1> Astronomy Picture of the Day </h1><p>2026 November 29<br><a href=\"image/2611/M31_4096.jpg\"><IMG SRC=\"image/2611/M31_1024.jpg\"></a></center>\n" +
+            "<center>\n<b> The Andromeda Galaxy </b> <br><b> Image Credit: </b> X</center> <p>\n<b> Explanation: </b> What does <a href=\"y\">Andromeda</a> look like up close? &amp; more.\n<p> <center> <b> Tomorrow's picture: </b></center>"
+        val apod = com.absolute.maginx.ai.MoreTools.parseApodPage(html)
+        assertEquals("The Andromeda Galaxy", apod?.first)
+        assertEquals("https://apod.nasa.gov/apod/image/2611/M31_4096.jpg", apod?.second)
+        assertTrue(apod?.third.orEmpty(), apod?.third.orEmpty().startsWith("What does Andromeda look like up close? & more."))
+    }
 }

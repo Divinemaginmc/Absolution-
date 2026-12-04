@@ -476,14 +476,16 @@ MORE = {
     "gutendex": lambda: (lambda o: (o["count"] > 0, o["results"][0]["title"][:40]))(_j("https://gutendex.com/books/?search=pride%20and%20prejudice")),
     "arxiv": lambda: (lambda t: ("<entry>" in t, f"{t.count('<entry>')} papers"))(get("https://export.arxiv.org/api/query?max_results=5&sortBy=submittedDate&search_query=all:large+AND+all:language+AND+all:models", timeout=15)),
     "crossref": lambda: (lambda o: (bool(o["message"]["title"]), o["message"]["title"][0][:40]))(_j("https://api.crossref.org/works/10.1038/nature14539")),
-    "apod": lambda: (lambda o: (bool(o.get("url")), o.get("title", "")[:40]))(_j("https://api.nasa.gov/planetary/apod?api_key=DEMO_KEY&thumbs=true")),
+    "apod": lambda: _apod(),
     "launches": lambda: (lambda o: (len(o["results"]) > 0, o["results"][0]["name"][:40]))(_j("https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=5&mode=list")),
     "mathjs": lambda: (lambda t: (t.strip() != "", t.strip()[:30]))(get("https://api.mathjs.org/v4/?precision=14&expr=" + urllib.parse.quote("2^64 / 7"))),
     "languagetool": lambda: (lambda o: (len(o["matches"]) > 0, f"{len(o['matches'])} issues"))(
         _post("https://api.languagetool.org/v2/check", urllib.parse.urlencode({"text": "me and him goes to the store yesterday", "language": "auto"}).encode(), "application/x-www-form-urlencoded")),
     "mymemory": lambda: (lambda o: (bool(o["responseData"]["translatedText"]), o["responseData"]["translatedText"][:30]))(_j("https://api.mymemory.translated.net/get?q=good%20morning&langpair=en%7Cja")),
     "datamuse": lambda: (lambda a: (len(a) > 5, f"{len(a)} rhymes"))(_j("https://api.datamuse.com/words?rel_rhy=fire&max=60&md=s")),
-    "restcountries": lambda: (lambda a: (bool(a[0]["capital"]), a[0]["capital"][0]))(_j("https://restcountries.com/v3.1/name/japan?fields=name,capital,population,languages,currencies,idd,flags,region,timezones,cca2")),
+    "worldbank pop": lambda: (lambda a: (a[1][0]["value"] > 1e8, f"Japan {a[1][0]['value']:,} ({a[1][0]['date']})"))(_j("https://api.worldbank.org/v2/country/JPN/indicator/SP.POP.TOTL?format=json&mrnev=1")),
+    "flagcdn": lambda: _head_ok("https://flagcdn.com/w320/jp.png"),
+    "apod page": lambda: (lambda t: ("Explanation:" in t and "image/" in t, re.search(r"</center>\s*<center>\s*<b>\s*([^<]{2,200}?)\s*</b>", t, re.I).group(1).strip()[:40]))(get("https://apod.nasa.gov/apod/astropix.html")),
     "geocode+sun": lambda: (lambda g: (lambda o: ("sunrise" in o["daily"], g["name"] + " " + o["daily"]["sunrise"][0]))(
         _j(f"https://api.open-meteo.com/v1/forecast?latitude={g['latitude']}&longitude={g['longitude']}&daily=sunrise,sunset,daylight_duration&timezone=auto&forecast_days=2")))(
         _j("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=Tokyo")["results"][0]),
@@ -513,6 +515,16 @@ MORE = {
 }
 
 
+def _apod():
+    """Like the app: NASA API with DEMO_KEY first, NASA's own page when the shared key is rate-limited."""
+    try:
+        o = _j("https://api.nasa.gov/planetary/apod?api_key=DEMO_KEY&thumbs=true")
+        return bool(o.get("url")), "api: " + o.get("title", "")[:40]
+    except Exception as e:  # noqa: BLE001
+        t = get("https://apod.nasa.gov/apod/astropix.html")
+        return "Explanation:" in t, f"api {type(e).__name__}, page fallback ok"
+
+
 def _dns():
     req = urllib.request.Request("https://cloudflare-dns.com/dns-query?name=gmail.com&type=MX", headers={"Accept": "application/dns-json", "User-Agent": "MAGIN-X/1.3"})
     with urllib.request.urlopen(req, timeout=12) as r:
@@ -539,7 +551,7 @@ def more_plugins():
     print("::notice title=MAGIN X more plugins detail::" + detail[:3900])
     if len(detail) > 3900:
         print("::notice title=MAGIN X more plugins detail 2::" + detail[3900:7800])
-    return not bad, f"{len(res) - len(bad)}/{len(res)} live" + (f"; FAIL: {', '.join(n for n, _, _ in bad)}" if bad else "")
+    return not bad, f"{len(res) - len(bad)}/{len(res)} live" + (f"; FAIL: {' | '.join(n + ' ' + m[:70] for n, _, m in bad)}" if bad else "")
 
 if __name__ == "__main__":
     only = set(sys.argv[1:])  # e.g. "FLUX HD" to run one probe

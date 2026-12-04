@@ -30,13 +30,13 @@ MAGIN X now has **56 live plugins**: 17 from builds 176/177 plus the 39 below.
 | Learning & science | Free e-books (70,000+ public domain) | Project Gutenberg (Gutendex) | "Free ebook of Pride and Prejudice" |
 | | Research papers | arXiv | "Research papers on large language models" |
 | | Citations from a DOI | Crossref | "Cite 10.1038/nature14539" |
-| | Astronomy picture of the day | NASA APOD (DEMO_KEY) | "Astronomy picture of the day" |
+| | Astronomy picture of the day | NASA APOD (API, falls back to NASA's page) | "Astronomy picture of the day" |
 | | Rocket launches | Launch Library 2 | "Next SpaceX launch" |
 | | Exact calculator, units, derivatives | math.js | "Calculate 2^64 / 7", "15% of 2400" |
 | Writing tools | Grammar check (30+ languages) | LanguageTool | "Check grammar: …" |
 | | Translator (second opinion) | MyMemory | "Translate good morning to Japanese" |
 | | Rhymes & synonyms (raps, roasts) | Datamuse | "Words that rhyme with fire" |
-| World & places | Countries | REST Countries | "Capital of Japan" |
+| World & places | Countries (bundled table, works offline, plus live population) | world-countries data (ODbL), World Bank | "Capital of Japan" |
 | | World clock, sunrise/sunset | Open-Meteo | "What time is it in Tokyo?" |
 | | Earthquakes | USGS | "Recent earthquakes in Japan" |
 | | Places + map link | OpenStreetMap Nominatim | "Coordinates of the Eiffel Tower" |
@@ -74,3 +74,8 @@ Tap one to open it full size. Voice replies skip image links.
 
 Nominatim (OpenStreetMap) allows at most 1 request per second per app. MAGIN X sends one only when a message asks
 about a place, and identifies itself in the User-Agent, as the usage policy requires.
+
+REST Countries retired its free v3.1 API in 2026; the new version needs a key. So country facts now come from a
+62 KB table bundled in the app (`maginx/src/main/resources/maginx/countries.tsv`). The data is from
+[world-countries](https://github.com/mledoze/countries) by Mohammed Le Doze, under the ODbL 1.0 licence. Population
+comes live from the World Bank API, which needs no key.

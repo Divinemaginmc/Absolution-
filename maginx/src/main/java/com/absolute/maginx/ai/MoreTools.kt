@@ -66,7 +66,7 @@ object MoreTools {
         LiveTools.Plug("grammar", "Grammar check", "LanguageTool", "Finds grammar, spelling and style mistakes in 30+ languages.", "✍️", "Check grammar: me and him goes to the store yesterday", WRITE),
         LiveTools.Plug("translate", "Translator", "MyMemory", "A second, human-memory translation to compare with MAGIN X's own.", "🈯", "Translate good morning everyone to Japanese", WRITE),
         LiveTools.Plug("rhymes", "Rhymes & synonyms", "Datamuse", "Rhymes (for raps and roasts), synonyms, opposites and words that mean something.", "🎤", "Words that rhyme with fire", WRITE),
-        LiveTools.Plug("country", "Countries", "REST Countries", "Capital, population, languages, currency, calling code and flag of any country.", "🗺️", "Capital of Japan", WORLD),
+        LiveTools.Plug("country", "Countries", "world-countries · World Bank", "Capital, population, languages, currency, calling code and flag of any country (works offline).", "🗺️", "Capital of Japan", WORLD),
         LiveTools.Plug("time", "World clock & sun", "Open-Meteo", "Local time anywhere, plus sunrise, sunset and golden hour.", "🕐", "What time is it in Tokyo?", WORLD),
         LiveTools.Plug("earthquakes", "Earthquakes", "USGS", "Recent earthquakes worldwide or near a place, with magnitude and tsunami flags.", "🌋", "Recent earthquakes in Japan", WORLD),
         LiveTools.Plug("places", "Places", "OpenStreetMap", "Address and coordinates of any place, with a map link.", "📍", "Coordinates of the Eiffel Tower", WORLD),
@@ -1002,8 +1002,31 @@ object MoreTools {
         return Source("Citation · ${title.take(70)} (Crossref)", "https://doi.org/$d", text)
     }
 
+    /** Today's APOD read from NASA's own page, for when the shared DEMO_KEY is rate-limited. Pure (unit-tested). */
+    fun parseApodPage(html: String): Triple<String, String, String>? {
+        val title = Regex("""</center>\s*<center>\s*<b>\s*([^<]{2,200}?)\s*</b>""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)?.trim() ?: return null
+        val img = Regex("""<a\s+href="(image/[^"]+\.(?:jpe?g|png|gif))"""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)
+            ?: Regex("""<img\s+src="(image/[^"]+)"""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)
+        val video = Regex("""<iframe[^>]+src="([^"]+)"""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)
+        val expl = Regex("""Explanation:\s*</b>([\s\S]{20,6000}?)(?:<p>\s*<center>|Tomorrow's picture)""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)
+            ?.let { e -> plain(e) }.orEmpty()
+        val media = when { img != null -> "https://apod.nasa.gov/apod/$img"; video != null -> video; else -> "" }
+        return Triple(title, media, expl)
+    }
+
+    private fun apodPage(): Source? {
+        val html = ok("https://apod.nasa.gov/apod/astropix.html") ?: return null
+        val (title, media, expl) = parseApodPage(html) ?: return null
+        val isImg = media.contains("/apod/image/")
+        return Source(
+            "NASA APOD · $title", "https://apod.nasa.gov/apod/astropix.html",
+            "NASA Astronomy Picture of the Day (today): \"$title\". ${expl.take(1200)} " +
+                if (isImg) "Image: $media . " + showImg(title, media) else if (media.isNotBlank()) "Today's entry is a video: $media" else ""
+        )
+    }
+
     private fun apod(): Source? {
-        val o = obj(ok("https://api.nasa.gov/planetary/apod?api_key=DEMO_KEY&thumbs=true")) ?: return null
+        val o = obj(ok("https://api.nasa.gov/planetary/apod?api_key=DEMO_KEY&thumbs=true"))?.takeIf { it.optString("title").isNotBlank() } ?: return apodPage()
         val img = if (o.optString("media_type") == "image") o.optString("url") else o.optString("thumbnail_url")
         return Source(
             "NASA APOD · ${o.optString("title")}", "https://apod.nasa.gov/apod/astropix.html",
@@ -1103,22 +1126,68 @@ object MoreTools {
         return Geo(n.optString("display_name").take(90), n.optString("lat").toDoubleOrNull() ?: return null, n.optString("lon").toDoubleOrNull() ?: return null, "")
     }
 
+    /** One row of the bundled country table (resources/maginx/countries.tsv, world-countries data, ODbL). */
+    data class Country(
+        val cca2: String, val cca3: String, val name: String, val official: String, val native: String, val capitals: List<String>,
+        val region: String, val subregion: String, val languages: List<String>, val currencies: List<String>, val calling: String,
+        val area: Long, val borders: List<String>, val demonym: String, val flag: String, val tld: String, val lat: Double, val lng: Double,
+        val landlocked: Boolean, val un: Boolean, val alt: List<String>
+    )
+
+    /** Parses the tab-separated country table. Pure, so it is unit-tested without Android. */
+    fun parseCountries(tsv: String): List<Country> = tsv.lineSequence().filter { it.isNotBlank() && !it.startsWith("#") }.mapNotNull { line ->
+        val p = line.split('\t')
+        if (p.size < 21) return@mapNotNull null
+        fun l(i: Int): List<String> = p[i].split(';').map { v -> v.trim() }.filter { v -> v.isNotEmpty() }
+        Country(
+            p[0], p[1], p[2], p[3], p[4], l(5), p[6], p[7], l(8), l(9), p[10], p[11].toLongOrNull() ?: 0L, l(12), p[13], p[14], p[15],
+            p[16].toDoubleOrNull() ?: 0.0, p[17].toDoubleOrNull() ?: 0.0, p[18] == "1", p[19] == "1", l(20)
+        )
+    }.toList()
+
+    /** Bundled with the app (62 KB): country facts work offline and need no key. REST Countries v3.1 was retired in 2026. */
+    private val countries: List<Country> by lazy {
+        runCatching {
+            MoreTools::class.java.classLoader?.getResourceAsStream("maginx/countries.tsv")?.bufferedReader(Charsets.UTF_8)?.use { r -> r.readText() }
+        }.getOrNull()?.let { parseCountries(it) }.orEmpty()
+    }
+
+    private val countryAlias = mapOf(
+        "america" to "US", "the us" to "US", "the usa" to "US", "the states" to "US", "england" to "GB", "scotland" to "GB", "wales" to "GB",
+        "britain" to "GB", "the uk" to "GB", "holland" to "NL", "the netherlands" to "NL", "korea" to "KR", "north korea" to "KP",
+        "ivory coast" to "CI", "czech republic" to "CZ", "turkey" to "TR", "burma" to "MM", "swaziland" to "SZ", "dr congo" to "CD",
+        "drc" to "CD", "uae" to "AE", "the uae" to "AE", "persia" to "IR", "vatican" to "VA", "east timor" to "TL", "cape verde" to "CV"
+    )
+
+    /** Finds a country by common or official name, ISO code, alternative spelling or a well-known nickname. */
+    fun findCountry(q: String, list: List<Country> = countries): Country? {
+        val k = q.trim().trimEnd('?', '.', '!').lowercase(Locale.ROOT)
+        if (k.isEmpty()) return null
+        countryAlias[k]?.let { code -> return list.firstOrNull { it.cca2 == code } }
+        val bare = k.removePrefix("the ").trim()
+        return list.firstOrNull { it.name.lowercase(Locale.ROOT) == bare || it.official.lowercase(Locale.ROOT) == bare || it.native.lowercase(Locale.ROOT) == bare }
+            ?: list.firstOrNull { bare.length in 2..3 && (it.cca2.equals(bare, true) || it.cca3.equals(bare, true)) }
+            ?: list.firstOrNull { c -> c.alt.any { a -> a == bare } }
+            ?: list.firstOrNull { bare.length >= 4 && it.name.lowercase(Locale.ROOT).startsWith(bare) }
+            ?: list.firstOrNull { bare.length >= 5 && it.name.lowercase(Locale.ROOT).contains(bare) }
+    }
+
     private fun country(n: String): Source? {
-        val fields = "name,capital,population,region,subregion,languages,currencies,flags,timezones,area,borders,idd,car,demonyms,maps"
-        val list = objs(arr(ok("https://restcountries.com/v3.1/name/${encPct(n)}?fields=$fields")))
-        if (list.isEmpty()) return null
-        val c = list.firstOrNull { o -> o.optJSONObject("name")?.optString("common").equals(n, ignoreCase = true) } ?: list.first()
-        val nm = c.optJSONObject("name")
-        val langs = c.optJSONObject("languages")?.let { l -> l.keys().asSequence().map { k -> l.optString(k) }.toList() }.orEmpty()
-        val curr = c.optJSONObject("currencies")?.let { cu -> cu.keys().asSequence().map { k -> "${cu.optJSONObject(k)?.optString("name")} ($k, ${cu.optJSONObject(k)?.optString("symbol")})" }.toList() }.orEmpty()
-        val idd = c.optJSONObject("idd")?.let { d -> d.optString("root") + (strs(d.optJSONArray("suffixes")).singleOrNull() ?: "") }.orEmpty()
-        val flag = c.optJSONObject("flags")?.optString("png").orEmpty()
-        val text = "REST Countries: ${nm?.optString("common")} (officially ${nm?.optString("official")}). Capital ${strs(c.optJSONArray("capital")).joinToString(", ").ifBlank { "none" }}; " +
-            "${c.optString("region")}, ${c.optString("subregion")}. Population ${fmt(c.optLong("population"))}; area ${fmt(c.optDouble("area").roundToLong())} km². " +
-            "Languages: ${langs.joinToString(", ")}. Currency: ${curr.joinToString(", ")}. Calling code $idd. Drives on the ${c.optJSONObject("car")?.optString("side")}. " +
-            "Time zones: ${strs(c.optJSONArray("timezones")).take(5).joinToString(", ")}. Borders: ${strs(c.optJSONArray("borders")).joinToString(", ").ifBlank { "none (island or isolated)" }}." +
-            if (flag.isNotBlank()) " Flag image: $flag" else ""
-        return Source("Country · ${nm?.optString("common")} (REST Countries)", c.optJSONObject("maps")?.optString("openStreetMaps").orEmpty().ifBlank { "https://restcountries.com/" }, text)
+        val c = findCountry(n) ?: return null
+        // Live population from the World Bank (keyless); the facts above it come from the bundled table.
+        val pop = arr(ok("https://api.worldbank.org/v2/country/${c.cca3}/indicator/SP.POP.TOTL?format=json&mrnev=1"))
+            ?.optJSONArray(1)?.optJSONObject(0)?.let { o -> o.optLong("value").takeIf { it > 0 }?.let { v -> "Population ${fmt(v)} (World Bank, ${o.optString("date")}). " } }.orEmpty()
+        val flagImg = "https://flagcdn.com/w320/${c.cca2.lowercase(Locale.ROOT)}.png"
+        val text = "${c.flag} ${c.name}${if (c.official != c.name) " (officially ${c.official})" else ""}${if (c.native.isNotBlank() && c.native != c.name) ", locally ${c.native}" else ""}. " +
+            "Capital ${c.capitals.joinToString(", ").ifBlank { "none" }}; ${c.region}${if (c.subregion.isNotBlank()) ", ${c.subregion}" else ""}. $pop" +
+            "Area ${fmt(c.area)} km². Languages: ${c.languages.joinToString(", ").ifBlank { "?" }}. Currency: ${c.currencies.joinToString(", ").ifBlank { "?" }}. " +
+            "Calling code ${c.calling.ifBlank { "?" }}; internet ${c.tld.ifBlank { "?" }}; people are ${c.demonym.ifBlank { "?" }}. " +
+            "Borders: ${c.borders.joinToString(", ").ifBlank { "none (island or isolated)" }}${if (c.landlocked) " (landlocked)" else ""}. " +
+            "${if (c.un) "UN member." else "Not a UN member."} If the user asked about the flag, show it: ![flag of ${c.name}]($flagImg)"
+        return Source(
+            "Country · ${c.name} (world-countries, ODbL · World Bank)",
+            "https://www.openstreetmap.org/#map=5/${c.lat}/${c.lng}", text
+        )
     }
 
     private fun time(place: String, sun: Boolean): Source? {
