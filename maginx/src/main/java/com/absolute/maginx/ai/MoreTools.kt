@@ -563,16 +563,18 @@ object MoreTools {
     /** Percent-encoding for paths and query values where '+' must not mean space. */
     private fun encPct(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
-    private fun call(req: Request.Builder): String? = runCatching {
-        http.newCall(req.header("User-Agent", UA).build()).execute().use { r ->
+    private const val BROWSER = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
+
+    private fun call(req: Request.Builder, ua: String = UA): String? = runCatching {
+        http.newCall(req.header("User-Agent", ua).build()).execute().use { r ->
             if (r.isSuccessful) r.body?.string() else null
         }
     }.onFailure { Log.d("MaginX", "more plugin: ${it.message}") }.getOrNull()
 
     private fun ok(url: String, headers: Map<String, String> = emptyMap()): String? {
         val b = Request.Builder().url(url)
-        headers.forEach { (k, v) -> b.header(k, v) }
-        return call(b)
+        headers.forEach { (k, v) -> if (k != "User-Agent") b.header(k, v) }
+        return call(b, headers["User-Agent"] ?: UA)
     }
 
     private fun post(url: String, body: RequestBody, headers: Map<String, String> = emptyMap()): String? {
@@ -1042,7 +1044,7 @@ object MoreTools {
     }
 
     private fun apodPage(): Source? {
-        val html = ok("https://apod.nasa.gov/apod/astropix.html") ?: return null
+        val html = ok("https://apod.nasa.gov/apod/astropix.html", mapOf("User-Agent" to BROWSER)) ?: return null
         val (title, media, expl) = parseApodPage(html) ?: return null
         val isImg = Regex("""\.(?:jpe?g|png|gif|webp)$""", RegexOption.IGNORE_CASE).containsMatchIn(media)
         return Source(

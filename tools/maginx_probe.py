@@ -485,8 +485,8 @@ MORE = {
     "datamuse": lambda: (lambda a: (len(a) > 5, f"{len(a)} rhymes"))(_j("https://api.datamuse.com/words?rel_rhy=fire&max=60&md=s")),
     "worldbank pop": lambda: (lambda a: (a[1][0]["value"] > 1e8, f"Japan {a[1][0]['value']:,} ({a[1][0]['date']})"))(_j("https://api.worldbank.org/v2/country/JPN/indicator/SP.POP.TOTL?format=json&mrnev=1")),
     "flagcdn": lambda: _head_ok("https://flagcdn.com/w320/jp.png"),
-    "apod page": lambda: (lambda t, m: ("Explanation:" in t and m is not None, (m.group(1).strip()[:40] if m else t[t.find("<center>"):][:120])))(
-        *(lambda t: (t, re.search(r"<title>\s*APOD:\s*[^<]*?\d\s*[-\u2013\u2014]\s*([^<]+?)\s*</title>", t, re.I) or re.search(r"</center>\s*<center>\s*<b>\s*([^<]{2,200}?)\s*</b>", t, re.I)))(get("https://apod.nasa.gov/apod/astropix.html"))),
+    "apod page": lambda: (lambda t, m: ("Explanation:" in t and m is not None, (m.group(1).strip()[:40] if m else f"{len(t)} chars: " + re.sub(r"\s+", " ", t)[:110])))(
+        *(lambda t: (t, re.search(r"<title>\s*APOD:\s*[^<]*?\d\s*[-\u2013\u2014]\s*([^<]+?)\s*</title>", t, re.I) or re.search(r"</center>\s*<center>\s*<b>\s*([^<]{2,200}?)\s*</b>", t, re.I)))(get("https://apod.nasa.gov/apod/astropix.html", ua=UA))),
     "geocode+sun": lambda: (lambda g: (lambda o: ("sunrise" in o["daily"], g["name"] + " " + o["daily"]["sunrise"][0]))(
         _j(f"https://api.open-meteo.com/v1/forecast?latitude={g['latitude']}&longitude={g['longitude']}&daily=sunrise,sunset,daylight_duration&timezone=auto&forecast_days=2")))(
         _j("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=Tokyo")["results"][0]),
@@ -522,7 +522,7 @@ def _apod():
         o = _j("https://api.nasa.gov/planetary/apod?api_key=DEMO_KEY&thumbs=true")
         return bool(o.get("url")), "api: " + o.get("title", "")[:40]
     except Exception as e:  # noqa: BLE001
-        t = get("https://apod.nasa.gov/apod/astropix.html")
+        t = get("https://apod.nasa.gov/apod/astropix.html", ua=UA)
         return "Explanation:" in t, f"api {type(e).__name__}, page fallback ok"
 
 
