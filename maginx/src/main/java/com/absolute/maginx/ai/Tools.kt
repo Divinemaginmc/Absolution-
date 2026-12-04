@@ -6,12 +6,14 @@ import android.util.Base64
 import android.util.Log
 import com.absolute.maginx.data.Source
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -112,7 +114,10 @@ object WebSearch {
     }
 }
 
-/** Image generation: Pollinations (our key first, then the public endpoint). 90 s per try, one retry. Saves a JPEG. */
+/**
+ * Image generation, best first: Pollinations FLUX (our key, then the public endpoint) -> Pollinations MAI image models
+ * (our key) -> AI Horde (free, keyless, community GPUs; slower) -> one more FLUX try. Saves a JPEG.
+ */
 object ImageGen {
     data class Aspect(val label: String, val w: Int, val h: Int)
 
@@ -150,12 +155,107 @@ object ImageGen {
 
     suspend fun generate(prompt: String, aspect: Aspect, key: String, outDir: File): File? = withContext(Dispatchers.IO) {
         val seed = (System.currentTimeMillis() % 1_000_000L)
-        repeat(2) { attempt ->
-            for ((url, k) in urls(prompt, aspect.w, aspect.h, seed + attempt, key)) {
-                fetch(url, k, File(outDir, "mx_${System.currentTimeMillis()}.jpg"))?.let { return@withContext it }
-            }
+        for ((url, k) in urls(prompt, aspect.w, aspect.h, seed, key)) {
+            fetch(url, k, File(outDir, "mx_${System.currentTimeMillis()}.jpg"))?.let { return@withContext it }
+        }
+        if (key.isNotBlank()) generateMai(prompt, aspect, key, outDir)?.let { return@withContext it }
+        horde(prompt, aspect, outDir)?.let { return@withContext it }
+        for ((url, k) in urls(prompt, aspect.w, aspect.h, seed + 1, key)) {
+            fetch(url, k, File(outDir, "mx_${System.currentTimeMillis()}.jpg"))?.let { return@withContext it }
         }
         null
+    }
+
+    private fun saveJpeg(bytes: ByteArray?, outDir: File): File? {
+        if (bytes == null || bytes.size < 2_000) return null
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        outDir.mkdirs()
+        val out = File(outDir, "mx_${System.currentTimeMillis()}.jpg")
+        FileOutputStream(out).use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        return out
+    }
+
+    /** Text-to-image on gen.pollinations.ai with the same non-paid MAI models used for photo edits. */
+    private fun generateMai(prompt: String, aspect: Aspect, key: String, outDir: File): File? {
+        for (model in EDIT_MODELS) {
+            val f = runCatching {
+                val body = JSONObject().put("model", model).put("prompt", prompt.take(3000))
+                    .put("size", "${aspect.w}x${aspect.h}").put("response_format", "b64_json").put("n", 1)
+                val req = Request.Builder().url("https://gen.pollinations.ai/v1/images/generations")
+                    .header("Authorization", "Bearer $key").header("User-Agent", "MAGIN-X/1.2 (Android)")
+                    .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+                imageHttp.newCall(req).execute().use { r ->
+                    val txt = r.body?.string().orEmpty()
+                    if (!r.isSuccessful) { Log.d("MaginX", "gen $model: ${r.code} ${txt.take(200)}"); return@use null }
+                    val d = JSONObject(txt).optJSONArray("data")?.optJSONObject(0) ?: return@use null
+                    val b64 = d.optString("b64_json")
+                    val bytes = if (b64.isNotBlank()) Base64.decode(b64, Base64.DEFAULT) else {
+                        val u = d.optString("url")
+                        if (u.isBlank()) null else imageHttp.newCall(Request.Builder().url(u).build()).execute().use { it.body?.bytes() }
+                    }
+                    saveJpeg(bytes, outDir)
+                }
+            }.onFailure { Log.d("MaginX", "gen $model: ${it.message}") }.getOrNull()
+            if (f != null) return f
+        }
+        return null
+    }
+
+    private const val HORDE = "https://aihorde.net/api/v2"
+    private const val HORDE_AGENT = "MAGIN-X:1.2:github.com/Divinemaginmc/Absolution-"
+
+    /**
+     * AI Horde (aihorde.net): free community Stable Diffusion, anonymous key "0000000000". Anonymous jobs get the
+     * lowest queue priority and must stay small, so this is a last resort: ~576 px, 25 steps, gives up after 150 s
+     * (and cancels the job so it doesn't waste volunteers' GPUs).
+     */
+    private suspend fun horde(prompt: String, aspect: Aspect, outDir: File): File? {
+        val (w, h) = when {
+            aspect.w > aspect.h -> 768 to 448
+            aspect.h > aspect.w -> 448 to 768
+            else -> 576 to 576
+        }
+        fun req(path: String) = Request.Builder().url("$HORDE$path")
+            .header("apikey", "0000000000").header("Client-Agent", HORDE_AGENT)
+        var id = ""
+        return runCatching {
+            val body = JSONObject()
+                .put("prompt", prompt.take(900))
+                .put("params", JSONObject().put("width", w).put("height", h).put("steps", 25).put("n", 1)
+                    .put("cfg_scale", 7).put("sampler_name", "k_euler_a"))
+                .put("nsfw", false).put("censor_nsfw", true).put("r2", true).put("shared", false)
+            id = imageHttp.newCall(req("/generate/async").post(body.toString().toRequestBody("application/json".toMediaType())).build())
+                .execute().use { r ->
+                    val txt = r.body?.string().orEmpty()
+                    if (!r.isSuccessful) { Log.d("MaginX", "horde submit ${r.code} ${txt.take(200)}"); "" }
+                    else JSONObject(txt).optString("id")
+                }
+            if (id.isBlank()) return@runCatching null
+            val deadline = System.currentTimeMillis() + 150_000L
+            var done = false
+            while (System.currentTimeMillis() < deadline) {
+                delay(4_000L)
+                val c = imageHttp.newCall(req("/generate/check/$id").get().build()).execute().use { r ->
+                    if (r.isSuccessful) JSONObject(r.body?.string().orEmpty()) else null
+                } ?: continue
+                if (c.optBoolean("faulted") || !c.optBoolean("is_possible", true)) break
+                if (c.optBoolean("done")) { done = true; break }
+            }
+            if (!done) return@runCatching null
+            val img = imageHttp.newCall(req("/generate/status/$id").get().build()).execute().use { r ->
+                if (!r.isSuccessful) "" else JSONObject(r.body?.string().orEmpty())
+                    .optJSONArray("generations")?.optJSONObject(0)?.optString("img").orEmpty()
+            }
+            id = ""
+            val bytes = when {
+                img.startsWith("http") -> imageHttp.newCall(Request.Builder().url(img).build()).execute().use { it.body?.bytes() }
+                img.isNotBlank() -> Base64.decode(img, Base64.DEFAULT)
+                else -> null
+            }
+            saveJpeg(bytes, outDir)
+        }.onFailure { Log.d("MaginX", "horde: ${it.message}") }.getOrNull().also {
+            if (id.isNotBlank()) runCatching { imageHttp.newCall(req("/generate/status/$id").delete().build()).execute().close() }
+        }
     }
 
     /** Image-edit models on gen.pollinations.ai that are not paid-only, best first. */

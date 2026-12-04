@@ -237,10 +237,61 @@ def cloud():
     return ok, f"auth fn {a[0]} {a[1][:80]} | image fn {i[0]} {i[1][:80]} | rpc {hb[0]} {hb[1][:60]}"
 
 
+def providers():
+    """Free chat/image providers added 4 Dec: Kilo (both doors), Pollinations MAI text-to-image, AI Horde (anonymous)."""
+    out, ok_all = [], True
+    msg = {"model": "kilo-auto/free", "messages": [{"role": "user", "content": "Reply with the word OK."}], "max_tokens": 16}
+    kh = {"HTTP-Referer": "https://kilocode.ai", "X-Title": "Kilo Code"}
+    for name, url in (("kilo", "https://api.kilo.ai/api/openrouter/chat/completions"),
+                      ("kilo-gateway", "https://api.kilo.ai/api/gateway/chat/completions")):
+        try:
+            st, body = post_json(url, msg, kh, timeout=45)
+            good = st == 200 and "choices" in body
+            out.append(f"{name} {st}" + ("" if good else f" {body[:90]}"))
+        except Exception as e:  # noqa: BLE001
+            good = False
+            out.append(f"{name} {type(e).__name__}")
+        ok_all &= good
+    key = env_key()
+    if key:
+        try:
+            st, body = post_json("https://gen.pollinations.ai/v1/images/generations",
+                                 {"model": "microsoft/mai-image-2.7-flash", "prompt": "a red apple on a table", "size": "1024x1024",
+                                  "response_format": "b64_json", "n": 1}, {"Authorization": "Bearer " + key}, timeout=120)
+            good = st == 200 and "b64_json" in body
+            out.append(f"mai t2i {st}" + ("" if good else f" {body[:90]}"))
+        except Exception as e:  # noqa: BLE001
+            good = False
+            out.append(f"mai t2i {type(e).__name__}")
+        ok_all &= good
+    try:
+        h = {"apikey": "0000000000", "Client-Agent": "MAGIN-X:1.2:github.com/Divinemaginmc/Absolution-"}
+        st, body = post_json("https://aihorde.net/api/v2/generate/async",
+                             {"prompt": "a red apple on a table", "params": {"width": 576, "height": 576, "steps": 25, "n": 1},
+                              "nsfw": False, "censor_nsfw": True, "r2": True}, h, timeout=30)
+        jid = json.loads(body).get("id", "") if st in (200, 202) else ""
+        if jid:
+            time.sleep(3)
+            req = urllib.request.Request(f"https://aihorde.net/api/v2/generate/check/{jid}", headers=h)
+            with urllib.request.urlopen(req, timeout=20) as r:
+                c = json.loads(r.read())
+            urllib.request.urlopen(urllib.request.Request(f"https://aihorde.net/api/v2/generate/status/{jid}", headers=h, method="DELETE"), timeout=20).close()
+            good = bool(c.get("is_possible", True)) and not c.get("faulted")
+            out.append(f"horde accepted (queue {c.get('queue_position')}, wait {c.get('wait_time')}s)")
+        else:
+            good = False
+            out.append(f"horde {st} {body[:90]}")
+    except Exception as e:  # noqa: BLE001
+        good = False
+        out.append(f"horde {type(e).__name__}")
+    ok_all &= good
+    return ok_all, " | ".join(out)
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])  # e.g. "FLUX HD" to run one probe
     for title, fn in (("web search", ddg), ("weather", weather), ("currency", currency), ("crypto", crypto),
                       ("dictionary", dictionary), ("anime", anime), ("books", books), ("photo edit", photo_edit), ("FLUX HD", flux_hd),
-                      ("cloud", cloud)):
+                      ("cloud", cloud), ("providers", providers)):
         if not only or title in only:
             check(title, fn)

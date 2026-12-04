@@ -91,6 +91,17 @@ object Gateways {
             headers = mapOf("HTTP-Referer" to "https://kilocode.ai", "X-Title" to "Kilo Code"),
             openRouterStyle = true
         ),
+        // Kilo's newer free-pool gateway (no key, no card). Same free models as above; a second door in case the
+        // OpenRouter-style path is busy or retired.
+        Gateway(
+            id = "kilogw", label = "Kilo Gateway",
+            url = "https://api.kilo.ai/api/gateway/chat/completions",
+            keyName = null,
+            models = listOf("kilo-auto/free"),
+            deepModels = listOf("kilo-auto/free"),
+            headers = mapOf("HTTP-Referer" to "https://kilocode.ai", "X-Title" to "Kilo Code"),
+            openRouterStyle = true
+        ),
         Gateway(
             id = "llm7", label = "LLM7",
             url = "https://api.llm7.io/v1/chat/completions",
