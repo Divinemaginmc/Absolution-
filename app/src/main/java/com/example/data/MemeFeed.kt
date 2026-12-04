@@ -94,8 +94,8 @@ object MemeFeed {
             .build()
     }
 
-    private val klipyKey: String get() = runCatching { BuildConfig.KLIPY_API_KEY }.getOrDefault("").trim()
-    private val giphyKey: String get() = runCatching { BuildConfig.GIPHY_API_KEY }.getOrDefault("").trim()
+    private val klipyKey: String get() = runCatching { BuildConfig.KLIPY_API_KEY }.getOrDefault("").trim().takeUnless { it.endsWith("_DEFAULT_VALUE") }.orEmpty()
+    private val giphyKey: String get() = runCatching { BuildConfig.GIPHY_API_KEY }.getOrDefault("").trim().takeUnless { it.endsWith("_DEFAULT_VALUE") }.orEmpty()
 
     @Volatile private var cacheDir: File? = null
     @Volatile private var customerId: String = ""

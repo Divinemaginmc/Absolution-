@@ -52,7 +52,7 @@ import java.util.UUID
 object BuildKeys {
     fun get(name: String): String = runCatching {
         BuildConfig::class.java.getField(name).get(null) as? String
-    }.getOrNull().orEmpty().trim()
+    }.getOrNull().orEmpty().trim().takeUnless { it.endsWith("_DEFAULT_VALUE") }.orEmpty()
 }
 
 class MxViewModel(app: Application) : AndroidViewModel(app) {

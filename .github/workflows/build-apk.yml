@@ -163,36 +163,35 @@ jobs:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
+          KLIPY_API_KEY: ${{ secrets.KLIPY_API_KEY }}
+          GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
+          RUNCRATE_API_KEY: ${{ secrets.RUNCRATE_API_KEY }}
+          PLUGSKY_API_KEY: ${{ secrets.PLUGSKY_API_KEY }}
+          JSON2VIDEO_API_KEY: ${{ secrets.JSON2VIDEO_API_KEY }}
+          KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
+          WAVESPEED_API_KEY: ${{ secrets.WAVESPEED_API_KEY }}
+          FAL_KEY: ${{ secrets.FAL_KEY }}
+          VOICEACT_API_KEY: ${{ secrets.VOICEACT_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          # The secrets-gradle-plugin reads .env (falls back to .env.example). Only the presence of the
-          # key is reported, never its value.
+          # The repository is public: .env.example only holds *_DEFAULT_VALUE placeholders. Real keys come
+          # from GitHub Actions secrets (same names) and are written to .env, which is git-ignored.
+          # Only the presence of each key is reported, never its value.
           cp .env.example .env
-          if grep -q '^NVIDIA_API_KEY=nvapi-' .env; then
-            echo "::notice::NVIDIA key provided in .env.example - MAGIN-X verifies a working NVIDIA model before using it."
-          elif [ -n "$NVIDIA_API_KEY" ]; then
-            python3 - <<'PY'
-          import os, pathlib
-          p = pathlib.Path(".env")
-          lines = [l for l in p.read_text().splitlines() if not l.startswith("NVIDIA_API_KEY=")]
-          lines.append("NVIDIA_API_KEY=" + os.environ["NVIDIA_API_KEY"].strip())
-          p.write_text("\n".join(lines) + "\n")
-          PY
-            echo "::notice::Pro AI (NVIDIA_API_KEY) secret found - complex questions will use NVIDIA NIM."
-          else
-            echo "::notice::No NVIDIA_API_KEY secret - the APK uses the normal AI only (users can paste a key in Settings > AI)."
-          fi
-          # Voice keys: .env.example ships them; a repo secret (if added later) replaces the shipped value.
-          for K in GROQ_API_KEY POLLINATIONS_API_KEY; do
-            V="${!K}"
+          for K in NVIDIA_API_KEY GROQ_API_KEY POLLINATIONS_API_KEY KLIPY_API_KEY GIPHY_API_KEY RUNCRATE_API_KEY PLUGSKY_API_KEY JSON2VIDEO_API_KEY KIE_API_KEY WAVESPEED_API_KEY FAL_KEY VOICEACT_API_KEY GEMINI_API_KEY; do
+            V="$(printf '%s' "${!K}" | tr -d '\r\n')"
             if [ -n "$V" ]; then
-              grep -v "^$K=" .env > .env.tmp && mv .env.tmp .env && echo "$K=$V" >> .env
-              echo "::notice::$K secret found - overriding the shipped voice key."
-            elif grep -q "^$K=..*" .env; then
-              echo "::notice::$K present in .env.example."
+              grep -v "^$K=" .env > .env.tmp && mv .env.tmp .env
+              printf '%s=%s\n' "$K" "$V" >> .env
+              echo "::notice::$K: set from repository secret"
             else
-              echo "::notice::No $K - that voice tier is skipped (users can paste a Groq key in Settings)."
+              echo "::warning::$K: no repository secret - that provider is skipped in this build"
             fi
           done
+          if grep -qE '=(nvapi-|gsk_|sk_|rc_live|sk-live|wsk_|fal_sk|va_)' .env.example; then
+            echo "::error::.env.example contains a real API key. Remove it - the repository is public."
+            exit 1
+          fi
 
       # MAGIN X Google sign-in: the web OAuth client ID (public, it ships in every Google-sign-in APK) comes from
       # google-services.json; the SHA-1 of the signing key is printed so the owner can register MAGIN X in Firebase.
