@@ -106,14 +106,8 @@ object Gateways {
             vision = listOf("plugsky-lite"),
             maxTokens = 2000
         ),
-        Gateway(
-            id = "pollinations", label = "Pollinations",
-            url = "https://text.pollinations.ai/openai/chat/completions",
-            keyName = null,
-            models = listOf("openai-fast", "openai")
-        ),
-        // Kilo's newer free-pool gateway (no key, no card). Same free models as above; last in the chain: a second door in
-        // case the OpenRouter-style path above is busy or retired.
+        // Kilo's newer free-pool gateway (no key, no card). Same free models as above; a second door
+        // in case the OpenRouter-style path above is busy or retired (Pollinations stays the final fallback).
         Gateway(
             id = "kilogw", label = "Kilo Gateway",
             url = "https://api.kilo.ai/api/gateway/chat/completions",
@@ -122,6 +116,12 @@ object Gateways {
             deepModels = listOf("kilo-auto/free"),
             headers = mapOf("HTTP-Referer" to "https://kilocode.ai", "X-Title" to "Kilo Code"),
             openRouterStyle = true
+        ),
+        Gateway(
+            id = "pollinations", label = "Pollinations",
+            url = "https://text.pollinations.ai/openai/chat/completions",
+            keyName = null,
+            models = listOf("openai-fast", "openai")
         )
     )
 
