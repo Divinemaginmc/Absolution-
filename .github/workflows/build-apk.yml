@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write   # website publisher: GitHub OIDC token, verified by the site-publish edge function
 
 jobs:
   build-apk:
@@ -507,3 +508,13 @@ jobs:
           "$APKSIGNER" verify --min-sdk-version 24 "$OUT"
           gh release upload "apk-build-${{ github.run_number }}" "$OUT" --clobber
           echo "::notice title=MAGIN X::Published $OUT"
+
+      # Website (absolution-app.vercel.app): latest APKs (40 MB parts when big), the trailer (web cut,
+      # once) and the site art go to the public absolution-media bucket + the public site catalog.
+      - name: Website - publish apps, trailer and art
+        continue-on-error: true
+        timeout-minutes: 25
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: python3 tools/site_publish.py || true
