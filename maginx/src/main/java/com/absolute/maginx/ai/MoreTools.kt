@@ -954,7 +954,26 @@ object MoreTools {
 
     // ---- learning & science
 
+    /** (id, title, author) from Project Gutenberg's OPDS search feed. Pure (unit-tested on a real feed). */
+    fun parseGutenbergOpds(xml: String): List<Triple<Int, String, String>> = xml.split("<entry>").drop(1).mapNotNull { e ->
+        val id = Regex("""<id>[^<]*/ebooks/(\d+)(?:\.opds)?</id>""").find(e)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
+        val title = Regex("""<title>([^<]+)</title>""").find(e)?.groupValues?.get(1)?.let { t -> plain(t) } ?: return@mapNotNull null
+        val author = Regex("""<content[^>]*>([^<]*)</content>""").find(e)?.groupValues?.get(1)?.let { t -> plain(t) }.orEmpty()
+        Triple(id, title, author)
+    }.distinctBy { it.first }
+
     private fun ebooks(q: String): Source? {
+        // Gutenberg's own search feed is fast; Gutendex (richer, but often slow) is the fallback.
+        if (q.isNotBlank()) {
+            val books = ok("https://www.gutenberg.org/ebooks/search.opds/?query=${enc(q)}")?.let { parseGutenbergOpds(it) }.orEmpty().take(6)
+            if (books.isNotEmpty()) {
+                val text = books.joinToString(" | ") { (id, title, author) ->
+                    "$title${if (author.isNotBlank()) " by $author" else ""} — page https://www.gutenberg.org/ebooks/$id, read online " +
+                        "https://www.gutenberg.org/ebooks/$id.html.images, EPUB https://www.gutenberg.org/ebooks/$id.epub3.images"
+                }
+                return Source("Free e-books (Project Gutenberg)", "https://www.gutenberg.org/", "Public-domain books, free and legal to read and share: $text")
+            }
+        }
         val o = obj(ok("https://gutendex.com/books/?" + if (q.isNotBlank()) "search=${enc(q)}" else "sort=popular")) ?: return null
         val list = objs(o.optJSONArray("results")).take(6)
         if (list.isEmpty()) return null
@@ -1002,22 +1021,30 @@ object MoreTools {
         return Source("Citation · ${title.take(70)} (Crossref)", "https://doi.org/$d", text)
     }
 
-    /** Today's APOD read from NASA's own page, for when the shared DEMO_KEY is rate-limited. Pure (unit-tested). */
+    /** Today's APOD read from NASA's own page, for when the shared DEMO_KEY is rate-limited. Pure (unit-tested on real pages). */
     fun parseApodPage(html: String): Triple<String, String, String>? {
-        val title = Regex("""</center>\s*<center>\s*<b>\s*([^<]{2,200}?)\s*</b>""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)?.trim() ?: return null
-        val img = Regex("""<a\s+href="(image/[^"]+\.(?:jpe?g|png|gif))"""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)
-            ?: Regex("""<img\s+src="(image/[^"]+)"""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)
-        val video = Regex("""<iframe[^>]+src="([^"]+)"""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)
-        val expl = Regex("""Explanation:\s*</b>([\s\S]{20,6000}?)(?:<p>\s*<center>|Tomorrow's picture)""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)
+        val ic = RegexOption.IGNORE_CASE
+        val title = (Regex("""<title>\s*APOD:\s*[^<]*?\d\s*[-–—]\s*([^<]+?)\s*</title>""", ic).find(html)?.groupValues?.get(1)
+            ?: Regex("""</center>\s*<center>\s*<b>\s*([^<]{2,200}?)\s*</b>""", ic).find(html)?.groupValues?.get(1)
+            ?: Regex("""<b>\s*([^<:]{3,200}?)\s*</b>\s*<br>""", ic).find(html)?.groupValues?.get(1))
+            ?.replace(Regex("\\s+"), " ")?.trim()
+        val img = Regex("""<a\s+href="(image/[^"]+\.(?:jpe?g|png|gif|webp))"""", ic).find(html)?.groupValues?.get(1)
+            ?: Regex("""<img\s+src="(image/[^"]+)"""", ic).find(html)?.groupValues?.get(1)
+        val video = Regex("""<iframe[^>]+src="([^"]+)"""", ic).find(html)?.groupValues?.get(1)
+            ?: Regex("""<source[^>]+src="([^"]+)"""", ic).find(html)?.groupValues?.get(1)
+        val expl = Regex("""Explanation:\s*</b>([\s\S]{20,6000}?)(?:<p>\s*<center>|Tomorrow's picture|<hr>)""", ic).find(html)?.groupValues?.get(1)
             ?.let { e -> plain(e) }.orEmpty()
-        val media = when { img != null -> "https://apod.nasa.gov/apod/$img"; video != null -> video; else -> "" }
-        return Triple(title, media, expl)
+        if (title.isNullOrBlank() && expl.isBlank()) return null
+        fun absUrl(u: String): String = if (u.startsWith("http")) u else if (u.startsWith("//")) "https:$u" else "https://apod.nasa.gov/apod/$u"
+        fun abs(raw: String): String = absUrl(raw.replace("&amp;", "&"))
+        val media = when { img != null -> abs(img); video != null -> abs(video); else -> "" }
+        return Triple(title.orEmpty().ifBlank { "Astronomy Picture of the Day" }, media, expl)
     }
 
     private fun apodPage(): Source? {
         val html = ok("https://apod.nasa.gov/apod/astropix.html") ?: return null
         val (title, media, expl) = parseApodPage(html) ?: return null
-        val isImg = media.contains("/apod/image/")
+        val isImg = Regex("""\.(?:jpe?g|png|gif|webp)$""", RegexOption.IGNORE_CASE).containsMatchIn(media)
         return Source(
             "NASA APOD · $title", "https://apod.nasa.gov/apod/astropix.html",
             "NASA Astronomy Picture of the Day (today): \"$title\". ${expl.take(1200)} " +
@@ -1302,7 +1329,9 @@ object MoreTools {
     private fun food(q: String, code: Boolean): Source? {
         val fields = "product_name,brands,nutriments,nutriscore_grade,nova_group,allergens_tags,quantity,serving_size,image_front_url,code"
         val list = if (code) listOfNotNull(obj(ok("https://world.openfoodfacts.org/api/v2/product/$q.json?fields=$fields"))?.optJSONObject("product"))
-        else objs(obj(ok("https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&action=process&json=1&page_size=3&fields=$fields&search_terms=${enc(q)}"))?.optJSONArray("products"))
+        else objs(obj(ok("https://search.openfoodfacts.org/search?q=${enc(q)}&page_size=3&fields=$fields"))?.optJSONArray("hits")).ifEmpty {
+            objs(obj(ok("https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&action=process&json=1&page_size=3&fields=$fields&search_terms=${enc(q)}"))?.optJSONArray("products"))
+        }
         val good = list.filter { it.optString("product_name").isNotBlank() }
         if (good.isEmpty()) return null
         val text = good.joinToString(" | ") { p ->

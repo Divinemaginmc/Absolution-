@@ -531,5 +531,10 @@ class MaginXLogicTest {
         assertEquals("The Andromeda Galaxy", apod?.first)
         assertEquals("https://apod.nasa.gov/apod/image/2611/M31_4096.jpg", apod?.second)
         assertTrue(apod?.third.orEmpty(), apod?.third.orEmpty().startsWith("What does Andromeda look like up close? & more."))
+        // Project Gutenberg OPDS search feed (shape copied from a real response): the feed's own id/title are skipped.
+        val opds = "<feed><id>http://www.gutenberg.org/ebooks/search.opds/?query=Frankenstein</id><title>Books: Frankenstein</title>\n" +
+            "<entry>\n<updated>2026-08-20T19:20:33Z</updated>\n<id>https://www.gutenberg.org/ebooks/84.opds</id>\n<title>Frankenstein; or, the modern prometheus</title>\n" +
+            "<content type=\"text\">Mary Wollstonecraft Shelley</content>\n</entry>\n<entry><id>https://www.gutenberg.org/ebooks/84.opds</id><title>dup</title></entry></feed>"
+        assertEquals(listOf(Triple(84, "Frankenstein; or, the modern prometheus", "Mary Wollstonecraft Shelley")), com.absolute.maginx.ai.MoreTools.parseGutenbergOpds(opds))
     }
 }

@@ -42,7 +42,7 @@ MAGIN X now has **56 live plugins**: 17 from builds 176/177 plus the 39 below.
 | | Places + map link | OpenStreetMap Nominatim | "Coordinates of the Eiffel Tower" |
 | | Distance & driving route | OSRM + OpenStreetMap | "Distance from Osaka to Tokyo" |
 | Food & fitness | Recipes + cocktails (with photos) | TheMealDB, TheCocktailDB | "Recipe for chicken teriyaki" |
-| | Nutrition facts / barcodes | Open Food Facts | "Calories in Nutella" |
+| | Nutrition facts / barcodes | Open Food Facts (search-a-licious, old search as fallback) | "Calories in Nutella" |
 | | Workouts by muscle | wger | "Exercises for chest" |
 | Faith | Quran (ayah or short surah, Arabic + Sahih Intl.) | Al Quran Cloud | "Quran 2:255", "Surah Ikhlas" |
 | | Bible (verse or psalm, WEB) | bible-api.com | "John 3:16", "Psalm 23" |

@@ -473,7 +473,7 @@ MORE = {
     "tvmaze": lambda: (lambda o: (o["name"] != "", o["name"] + " " + str(o.get("status"))))(_j("https://api.tvmaze.com/singlesearch/shows?q=The%20Boys&embed%5B%5D=nextepisode&embed%5B%5D=previousepisode")),
     "itunes": lambda: (lambda o: (o["resultCount"] > 0, f"{o['resultCount']} albums"))(_j("https://itunes.apple.com/search?media=music&entity=album&limit=25&term=taylor+swift")),
     "noembed": lambda: (lambda o: (bool(o.get("title")), o.get("title", "")[:40]))(_j("https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ")),
-    "gutendex": lambda: (lambda o: (o["count"] > 0, o["results"][0]["title"][:40]))(_j("https://gutendex.com/books/?search=pride%20and%20prejudice")),
+    "gutenberg opds": lambda: (lambda t: (t.count("/ebooks/") > 2 and "<entry>" in t, f"{t.count('<entry>')} entries"))(get("https://www.gutenberg.org/ebooks/search.opds/?query=pride+and+prejudice")),
     "arxiv": lambda: (lambda t: ("<entry>" in t, f"{t.count('<entry>')} papers"))(get("https://export.arxiv.org/api/query?max_results=5&sortBy=submittedDate&search_query=all:large+AND+all:language+AND+all:models", timeout=15)),
     "crossref": lambda: (lambda o: (bool(o["message"]["title"]), o["message"]["title"][0][:40]))(_j("https://api.crossref.org/works/10.1038/nature14539")),
     "apod": lambda: _apod(),
@@ -485,7 +485,8 @@ MORE = {
     "datamuse": lambda: (lambda a: (len(a) > 5, f"{len(a)} rhymes"))(_j("https://api.datamuse.com/words?rel_rhy=fire&max=60&md=s")),
     "worldbank pop": lambda: (lambda a: (a[1][0]["value"] > 1e8, f"Japan {a[1][0]['value']:,} ({a[1][0]['date']})"))(_j("https://api.worldbank.org/v2/country/JPN/indicator/SP.POP.TOTL?format=json&mrnev=1")),
     "flagcdn": lambda: _head_ok("https://flagcdn.com/w320/jp.png"),
-    "apod page": lambda: (lambda t: ("Explanation:" in t and "image/" in t, re.search(r"</center>\s*<center>\s*<b>\s*([^<]{2,200}?)\s*</b>", t, re.I).group(1).strip()[:40]))(get("https://apod.nasa.gov/apod/astropix.html")),
+    "apod page": lambda: (lambda t, m: ("Explanation:" in t and m is not None, (m.group(1).strip()[:40] if m else t[t.find("<center>"):][:120])))(
+        *(lambda t: (t, re.search(r"<title>\s*APOD:\s*[^<]*?\d\s*[-\u2013\u2014]\s*([^<]+?)\s*</title>", t, re.I) or re.search(r"</center>\s*<center>\s*<b>\s*([^<]{2,200}?)\s*</b>", t, re.I)))(get("https://apod.nasa.gov/apod/astropix.html"))),
     "geocode+sun": lambda: (lambda g: (lambda o: ("sunrise" in o["daily"], g["name"] + " " + o["daily"]["sunrise"][0]))(
         _j(f"https://api.open-meteo.com/v1/forecast?latitude={g['latitude']}&longitude={g['longitude']}&daily=sunrise,sunset,daylight_duration&timezone=auto&forecast_days=2")))(
         _j("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=Tokyo")["results"][0]),
@@ -494,8 +495,8 @@ MORE = {
     "osrm": lambda: (lambda o: (o["code"] == "Ok", f"{o['routes'][0]['distance'] / 1000:.0f} km"))(_j("https://router.project-osrm.org/route/v1/driving/135.5023,34.6937;139.6917,35.6895?overview=false")),
     "mealdb": lambda: (lambda o: (bool(o.get("meals")), o["meals"][0]["strMeal"] if o.get("meals") else "none"))(_j("https://www.themealdb.com/api/json/v1/1/search.php?s=teriyaki")),
     "cocktaildb": lambda: (lambda o: (bool(o.get("drinks")), o["drinks"][0]["strDrink"] if o.get("drinks") else "none"))(_j("https://www.thecocktaildb.com/api/json/v1/1/search.php?s=mojito")),
-    "openfoodfacts": lambda: (lambda o: (len(o.get("products", [])) > 0, o["products"][0].get("product_name", "?")[:30] if o.get("products") else "none"))(
-        _j("https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&action=process&json=1&page_size=3&fields=product_name,nutriments&search_terms=nutella")),
+    "openfoodfacts": lambda: (lambda o: (len(o.get("hits", [])) > 0, o["hits"][0].get("product_name", "?")[:30] if o.get("hits") else "none"))(
+        _j("https://search.openfoodfacts.org/search?q=nutella&page_size=3&fields=product_name,brands,nutriments,nutriscore_grade")),
     "wger": lambda: (lambda o: (len(o["results"]) > 0, f"{len(o['results'])} exercises"))(_j("https://wger.de/api/v2/exerciseinfo/?language=2&limit=60&category=11")),
     "alquran": lambda: (lambda o: (len(o["data"]) == 2, o["data"][0]["surah"]["englishName"]))(_j("https://api.alquran.cloud/v1/ayah/2:255/editions/quran-uthmani,en.sahih")),
     "alquran surah": lambda: (lambda o: (len(o["data"][0]["ayahs"]) == 4, o["data"][0]["englishName"]))(_j("https://api.alquran.cloud/v1/surah/112/editions/quran-uthmani,en.sahih")),
