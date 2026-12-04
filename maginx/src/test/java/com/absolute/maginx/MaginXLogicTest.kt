@@ -5,6 +5,8 @@ import com.absolute.maginx.ai.ChatEngine
 import com.absolute.maginx.ai.CoreIdentity
 import com.absolute.maginx.ai.Gateways
 import com.absolute.maginx.ai.Knowledge
+import com.absolute.maginx.ai.LiveTools
+import com.absolute.maginx.ai.WebSearch
 import com.absolute.maginx.ai.Templates
 import com.absolute.maginx.ai.Personas
 import com.absolute.maginx.ai.PromptBuilder
@@ -315,5 +317,54 @@ class MaginXLogicTest {
         }
         val roast = File("src/main/assets/knowledge/roast.md").takeIf { it.exists() }?.readText().orEmpty()
         assertFalse(roast.contains("matatu") || roast.contains("Nairobi") || roast.contains("Sheng"))
+    }
+
+    @Test
+    fun liveToolsDetectWhatTheUserNeeds() {
+        assertEquals(listOf(LiveTools.Ask.Weather("Tokyo")), LiveTools.detect("What's the weather in Tokyo today?"))
+        assertEquals(listOf(LiveTools.Ask.Weather("Nairobi")), LiveTools.detect("will it rain in Nairobi tomorrow"))
+        assertTrue(LiveTools.detect("weather").isEmpty())
+        assertEquals(listOf(LiveTools.Ask.Currency(100.0, "USD", "JPY")), LiveTools.detect("Convert 100 USD to JPY"))
+        assertEquals(listOf(LiveTools.Ask.Currency(5000.0, "KES", "USD")), LiveTools.detect("how much is 5000 shillings in dollars"))
+        assertEquals(listOf(LiveTools.Ask.Currency(1.0, "EUR", "GBP")), LiveTools.detect("euro to pound exchange rate"))
+        assertTrue(LiveTools.detect("I have 2 apples to eat").isEmpty())
+        assertEquals(listOf(LiveTools.Ask.Crypto("bitcoin")), LiveTools.detect("bitcoin price today"))
+        assertEquals(listOf(LiveTools.Ask.Define("serendipity")), LiveTools.detect("define serendipity"))
+        assertEquals(listOf(LiveTools.Ask.Define("yeet")), LiveTools.detect("what does yeet mean?"))
+        assertEquals(listOf(LiveTools.Ask.Anime("Solo Leveling")), LiveTools.detect("tell me about the anime Solo Leveling"))
+        assertEquals(listOf(LiveTools.Ask.Anime("solo leveling")), LiveTools.detect("is solo leveling anime good?"))
+        assertTrue(LiveTools.detect("recommend anime like naruto").none { it is LiveTools.Ask.Anime })
+        assertEquals(listOf(LiveTools.Ask.Books("Haruki Murakami", true)), LiveTools.detect("books by Haruki Murakami"))
+        assertTrue(LiveTools.detect("How do I deal with stress at work?").isEmpty())
+        assertTrue(LiveTools.detect("He's nosy and gets involved in everything. Comebacks?").isEmpty())
+    }
+
+    @Test
+    fun duckDuckGoHtmlResultsAreParsed() {
+        val html = """
+            <div class="result results_links"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fsolo&amp;rut=abc">Solo <b>Leveling</b> season 2</a>
+            <a class="result__snippet" href="x">Season 2 &amp; more <b>news</b>.</a></div>
+            <div class="result"><a rel="nofollow" class="result__a" href="https://www.wikipedia.org/wiki/Tokyo">Tokyo</a>
+            <a class="result__snippet" href="y">Capital of Japan.</a></div>
+        """.trimIndent()
+        val r = WebSearch.parseDdgHtml(html)
+        assertEquals(2, r.size)
+        assertEquals("https://example.com/solo", r[0].url)
+        assertEquals("Solo Leveling season 2", r[0].title)
+        assertEquals("Season 2 & more news.", r[0].snippet)
+        assertEquals("Tokyo", r[1].title)
+    }
+
+    @Test
+    fun photoTemplatesAndPhotoEditIntent() {
+        val photo = Templates.of(Cat.PHOTO)
+        assertTrue(photo.size >= 12)
+        assertTrue(photo.all { it.edit != null && it.edit!!.contains("recognisable") })
+        assertTrue(Templates.of(Cat.TRENDING).take(4).all { it.edit != null })
+        assertTrue(PromptBuilder.wantsPhotoEdit("turn this into an anime character"))
+        assertTrue(PromptBuilder.wantsPhotoEdit("Remove the background from this photo"))
+        assertTrue(PromptBuilder.wantsPhotoEdit("make me look like a samurai"))
+        assertFalse(PromptBuilder.wantsPhotoEdit("what is in this picture?"))
+        assertFalse(PromptBuilder.wantsPhotoEdit("make a story about this picture"))
     }
 }

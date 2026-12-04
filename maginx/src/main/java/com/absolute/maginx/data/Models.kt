@@ -37,7 +37,11 @@ data class ChatThread(
     val pinned: Boolean = false,
     val messages: List<ChatMsg> = emptyList(),
     /** Dynamic personality: the vibe the user asked for in this chat ("a pirate"), empty = normal. */
-    val vibe: String = ""
+    val vibe: String = "",
+    /** Hidden from the chat list until the user opens Archived. */
+    val archived: Boolean = false,
+    /** Needs the phone's screen lock (PIN, pattern or fingerprint) to open. */
+    val locked: Boolean = false
 )
 
 data class Project(

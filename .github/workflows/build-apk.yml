@@ -417,6 +417,12 @@ jobs:
           fi
           echo "::notice title=MAGIN X previews::$(ls maginx/src/main/assets/tpl 2>/dev/null | wc -l) previews bundled"
 
+      # MAGIN X plugin health: one annotation per free service (web search, weather, currency, photo edit...).
+      - name: MAGIN X - plugin health check
+        continue-on-error: true
+        timeout-minutes: 6
+        run: python3 tools/maginx_probe.py || true
+
       # MAGIN X: separate side-app APK, published in the same release. Never blocks Absolution.
       - name: MAGIN X - test, build, sign, publish
         continue-on-error: true

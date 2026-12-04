@@ -11,7 +11,18 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.automirrored.outlined.CallSplit
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -275,14 +286,21 @@ private fun MessageList(vm: MxViewModel, messages: List<ChatMsg>, onImage: (Stri
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         items(messages, key = { it.id }) { m ->
-            if (m.role == "user") UserBubble(m, onImage)
+            if (m.role == "user") UserBubble(vm, m, onImage)
             else AssistantMessage(vm, m, isLast = m.id == lastAssistantId, onImage = onImage)
         }
     }
 }
 
+/** User message. Long-press: Copy / Select text / Edit message / Share prompt. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun UserBubble(m: ChatMsg, onImage: (String) -> Unit) {
+private fun UserBubble(vm: MxViewModel, m: ChatMsg, onImage: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val clip = LocalClipboardManager.current
+    var menu by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         if (m.images.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -300,14 +318,53 @@ private fun UserBubble(m: ChatMsg, onImage: (String) -> Unit) {
             Spacer(Modifier.height(6.dp))
         }
         if (m.text.isNotBlank()) {
-            Text(
-                m.text,
-                color = Mx.Text,
-                fontSize = 16.sp,
-                lineHeight = 23.sp,
-                modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(22.dp)).background(Mx.UserBubble).padding(horizontal = 16.dp, vertical = 10.dp)
-            )
+            Box {
+                Text(
+                    m.text,
+                    color = Mx.Text,
+                    fontSize = 16.sp,
+                    lineHeight = 23.sp,
+                    modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(22.dp)).background(Mx.UserBubble)
+                        .combinedClickable(onClick = {}, onLongClick = { menu = true })
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(Mx.Surface2)) {
+                    DropdownMenuItem(text = { Text("Copy") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) }, onClick = { menu = false; clip.setText(AnnotatedString(m.text)) })
+                    DropdownMenuItem(text = { Text("Select text") }, leadingIcon = { Icon(Icons.Outlined.SelectAll, null) }, onClick = { menu = false; selecting = true })
+                    DropdownMenuItem(
+                        text = { Text("Edit message") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) },
+                        enabled = !vm.streaming, onClick = { menu = false; editing = true }
+                    )
+                    DropdownMenuItem(text = { Text("Share prompt") }, leadingIcon = { Icon(Icons.Outlined.Share, null) }, onClick = { menu = false; Media.shareText(ctx, m.text) })
+                }
+            }
         }
+    }
+    if (selecting) {
+        AlertDialog(
+            onDismissRequest = { selecting = false },
+            containerColor = Mx.Surface2,
+            title = { Text("Select text", color = Mx.Text) },
+            text = { SelectionContainer { Text(m.text, color = Mx.Text, fontSize = 16.sp, modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) } },
+            confirmButton = { TextButton(onClick = { selecting = false }) { Text("Done") } }
+        )
+    }
+    if (editing) {
+        var draft by remember(m.id) { mutableStateOf(m.text) }
+        AlertDialog(
+            onDismissRequest = { editing = false },
+            containerColor = Mx.Surface2,
+            title = { Text("Edit message", color = Mx.Text) },
+            text = {
+                Column {
+                    MxField(draft, { draft = it }, "Message", minLines = 3)
+                    Spacer(Modifier.height(6.dp))
+                    Text("Messages after this one will be replaced by the new answer.", color = Mx.Sub, fontSize = 12.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { editing = false; vm.editAndResend(m.id, draft) }, enabled = draft.isNotBlank()) { Text("Send") } },
+            dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } }
+        )
     }
 }
 
@@ -336,6 +393,7 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
     val uri = LocalUriHandler.current
     val live = isLast && vm.streaming
     var showThink by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth()) {
         if (m.reasoning.isNotBlank()) {
@@ -422,6 +480,23 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
                 SmallAction(Icons.Outlined.Share, "Share") {
                     val img = m.images.firstOrNull()
                     if (img != null) Media.share(ctx, File(img), "image/jpeg") else Media.shareText(ctx, m.text)
+                }
+                Box {
+                    SmallAction(Icons.Outlined.MoreHoriz, "More") { more = true }
+                    DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.background(Mx.Surface2)) {
+                        DropdownMenuItem(
+                            text = { Text("Branch in new chat") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.CallSplit, null) },
+                            onClick = { more = false; vm.branchFrom(m.id) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Retry") }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
+                            enabled = !vm.streaming, onClick = { more = false; vm.regenerateAt(m.id) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Search the web") }, leadingIcon = { Icon(Icons.Outlined.Language, null) },
+                            enabled = !vm.streaming, onClick = { more = false; vm.regenerateAt(m.id, web = true) }
+                        )
+                    }
                 }
             }
             if (m.via.isNotBlank()) {

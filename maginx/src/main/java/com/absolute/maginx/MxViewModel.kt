@@ -15,6 +15,7 @@ import com.absolute.maginx.ai.ChatEngine
 import com.absolute.maginx.ai.Gateways
 import com.absolute.maginx.ai.ImageGen
 import com.absolute.maginx.ai.Knowledge
+import com.absolute.maginx.ai.LiveTools
 import com.absolute.maginx.ai.Personas
 import com.absolute.maginx.ai.PromptBuilder
 import com.absolute.maginx.ai.Speaker
@@ -183,6 +184,64 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         threads.firstOrNull { it.id == id }?.let { replace(it.copy(pinned = !it.pinned)) }
     }
 
+    fun toggleArchive(id: String) {
+        threads.firstOrNull { it.id == id }?.let {
+            if (!it.archived && currentId == id) newChat()
+            replace(it.copy(archived = !it.archived, pinned = if (!it.archived) false else it.pinned))
+        }
+    }
+
+    fun setLocked(id: String, locked: Boolean) {
+        threads.firstOrNull { it.id == id }?.let { replace(it.copy(locked = locked)) }
+    }
+
+    /** "Branch in new chat": copies the conversation up to and including [msgId] into a new chat and opens it. */
+    fun branchFrom(msgId: String) {
+        val t = current ?: return
+        val idx = t.messages.indexOfFirst { it.id == msgId }
+        if (idx < 0) return
+        stop()
+        val now = System.currentTimeMillis()
+        val b = t.copy(
+            id = UUID.randomUUID().toString(), title = "Branch · " + t.title, created = now, updated = now,
+            pinned = false, archived = false, locked = false, messages = t.messages.take(idx + 1)
+        )
+        replace(b)
+        currentId = b.id
+    }
+
+    /** "Edit message": drops [msgId] and everything after it, then sends [newText] in its place (photos kept). */
+    fun editAndResend(msgId: String, newText: String) {
+        val t = current ?: return
+        if (streaming) return
+        val idx = t.messages.indexOfFirst { it.id == msgId }
+        if (idx < 0 || newText.isBlank()) return
+        val old = t.messages[idx]
+        replace(t.copy(messages = t.messages.take(idx)))
+        pendingPhotos.clear()
+        pendingPhotos.addAll(old.images.filter { File(it).exists() })
+        send(newText)
+    }
+
+    /** Re-answers the user message before assistant message [msgId]; [web] forces a live web search ("Search the web"). */
+    fun regenerateAt(msgId: String, web: Boolean = false) {
+        val t = current ?: return
+        if (streaming) return
+        val idx = t.messages.indexOfFirst { it.id == msgId }
+        if (idx < 0) return
+        val userIdx = (idx downTo 0).firstOrNull { t.messages[it].role == "user" } ?: return
+        val trimmed = t.copy(messages = t.messages.take(userIdx + 1))
+        replace(trimmed)
+        if (web) webToggle = true
+        runAssistant(trimmed, t.messages[userIdx], null, false)
+    }
+
+    // ------------------------------------------------------------------ plugins
+
+    var plugTick by mutableIntStateOf(0)
+    fun plugOn(id: String): Boolean = store.bool("plug_$id", true)
+    fun setPlug(id: String, on: Boolean) { store.putBool("plug_$id", on); plugTick++ }
+
     fun moveToProject(id: String, projectId: String?) {
         threads.firstOrNull { it.id == id }?.let { replace(it.copy(projectId = projectId)) }
     }
@@ -281,6 +340,19 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         streaming = true
         job = viewModelScope.launch {
             try {
+                // Photo attached + "Image" chip on, or "turn this into…": edit the user's own photo.
+                val photo = user.images.firstOrNull { File(it).exists() }
+                if (photo != null && (forceImage || PromptBuilder.wantsPhotoEdit(user.text))) {
+                    status = "Editing your photo…"
+                    val instruction = user.text.ifBlank { "Enhance this photo: better light, colour and sharpness." }
+                    val (f, via) = photoEdit(photo, instruction, ImageGen.aspects[0])
+                    updateMsg(threadId, reply.id, persist = true) {
+                        if (f != null) it.copy(text = "Here's your edited photo. Want another style? Try **Images → Your photo**.", images = listOf(f.absolutePath), via = via)
+                        else it.copy(text = "I couldn't edit that photo right now. Tap Retry in a moment.", error = true)
+                    }
+                    refreshLibrary()
+                    return@launch
+                }
                 val imgPrompt = if (forceImage && user.text.isNotBlank()) user.text else PromptBuilder.imagePrompt(user.text)
                 if (imgPrompt != null) {
                     status = "Creating image…"
@@ -294,9 +366,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 }
 
                 var sources: List<Source> = emptyList()
+                if (user.text.isNotBlank() && LiveTools.detect(user.text).any { plugOn(it.plug) }) {
+                    status = "Checking live data…"
+                    sources = LiveTools.run(user.text) { plugOn(it) }
+                }
                 if (user.text.isNotBlank() && (webToggle || persona.alwaysSearch || PromptBuilder.wantsSearch(user.text))) {
                     status = "Searching the web…"
-                    sources = WebSearch.search(user.text)
+                    sources = (sources + WebSearch.search(user.text)).distinctBy { it.url }.take(9)
                 }
                 status = if (deep) "Thinking longer…" else "Thinking…"
 
@@ -509,10 +585,53 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         refreshLibrary()
     }
 
+    /** Last photo-template run, so Retry / Regenerate on the Images screen repeat the edit. */
+    var lastEdit by mutableStateOf<Pair<String, String>?>(null)
+
+    /**
+     * Edits the user's photo: Pollinations image-edit models first (keeps the real face), then a fallback that
+     * asks a vision model to describe the photo and draws the style from that description.
+     */
+    private suspend fun photoEdit(photo: String, instruction: String, aspect: ImageGen.Aspect): Pair<File?, String> {
+        val key = keyFor("POLLINATIONS_API_KEY")
+        ImageGen.edit(File(photo), instruction, aspect, key, store.imagesDir)?.let { (f, model) -> return f to "Pollinations · $model" }
+        val b64 = Media.base64Jpeg(photo, 768) ?: return null to ""
+        val described = engine.complete(
+            listOf(
+                ChatEngine.Msg(
+                    "system",
+                    "You describe photos for an illustrator. In one paragraph under 90 words describe only what is visible: " +
+                        "apparent age range, hair, skin tone, facial hair, glasses, expression, clothing and colours, pose, background. " +
+                        "No names, no guesses about identity, no opinions."
+                ),
+                ChatEngine.Msg("user", "Describe this photo.", listOf(b64))
+            ),
+            0.2, "auto", false
+        ) { _, _ -> }?.text?.trim()?.take(700)
+        if (described.isNullOrBlank()) return null to ""
+        val f = ImageGen.generate("$instruction The subject: $described", aspect, key, store.imagesDir)
+        return f to "Pollinations · flux (styled from a description)"
+    }
+
+    fun editPhoto(photo: String, instruction: String, aspect: ImageGen.Aspect) {
+        if (imageBusy) return
+        imageBusy = true
+        imageError = null
+        lastEdit = photo to instruction
+        viewModelScope.launch {
+            val (f, _) = photoEdit(photo, instruction, aspect)
+            imageBusy = false
+            if (f == null) imageError = "Couldn't restyle your photo. Check your internet and try again."
+            else lastImage = f.absolutePath
+            refreshLibrary()
+        }
+    }
+
     fun generateImage(prompt: String, aspect: ImageGen.Aspect) {
         if (imageBusy || prompt.isBlank()) return
         imageBusy = true
         imageError = null
+        lastEdit = null
         viewModelScope.launch {
             val f = ImageGen.generate(prompt, aspect, keyFor("POLLINATIONS_API_KEY"), store.imagesDir)
             imageBusy = false

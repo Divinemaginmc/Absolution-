@@ -12,6 +12,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KT = os.path.join(ROOT, "maginx/src/main/java/com/absolute/maginx/ai/Templates.kt")
 OUT = os.path.join(ROOT, "maginx/src/main/assets/tpl")
 RX = re.compile(r'T\("([a-z0-9_]+)", "([^"]+)", "[^"]*", Cat\.\w+, "([^"]+)"\)')
+# Photo templates: P("id", "name", "emoji", "edit instruction", "preview prompt") -> preview from the last value.
+RXP = re.compile(r'P\("([a-z0-9_]+)", "([^"]+)", "[^"]*", "([^"]+)", "([^"]+)"\)')
 
 
 def env_key():
@@ -43,7 +45,8 @@ def main():
     if "--budget" in sys.argv:
         budget = int(sys.argv[sys.argv.index("--budget") + 1])
     os.makedirs(OUT, exist_ok=True)
-    templates = RX.findall(open(KT, encoding="utf-8").read())
+    src = open(KT, encoding="utf-8").read()
+    templates = RX.findall(src) + [(i, n, prev) for (i, n, _edit, prev) in RXP.findall(src)]
     key = env_key()
     todo = [t for t in templates if not os.path.exists(os.path.join(OUT, t[0] + ".jpg"))]
     print(f"{len(templates)} templates, {len(todo)} previews missing")

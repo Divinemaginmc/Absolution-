@@ -7,10 +7,14 @@ package com.absolute.maginx.ai
  *
  * Keep one template per line in exactly this format — the CI script parses it:
  *   T(<id>, <name>, <emoji>, Cat.<X>, <prompt>), each value in double quotes
+ * Photo templates (they restyle the user's own photo) use
+ *   P(<id>, <name>, <emoji>, <edit instruction>, <preview prompt>)
+ * and CI renders their preview from the preview prompt.
  */
-enum class Cat(val label: String) { TRENDING("Trending"), TEMPLATES("Templates"), STYLES("Styles") }
+enum class Cat(val label: String) { TRENDING("Trending"), PHOTO("Your photo"), TEMPLATES("Templates"), STYLES("Styles") }
 
-data class Template(val id: String, val name: String, val emoji: String, val cat: Cat, val prompt: String) {
+/** [edit] != null means "choose or take a photo, then apply this instruction to it". */
+data class Template(val id: String, val name: String, val emoji: String, val cat: Cat, val prompt: String, val edit: String? = null) {
     /** Stable gradient for the fallback tile. */
     val colors: Pair<Long, Long>
         get() {
@@ -26,8 +30,28 @@ data class Template(val id: String, val name: String, val emoji: String, val cat
 
 private fun T(id: String, name: String, emoji: String, cat: Cat, prompt: String) = Template(id, name, emoji, cat, prompt)
 
+private fun P(id: String, name: String, emoji: String, edit: String, preview: String) =
+    Template(id, name, emoji, Cat.PHOTO, preview, edit = "$edit Keep the person's face, identity, expression and pose recognisable. High quality, no text, no watermark.")
+
 object Templates {
     val all: List<Template> = listOf(
+        // ------------------------------------------------------------ Your photo (edits the user's own picture)
+        P("p_anime", "Anime", "🌸", "Redraw this photo as a high-quality Japanese anime illustration: clean line art, cel shading, big expressive eyes, vibrant colours, soft cinematic light, detailed anime background.", "anime illustration of a young man in a hoodie on a tokyo street at sunset, cel shading, clean line art, vibrant colours"),
+        P("p_shadow", "Shadow Monarch", "🗡️", "Transform the person in this photo into a dark fantasy hunter with a black long coat, glowing purple eyes, swirling shadow aura and an army of shadow soldiers behind them, manhwa style, dramatic lighting.", "manhwa style dark fantasy hunter in a black coat with glowing purple eyes and swirling shadow aura, shadow soldiers behind, dramatic lighting"),
+        P("p_caricature", "Caricature", "🤪", "Turn the person in this photo into a funny, friendly caricature with a big head, exaggerated but flattering features, small body, colourful digital painting, plain light background.", "funny friendly caricature of a smiling man with a big head and small body, colourful digital painting, plain background"),
+        P("p_sketch", "Sketch", "✏️", "Turn this photo into a detailed graphite pencil sketch on textured white paper, fine cross-hatching, realistic shading, artist signature-free.", "detailed graphite pencil sketch portrait of a young woman on textured paper, cross-hatching, realistic shading"),
+        P("p_sticker", "Stickers", "🏷️", "Turn the person in this photo into a cute chibi sticker with a thick white die-cut border, glossy vector style, bright colours, on a plain light grey background.", "cute chibi sticker of a smiling girl with a thick white die-cut border, glossy vector style, plain grey background"),
+        P("p_booth", "Photo booth", "📸", "Turn this photo into a vintage black-and-white photo booth strip with four frames of the same person making different fun poses and expressions, film grain.", "vintage black and white photo booth strip with four frames of a friend making funny faces, film grain"),
+        P("p_y2k", "Y2K digicam", "📷", "Make this photo look like it was taken in 2003 on a cheap digital camera with harsh on-camera flash, slight overexposure, low-res digital noise, an orange date stamp in the corner, Y2K party vibe.", "early 2000s digital camera photo with harsh flash of friends at a party, orange date stamp, y2k vibe, low-res noise"),
+        P("p_80s", "'80s flashback", "📼", "Restyle this photo as a 1980s school yearbook portrait: laser backdrop, big feathered hair, retro clothing, soft focus, warm film colours.", "1980s yearbook portrait with laser background, big feathered hair, retro clothes, soft focus, warm film colours"),
+        P("p_figure", "Collector figure", "🧸", "Turn the person in this photo into a collectible action figure inside a retail blister package with their name on the box, matching accessories in the plastic slots, studio product photo.", "collectible action figure of a young man in a retail blister package with accessories, studio product photo"),
+        P("p_ukiyoe", "Ukiyo-e", "🗾", "Restyle this photo as a traditional Japanese ukiyo-e woodblock print with flat colours, bold outlines, washi paper texture, waves and Mount Fuji in the background.", "japanese ukiyo-e woodblock print portrait of a person, mount fuji and great wave behind, washi paper texture"),
+        P("p_cyber", "Cyber Tokyo", "🌃", "Put the person from this photo on a rainy neon street in Tokyo at night, cyberpunk outfit, glowing signs reflecting on wet ground, cinematic photo.", "cyberpunk portrait of a person on a rainy neon tokyo street at night, glowing signs, cinematic"),
+        P("p_3d", "3D cartoon", "🎬", "Turn the person in this photo into a charming 3D animated movie character with soft lighting, big expressive eyes, detailed hair and a colourful background.", "charming 3d animated movie character of a smiling boy, soft lighting, big expressive eyes, colourful background"),
+        P("p_clay", "Claymation", "🧱", "Turn this photo into a claymation stop-motion scene: the person made of plasticine with visible fingerprints, handmade miniature set, warm studio light.", "claymation stop motion character made of plasticine with fingerprints, handmade miniature set, warm light"),
+        P("p_headshot", "Pro headshot", "💼", "Turn this into a professional studio headshot for LinkedIn: smart business outfit, soft key light, neutral grey backdrop, sharp focus, natural skin.", "professional linkedin studio headshot of a confident woman in a blazer, neutral grey backdrop, soft light"),
+        P("p_comic", "Comic book", "💥", "Redraw this photo as a bold American comic book panel with ink outlines, halftone dots, dynamic action pose and a dramatic city background.", "american comic book panel of a hero in a dynamic pose, ink outlines, halftone dots, city background"),
+        P("p_watercolor", "Watercolour", "🎨", "Repaint this photo as a soft watercolour painting with loose brush strokes, paint bleeds, gentle pastel colours on cold-press paper.", "soft watercolour portrait painting of a woman, loose brush strokes, pastel colours, paper texture"),
         // ------------------------------------------------------------ Trending
         T("anime_hunter", "Anime hunter", "🗡️", Cat.TRENDING, "anime portrait of a dark-haired hunter with glowing violet eyes and a black shadow aura, korean manhwa style, dramatic lighting, detailed"),
         T("cyber_tokyo", "Cyberpunk Tokyo", "🌃", Cat.TRENDING, "cyberpunk Tokyo at night, Shibuya crossing in the rain, neon kanji signs, flying cars, reflections, cinematic"),
@@ -95,5 +119,8 @@ object Templates {
         T("st_baroque", "Baroque", "🏛️", Cat.STYLES, "an angel among clouds, baroque painting, gold light, dramatic composition")
     )
 
-    fun of(cat: Cat): List<Template> = all.filter { it.cat == cat }
+    /** Trending also leads with a few "Your photo" styles, like the big apps do. */
+    fun of(cat: Cat): List<Template> =
+        if (cat == Cat.TRENDING) all.filter { it.cat == Cat.PHOTO }.take(4) + all.filter { it.cat == Cat.TRENDING }
+        else all.filter { it.cat == cat }
 }

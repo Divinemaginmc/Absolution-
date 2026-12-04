@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Health check for the free services MAGIN X plugins depend on. Runs in CI (never fails the build) and prints
+one GitHub annotation per service, so a broken provider shows up in the build summary.
+
+Checks: live web search (DuckDuckGo HTML), weather (Open-Meteo), currency (ExchangeRate-API open endpoint),
+crypto (CoinGecko), dictionary (Free Dictionary API), anime (Jikan), books (Open Library) and photo edits
+(gen.pollinations.ai /v1/images/edits with POLLINATIONS_API_KEY).
+Usage: python3 tools/maginx_probe.py
+"""
+import base64, glob, json, os, re, time, urllib.parse, urllib.request, uuid
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
+
+
+def env_key():
+    k = os.environ.get("POLLINATIONS_API_KEY", "").strip()
+    if k:
+        return k
+    for name in (".env", ".env.example"):
+        p = os.path.join(ROOT, name)
+        if os.path.exists(p):
+            for line in open(p, encoding="utf-8"):
+                if line.startswith("POLLINATIONS_API_KEY="):
+                    return line.split("=", 1)[1].strip()
+    return ""
+
+
+def get(url, timeout=15, ua="MAGIN-X-CI/1.2"):
+    req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept-Language": "en-US,en;q=0.9"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def note(ok, title, msg):
+    level = "notice" if ok else "warning"
+    msg = msg.replace("\n", " ")[:300]
+    print(f"::{level} title=MAGIN X plugin {title}::{'OK' if ok else 'FAIL'} {msg}")
+
+
+def check(title, fn):
+    t = time.time()
+    try:
+        ok, msg = fn()
+    except Exception as e:  # noqa: BLE001
+        ok, msg = False, f"{type(e).__name__}: {e}"
+    note(ok, title, f"{msg} ({time.time() - t:.1f}s)")
+
+
+def ddg():
+    html = get("https://html.duckduckgo.com/html/?q=" + urllib.parse.quote("solo leveling season 2") + "&kl=wt-wt", ua=UA)
+    n = len(re.findall(r'class="result__a"', html))
+    return n > 0, f"{n} results"
+
+
+def weather():
+    g = json.loads(get("https://geocoding-api.open-meteo.com/v1/search?count=1&name=Tokyo"))["results"][0]
+    o = json.loads(get(f"https://api.open-meteo.com/v1/forecast?latitude={g['latitude']}&longitude={g['longitude']}&current=temperature_2m,weather_code&timezone=auto"))
+    return "current" in o, f"Tokyo {o['current']['temperature_2m']}C"
+
+
+def currency():
+    o = json.loads(get("https://open.er-api.com/v6/latest/USD"))
+    return o.get("result") == "success", f"1 USD = {o['rates'].get('JPY')} JPY, {o['rates'].get('KES')} KES"
+
+
+def crypto():
+    o = json.loads(get("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd"))
+    return "bitcoin" in o, f"BTC ${o['bitcoin']['usd']}"
+
+
+def dictionary():
+    o = json.loads(get("https://api.dictionaryapi.dev/api/v2/entries/en/serendipity"))
+    return bool(o and o[0].get("meanings")), o[0]["meanings"][0]["definitions"][0]["definition"][:80]
+
+
+def anime():
+    o = json.loads(get("https://api.jikan.moe/v4/anime?limit=1&q=" + urllib.parse.quote("Solo Leveling")))
+    a = o["data"][0]
+    return True, f"{a['title']} score {a.get('score')}"
+
+
+def books():
+    o = json.loads(get("https://openlibrary.org/search.json?author=" + urllib.parse.quote("Haruki Murakami") + "&limit=2&fields=title"))
+    return o.get("numFound", 0) > 0, f"{o.get('numFound')} books"
+
+
+def photo_edit():
+    key = env_key()
+    if not key:
+        return False, "no POLLINATIONS_API_KEY"
+    imgs = sorted(glob.glob(os.path.join(ROOT, "maginx/src/main/assets/tpl/*.jpg")))
+    if not imgs:
+        return False, "no sample image"
+    data = open(imgs[0], "rb").read()
+    results = []
+    for model in ("microsoft/mai-image-2.7-flash", "microsoft/mai-image-2.6-flash"):
+        boundary = uuid.uuid4().hex
+        parts = []
+        for k, v in (("model", model), ("prompt", "Redraw this picture as a pencil sketch."), ("size", "1024x1024"), ("response_format", "b64_json")):
+            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="in.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'.encode() + data + b"\r\n")
+        parts.append(f"--{boundary}--\r\n".encode())
+        req = urllib.request.Request(
+            "https://gen.pollinations.ai/v1/images/edits", data=b"".join(parts), method="POST",
+            headers={"Authorization": "Bearer " + key, "Content-Type": f"multipart/form-data; boundary={boundary}", "User-Agent": "MAGIN-X-CI/1.2"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                o = json.loads(r.read())
+            d = (o.get("data") or [{}])[0]
+            size = len(base64.b64decode(d["b64_json"])) if d.get("b64_json") else (1 if d.get("url") else 0)
+            if size > 0:
+                return True, f"{model} returned {size} bytes"
+            results.append(f"{model}: empty")
+        except urllib.error.HTTPError as e:
+            results.append(f"{model}: HTTP {e.code} {e.read()[:160]!r}")
+        except Exception as e:  # noqa: BLE001
+            results.append(f"{model}: {e}")
+    return False, " | ".join(results)
+
+
+if __name__ == "__main__":
+    for title, fn in (("web search", ddg), ("weather", weather), ("currency", currency), ("crypto", crypto),
+                      ("dictionary", dictionary), ("anime", anime), ("books", books), ("photo edit", photo_edit)):
+        check(title, fn)

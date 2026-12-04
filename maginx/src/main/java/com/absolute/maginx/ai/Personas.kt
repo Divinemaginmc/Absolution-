@@ -254,9 +254,9 @@ object PromptBuilder {
             append("\n\nProject instructions (follow them):\n").append(projectInstructions.trim())
         }
         if (sources.isNotEmpty()) {
-            append("\n\nWeb sources (cite as [n]):")
+            append("\n\nWeb sources and live data, fetched just now (cite as [n]; for prices, weather, rates and news trust these over your memory):")
             sources.forEachIndexed { i, s ->
-                append("\n[").append(i + 1).append("] ").append(s.title).append(" — ").append(s.snippet.take(500))
+                append("\n[").append(i + 1).append("] ").append(s.title).append(" — ").append(s.snippet.take(800))
                 append(" (").append(s.url).append(')')
             }
         }
@@ -391,6 +391,19 @@ object PromptBuilder {
     )
 
     /** "/image a red fox" or "draw a picture of a red fox" → "a red fox". */
+    private val photoEditRx = Regex(
+        "^(?:please\\s+|can you\\s+|could you\\s+)?(?:turn|make|transform|convert|change|edit|restyle|redraw|repaint|put|add|remove|give|swap|replace|cartoonify|animate)\\b.*\\b(?:this|it|me|my|photo|picture|pic|image|selfie|him|her|them|background)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** With a photo attached: "turn this into anime", "make me a caricature", "remove the background"… */
+    private val photoEditHint = Regex(
+        "\\b(into|look like|looks like|style|version|background|cartoon|anime|sketch|painting|drawing|caricature|wearing|hair|outfit|remove|add|put|swap|replace|older|younger|redraw|repaint|restyle|cartoonify|animate)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun wantsPhotoEdit(text: String): Boolean = photoEditRx.containsMatchIn(text.trim()) && photoEditHint.containsMatchIn(text)
+
     fun imagePrompt(text: String): String? = imageRx.find(text.trim())?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
 
     /** Splits "<think>…</think>answer" into (answer, thinking). Handles an unfinished think block. */

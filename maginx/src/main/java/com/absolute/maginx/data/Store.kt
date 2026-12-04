@@ -102,6 +102,8 @@ class Store(context: Context) {
         put("projectId", t.projectId ?: "")
         put("pinned", t.pinned)
         put("vibe", t.vibe)
+        put("archived", t.archived)
+        put("locked", t.locked)
         put("messages", JSONArray().apply { t.messages.forEach { put(msgJson(it)) } })
     }
 
@@ -116,6 +118,8 @@ class Store(context: Context) {
             projectId = o.optString("projectId").takeIf { it.isNotBlank() },
             pinned = o.optBoolean("pinned", false),
             vibe = o.optString("vibe"),
+            archived = o.optBoolean("archived", false),
+            locked = o.optBoolean("locked", false),
             messages = (0 until arr.length()).map { msgFrom(arr.getJSONObject(it)) }
         )
     }

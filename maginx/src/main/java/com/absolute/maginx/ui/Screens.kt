@@ -1,6 +1,8 @@
 package com.absolute.maginx.ui
 
+import android.net.Uri
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -36,6 +38,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -111,6 +114,7 @@ import com.absolute.maginx.ai.Template
 import com.absolute.maginx.ai.Templates
 import com.absolute.maginx.ai.ImageGen
 import com.absolute.maginx.ai.Personas
+import com.absolute.maginx.ai.LiveTools
 import com.absolute.maginx.util.Media
 import java.io.File
 
@@ -143,6 +147,22 @@ fun ImagesScreen(vm: MxViewModel, onBack: () -> Unit, onImage: (String) -> Unit)
     var aspect by remember { mutableStateOf(ImageGen.aspects[0]) }
     var lastPrompt by remember { mutableStateOf("") }
     var detail by remember { mutableStateOf<Template?>(null) }
+    val ctx = LocalContext.current
+    // Photo templates: the instruction waiting for the user's photo, and the camera output file.
+    var pendingEdit by remember { mutableStateOf<String?>(null) }
+    var camUri by remember { mutableStateOf<Uri?>(null) }
+    val startEdit: (String) -> Unit = { path ->
+        pendingEdit?.let { ins -> vm.editPhoto(path, ins, aspect) }
+        pendingEdit = null
+        detail = null
+    }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) Media.importPhoto(ctx, uri, vm.store.photosDir)?.let { startEdit(it.absolutePath) } else pendingEdit = null
+    }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val u = camUri
+        if (ok && u != null) Media.importPhoto(ctx, u, vm.store.photosDir)?.let { startEdit(it.absolutePath) } else pendingEdit = null
+    }
     val cats = Cat.values().toList()
     val shown = Templates.of(cats[tab])
     val mine = vm.library.filter { it.kind == "image" && it.name.startsWith("mx_") }
@@ -168,12 +188,15 @@ fun ImagesScreen(vm: MxViewModel, onBack: () -> Unit, onImage: (String) -> Unit)
                             vm.imageBusy -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                                 CircularProgressIndicator(color = Mx.Blue)
                                 Spacer(Modifier.height(12.dp))
-                                Text("Creating your image…", color = Mx.Text)
-                                Text("Usually 10–40 seconds", color = Mx.Sub, fontSize = 13.sp)
+                                Text(if (vm.lastEdit != null) "Restyling your photo…" else "Creating your image…", color = Mx.Text)
+                                Text(if (vm.lastEdit != null) "Usually 20–60 seconds" else "Usually 10–40 seconds", color = Mx.Sub, fontSize = 13.sp)
                             }
                             vm.imageError != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(vm.imageError.orEmpty(), color = Mx.Sub, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
-                                TextButton(onClick = { vm.generateImage(lastPrompt, aspect) }) { Text("Retry") }
+                                TextButton(onClick = {
+                                    val e = vm.lastEdit
+                                    if (e != null) vm.editPhoto(e.first, e.second, aspect) else vm.generateImage(lastPrompt, aspect)
+                                }) { Text("Retry") }
                             }
                             else -> vm.lastImage?.let { p ->
                                 AsyncImage(File(p), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clickable { onImage(p) })
@@ -183,7 +206,10 @@ fun ImagesScreen(vm: MxViewModel, onBack: () -> Unit, onImage: (String) -> Unit)
                 }
                 if (vm.lastImage != null && !vm.imageBusy) {
                     item(span = { GridItemSpan(2) }) {
-                        ImageActions(vm, vm.lastImage.orEmpty(), onRegenerate = { vm.generateImage(lastPrompt.ifBlank { prompt }, aspect) })
+                        ImageActions(vm, vm.lastImage.orEmpty(), onRegenerate = {
+                            val e = vm.lastEdit
+                            if (e != null) vm.editPhoto(e.first, e.second, aspect) else vm.generateImage(lastPrompt.ifBlank { prompt }, aspect)
+                        })
                     }
                 }
             }
@@ -235,6 +261,13 @@ fun ImagesScreen(vm: MxViewModel, onBack: () -> Unit, onImage: (String) -> Unit)
                 startAspect = aspect,
                 busy = vm.imageBusy,
                 onAddToPrompt = { text -> prompt = text; detail = null },
+                onChoosePhoto = { ins -> pendingEdit = ins; pickPhoto.launch("image/*") },
+                onTakePhoto = { ins ->
+                    pendingEdit = ins
+                    val f = File(vm.store.photosDir, "cam_${System.currentTimeMillis()}.jpg")
+                    val u = runCatching { FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f) }.getOrNull()
+                    if (u != null) { camUri = u; takePhoto.launch(u) } else Toast.makeText(ctx, "Camera not available", Toast.LENGTH_SHORT).show()
+                },
                 onCreate = { text, a ->
                     aspect = a
                     prompt = text
@@ -266,6 +299,12 @@ private fun TemplateTile(
             AsyncImage(preview, t.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Color(0xCC000000)))))
+        if (t.edit != null) {
+            Text(
+                "📷 Your photo", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(horizontal = 8.dp, vertical = 3.dp)
+            )
+        }
         Text(t.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.align(Alignment.BottomStart).padding(12.dp))
     }
 }
@@ -278,15 +317,22 @@ private fun TemplateSheet(
     startAspect: ImageGen.Aspect,
     busy: Boolean,
     onAddToPrompt: (String) -> Unit,
+    onChoosePhoto: (String) -> Unit,
+    onTakePhoto: (String) -> Unit,
     onCreate: (String, ImageGen.Aspect) -> Unit
 ) {
-    var text by remember(t.id) { mutableStateOf(t.prompt) }
+    val photoMode = t.edit != null
+    var text by remember(t.id) { mutableStateOf(t.edit ?: t.prompt) }
     var a by remember(t.id) { mutableStateOf(startAspect) }
     Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp)) {
         TemplateTile(t, preview, Modifier.fillMaxWidth().aspectRatio(1.25f)) {}
         Spacer(Modifier.height(14.dp))
         Text(t.name, color = Mx.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        Text("Edit the description. Swap in your own subject, colours or mood.", color = Mx.Sub, fontSize = 13.sp)
+        Text(
+            if (photoMode) "Uses your own photo. MAGIN X keeps your face and changes the style. You can tweak the style below."
+            else "Edit the description. Swap in your own subject, colours or mood.",
+            color = Mx.Sub, fontSize = 13.sp
+        )
         Spacer(Modifier.height(10.dp))
         MxField(text, { text = it }, "Prompt", minLines = 3)
         Spacer(Modifier.height(10.dp))
@@ -294,19 +340,40 @@ private fun TemplateSheet(
             ImageGen.aspects.forEach { x -> Chip(x.label, x == a) { a = x } }
         }
         Spacer(Modifier.height(16.dp))
-        Text(
-            if (busy) "Creating…" else "✨ Create this image",
-            color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(if (busy) Mx.Pill else Color.White)
-                .clickable(enabled = !busy && text.isNotBlank()) { onCreate(text.trim(), a) }.padding(vertical = 14.dp)
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Edit in prompt box", color = Mx.Text, fontSize = 15.sp, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Mx.Surface2)
-                .clickable { onAddToPrompt(text.trim()) }.padding(vertical = 13.dp)
-        )
-        Spacer(Modifier.height(16.dp))
+        if (photoMode) {
+            Text(
+                if (busy) "Working…" else "🖼️  Choose photo",
+                color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(if (busy) Mx.Pill else Color.White)
+                    .clickable(enabled = !busy && text.isNotBlank()) { onChoosePhoto(text.trim()) }.padding(vertical = 14.dp)
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "📷  Take photo", color = Mx.Text, fontSize = 15.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Mx.Surface2)
+                    .clickable(enabled = !busy && text.isNotBlank()) { onTakePhoto(text.trim()) }.padding(vertical = 13.dp)
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Your photo is sent only to the image engine to make this picture.",
+                color = Mx.Faint, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(16.dp))
+        } else {
+            Text(
+                if (busy) "Creating…" else "✨ Create this image",
+                color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(if (busy) Mx.Pill else Color.White)
+                    .clickable(enabled = !busy && text.isNotBlank()) { onCreate(text.trim(), a) }.padding(vertical = 14.dp)
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Edit in prompt box", color = Mx.Text, fontSize = 15.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Mx.Surface2)
+                    .clickable { onAddToPrompt(text.trim()) }.padding(vertical = 13.dp)
+            )
+            Spacer(Modifier.height(16.dp))
+        }
     }
 }
 
@@ -485,8 +552,8 @@ private data class Plugin(val icon: ImageVector, val name: String, val by: Strin
 
 private val plugins = listOf(
     Plugin(Icons.Outlined.Language, "Web Search", "MAGIN X", "Looks things up live and cites sources.", "web"),
-    Plugin(Icons.Outlined.Image, "Image Creator", "Pollinations", "Draw anything: type /image or \"draw a …\".", "image"),
-    Plugin(Icons.AutoMirrored.Outlined.VolumeUp, "Voice Replies", "Android TTS", "Reads every answer out loud.", "voice"),
+    Plugin(Icons.Outlined.Image, "Image Creator", "Pollinations", "Draw anything (type /image or \"draw a …\"), or attach a photo and say \"turn this into anime\".", "image"),
+    Plugin(Icons.AutoMirrored.Outlined.VolumeUp, "Voice Replies", "Neural voices", "Reads every answer out loud in your chosen voice.", "voice"),
     Plugin(Icons.Outlined.Memory, "Memory", "MAGIN X", "Learns your name, city and favourites automatically, plus anything you say \"Remember…\".", "memory"),
     Plugin(Icons.Outlined.Lightbulb, "Think Longer", "Reasoning models", "Slower, deeper answers for hard problems.", "deep"),
     Plugin(Icons.Outlined.Mic, "Dictation", "Android", "Talk instead of typing with the mic.", "always"),
@@ -494,58 +561,117 @@ private val plugins = listOf(
     Plugin(Icons.Outlined.AutoAwesome, "Vision", "Gemini · Kilo · LLM7", "Send photos and ask what's in them.", "always")
 )
 
+/** One row in the plugin store: either a live-data plugin (LiveTools) or a built-in feature. */
+private data class StoreItem(
+    val id: String, val name: String, val by: String, val desc: String, val section: String,
+    val emoji: String? = null, val icon: ImageVector? = null, val example: String? = null, val builtInKey: String? = null
+)
+
 @Composable
-fun PluginsScreen(vm: MxViewModel, onBack: () -> Unit) {
+fun PluginsScreen(vm: MxViewModel, onBack: () -> Unit, onTry: (String) -> Unit = {}) {
     var webAuto by remember { mutableStateOf(vm.store.bool("web_auto", false)) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val tick = vm.plugTick
+    val items = remember {
+        LiveTools.plugs.map { StoreItem(it.id, it.name, it.by, it.desc, it.category, emoji = it.emoji, example = it.example) } +
+            plugins.map { StoreItem("b_" + it.key + it.name, it.name, it.by, it.desc, "Built in", icon = it.icon, builtInKey = it.key) }
+    }
+    val q = query.trim().lowercase()
+    val shown = items.filter { q.isEmpty() || it.name.lowercase().contains(q) || it.desc.lowercase().contains(q) || it.by.lowercase().contains(q) }
+    fun isOn(it: StoreItem): Boolean = if (it.builtInKey == null) (tick >= 0 && vm.plugOn(it.id)) else when (it.builtInKey) {
+        "web" -> webAuto
+        "voice" -> vm.autoSpeak
+        "memory" -> vm.memoryOn
+        "deep" -> vm.deep
+        "image" -> vm.imageMode
+        else -> true
+    }
+    val installed = items.count { it.builtInKey == null && isOn(it) }
+
     Column(Modifier.fillMaxSize().background(Mx.Bg)) {
         PageBar("Plugins", onBack)
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.navigationBarsPadding()) {
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f).navigationBarsPadding()) {
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF1B2A4A), Color(0xFF3A1F4F)))).padding(20.dp)) {
                     Text("Plugin store", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text("Give MAGIN X new powers. All free.", color = Color(0xFFCFD8FF), fontSize = 14.sp)
+                    Text("Give MAGIN X new powers. All free, no sign-up.", color = Color(0xFFCFD8FF), fontSize = 14.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("$installed live plugins on · they switch on by themselves when your message needs them", color = Color(0xFFB8C4F0), fontSize = 12.sp)
                 }
             }
-            items(plugins, key = { it.name }) { p ->
-                val on = when (p.key) {
-                    "web" -> webAuto
-                    "voice" -> vm.autoSpeak
-                    "memory" -> vm.memoryOn
-                    "deep" -> vm.deep
-                    "image" -> vm.imageMode
-                    else -> true
-                }
+            item {
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Mx.Surface).padding(14.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Mx.Surface2).padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(Mx.Surface2), contentAlignment = Alignment.Center) {
-                        Icon(p.icon, null, tint = Mx.Text, modifier = Modifier.size(24.dp))
+                    Icon(Icons.Outlined.Search, null, tint = Mx.Sub, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Box(Modifier.weight(1f)) {
+                        if (query.isEmpty()) Text("Search plugins", color = Mx.Sub, fontSize = 16.sp)
+                        BasicTextField(
+                            query, { query = it }, singleLine = true,
+                            textStyle = TextStyle(color = Mx.Text, fontSize = 16.sp), cursorBrush = SolidColor(Mx.Blue),
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(p.name, color = Mx.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                        Text(p.by, color = Mx.Faint, fontSize = 12.sp)
-                        Text(p.desc, color = Mx.Sub, fontSize = 13.sp)
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    val locked = p.key == "always"
-                    Text(
-                        if (locked) "Built in" else if (on) "On" else "Add",
-                        color = if (on && !locked) Color.Black else Mx.Text,
-                        fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on && !locked) Color.White else Mx.Pill)
-                            .clickable(enabled = !locked) {
-                                when (p.key) {
-                                    "web" -> { webAuto = !webAuto; vm.store.putBool("web_auto", webAuto); vm.webToggle = webAuto }
-                                    "voice" -> vm.setAutoSpeakPref(!vm.autoSpeak)
-                                    "memory" -> vm.setMemoryPref(!vm.memoryOn)
-                                    "deep" -> vm.setDeepPref(!vm.deep)
-                                    "image" -> { vm.imageMode = !vm.imageMode }
-                                }
-                            }.padding(horizontal = 14.dp, vertical = 7.dp)
-                    )
                 }
+            }
+            if (shown.isEmpty()) {
+                item { Text("No plugins match \"$query\".", color = Mx.Sub, modifier = Modifier.padding(8.dp)) }
+            }
+            shown.groupBy { it.section }.forEach { (section, list) ->
+                item(key = "h_$section") { Text(section, color = Mx.Sub, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 8.dp)) }
+                items(list, key = { it.id }) { p ->
+                    val on = isOn(p)
+                    val locked = p.builtInKey == "always"
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Mx.Surface).padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(Mx.Surface2), contentAlignment = Alignment.Center) {
+                                if (p.icon != null) Icon(p.icon, null, tint = Mx.Text, modifier = Modifier.size(24.dp))
+                                else Text(p.emoji.orEmpty(), fontSize = 22.sp)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(p.name, color = Mx.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Text(p.by, color = Mx.Faint, fontSize = 12.sp)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (locked) "Built in" else if (on) "On" else "Add",
+                                color = if (on && !locked) Color.Black else Mx.Text,
+                                fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on && !locked) Color.White else Mx.Pill)
+                                    .clickable(enabled = !locked) {
+                                        when (p.builtInKey) {
+                                            null -> vm.setPlug(p.id, !on)
+                                            "web" -> { webAuto = !webAuto; vm.store.putBool("web_auto", webAuto); vm.webToggle = webAuto }
+                                            "voice" -> vm.setAutoSpeakPref(!vm.autoSpeak)
+                                            "memory" -> vm.setMemoryPref(!vm.memoryOn)
+                                            "deep" -> vm.setDeepPref(!vm.deep)
+                                            "image" -> { vm.imageMode = !vm.imageMode }
+                                        }
+                                    }.padding(horizontal = 14.dp, vertical = 7.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(p.desc, color = Mx.Sub, fontSize = 13.sp)
+                        if (p.example != null && on) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Try: \u201C${p.example}\u201D", color = Mx.Text, fontSize = 13.sp,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(Mx.Surface2).clickable { onTry(p.example) }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            item {
+                Text(
+                    "Live data comes from Open-Meteo, ExchangeRate-API, CoinGecko, Free Dictionary, Jikan (MyAnimeList) and Open Library. " +
+                        "Only the words needed for the lookup (a city, a currency, a title) are sent to them.",
+                    color = Mx.Faint, fontSize = 12.sp, modifier = Modifier.padding(4.dp)
+                )
             }
         }
     }

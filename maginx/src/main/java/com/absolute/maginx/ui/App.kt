@@ -160,7 +160,7 @@ private fun Shell(vm: MxViewModel) {
                 Page.Images -> ImagesScreen(vm, onBack = { back() }, onImage = { viewer = it })
                 Page.Library -> LibraryScreen(vm, onBack = { back() }, onImage = { viewer = it }, onAsk = { home() })
                 Page.Customize -> CustomizeScreen(vm, onBack = { back() }, go = { go(it) })
-                Page.Plugins -> PluginsScreen(vm, onBack = { back() })
+                Page.Plugins -> PluginsScreen(vm, onBack = { back() }, onTry = { ex -> vm.newChat(); vm.send(ex); home() })
                 Page.Explore -> ExploreScreen(vm, onBack = { back() }, onStart = { home() })
                 Page.Projects -> ProjectsScreen(vm, onBack = { back() }, open = { go(Page.ProjectDetail(it)) })
                 is Page.ProjectDetail -> ProjectDetailScreen(vm, p.id, onBack = { back() }, onOpenChat = { home() })
