@@ -7,7 +7,7 @@ crypto (CoinGecko), dictionary (Free Dictionary API), anime (Jikan), books (Open
 (gen.pollinations.ai /v1/images/edits with POLLINATIONS_API_KEY).
 Usage: python3 tools/maginx_probe.py
 """
-import base64, glob, json, os, re, time, urllib.error, urllib.parse, urllib.request, uuid
+import base64, glob, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, uuid
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
@@ -144,43 +144,65 @@ def post_json(url, body, headers=None, timeout=60):
         return e.code, e.read().decode("utf-8", "replace")
 
 
+def nim_call(model, body, key, budget=110):
+    """POST to NVIDIA NIM; follows the 202 + NVCF-REQID polling flow; drops fields NIM calls extra_forbidden."""
+    t0, dropped = time.time(), []
+    url = f"https://ai.api.nvidia.com/v1/genai/black-forest-labs/{model}"
+    h = {"Authorization": "Bearer " + key, "Accept": "application/json", "Content-Type": "application/json", "User-Agent": "MAGIN-X-CI/1.3"}
+    for _ in range(4):
+        req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST", headers=h)
+        try:
+            with urllib.request.urlopen(req, timeout=budget) as r:
+                code, text, rid = r.status, r.read().decode("utf-8", "replace"), r.headers.get("NVCF-REQID", "")
+        except urllib.error.HTTPError as e:
+            code, text, rid = e.code, e.read().decode("utf-8", "replace"), ""
+        while code == 202 and rid and time.time() - t0 < budget:
+            time.sleep(2)
+            sreq = urllib.request.Request(f"https://api.nvcf.nvidia.com/v2/nvcf/pexec/status/{rid}", headers=h)
+            try:
+                with urllib.request.urlopen(sreq, timeout=60) as r:
+                    code, text = r.status, r.read().decode("utf-8", "replace")
+                    rid = r.headers.get("NVCF-REQID", rid)
+            except urllib.error.HTTPError as e:
+                code, text = e.code, e.read().decode("utf-8", "replace")
+        if code != 422:
+            break
+        try:
+            extra = [str(d["loc"][-1]) for d in json.loads(text).get("detail", []) if d.get("type") == "extra_forbidden"]
+        except Exception:  # noqa: BLE001
+            extra = []
+        extra = [k for k in extra if k in body and k != "prompt"]
+        if not extra:
+            break
+        for k in extra:
+            body.pop(k, None)
+            dropped.append(k)
+    return code, text, (f" (dropped {','.join(dropped)})" if dropped else "")
+
+
 def flux_hd():
     """FLUX.1 on NVIDIA NIM (the engine behind the maginx-image edge function)."""
     key = env_value("NVIDIA_API_KEY")
     if not key:
         return False, "no NVIDIA_API_KEY"
     out = []
-    for model, body in (("flux.1-dev", {"prompt": "a red fox in a snowy forest, golden hour, detailed", "width": 1024, "height": 1024,
-                                        "mode": "base", "cfg_scale": 3.5, "steps": 28}),
-                        ("flux.1-schnell", {"prompt": "a red fox in a snowy forest, golden hour, detailed", "width": 1024, "height": 1024,
-                                            "steps": 4})):
+    prompt = "a red fox in a snowy forest, golden hour, detailed"
+    for model, body in (("flux.1-schnell", {"prompt": prompt, "width": 1024, "height": 1024, "steps": 4}),
+                        ("flux.1-dev", {"prompt": prompt, "width": 1024, "height": 1024, "mode": "base", "cfg_scale": 3.5, "steps": 20})):
         t = time.time()
-        dropped = []
-        for _ in range(4):  # same self-healing as the edge function: drop fields NIM calls extra_forbidden
-            code, text = post_json(f"https://ai.api.nvidia.com/v1/genai/black-forest-labs/{model}", body,
-                                   {"Authorization": "Bearer " + key}, timeout=120)
-            if code != 422:
-                break
-            try:
-                extra = [str(d["loc"][-1]) for d in json.loads(text).get("detail", []) if d.get("type") == "extra_forbidden"]
-            except Exception:  # noqa: BLE001
-                extra = []
-            extra = [k for k in extra if k in body and k != "prompt"]
-            if not extra:
-                break
-            for k in extra:
-                body.pop(k, None)
-                dropped.append(k)
-        note = f" (dropped {','.join(dropped)})" if dropped else ""
+        try:
+            code, text, note = nim_call(model, body, key)
+        except Exception as e:  # noqa: BLE001
+            out.append(f"{model} {type(e).__name__} after {time.time() - t:.0f}s")
+            continue
         if code == 200:
             try:
                 o = json.loads(text)
                 b = (o.get("artifacts") or [{}])[0].get("base64", "")
                 out.append(f"{model} OK {len(base64.b64decode(b))} bytes in {time.time() - t:.1f}s{note}")
-                continue
             except Exception as e:  # noqa: BLE001
                 out.append(f"{model} bad JSON {e}")
-                continue
+            continue
         out.append(f"{model} HTTP {code} {text[:220]}{note}")
     return any(" OK " in x for x in out), " | ".join(out)
 
@@ -199,7 +221,9 @@ def cloud():
 
 
 if __name__ == "__main__":
+    only = set(sys.argv[1:])  # e.g. "FLUX HD" to run one probe
     for title, fn in (("web search", ddg), ("weather", weather), ("currency", currency), ("crypto", crypto),
                       ("dictionary", dictionary), ("anime", anime), ("books", books), ("photo edit", photo_edit), ("FLUX HD", flux_hd),
                       ("cloud", cloud)):
-        check(title, fn)
+        if not only or title in only:
+            check(title, fn)

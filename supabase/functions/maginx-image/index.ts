@@ -24,17 +24,30 @@ const SIZES: Record<string, [number, number]> = {
   landscape: [1344, 768],
 };
 
-async function nim(model: string, prompt: string, w: number, h: number, steps: number, key: string) {
+async function nim(model: string, prompt: string, w: number, h: number, steps: number, key: string, budgetMs: number) {
   const body: Record<string, unknown> = { prompt, width: w, height: h, steps };
   if (model === "flux.1-dev") { body.mode = "base"; body.cfg_scale = 3.5; }
+  const auth = { Authorization: `Bearer ${key}`, Accept: "application/json" };
+  const deadline = Date.now() + budgetMs;
+  const left = () => Math.max(1000, deadline - Date.now());
   // NIM schemas differ per model and reject unknown fields (422 extra_forbidden):
   // drop whatever it names and retry, so a schema change never breaks HD images.
   for (let attempt = 0; attempt < 4; attempt++) {
-    const r = await fetch(`https://ai.api.nvidia.com/v1/genai/black-forest-labs/${model}`, {
+    let r = await fetch(`https://ai.api.nvidia.com/v1/genai/black-forest-labs/${model}`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${key}`, Accept: "application/json", "Content-Type": "application/json" },
+      headers: { ...auth, "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(left()),
     });
+    // Busy GPUs answer 202 + NVCF-REQID: poll until the image is ready.
+    while (r.status === 202 && Date.now() < deadline) {
+      const rid = r.headers.get("nvcf-reqid") ?? "";
+      await r.body?.cancel();
+      if (!rid) break;
+      await new Promise((ok) => setTimeout(ok, 1500));
+      r = await fetch(`https://api.nvcf.nvidia.com/v2/nvcf/pexec/status/${rid}`, { headers: auth, signal: AbortSignal.timeout(left()) });
+    }
+    if (r.status === 202) return { ok: false, status: 504, text: "still rendering" };
     if (r.status === 422) {
       const text = await r.text();
       let extra: string[] = [];
@@ -87,13 +100,14 @@ Deno.serve(async (req) => {
   if (!quota?.ok) return json({ ok: false, error: quota?.error ?? "Not allowed" }, 403);
 
   const [w, h] = SIZES[aspect] ?? SIZES.square;
-  const plan: Array<[string, number, number, number]> = fast
-    ? [["flux.1-schnell", w, h, 4], ["flux.1-dev", w, h, 28]]
-    : [["flux.1-dev", w, h, 28], ["flux.1-dev", 1024, 1024, 28], ["flux.1-schnell", w, h, 4]];
+  // Edge functions get ~150 s: dev (best quality) first, schnell (seconds) as the safety net.
+  const plan: Array<[string, number, number, number, number]> = fast
+    ? [["flux.1-schnell", w, h, 4, 50_000], ["flux.1-dev", w, h, 20, 80_000]]
+    : [["flux.1-dev", w, h, 24, 85_000], ["flux.1-schnell", w, h, 4, 45_000]];
   let last = "";
-  for (const [model, ww, hh, steps] of plan) {
+  for (const [model, ww, hh, steps, budget] of plan) {
     try {
-      const r = await nim(model, prompt, ww, hh, steps, nvKey);
+      const r = await nim(model, prompt, ww, hh, steps, nvKey, budget);
       if (r.ok) return json({ ok: true, b64: r.b64, model: `FLUX.1 ${model.split("-")[1]}`, left: quota.left });
       last = `${model}: ${r.status} ${r.text}`;
     } catch (e) {

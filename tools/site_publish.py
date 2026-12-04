@@ -176,10 +176,17 @@ def publish_art(cat):
 
 
 def ffmpeg_exe():
+    import shutil
+    if shutil.which("ffmpeg"):
+        return shutil.which("ffmpeg")
     try:
         import imageio_ffmpeg  # type: ignore
     except ImportError:
-        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "imageio-ffmpeg"], check=False)
+        import importlib
+        import site
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--user", "--break-system-packages", "imageio-ffmpeg"], check=False)
+        site.addsitedir(site.getusersitepackages())
+        importlib.invalidate_caches()
         import imageio_ffmpeg  # type: ignore
     return imageio_ffmpeg.get_ffmpeg_exe()
 
@@ -259,6 +266,11 @@ def main():
         note("warning", "Website", "no GitHub OIDC token (needs permissions: id-token: write) - skipped")
         return
     cat = catalog()
+    if "--trailer" in sys.argv:  # site-media.yml: only (re)build the trailer
+        if "--force" in sys.argv:
+            cat.pop("trailer", None)
+        publish_trailer(cat)
+        return
     publish_art(cat)
     publish_trailer(cat)
     publish_apps()
