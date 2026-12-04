@@ -422,13 +422,27 @@ def hf_trending():
     return bool(o), ", ".join(m["id"] for m in o)
 
 
+
+def app_plugins():
+    """All app-plugin sources in ONE annotation (GitHub caps annotations per step)."""
+    parts, ok_all = [], True
+    for name, fn in (("reader", reader), ("github", github_repo), ("rdap", rdap), ("appstore", appstore), ("iconify", iconify),
+                     ("is.gd", isgd), ("status", status_pages), ("minecraft", mcsrv), ("sports", sportsdb),
+                     ("hf", hf_trending), ("pagespeed", pagespeed)):
+        try:
+            ok, msg = fn()
+        except Exception as e:  # noqa: BLE001
+            ok, msg = False, f"{type(e).__name__}: {e}"
+        ok_all = ok_all and ok
+        parts.append(f"{name} {'ok' if ok else 'FAIL'}: {msg[:110]}")
+    print("::notice title=MAGIN X app plugins detail::" + " || ".join(parts).replace("\n", " ")[:3900])
+    return ok_all, "; ".join(p.split(":")[0] for p in parts)
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])  # e.g. "FLUX HD" to run one probe
     for title, fn in (("web search", ddg), ("weather", weather), ("currency", currency), ("crypto", crypto),
                       ("dictionary", dictionary), ("anime", anime), ("books", books), ("photo edit", photo_edit), ("FLUX HD", flux_hd),
                       ("cloud", cloud), ("providers", providers), ("keyed", keyed),
-                      ("reader", reader), ("github", github_repo), ("pagespeed", pagespeed), ("rdap", rdap), ("appstore", appstore),
-                      ("iconify", iconify), ("is.gd", isgd), ("status pages", status_pages), ("minecraft", mcsrv),
-                      ("sports", sportsdb), ("hf trending", hf_trending)):
+                      ("app plugins", app_plugins)):
         if not only or title in only:
             check(title, fn)
