@@ -291,10 +291,55 @@ def providers():
     return ok_all, " | ".join(out)
 
 
+def keyed():
+    """Optional keyed providers: Cloudflare Workers AI (chat + FLUX), Hugging Face router, OpenRouter :free."""
+    out, ok_all, ran = [], True, False
+    ask = [{"role": "user", "content": "Reply with the word OK."}]
+
+    def chat(name, url, key, models, extra=None):
+        nonlocal ok_all
+        res = []
+        for m in models:
+            body = {"model": m, "messages": ask, "max_tokens": 32}
+            st, txt = post_json(url, body, {"Authorization": "Bearer " + key, **(extra or {})}, timeout=60)
+            good = st == 200 and "choices" in txt
+            res.append(f"{m.split('/')[-1]} {st}" + ("" if good else f" {txt[:70]}"))
+            if good:
+                break
+        else:
+            ok_all = False
+        out.append(f"{name}: " + ", ".join(res))
+
+    cft, cfa = env_value("CLOUDFLARE_API_TOKEN"), env_value("CLOUDFLARE_ACCOUNT_ID")
+    if cft and cfa and "DEFAULT_VALUE" not in cft:
+        ran = True
+        base = f"https://api.cloudflare.com/client/v4/accounts/{cfa}/ai"
+        chat("cloudflare", base + "/v1/chat/completions", cft,
+             ["@cf/openai/gpt-oss-120b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"])
+        st, txt = post_json(base + "/run/@cf/black-forest-labs/flux-1-schnell", {"prompt": "a red apple", "steps": 4},
+                            {"Authorization": "Bearer " + cft}, timeout=90)
+        good = st == 200 and '"image"' in txt
+        ok_all &= good
+        out.append(f"cf flux {st}" + ("" if good else f" {txt[:90]}"))
+    hf = env_value("HF_TOKEN")
+    if hf and "DEFAULT_VALUE" not in hf:
+        ran = True
+        chat("huggingface", "https://router.huggingface.co/v1/chat/completions", hf,
+             ["openai/gpt-oss-120b", "meta-llama/Llama-3.3-70B-Instruct"])
+    ork = env_value("OPENROUTER_API_KEY")
+    if ork and "DEFAULT_VALUE" not in ork:
+        ran = True
+        chat("openrouter", "https://openrouter.ai/api/v1/chat/completions", ork,
+             ["google/gemma-4-31b-it:free", "nvidia/nemotron-3-ultra-550b-a55b:free"])
+    if not ran:
+        return True, "no optional keys set"
+    return ok_all, " | ".join(out)
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])  # e.g. "FLUX HD" to run one probe
     for title, fn in (("web search", ddg), ("weather", weather), ("currency", currency), ("crypto", crypto),
                       ("dictionary", dictionary), ("anime", anime), ("books", books), ("photo edit", photo_edit), ("FLUX HD", flux_hd),
-                      ("cloud", cloud), ("providers", providers)):
+                      ("cloud", cloud), ("providers", providers), ("keyed", keyed)):
         if not only or title in only:
             check(title, fn)

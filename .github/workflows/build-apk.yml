@@ -174,13 +174,15 @@ jobs:
           VOICEACT_API_KEY: ${{ secrets.VOICEACT_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           # The repository is public: .env.example only holds *_DEFAULT_VALUE placeholders. Real keys come
           # from GitHub Actions secrets (same names) and are written to .env, which is git-ignored.
           # Only the presence of each key is reported, never its value.
           cp .env.example .env
           SET=""; MISSING=""
-          for K in NVIDIA_API_KEY GROQ_API_KEY POLLINATIONS_API_KEY KLIPY_API_KEY GIPHY_API_KEY RUNCRATE_API_KEY PLUGSKY_API_KEY JSON2VIDEO_API_KEY KIE_API_KEY WAVESPEED_API_KEY FAL_KEY VOICEACT_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY; do
+          for K in NVIDIA_API_KEY GROQ_API_KEY POLLINATIONS_API_KEY KLIPY_API_KEY GIPHY_API_KEY RUNCRATE_API_KEY PLUGSKY_API_KEY JSON2VIDEO_API_KEY KIE_API_KEY WAVESPEED_API_KEY FAL_KEY VOICEACT_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY HF_TOKEN CLOUDFLARE_API_TOKEN; do
             V="$(printf '%s' "${!K}" | tr -d '\r\n')"
             if [ -n "$V" ]; then
               grep -v "^$K=" .env > .env.tmp && mv .env.tmp .env
@@ -193,7 +195,7 @@ jobs:
           echo "::notice::Set from repository secrets:$SET"
           # One line for all missing keys (GitHub shows at most 10 annotations per step).
           [ -n "$MISSING" ] && echo "::warning::No repository secret (provider skipped):$MISSING"
-          if grep -qE '=(nvapi-|gsk_|sk_|rc_live|sk-live|wsk_|fal_sk|va_)' .env.example; then
+          if grep -qE '=(nvapi-|gsk_|sk_|rc_live|sk-live|wsk_|fal_sk|va_|sk-or-|hf_|cfut_)' .env.example; then
             echo "::error::.env.example contains a real API key. Remove it - the repository is public."
             exit 1
           fi

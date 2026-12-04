@@ -38,7 +38,9 @@ data class Gateway(
     val anonymousBearer: String? = null,
     /** OpenRouter-style `reasoning: {enabled:false}` for thinking models in fast mode. */
     val openRouterStyle: Boolean = false,
-    val maxTokens: Int? = null
+    val maxTokens: Int? = null,
+    /** Extra values the gateway needs besides [keyName]; each may appear in [url] as {NAME} (e.g. an account id). */
+    val needs: List<String> = emptyList()
 )
 
 /** The free fallback chain, in the owner's order (3 Dec spec): Gemini → GrexLabs → … → Pollinations. */
@@ -73,6 +75,27 @@ object Gateways {
             url = "https://api.groq.com/openai/v1/chat/completions",
             keyName = "GROQ_API_KEY",
             models = listOf("openai/gpt-oss-120b", "openai/gpt-oss-20b")
+        ),
+        // Cloudflare Workers AI (free daily allowance), OpenAI-compatible endpoint under the owner's account.
+        Gateway(
+            id = "cloudflare", label = "Cloudflare AI",
+            url = "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1/chat/completions",
+            keyName = "CLOUDFLARE_API_TOKEN",
+            needs = listOf("CLOUDFLARE_ACCOUNT_ID"),
+            models = listOf("@cf/openai/gpt-oss-120b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"),
+            deepModels = listOf("@cf/openai/gpt-oss-120b", "@cf/qwen/qwq-32b"),
+            vision = listOf("@cf/meta/llama-4-scout-17b-16e-instruct"),
+            maxTokens = 2048
+        ),
+        // Hugging Face Inference Providers router (free monthly credits), OpenAI-compatible.
+        Gateway(
+            id = "huggingface", label = "Hugging Face",
+            url = "https://router.huggingface.co/v1/chat/completions",
+            keyName = "HF_TOKEN",
+            models = listOf("openai/gpt-oss-120b", "meta-llama/Llama-3.3-70B-Instruct"),
+            deepModels = listOf("openai/gpt-oss-120b", "deepseek-ai/DeepSeek-R1"),
+            vision = listOf("meta-llama/Llama-4-Scout-17B-16E-Instruct"),
+            maxTokens = 2048
         ),
         Gateway(
             id = "openrouter", label = "OpenRouter",
@@ -142,7 +165,10 @@ class ChatEngine(private val keyOf: (String) -> String) {
         .build()
     private val benchedUntil = ConcurrentHashMap<String, Long>()
 
-    fun ready(g: Gateway): Boolean = g.keyName == null || keyOf(g.keyName).isNotBlank()
+    fun ready(g: Gateway): Boolean =
+        (g.keyName == null || keyOf(g.keyName).isNotBlank()) && g.needs.all { keyOf(it).isNotBlank() }
+
+    private fun urlOf(g: Gateway): String = g.needs.fold(g.url) { u, n -> u.replace("{$n}", keyOf(n)) }
 
     /** The (gateway, model) pairs to try, first model of every gateway before any second model. */
     fun candidates(pinned: String, deep: Boolean, vision: Boolean): List<Pair<Gateway, String>> {
@@ -294,7 +320,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
         val body = payload(model, messages, temperature, g, deep)
         val key = g.keyName?.let { keyOf(it) }.orEmpty()
         val rb = Request.Builder()
-            .url(g.url)
+            .url(urlOf(g))
             .header("User-Agent", "MAGIN-X/1.0 (Android)")
             .header("Accept", "text/event-stream, application/json")
             .post(body.toRequestBody(json))

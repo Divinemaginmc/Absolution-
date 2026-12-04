@@ -116,7 +116,8 @@ object WebSearch {
 
 /**
  * Image generation, best first: Pollinations FLUX (our key, then the public endpoint) -> Pollinations MAI image models
- * (our key) -> AI Horde (free, keyless, community GPUs; slower) -> one more FLUX try. Saves a JPEG.
+ * (our key) -> Cloudflare Workers AI FLUX schnell (owner's token) -> AI Horde (free, keyless, community GPUs; slower)
+ * -> one more FLUX try. Saves a JPEG.
  */
 object ImageGen {
     data class Aspect(val label: String, val w: Int, val h: Int)
@@ -153,12 +154,14 @@ object ImageGen {
         }
     }
 
-    suspend fun generate(prompt: String, aspect: Aspect, key: String, outDir: File): File? = withContext(Dispatchers.IO) {
+    /** [cf] = Cloudflare (api token, account id); blank values skip that step. */
+    suspend fun generate(prompt: String, aspect: Aspect, key: String, outDir: File, cf: Pair<String, String> = "" to ""): File? = withContext(Dispatchers.IO) {
         val seed = (System.currentTimeMillis() % 1_000_000L)
         for ((url, k) in urls(prompt, aspect.w, aspect.h, seed, key)) {
             fetch(url, k, File(outDir, "mx_${System.currentTimeMillis()}.jpg"))?.let { return@withContext it }
         }
         if (key.isNotBlank()) generateMai(prompt, aspect, key, outDir)?.let { return@withContext it }
+        if (cf.first.isNotBlank() && cf.second.isNotBlank()) cloudflare(prompt, cf.first, cf.second, outDir)?.let { return@withContext it }
         horde(prompt, aspect, outDir)?.let { return@withContext it }
         for ((url, k) in urls(prompt, aspect.w, aspect.h, seed + 1, key)) {
             fetch(url, k, File(outDir, "mx_${System.currentTimeMillis()}.jpg"))?.let { return@withContext it }
@@ -200,6 +203,21 @@ object ImageGen {
         }
         return null
     }
+
+    /** Cloudflare Workers AI FLUX.1 schnell: POST /ai/run/... -> {"result":{"image":"<base64 jpeg>"}}. Square output. */
+    private fun cloudflare(prompt: String, token: String, account: String, outDir: File): File? = runCatching {
+        val body = JSONObject().put("prompt", prompt.take(2000)).put("steps", 6)
+        val req = Request.Builder()
+            .url("https://api.cloudflare.com/client/v4/accounts/$account/ai/run/@cf/black-forest-labs/flux-1-schnell")
+            .header("Authorization", "Bearer $token").header("User-Agent", "MAGIN-X/1.2 (Android)")
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        imageHttp.newCall(req).execute().use { r ->
+            val txt = r.body?.string().orEmpty()
+            if (!r.isSuccessful) { Log.d("MaginX", "cf flux: ${r.code} ${txt.take(200)}"); return@use null }
+            val b64 = JSONObject(txt).optJSONObject("result")?.optString("image").orEmpty()
+            if (b64.isBlank()) null else saveJpeg(Base64.decode(b64, Base64.DEFAULT), outDir)
+        }
+    }.onFailure { Log.d("MaginX", "cf flux: ${it.message}") }.getOrNull()
 
     private const val HORDE = "https://aihorde.net/api/v2"
     private const val HORDE_AGENT = "MAGIN-X:1.2:github.com/Divinemaginmc/Absolution-"

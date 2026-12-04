@@ -141,6 +141,14 @@ sealed class Page {
 
 // =========================================================================== Images
 
+/** Friendly titles for the key editor dialog. */
+private val KEY_LABELS = mapOf(
+    "HF_TOKEN" to "Hugging Face token",
+    "CLOUDFLARE_API_TOKEN" to "Cloudflare API token",
+    "CLOUDFLARE_ACCOUNT_ID" to "Cloudflare account ID",
+    "OPENROUTER_API_KEY" to "OpenRouter key"
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ImagesScreen(vm: MxViewModel, onBack: () -> Unit, onImage: (String) -> Unit) {
@@ -782,7 +790,8 @@ fun ConnectScreen(vm: MxViewModel, onBack: () -> Unit) {
         }
         SectionLabel("Your own keys (optional, stored only on this phone)")
         Group {
-            listOf("GEMINI_API_KEY" to "Gemini", "OPENROUTER_API_KEY" to "OpenRouter", "GROQ_API_KEY" to "Groq", "RUNCRATE_API_KEY" to "Runcrate", "PLUGSKY_API_KEY" to "Plugsky", "POLLINATIONS_API_KEY" to "Pollinations")
+            listOf("GEMINI_API_KEY" to "Gemini", "OPENROUTER_API_KEY" to "OpenRouter", "GROQ_API_KEY" to "Groq", "RUNCRATE_API_KEY" to "Runcrate", "PLUGSKY_API_KEY" to "Plugsky", "POLLINATIONS_API_KEY" to "Pollinations",
+                "HF_TOKEN" to "Hugging Face", "CLOUDFLARE_API_TOKEN" to "Cloudflare token", "CLOUDFLARE_ACCOUNT_ID" to "Cloudflare account ID")
                 .forEachIndexed { i, (k, label) ->
                     if (i > 0) RowDivider()
                     val mine = vm.userKey(k).isNotBlank()
@@ -795,7 +804,7 @@ fun ConnectScreen(vm: MxViewModel, onBack: () -> Unit) {
         var v by remember(k) { mutableStateOf(vm.userKey(k)) }
         AlertDialog(
             onDismissRequest = { editing = null }, containerColor = Mx.Surface2,
-            title = { Text(k.removeSuffix("_API_KEY").lowercase().replaceFirstChar { it.uppercase() } + " key", color = Mx.Text) },
+            title = { Text(KEY_LABELS[k] ?: (k.removeSuffix("_API_KEY").lowercase().replaceFirstChar { it.uppercase() } + " key"), color = Mx.Text) },
             text = { MxField(v, { v = it }, "Paste key (leave empty to use built-in)") },
             confirmButton = {
                 TextButton(onClick = {

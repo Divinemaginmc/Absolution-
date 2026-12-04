@@ -618,7 +618,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             0.2, "auto", false
         ) { _, _ -> }?.text?.trim()?.take(700)
         if (described.isNullOrBlank()) return null to ""
-        val f = ImageGen.generate("$instruction The subject: $described", aspect, key, store.imagesDir)
+        val f = ImageGen.generate("$instruction The subject: $described", aspect, key, store.imagesDir, keyFor("CLOUDFLARE_API_TOKEN") to keyFor("CLOUDFLARE_ACCOUNT_ID"))
         return f to "Pollinations · flux (styled from a description)"
     }
 
@@ -954,7 +954,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 if (saved != null) return saved to "${hd.model} · HD"
             }
         }
-        val f = ImageGen.generate(prompt, aspect, keyFor("POLLINATIONS_API_KEY"), store.imagesDir)
+        val f = ImageGen.generate(prompt, aspect, keyFor("POLLINATIONS_API_KEY"), store.imagesDir, keyFor("CLOUDFLARE_API_TOKEN") to keyFor("CLOUDFLARE_ACCOUNT_ID"))
         return f to "Pollinations"
     }
 
