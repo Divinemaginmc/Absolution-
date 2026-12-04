@@ -30,7 +30,10 @@ object LiveTools {
 
     data class Plug(val id: String, val name: String, val by: String, val desc: String, val emoji: String, val example: String, val category: String)
 
-    val plugs = listOf(
+    /** Every plugin: the first wave below plus the keyless wave 2 in [MoreTools]. */
+    val plugs: List<Plug> get() = basePlugs + MoreTools.plugs
+
+    private val basePlugs = listOf(
         Plug("weather", "Weather", "Open-Meteo", "Live weather and a 3-day forecast for any city in the world.", "🌦️", "Weather in Tokyo", "Live data"),
         Plug("currency", "Currency converter", "ExchangeRate-API", "Live exchange rates for 160 currencies, yen, shillings, dollars and more.", "💱", "100 USD to JPY", "Live data"),
         Plug("crypto", "Crypto prices", "CoinGecko", "Live Bitcoin, Ethereum, Solana and other coin prices with 24 h change.", "🪙", "Bitcoin price", "Live data"),
@@ -68,6 +71,8 @@ object LiveTools {
         data class Mc(val host: String, val bedrock: Boolean) : Ask("minecraft")
         data class Sports(val team: String) : Ask("sports")
         data class Models(val image: Boolean) : Ask("models")
+        /** A wave-2 plugin from [MoreTools]; [id] is the plugin id, the args depend on the plugin. */
+        data class Extra(val id: String, val arg: String = "", val arg2: String = "") : Ask(id)
     }
 
     // ------------------------------------------------------------------ detection (pure)
@@ -119,7 +124,19 @@ object LiveTools {
     private fun cleanPlace(raw: String): String = raw.replace(timeTail, "").trim().trimEnd('?', '.', '!', ',').trim()
 
     /** What live data the message asks for. Empty when it asks for none. */
-    fun detect(text: String): List<Ask> = (detectBasic(text) + detectApps(text)).distinctBy { it.plug }
+    fun detect(text: String): List<Ask> {
+        val more = MoreTools.detect(text)
+        // Grammar and translation take the whole message: nothing else should run on the pasted text.
+        if (more.any { it.plug == "grammar" || it.plug == "translate" }) return more
+        var base = detectBasic(text) + detectApps(text)
+        // A QR code or a video link is the job; reading the linked page as well only wastes time.
+        if (more.any { it.plug == "qr" || it.plug == "video" }) base = base.filter { it !is Ask.Read && it !is Ask.Shorten }
+        // "anime trivia", "anime this season": the quiz / season chart is the answer, not a title lookup.
+        if (more.any { it.plug == "anilist" || it.plug == "trivia" }) base = base.filter { it !is Ask.Anime }
+        // Free e-book requests go to Project Gutenberg rather than the paid-book search.
+        if (more.any { it.plug == "ebooks" }) base = base.filter { it !is Ask.Books }
+        return (base + more).distinctBy { it.plug }
+    }
 
     private fun detectBasic(text: String): List<Ask> {
         val t = text.trim()
@@ -151,7 +168,10 @@ object LiveTools {
                 .firstNotNullOfOrNull { coins[it] }?.let { out += Ask.Crypto(it) }
         }
 
-        defineRx.find(t)?.let { out += Ask.Define(it.groupValues[1].trim().removeSuffix(" mean").trim()) }
+        defineRx.find(t)?.let { m ->
+            val w = m.groupValues[1].trim().removeSuffix(" mean").trim()
+            if (w.lowercase(Locale.ROOT) !in setOf("this", "that", "it", "these", "those", "he", "she", "they", "you", "i", "life", "love")) out += Ask.Define(w)
+        }
 
         listOfNotNull(animeA.find(t)?.groupValues?.get(1), animeB.find(t)?.groupValues?.get(1))
             .map { it.trim() }
@@ -302,7 +322,7 @@ object LiveTools {
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
     private fun get(url: String): String? = runCatching {
-        http.newCall(Request.Builder().url(url).header("User-Agent", "MAGIN-X/1.2 (Android; free plugins)").build()).execute().use { r ->
+        http.newCall(Request.Builder().url(url).header("User-Agent", "MAGIN-X/1.3 (Android; free plugins)").build()).execute().use { r ->
             if (r.isSuccessful) r.body?.string() else null
         }
     }.onFailure { Log.d("MaginX", "live: ${it.message}") }.getOrNull()
@@ -334,6 +354,7 @@ object LiveTools {
         is Ask.Mc -> minecraft(a)
         is Ask.Sports -> sports(a.team)
         is Ask.Models -> models(a.image)
+        is Ask.Extra -> MoreTools.fetch(a)
     }
 
     private fun weatherText(code: Int): String = when (code) {
@@ -464,7 +485,7 @@ object LiveTools {
 
     /** HTTP code + body (body capped at [cap] chars). Code -1 when the request itself failed. */
     private fun fetchRaw(url: String, headers: Map<String, String> = emptyMap(), client: OkHttpClient = http, cap: Int = 2_000_000): Pair<Int, String?> = runCatching {
-        val b = Request.Builder().url(url).header("User-Agent", headers["User-Agent"] ?: "MAGIN-X/1.2 (Android; free plugins)")
+        val b = Request.Builder().url(url).header("User-Agent", headers["User-Agent"] ?: "MAGIN-X/1.3 (Android; free plugins)")
         headers.forEach { (k, v) -> if (k != "User-Agent") b.header(k, v) }
         client.newCall(b.build()).execute().use { r ->
             val src = r.body?.source()

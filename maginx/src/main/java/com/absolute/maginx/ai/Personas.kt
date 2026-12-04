@@ -381,7 +381,7 @@ object PromptBuilder {
         if (sources.isNotEmpty()) {
             append("\n\nWeb sources and live data, fetched just now (cite as [n]; for prices, weather, rates and news trust these over your memory):")
             sources.forEachIndexed { i, s ->
-                append("\n[").append(i + 1).append("] ").append(s.title).append(" — ").append(s.snippet.take(if (s.snippet.length > 800 && sources.size <= 4) 3500 else 1000))
+                append("\n[").append(i + 1).append("] ").append(s.title).append(" — ").append(s.snippet.take(if (s.snippet.length > 800 && (sources.size <= 4 || i < 2)) 3500 else 1000))
                 append(" (").append(s.url).append(')')
             }
         }
@@ -553,6 +553,7 @@ object PromptBuilder {
     fun speakable(md: String): String = md
         .replace(Regex("```[\\s\\S]*?```"), " (code block) ")
         .replace(Regex("\\[(\\d+)]"), "")
+        .replace(Regex("!\\[[^\\]]*]\\([^\n]*?\\)(?=\\s|$)"), " ")
         .replace(Regex("\\[([^\\]]+)]\\([^)]*\\)"), "$1")
         .replace(Regex("[*_#`>|~]"), "")
         .replace(Regex("\\s+"), " ")

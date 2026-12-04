@@ -438,11 +438,114 @@ def app_plugins():
     print("::notice title=MAGIN X app plugins detail::" + " || ".join(parts).replace("\n", " ")[:3900])
     return ok_all, "; ".join(p.split(":")[0] for p in parts)
 
+
+# ---------------------------------------------------------------- wave 2 (MoreTools.kt): same URLs + fields the app reads
+def _j(url, **kw):
+    return json.loads(get(url, timeout=12, ua="MAGIN-X/1.3 (Android app; free plugins; absolution-app.vercel.app)", **kw))
+
+
+def _post(url, data, ctype):
+    req = urllib.request.Request(url, data=data, headers={"Content-Type": ctype, "User-Agent": "MAGIN-X/1.3 (Android app; free plugins)"})
+    with urllib.request.urlopen(req, timeout=12) as r:
+        return json.loads(r.read().decode("utf-8", "replace"))
+
+
+def _head_ok(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "MAGIN-X/1.3"})
+    with urllib.request.urlopen(req, timeout=12) as r:
+        return r.status == 200 and r.headers.get("Content-Type", "").startswith("image"), r.headers.get("Content-Type", "")
+
+
+MORE = {
+    "pokemon": lambda: (lambda o: (o["types"][0]["type"]["name"] != "", o["name"] + " " + o["types"][0]["type"]["name"]))(_j("https://pokeapi.co/api/v2/pokemon/gengar")),
+    "trivia": lambda: (lambda o: (len(o["results"]) == 5, f"{len(o['results'])} q"))(_j("https://opentdb.com/api.php?amount=5&type=multiple&encode=url3986&category=31")),
+    "jokes": lambda: (lambda o: (not o.get("error") and len(o.get("jokes", [])) > 0, f"{len(o.get('jokes', []))} jokes"))(_j("https://v2.jokeapi.dev/joke/Programming?safe-mode&amount=3")),
+    "quotes": lambda: (lambda a: (bool(a and a[0].get("q")) and "Too many" not in a[0]["q"], a[0]["q"][:40]))(_j("https://zenquotes.io/api/today")),
+    "giveaways": lambda: (lambda a: (len(a) > 0, a[0]["title"][:40]))(_j("https://www.gamerpower.com/api/giveaways?type=game&sort-by=popularity")),
+    "freetogame": lambda: (lambda a: (len(a) > 0, a[0]["title"]))(_j("https://www.freetogame.com/api/games?sort-by=popularity&category=shooter")),
+    "cheapshark": lambda: (lambda a: (len(a) > 0, a[0]["external"] + " $" + a[0]["cheapest"]))(_j("https://www.cheapshark.com/api/1.0/games?limit=5&title=Hollow%20Knight")),
+    "lichess": lambda: (lambda o: ("puzzle" in o, "daily puzzle " + o["puzzle"]["id"]))(_j("https://lichess.org/api/puzzle/daily")),
+    "chess.com": lambda: (lambda o: ("chess_blitz" in o or "chess_rapid" in o, "hikaru stats"))(_j("https://api.chess.com/pub/player/hikaru/stats")),
+    "dnd": lambda: (lambda o: (o["count"] > 0, f"{o['count']} spells"))(_j("https://www.dnd5eapi.co/api/2014/spells?name=fireball")),
+    "memegen": lambda: (lambda a: (len(a) > 50, f"{len(a)} templates"))(_j("https://api.memegen.link/templates/")),
+    "anilist": lambda: (lambda o: (len(o["data"]["Page"]["media"]) > 0, o["data"]["Page"]["media"][0]["title"]["romaji"][:40]))(
+        _post("https://graphql.anilist.co", json.dumps({"query": "query{Page(perPage:3){media(type:ANIME,sort:TRENDING_DESC){title{romaji}}}}"}).encode(), "application/json")),
+    "tvmaze": lambda: (lambda o: (o["name"] != "", o["name"] + " " + str(o.get("status"))))(_j("https://api.tvmaze.com/singlesearch/shows?q=The%20Boys&embed%5B%5D=nextepisode&embed%5B%5D=previousepisode")),
+    "itunes": lambda: (lambda o: (o["resultCount"] > 0, f"{o['resultCount']} albums"))(_j("https://itunes.apple.com/search?media=music&entity=album&limit=25&term=taylor+swift")),
+    "noembed": lambda: (lambda o: (bool(o.get("title")), o.get("title", "")[:40]))(_j("https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ")),
+    "gutendex": lambda: (lambda o: (o["count"] > 0, o["results"][0]["title"][:40]))(_j("https://gutendex.com/books/?search=pride%20and%20prejudice")),
+    "arxiv": lambda: (lambda t: ("<entry>" in t, f"{t.count('<entry>')} papers"))(get("https://export.arxiv.org/api/query?max_results=5&sortBy=submittedDate&search_query=all:large+AND+all:language+AND+all:models", timeout=15)),
+    "crossref": lambda: (lambda o: (bool(o["message"]["title"]), o["message"]["title"][0][:40]))(_j("https://api.crossref.org/works/10.1038/nature14539")),
+    "apod": lambda: (lambda o: (bool(o.get("url")), o.get("title", "")[:40]))(_j("https://api.nasa.gov/planetary/apod?api_key=DEMO_KEY&thumbs=true")),
+    "launches": lambda: (lambda o: (len(o["results"]) > 0, o["results"][0]["name"][:40]))(_j("https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=5&mode=list")),
+    "mathjs": lambda: (lambda t: (t.strip() != "", t.strip()[:30]))(get("https://api.mathjs.org/v4/?precision=14&expr=" + urllib.parse.quote("2^64 / 7"))),
+    "languagetool": lambda: (lambda o: (len(o["matches"]) > 0, f"{len(o['matches'])} issues"))(
+        _post("https://api.languagetool.org/v2/check", urllib.parse.urlencode({"text": "me and him goes to the store yesterday", "language": "auto"}).encode(), "application/x-www-form-urlencoded")),
+    "mymemory": lambda: (lambda o: (bool(o["responseData"]["translatedText"]), o["responseData"]["translatedText"][:30]))(_j("https://api.mymemory.translated.net/get?q=good%20morning&langpair=en%7Cja")),
+    "datamuse": lambda: (lambda a: (len(a) > 5, f"{len(a)} rhymes"))(_j("https://api.datamuse.com/words?rel_rhy=fire&max=60&md=s")),
+    "restcountries": lambda: (lambda a: (bool(a[0]["capital"]), a[0]["capital"][0]))(_j("https://restcountries.com/v3.1/name/japan?fields=name,capital,population,languages,currencies,idd,flags,region,timezones,cca2")),
+    "geocode+sun": lambda: (lambda g: (lambda o: ("sunrise" in o["daily"], g["name"] + " " + o["daily"]["sunrise"][0]))(
+        _j(f"https://api.open-meteo.com/v1/forecast?latitude={g['latitude']}&longitude={g['longitude']}&daily=sunrise,sunset,daylight_duration&timezone=auto&forecast_days=2")))(
+        _j("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=Tokyo")["results"][0]),
+    "usgs": lambda: (lambda o: (len(o["features"]) > 0, f"{len(o['features'])} quakes"))(_j("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson")),
+    "nominatim": lambda: (lambda a: (len(a) > 0, a[0]["display_name"][:40]))(_j("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=3&q=Eiffel%20Tower")),
+    "osrm": lambda: (lambda o: (o["code"] == "Ok", f"{o['routes'][0]['distance'] / 1000:.0f} km"))(_j("https://router.project-osrm.org/route/v1/driving/135.5023,34.6937;139.6917,35.6895?overview=false")),
+    "mealdb": lambda: (lambda o: (bool(o.get("meals")), o["meals"][0]["strMeal"] if o.get("meals") else "none"))(_j("https://www.themealdb.com/api/json/v1/1/search.php?s=teriyaki")),
+    "cocktaildb": lambda: (lambda o: (bool(o.get("drinks")), o["drinks"][0]["strDrink"] if o.get("drinks") else "none"))(_j("https://www.thecocktaildb.com/api/json/v1/1/search.php?s=mojito")),
+    "openfoodfacts": lambda: (lambda o: (len(o.get("products", [])) > 0, o["products"][0].get("product_name", "?")[:30] if o.get("products") else "none"))(
+        _j("https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&action=process&json=1&page_size=3&fields=product_name,nutriments&search_terms=nutella")),
+    "wger": lambda: (lambda o: (len(o["results"]) > 0, f"{len(o['results'])} exercises"))(_j("https://wger.de/api/v2/exerciseinfo/?language=2&limit=60&category=11")),
+    "alquran": lambda: (lambda o: (len(o["data"]) == 2, o["data"][0]["surah"]["englishName"]))(_j("https://api.alquran.cloud/v1/ayah/2:255/editions/quran-uthmani,en.sahih")),
+    "alquran surah": lambda: (lambda o: (len(o["data"][0]["ayahs"]) == 4, o["data"][0]["englishName"]))(_j("https://api.alquran.cloud/v1/surah/112/editions/quran-uthmani,en.sahih")),
+    "bible": lambda: (lambda o: (bool(o.get("text")), o.get("reference", "")))(_j("https://bible-api.com/" + urllib.parse.quote_plus("John 3:16"))),
+    "bible psalm": lambda: (lambda o: (len(o.get("verses", [])) > 3, o.get("reference", "")))(_j("https://bible-api.com/" + urllib.parse.quote_plus("Psalm 23"))),
+    "aladhan": lambda: (lambda o: (bool(o["data"]["timings"]["Fajr"]), "Fajr " + o["data"]["timings"]["Fajr"]))(
+        _j("https://api.aladhan.com/v1/timingsByAddress/" + time.strftime("%d-%m-%Y") + "?address=Istanbul")),
+    "cloudflare dns": lambda: (lambda o: (len(o.get("Answer", [])) > 0, f"{len(o.get('Answer', []))} MX"))(
+        json.loads(_dns())),
+    "geojs": lambda: (lambda o: (bool(o.get("country")), o.get("country", "")))(_j("https://get.geojs.io/v1/ip/geo/8.8.8.8.json")),
+    "shodan internetdb": lambda: (lambda o: ("ports" in o, f"ports {o.get('ports')}"))(_j("https://internetdb.shodan.io/8.8.8.8")),
+    "mempool": lambda: (lambda o: (o["fastestFee"] > 0, f"{o['fastestFee']} sat/vB"))(_j("https://mempool.space/api/v1/fees/recommended")),
+    "qrserver": lambda: _head_ok("https://api.qrserver.com/v1/create-qr-code/?size=480x480&margin=12&data=https%3A%2F%2Fabsolution-app.vercel.app"),
+    "quickchart": lambda: _head_ok("https://quickchart.io/chart?w=640&h=400&bkg=white&c=" + urllib.parse.quote("{type:'bar',data:{labels:['Jan','Feb'],datasets:[{label:'Sales',data:[10,14]}]}}")),
+    "dicebear": lambda: _head_ok("https://api.dicebear.com/9.x/bottts/png?size=256&seed=Magin"),
+    "memegen image": lambda: _head_ok("https://api.memegen.link/images/drake/old_way/new_way.png"),
+}
+
+
+def _dns():
+    req = urllib.request.Request("https://cloudflare-dns.com/dns-query?name=gmail.com&type=MX", headers={"Accept": "application/dns-json", "User-Agent": "MAGIN-X/1.3"})
+    with urllib.request.urlopen(req, timeout=12) as r:
+        return r.read().decode()
+
+
+def more_plugins():
+    """Wave-2 plugins in ONE annotation (two if long), checked in parallel."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(item):
+        name, fn = item
+        t = time.time()
+        try:
+            ok, msg = fn()
+        except Exception as e:  # noqa: BLE001
+            ok, msg = False, f"{type(e).__name__}: {e}"
+        return name, bool(ok), f"{str(msg)[:60]} {time.time() - t:.1f}s"
+
+    with ThreadPoolExecutor(12) as ex:
+        res = list(ex.map(one, MORE.items()))
+    bad = [r for r in res if not r[1]]
+    detail = " || ".join(f"{n} {'ok' if ok else 'FAIL'}: {m}" for n, ok, m in res).replace("\n", " ")
+    print("::notice title=MAGIN X more plugins detail::" + detail[:3900])
+    if len(detail) > 3900:
+        print("::notice title=MAGIN X more plugins detail 2::" + detail[3900:7800])
+    return not bad, f"{len(res) - len(bad)}/{len(res)} live" + (f"; FAIL: {', '.join(n for n, _, _ in bad)}" if bad else "")
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])  # e.g. "FLUX HD" to run one probe
     for title, fn in (("web search", ddg), ("weather", weather), ("currency", currency), ("crypto", crypto),
                       ("dictionary", dictionary), ("anime", anime), ("books", books), ("photo edit", photo_edit), ("FLUX HD", flux_hd),
                       ("cloud", cloud), ("providers", providers), ("keyed", keyed),
-                      ("app plugins", app_plugins)):
+                      ("app plugins", app_plugins), ("more plugins", more_plugins)):
         if not only or title in only:
             check(title, fn)

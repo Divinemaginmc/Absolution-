@@ -400,6 +400,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         asks.any { it is LiveTools.Ask.Audit } -> "Auditing the site… (up to a minute)"
                         asks.any { it is LiveTools.Ask.Read } -> "Reading the page…"
                         asks.any { it is LiveTools.Ask.Repo } -> "Reading the repo…"
+                        asks.any { it.plug == "grammar" } -> "Checking grammar…"
+                        asks.any { it.plug == "translate" } -> "Translating…"
+                        asks.any { it.plug == "memes" } -> "Making the meme…"
+                        asks.any { it.plug == "qr" || it.plug == "chart" || it.plug == "avatars" } -> "Drawing it…"
+                        asks.any { it.plug == "math" } -> "Calculating…"
+                        asks.any { it.plug == "route" || it.plug == "places" } -> "Checking the map…"
+                        asks.any { it.plug == "trivia" } -> "Getting quiz questions…"
                         else -> "Checking live data…"
                     }
                     sources = LiveTools.run(user.text) { plugOn(it) }

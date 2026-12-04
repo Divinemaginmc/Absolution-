@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -57,12 +60,19 @@ sealed class MdBlock {
     data class Stats(val items: List<Pair<String, String>>) : MdBlock()
     /** ```image block: a concept-art prompt drawn inline. [ready] = the fence is closed (never draw half a prompt). */
     data class Image(val prompt: String, val ready: Boolean) : MdBlock()
+    /** A real image link written as ![alt](https://...): memes, QR codes, charts, avatars, cover art from the plugins. */
+    data class Picture(val alt: String, val url: String) : MdBlock()
     object Rule : MdBlock()
 }
 
 object MdParser {
     private val ordered = Regex("^(\\s*)(\\d+)[.)]\\s+(.*)$")
     private val bullet = Regex("^(\\s*)[-*•]\\s+(.*)$")
+    /** An image alone on its line. The link may contain spaces (chart configs), so take everything up to the last ')'. */
+    private val imgLine = Regex("""^!\[([^\]]*)]\((https?://.+)\)$""")
+    private val imgInline = Regex("""!\[([^\]]*)]\((https?://[^\s)]+)\)""")
+
+    private fun picture(alt: String, url: String): MdBlock.Picture = MdBlock.Picture(alt.trim(), url.trim().replace(" ", "%20"))
 
     fun parse(src: String): List<MdBlock> {
         val out = mutableListOf<MdBlock>()
@@ -107,6 +117,11 @@ object MdParser {
                     out += MdBlock.Heading(level, t.drop(level).trim())
                 }
                 t == "---" || t == "***" || t == "___" -> { flush(); out += MdBlock.Rule }
+                imgLine.matches(t) -> {
+                    flush()
+                    val m = imgLine.find(t)!!
+                    out += picture(m.groupValues[1], m.groupValues[2])
+                }
                 t.startsWith(">") -> { flush(); out += MdBlock.Quote(t.removePrefix(">").trim()) }
                 t.startsWith("|") && t.endsWith("|") -> {
                     flush()
@@ -127,7 +142,21 @@ object MdParser {
                 bullet.matches(line) -> {
                     flush()
                     val m = bullet.find(line)!!
-                    out += MdBlock.Bullet(m.groupValues[2], null, m.groupValues[1].length / 2)
+                    val img = imgLine.find(m.groupValues[2].trim())
+                    out += if (img != null) picture(img.groupValues[1], img.groupValues[2]) else MdBlock.Bullet(m.groupValues[2], null, m.groupValues[1].length / 2)
+                }
+                imgInline.containsMatchIn(line) -> {
+                    // Images inside a sentence: text before goes into the paragraph, each image gets its own block.
+                    var last = 0
+                    for (m in imgInline.findAll(line)) {
+                        val before = line.substring(last, m.range.first).trim()
+                        if (before.isNotEmpty()) { if (para.isNotEmpty()) para.append('\n'); para.append(before) }
+                        flush()
+                        out += picture(m.groupValues[1], m.groupValues[2])
+                        last = m.range.last + 1
+                    }
+                    val rest = line.substring(last).trim()
+                    if (rest.isNotEmpty()) para.append(rest)
                 }
                 else -> {
                     if (para.isNotEmpty()) para.append('\n')
@@ -199,6 +228,7 @@ private fun MdBlockView(b: MdBlock) {
         is MdBlock.Table -> TableBlock(b.rows)
         is MdBlock.Stats -> StatsBlock(b.items)
         is MdBlock.Image -> ConceptImage(b.prompt, b.ready)
+        is MdBlock.Picture -> LinkedImage(b.alt, b.url)
         MdBlock.Rule -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Mx.Line).padding(top = 1.dp))
     }
 }
@@ -309,4 +339,26 @@ private fun ConceptImage(prompt: String, ready: Boolean) {
         )
         Text(prompt, color = Mx.Faint, fontSize = 12.sp, maxLines = 2)
     }
+}
+
+/** An image the answer links to (meme, QR code, chart, avatar, cover art). Tap to open the full image. */
+@Composable
+private fun LinkedImage(alt: String, url: String) {
+    val uri = LocalUriHandler.current
+    val shape = RoundedCornerShape(14.dp)
+    SubcomposeAsyncImage(
+        model = url, contentDescription = alt.ifBlank { "image" }, contentScale = ContentScale.Fit,
+        modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth().heightIn(max = 520.dp).clip(shape)
+            .clickable { runCatching { uri.openUri(url) } },
+        loading = {
+            Box(Modifier.fillMaxWidth().height(180.dp).background(Mx.Surface), contentAlignment = Alignment.Center) {
+                Text(if (alt.isBlank()) "Loading image…" else "Loading $alt…", color = Mx.Sub, fontSize = 13.sp)
+            }
+        },
+        error = {
+            Box(Modifier.fillMaxWidth().height(64.dp).background(Mx.Surface), contentAlignment = Alignment.Center) {
+                Text("Image unavailable — tap to open the link", color = Mx.Faint, fontSize = 13.sp)
+            }
+        }
+    )
 }

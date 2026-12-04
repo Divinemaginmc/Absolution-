@@ -464,4 +464,50 @@ class MaginXLogicTest {
         assertTrue(com.absolute.maginx.ui.isRunnableHtml("", "<!DOCTYPE html><html></html>"))
         assertTrue(!com.absolute.maginx.ui.isRunnableHtml("kotlin", "fun main() {}"))
     }
+
+    // ------------------------------------------------------------------ 4 Dec: wave-2 keyless plugins (MoreTools)
+
+    @Test
+    fun moreToolsDetectTheRightPlugin() {
+        fun x(id: String, a: String = "", b: String = "") = LiveTools.Ask.Extra(id, a, b)
+        fun d(t: String) = LiveTools.detect(t)
+        // Every plugin's own example in the store must switch that plugin on.
+        LiveTools.plugs.forEach { p -> assertTrue("${p.id}: ${p.example}", d(p.example).any { it.plug == p.id }) }
+        assertEquals(listOf(x("pokemon", "pikachu")), d("pokedex pikachu"))
+        assertEquals(listOf(x("trivia", "23", "hard")), d("quiz me on history, hard"))
+        assertEquals(listOf(x("trivia", "31", "")), d("Quiz me on anime trivia"))
+        assertEquals(listOf(x("anilist", "season")), d("Trending anime this season"))
+        assertEquals(listOf(x("dnd", "fireball", "spells")), d("what does the fireball spell do in d&d"))
+        assertEquals(listOf(x("tv", "Stranger Things")), d("when does Stranger Things come back?"))
+        assertEquals(listOf(x("music", "Blinding Lights", "song")), d("who sings Blinding Lights"))
+        assertEquals(listOf(x("video", "https://youtu.be/dQw4w9WgXcQ")), d("https://youtu.be/dQw4w9WgXcQ"))
+        assertEquals(listOf(x("math", "15 / 100 * 2400", "eval")), d("what is 15% of 2400?"))
+        assertEquals(listOf(x("math", "5 mile to km", "unit")), d("convert 5 miles to km"))
+        assertEquals(listOf(x("translate", "where is the train station", "ja")), d("translate \"where is the train station\" to Japanese"))
+        assertEquals(listOf(x("grammar", "she dont like apples and me neither")), d("check grammar: she dont like apples and me neither"))
+        assertEquals(listOf(x("route", "Paris", "Berlin")), d("how far is Paris from Berlin"))
+        assertEquals(listOf(x("recipes", "chicken curry")), d("how do I make chicken curry"))
+        assertEquals(listOf(x("quran", "112", "surah")), d("surah ikhlas"))
+        assertEquals(listOf(x("bible", "Psalm 23")), d("psalm 23"))
+        assertEquals(listOf(x("dns", "gmail.com")), d("mx records for gmail.com"))
+        assertEquals(listOf(x("qr", "https://absolution-app.vercel.app")), d("Make a QR code for https://absolution-app.vercel.app"))
+        // Ordinary chat must not call any plugin.
+        listOf(
+            "hi", "how are you?", "make an app icon for my game", "help me roast my friend who thinks he's funny", "I feel anxious lately, what can I do?",
+            "fix the bug in main.kt and build.gradle", "my pokemon team is weak, any advice?", "what's your favorite pokemon?", "what does this mean",
+            "the next episode was crazy", "he's in a different class", "I'm going to Tokyo next week", "convert this code to python", "translate",
+            "generate an image of a cat", "roast me", "the price of fame", "how do I make a chart in excel?", "quote me on that",
+            "how far is too far in a relationship?", "what's my purpose?", "write a rap about my ex"
+        ).forEach { assertTrue(it, d(it).isEmpty()) }
+    }
+
+    @Test
+    fun plugImageLinksRenderAsPictures() {
+        val b = MdParser.parse("Here you go:\n\n![meme](https://api.memegen.link/images/drake/old/new.png)\n\nWant another?")
+        assertEquals(MdBlock.Picture("meme", "https://api.memegen.link/images/drake/old/new.png"), b[1])
+        assertEquals(MdBlock.Picture("chart", "https://quickchart.io/chart?c={labels:['Jan%20Sales']}"), MdParser.parse("![chart](https://quickchart.io/chart?c={labels:['Jan Sales']})")[0])
+        assertEquals(2, MdParser.parse("- ![a](https://x.io/a.png)\n- ![b](https://x.io/b.png)").count { it is MdBlock.Picture })
+        assertTrue(MdParser.parse("Normal [link](https://x.com) text").none { it is MdBlock.Picture })
+        assertFalse(PromptBuilder.voiceText("Look ![meme](https://a.io/m.png) nice").contains("http"))
+    }
 }
