@@ -1,7 +1,8 @@
 // Absolution website publisher. Called only by the GitHub Actions build (build-apk.yml).
 //
 // No shared secret: the build sends its GitHub OIDC token (audience "absolution-site"); this function
-// checks the signature against GitHub's public keys and that it was minted for jevibeapexer/Manux.
+// checks the signature against GitHub's public keys and that it was minted for this repository (checked by its
+// numeric id, which survives renames/transfers: jevibeapexer/Manux -> Divinemaginmc/Absolution-).
 // Then it either hands out a signed upload URL for one file in the public `absolution-media` bucket
 // (apk/... or site/...), or writes one row of the public site catalog (site_items).
 //
@@ -10,7 +11,7 @@
 
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5.9.6";
 
-const REPO = "jevibeapexer/Manux";
+const REPO_ID = "1466369977"; // github.com/Divinemaginmc/Absolution- (formerly jevibeapexer/Manux)
 const ISSUER = "https://token.actions.githubusercontent.com";
 const JWKS = createRemoteJWKSet(new URL(`${ISSUER}/.well-known/jwks`));
 const BUCKET = "absolution-media";
@@ -25,7 +26,7 @@ Deno.serve(async (req) => {
   const token = auth.replace(/^Bearer\s+/i, "");
   try {
     const { payload } = await jwtVerify(token, JWKS, { issuer: ISSUER, audience: "absolution-site" });
-    if (payload.repository !== REPO) return json({ ok: false, error: "Wrong repository" }, 403);
+    if (String(payload.repository_id ?? "") !== REPO_ID) return json({ ok: false, error: "Wrong repository" }, 403);
   } catch (_) {
     return json({ ok: false, error: "Not a build of this repository" }, 401);
   }
