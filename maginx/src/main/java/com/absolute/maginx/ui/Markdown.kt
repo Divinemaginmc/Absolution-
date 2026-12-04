@@ -206,12 +206,22 @@ private fun MdBlockView(b: MdBlock) {
 @Composable
 private fun CodeBlock(lang: String, code: String) {
     val clip = LocalClipboardManager.current
+    val runnable = isRunnableHtml(lang, code)
+    val preview = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (preview.value) HtmlPreviewDialog(code) { preview.value = false }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF0D0D0D))) {
         Row(
             Modifier.fillMaxWidth().background(Mx.Surface2).padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(lang.ifBlank { "code" }, color = Mx.Sub, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            if (runnable) {
+                Text(
+                    "▶ Preview", color = Mx.Blue, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { preview.value = true }.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+            }
             Row(Modifier.clickable { clip.setText(AnnotatedString(code)) }, verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.ContentCopy, null, tint = Mx.Sub, modifier = Modifier.padding(end = 4.dp).size(14.dp))
                 Text("Copy", color = Mx.Sub, fontSize = 12.sp)

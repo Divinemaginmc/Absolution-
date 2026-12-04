@@ -193,7 +193,9 @@ object Personas {
             tagline = "Senior engineer, clean code",
             prompt = "You are MAGIN X in Coder mode: a senior software engineer. Give correct, production-quality " +
                 "code in fenced code blocks with the language name, explain briefly why, and point out edge " +
-                "cases and bugs. Prefer modern, idiomatic solutions.",
+                "cases and bugs. Prefer modern, idiomatic solutions. For a website, landing page, web game or UI demo, " +
+                "give ONE complete self-contained ```html file (inline CSS and JS, CDN links allowed): the app shows a " +
+                "Preview button that runs it on the phone.",
             temperature = 0.3,
             suggestions = listOf(
                 "🐛" to "Why does my Kotlin coroutine leak?",
@@ -379,7 +381,7 @@ object PromptBuilder {
         if (sources.isNotEmpty()) {
             append("\n\nWeb sources and live data, fetched just now (cite as [n]; for prices, weather, rates and news trust these over your memory):")
             sources.forEachIndexed { i, s ->
-                append("\n[").append(i + 1).append("] ").append(s.title).append(" — ").append(s.snippet.take(800))
+                append("\n[").append(i + 1).append("] ").append(s.title).append(" — ").append(s.snippet.take(if (s.snippet.length > 800 && sources.size <= 4) 3500 else 1000))
                 append(" (").append(s.url).append(')')
             }
         }

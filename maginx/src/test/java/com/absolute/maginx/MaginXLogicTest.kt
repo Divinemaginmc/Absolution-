@@ -420,4 +420,48 @@ class MaginXLogicTest {
             assertTrue(p.id, s.contains("never claim you searched, sent, saved"))
         }
     }
+
+    @Test
+    fun appPluginsDetectTheRightTool() {
+        fun d(t: String) = LiveTools.detectApps(t)
+        assertEquals(listOf(LiveTools.Ask.Mc("mc.hypixel.net", false)), d("Is mc.hypixel.net online?"))
+        assertEquals(listOf(LiveTools.Ask.Mc("play.cubecraft.net", false)), d("minecraft server status play.cubecraft.net"))
+        assertEquals(listOf(LiveTools.Ask.Status("Discord", "discordstatus.com")), d("is discord down"))
+        assertEquals(listOf(LiveTools.Ask.Status("ChatGPT / OpenAI", "status.openai.com")), d("Is ChatGPT down right now?"))
+        assertEquals(listOf(LiveTools.Ask.AppStore("Duolingo")), d("rating of the Duolingo app"))
+        assertEquals(listOf(LiveTools.Ask.AppStore("Spotify")), d("App Store reviews for Spotify"))
+        assertEquals(listOf(LiveTools.Ask.Domain("absolution-app.com")), d("whois absolution-app.com"))
+        assertEquals(listOf(LiveTools.Ask.Domain("maginx.ai")), d("is maginx.ai available?"))
+        assertEquals(listOf(LiveTools.Ask.Audit("https://absolution-app.vercel.app")), d("audit https://absolution-app.vercel.app"))
+        assertEquals(listOf(LiveTools.Ask.Audit("https://vercel.com")), d("seo check vercel.com"))
+        assertEquals(listOf(LiveTools.Ask.Repo("torvalds", "linux")), d("https://github.com/torvalds/linux explain this repo"))
+        assertEquals(listOf(LiveTools.Ask.Repo("facebook", "react")), d("repo facebook/react structure diagram"))
+        assertEquals(listOf(LiveTools.Ask.Shorten("https://absolution-app.vercel.app/admin/x")), d("shorten https://absolution-app.vercel.app/admin/x"))
+        assertEquals(listOf(LiveTools.Ask.Icons("settings", "fluent")), d("fluent settings icon"))
+        assertEquals(listOf(LiveTools.Ask.Icons("home", "")), d("home icons for my app"))
+        assertEquals(listOf(LiveTools.Ask.Sports("Arsenal")), d("When is Arsenal's next match?"))
+        assertEquals(listOf(LiveTools.Ask.Sports("Real Madrid")), d("did Real Madrid win"))
+        assertEquals(listOf(LiveTools.Ask.Models(false)), d("trending AI models"))
+        assertEquals(listOf(LiveTools.Ask.Models(true)), d("best image models"))
+        assertEquals(listOf(LiveTools.Ask.Read("https://en.wikipedia.org/wiki/Psychology")), d("summarize https://en.wikipedia.org/wiki/Psychology"))
+        // Things that must NOT trigger a tool
+        listOf(
+            "https://www.youtube.com/watch?v=abc what is this", "Roast my friend who thinks Node.js is a language",
+            "I fixed main.kt and build.gradle", "make an app icon for my game", "Help me with my performance review",
+            "I feel down today", "My server is down", "write a story about a broken robot", "How do I deal with stress at work?"
+        ).forEach { assertTrue(it, d(it).isEmpty()) }
+    }
+
+    @Test
+    fun pageTextAndHtmlPreview() {
+        val html = "<html><head><title>T</title><style>p{color:red}</style><script>var a=1;</script></head>" +
+            "<body><h1>Hello &amp; welcome</h1><p>First&nbsp;line</p><p>Second</p></body></html>"
+        val text = LiveTools.htmlToText(html)
+        assertTrue(text, text.contains("Hello & welcome"))
+        assertTrue(text, text.contains("First line"))
+        assertTrue(text, !text.contains("color:red") && !text.contains("var a"))
+        assertTrue(com.absolute.maginx.ui.isRunnableHtml("html", "<div>hi</div>"))
+        assertTrue(com.absolute.maginx.ui.isRunnableHtml("", "<!DOCTYPE html><html></html>"))
+        assertTrue(!com.absolute.maginx.ui.isRunnableHtml("kotlin", "fun main() {}"))
+    }
 }

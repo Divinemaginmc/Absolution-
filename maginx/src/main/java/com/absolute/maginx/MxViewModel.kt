@@ -395,7 +395,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
                 var sources: List<Source> = emptyList()
                 if (user.text.isNotBlank() && LiveTools.detect(user.text).any { plugOn(it.plug) }) {
-                    status = "Checking live data…"
+                    val asks = LiveTools.detect(user.text).filter { plugOn(it.plug) }
+                    status = when {
+                        asks.any { it is LiveTools.Ask.Audit } -> "Auditing the site… (up to a minute)"
+                        asks.any { it is LiveTools.Ask.Read } -> "Reading the page…"
+                        asks.any { it is LiveTools.Ask.Repo } -> "Reading the repo…"
+                        else -> "Checking live data…"
+                    }
                     sources = LiveTools.run(user.text) { plugOn(it) }
                 }
                 if (user.text.isNotBlank() && (webToggle || persona.alwaysSearch || PromptBuilder.wantsSearch(user.text))) {

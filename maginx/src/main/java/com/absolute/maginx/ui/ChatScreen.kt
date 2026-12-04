@@ -764,5 +764,8 @@ val QUICK_ACTIONS: List<Pair<String, String>> = listOf(
     "🗾 Translate to Japanese" to "Translate your last answer into natural Japanese, then add romaji under each line.",
     "🌍 Translate to English" to "Translate your last answer into clear, natural English.",
     "💡 Brainstorm more" to "Brainstorm 10 more fresh ideas building on your last answer. Number them, one line each.",
-    "📋 Make it a checklist" to "Turn your last answer into a step-by-step checklist I can follow."
+    "📋 Make it a checklist" to "Turn your last answer into a step-by-step checklist I can follow.",
+    "🧐 Second opinion" to "Act as a sharp, independent reviewer of your last answer. List any mistakes, weak points, missing risks " +
+        "or better options, then give the corrected final verdict. Be honest even if the answer was mostly right.",
+    "🎫 Split into tasks" to "Split your last answer into small, clear tasks (like tickets): title, what done looks like, and priority. Use a table."
 )

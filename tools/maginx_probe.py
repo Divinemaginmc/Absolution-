@@ -336,10 +336,99 @@ def keyed():
     return ok_all, " | ".join(out)
 
 
+# ---- app plugins (stand-ins for the ChatGPT developer apps) -----------------------------------------------
+
+def reader():
+    direct = get("https://en.wikipedia.org/wiki/Psychology", ua=UA)
+    jina = ""
+    try:
+        jina = get("https://r.jina.ai/https://example.com", timeout=25)
+    except Exception as e:  # noqa: BLE001
+        jina = f"jina {type(e).__name__}"
+    return len(direct) > 10000, f"direct {len(direct)//1024} KB, jina {len(jina)} chars"
+
+
+def github_repo():
+    o = json.loads(get("https://api.github.com/repos/facebook/react"))
+    t = json.loads(get(f"https://api.github.com/repos/facebook/react/git/trees/{o['default_branch']}?recursive=1"))
+    return "stargazers_count" in o, f"react {o['stargazers_count']} stars, {len(t.get('tree', []))} paths"
+
+
+def pagespeed():
+    o = json.loads(get("https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=" + urllib.parse.quote("https://example.com") +
+                       "&strategy=mobile&category=PERFORMANCE&category=SEO", timeout=70))
+    c = o["lighthouseResult"]["categories"]
+    return True, f"example.com perf {c['performance']['score']} seo {c['seo']['score']}"
+
+
+def rdap():
+    o = json.loads(get("https://rdap.org/domain/vercel.app"))
+    try:
+        get("https://rdap.org/domain/maginx-surely-free-" + uuid.uuid4().hex[:8] + ".com")
+        free = "200?"
+    except urllib.error.HTTPError as e:
+        free = str(e.code)
+    return bool(o.get("events")), f"vercel.app {len(o.get('events', []))} events, random .com -> {free}"
+
+
+def appstore():
+    o = json.loads(get("https://itunes.apple.com/search?entity=software&limit=1&country=us&term=Duolingo"))
+    a = o["results"][0]
+    return True, f"{a['trackName']} {a.get('averageUserRating', 0):.1f} from {a.get('userRatingCount')}"
+
+
+def iconify():
+    o = json.loads(get("https://api.iconify.design/search?limit=3&prefix=fluent&query=settings"))
+    return bool(o.get("icons")), ", ".join(o.get("icons", []))
+
+
+def isgd():
+    o = json.loads(get("https://is.gd/create.php?format=json&url=" + urllib.parse.quote("https://absolution-app.vercel.app/")))
+    return bool(o.get("shorturl")), o.get("shorturl") or str(o)
+
+
+STATUS_PAGES = ["status.openai.com", "status.anthropic.com", "discordstatus.com", "www.githubstatus.com", "www.redditstatus.com",
+                "www.cloudflarestatus.com", "www.vercel-status.com", "status.dropbox.com", "www.notion-status.com", "status.zoom.us",
+                "status.figma.com", "status.supabase.com", "status.epicgames.com", "status.npmjs.org", "status.digitalocean.com",
+                "status.twilio.com", "linearstatus.com"]
+
+
+def status_pages():
+    good, bad = [], []
+    for b in STATUS_PAGES:
+        try:
+            o = json.loads(get(f"https://{b}/api/v2/summary.json", timeout=10))
+            good.append(b) if "status" in o else bad.append(b)
+        except Exception as e:  # noqa: BLE001
+            bad.append(f"{b}({getattr(e, 'code', type(e).__name__)})")
+    return not bad, f"{len(good)}/{len(STATUS_PAGES)} ok; failing: {', '.join(bad) or 'none'}"
+
+
+def mcsrv():
+    o = json.loads(get("https://api.mcsrvstat.us/3/mc.hypixel.net"))
+    return "online" in o, f"hypixel online={o.get('online')} players={o.get('players', {}).get('online')}"
+
+
+def sportsdb():
+    k = "https://www.thesportsdb.com/api/v1/json/123"
+    t = json.loads(get(f"{k}/searchteams.php?t=Arsenal"))["teams"][0]
+    last = (json.loads(get(f"{k}/eventslast.php?id={t['idTeam']}")) or {}).get("results") or []
+    nxt = (json.loads(get(f"{k}/eventsnext.php?id={t['idTeam']}")) or {}).get("events") or []
+    return True, f"{t['strTeam']} last={len(last)} next={len(nxt)}"
+
+
+def hf_trending():
+    o = json.loads(get("https://huggingface.co/api/models?sort=trendingScore&direction=-1&limit=3"))
+    return bool(o), ", ".join(m["id"] for m in o)
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])  # e.g. "FLUX HD" to run one probe
     for title, fn in (("web search", ddg), ("weather", weather), ("currency", currency), ("crypto", crypto),
                       ("dictionary", dictionary), ("anime", anime), ("books", books), ("photo edit", photo_edit), ("FLUX HD", flux_hd),
-                      ("cloud", cloud), ("providers", providers), ("keyed", keyed)):
+                      ("cloud", cloud), ("providers", providers), ("keyed", keyed),
+                      ("reader", reader), ("github", github_repo), ("pagespeed", pagespeed), ("rdap", rdap), ("appstore", appstore),
+                      ("iconify", iconify), ("is.gd", isgd), ("status pages", status_pages), ("minecraft", mcsrv),
+                      ("sports", sportsdb), ("hf trending", hf_trending)):
         if not only or title in only:
             check(title, fn)
