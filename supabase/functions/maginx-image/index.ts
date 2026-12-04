@@ -25,19 +25,36 @@ const SIZES: Record<string, [number, number]> = {
 };
 
 async function nim(model: string, prompt: string, w: number, h: number, steps: number, key: string) {
-  const body: Record<string, unknown> = { prompt, width: w, height: h, seed: 0, steps };
-  if (model === "flux.1-dev") { body.mode = "base"; body.cfg_scale = 3.5; body.samples = 1; }
-  const r = await fetch(`https://ai.api.nvidia.com/v1/genai/black-forest-labs/${model}`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, Accept: "application/json", "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!r.ok) return { ok: false, status: r.status, text: (await r.text()).slice(0, 300) };
-  const j = await r.json();
-  const b64 = j?.artifacts?.[0]?.base64 ?? j?.image ?? "";
-  const reason = j?.artifacts?.[0]?.finishReason ?? "";
-  if (!b64 || (reason && reason !== "SUCCESS")) return { ok: false, status: 422, text: `finish ${reason || "empty"}` };
-  return { ok: true, b64 };
+  const body: Record<string, unknown> = { prompt, width: w, height: h, steps };
+  if (model === "flux.1-dev") { body.mode = "base"; body.cfg_scale = 3.5; }
+  // NIM schemas differ per model and reject unknown fields (422 extra_forbidden):
+  // drop whatever it names and retry, so a schema change never breaks HD images.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const r = await fetch(`https://ai.api.nvidia.com/v1/genai/black-forest-labs/${model}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (r.status === 422) {
+      const text = await r.text();
+      let extra: string[] = [];
+      try {
+        const d = JSON.parse(text)?.detail;
+        if (Array.isArray(d)) extra = d.filter((x) => x?.type === "extra_forbidden").map((x) => String(x?.loc?.[x.loc.length - 1] ?? ""));
+      } catch (_) { /* not JSON */ }
+      extra = extra.filter((k) => k && k !== "prompt" && k in body);
+      if (!extra.length) return { ok: false, status: 422, text: text.slice(0, 300) };
+      for (const k of extra) delete body[k];
+      continue;
+    }
+    if (!r.ok) return { ok: false, status: r.status, text: (await r.text()).slice(0, 300) };
+    const j = await r.json();
+    const b64 = j?.artifacts?.[0]?.base64 ?? j?.image ?? "";
+    const reason = j?.artifacts?.[0]?.finishReason ?? "";
+    if (!b64 || (reason && reason !== "SUCCESS")) return { ok: false, status: 422, text: `finish ${reason || "empty"}` };
+    return { ok: true, b64 };
+  }
+  return { ok: false, status: 422, text: "schema mismatch" };
 }
 
 Deno.serve(async (req) => {

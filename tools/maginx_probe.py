@@ -151,22 +151,37 @@ def flux_hd():
         return False, "no NVIDIA_API_KEY"
     out = []
     for model, body in (("flux.1-dev", {"prompt": "a red fox in a snowy forest, golden hour, detailed", "width": 1024, "height": 1024,
-                                        "mode": "base", "cfg_scale": 3.5, "samples": 1, "seed": 0, "steps": 28}),
+                                        "mode": "base", "cfg_scale": 3.5, "steps": 28}),
                         ("flux.1-schnell", {"prompt": "a red fox in a snowy forest, golden hour, detailed", "width": 1024, "height": 1024,
-                                            "seed": 0, "steps": 4})):
+                                            "steps": 4})):
         t = time.time()
-        code, text = post_json(f"https://ai.api.nvidia.com/v1/genai/black-forest-labs/{model}", body,
-                               {"Authorization": "Bearer " + key}, timeout=120)
+        dropped = []
+        for _ in range(4):  # same self-healing as the edge function: drop fields NIM calls extra_forbidden
+            code, text = post_json(f"https://ai.api.nvidia.com/v1/genai/black-forest-labs/{model}", body,
+                                   {"Authorization": "Bearer " + key}, timeout=120)
+            if code != 422:
+                break
+            try:
+                extra = [str(d["loc"][-1]) for d in json.loads(text).get("detail", []) if d.get("type") == "extra_forbidden"]
+            except Exception:  # noqa: BLE001
+                extra = []
+            extra = [k for k in extra if k in body and k != "prompt"]
+            if not extra:
+                break
+            for k in extra:
+                body.pop(k, None)
+                dropped.append(k)
+        note = f" (dropped {','.join(dropped)})" if dropped else ""
         if code == 200:
             try:
                 o = json.loads(text)
                 b = (o.get("artifacts") or [{}])[0].get("base64", "")
-                out.append(f"{model} OK {len(base64.b64decode(b))} bytes in {time.time() - t:.1f}s")
+                out.append(f"{model} OK {len(base64.b64decode(b))} bytes in {time.time() - t:.1f}s{note}")
                 continue
             except Exception as e:  # noqa: BLE001
                 out.append(f"{model} bad JSON {e}")
                 continue
-        out.append(f"{model} HTTP {code} {text[:140]}")
+        out.append(f"{model} HTTP {code} {text[:220]}{note}")
     return any(" OK " in x for x in out), " | ".join(out)
 
 
