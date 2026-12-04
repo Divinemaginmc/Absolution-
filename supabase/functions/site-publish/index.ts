@@ -71,7 +71,33 @@ Deno.serve(async (req) => {
       body: JSON.stringify({ slug, kind, data, sort: Number(b.sort ?? 100) || 100, updated_at: new Date().toISOString() }),
     });
     if (!r.ok) return json({ ok: false, error: `save ${r.status}`, detail: (await r.text()).slice(0, 300) }, 502);
-    return json({ ok: true });
+    // Free plan = 1 GB: once a new build is live, delete the older builds of this app.
+    let removed = 0;
+    const build = String((data as Record<string, unknown>).build ?? "");
+    if (kind === "app" && /^\d+$/.test(build)) {
+      try {
+        const list = async (prefix: string) => {
+          const l = await fetch(`${url}/storage/v1/object/list/${BUCKET}`, {
+            method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+            body: JSON.stringify({ prefix, limit: 1000, offset: 0 }),
+          });
+          return l.ok ? await l.json() as Array<{ name: string; id: string | null }> : [];
+        };
+        const old: string[] = [];
+        for (const dir of await list(`apk/${slug}/`)) {
+          if (dir.id === null && dir.name !== build) {
+            for (const f of await list(`apk/${slug}/${dir.name}/`)) if (f.id) old.push(`apk/${slug}/${dir.name}/${f.name}`);
+          }
+        }
+        if (old.length) {
+          const d = await fetch(`${url}/storage/v1/object/${BUCKET}`, {
+            method: "DELETE", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ prefixes: old }),
+          });
+          if (d.ok) removed = old.length;
+        }
+      } catch (_) { /* cleanup is best effort */ }
+    }
+    return json({ ok: true, removed });
   }
 
   return json({ ok: false, error: "Unknown action" }, 400);

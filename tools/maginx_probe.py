@@ -148,11 +148,13 @@ def nim_call(model, body, key, budget=110):
     """POST to NVIDIA NIM; follows the 202 + NVCF-REQID polling flow; drops fields NIM calls extra_forbidden."""
     t0, dropped = time.time(), []
     url = f"https://ai.api.nvidia.com/v1/genai/black-forest-labs/{model}"
-    h = {"Authorization": "Bearer " + key, "Accept": "application/json", "Content-Type": "application/json", "User-Agent": "MAGIN-X-CI/1.3"}
+    h = {"Authorization": "Bearer " + key, "Accept": "application/json", "Content-Type": "application/json", "User-Agent": "MAGIN-X-CI/1.3",
+         # Without this NVCF holds the socket open while the job waits in the GPU queue; with it we get 202 fast.
+         "NVCF-POLL-SECONDS": "5"}
     for _ in range(4):
         req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST", headers=h)
         try:
-            with urllib.request.urlopen(req, timeout=budget) as r:
+            with urllib.request.urlopen(req, timeout=40) as r:
                 code, text, rid = r.status, r.read().decode("utf-8", "replace"), r.headers.get("NVCF-REQID", "")
         except urllib.error.HTTPError as e:
             code, text, rid = e.code, e.read().decode("utf-8", "replace"), ""
@@ -160,7 +162,7 @@ def nim_call(model, body, key, budget=110):
             time.sleep(2)
             sreq = urllib.request.Request(f"https://api.nvcf.nvidia.com/v2/nvcf/pexec/status/{rid}", headers=h)
             try:
-                with urllib.request.urlopen(sreq, timeout=60) as r:
+                with urllib.request.urlopen(sreq, timeout=30) as r:
                     code, text = r.status, r.read().decode("utf-8", "replace")
                     rid = r.headers.get("NVCF-REQID", rid)
             except urllib.error.HTTPError as e:
@@ -204,6 +206,21 @@ def flux_hd():
                 out.append(f"{model} bad JSON {e}")
             continue
         out.append(f"{model} HTTP {code} {text[:220]}{note}")
+    if not any(" OK " in x for x in out):
+        # Tell "key/network broken" apart from "FLUX queue stuck": one tiny chat call on the same key.
+        t = time.time()
+        try:
+            req = urllib.request.Request("https://integrate.api.nvidia.com/v1/chat/completions", method="POST",
+                                         data=json.dumps({"model": "meta/llama-3.1-8b-instruct", "max_tokens": 2,
+                                                          "messages": [{"role": "user", "content": "hi"}]}).encode(),
+                                         headers={"Authorization": "Bearer " + key, "Content-Type": "application/json",
+                                                  "Accept": "application/json", "User-Agent": "MAGIN-X-CI/1.3"})
+            with urllib.request.urlopen(req, timeout=25) as r:
+                out.append(f"key check: chat HTTP {r.status} in {time.time() - t:.1f}s")
+        except urllib.error.HTTPError as e:
+            out.append(f"key check: chat HTTP {e.code} {e.read()[:160].decode(errors='ignore')}")
+        except Exception as e:  # noqa: BLE001
+            out.append(f"key check: {type(e).__name__} after {time.time() - t:.0f}s")
     return any(" OK " in x for x in out), " | ".join(out)
 
 

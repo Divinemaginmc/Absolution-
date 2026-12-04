@@ -27,7 +27,8 @@ const SIZES: Record<string, [number, number]> = {
 async function nim(model: string, prompt: string, w: number, h: number, steps: number, key: string, budgetMs: number) {
   const body: Record<string, unknown> = { prompt, width: w, height: h, steps };
   if (model === "flux.1-dev") { body.mode = "base"; body.cfg_scale = 3.5; }
-  const auth = { Authorization: `Bearer ${key}`, Accept: "application/json" };
+  // NVCF-POLL-SECONDS: answer 202 after 5 s instead of holding the socket while queued, then we poll.
+  const auth = { Authorization: `Bearer ${key}`, Accept: "application/json", "NVCF-POLL-SECONDS": "5" };
   const deadline = Date.now() + budgetMs;
   const left = () => Math.max(1000, deadline - Date.now());
   // NIM schemas differ per model and reject unknown fields (422 extra_forbidden):

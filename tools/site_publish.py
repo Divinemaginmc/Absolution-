@@ -56,9 +56,22 @@ def oidc():
 
 
 TOKEN = ""
+TOKEN_AT = 0.0
+
+
+def fresh_token():
+    """GitHub OIDC tokens live ~5 minutes and the trailer encode takes longer: re-mint before each call."""
+    global TOKEN, TOKEN_AT
+    if TOKEN and time.time() - TOKEN_AT > 120:
+        try:
+            TOKEN, TOKEN_AT = oidc() or TOKEN, time.time()
+        except Exception:  # noqa: BLE001
+            pass
+    return TOKEN
 
 
 def call(body):
+    fresh_token()
     req = urllib.request.Request(FN, data=json.dumps(body).encode(), method="POST",
                                  headers={"Authorization": "Bearer " + TOKEN, "Content-Type": "application/json"})
     try:
@@ -253,12 +266,13 @@ def publish_trailer(cat):
 
 
 def main():
-    global TOKEN
+    global TOKEN, TOKEN_AT
     if not SUPABASE_URL or not ANON:
         note("warning", "Website", "no Supabase URL/key in .env - skipped")
         return
     try:
         TOKEN = oidc()
+        TOKEN_AT = time.time()
     except Exception as e:  # noqa: BLE001
         TOKEN = ""
         note("warning", "Website", f"OIDC token failed: {e}")

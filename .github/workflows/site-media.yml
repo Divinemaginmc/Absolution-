@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/site-media.yml"
       - "tools/site_publish.py"
+      - "tools/maginx_probe.py"
       - "supabase/functions/maginx-image/**"
   workflow_dispatch:
     inputs:
@@ -25,10 +26,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: MAGIN X - FLUX HD check
+        run: python3 tools/maginx_probe.py "FLUX HD" "cloud" || true
       - name: Website - trailer
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_NUMBER: ${{ github.run_number }}
         run: python3 tools/site_publish.py --trailer ${{ github.event.inputs.force == 'true' && '--force' || '' }} || true
-      - name: MAGIN X - FLUX HD check
-        run: python3 tools/maginx_probe.py "FLUX HD" "cloud" || true
