@@ -1023,19 +1023,30 @@ object MoreTools {
         return Source("Citation · ${title.take(70)} (Crossref)", "https://doi.org/$d", text)
     }
 
+    /** An Open Graph meta value (og:title, og:image…), whichever order the attributes come in. */
+    private fun og(html: String, key: String): String? =
+        (Regex("""<meta[^>]+property=["']og:$key["'][^>]*content=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(html)
+            ?: Regex("""<meta[^>]+content=["']([^"']+)["'][^>]*property=["']og:$key["']""", RegexOption.IGNORE_CASE).find(html))
+            ?.groupValues?.get(1)?.let { v -> plain(v) }?.takeIf { it.isNotBlank() }
+
     /** Today's APOD read from NASA's own page, for when the shared DEMO_KEY is rate-limited. Pure (unit-tested on real pages). */
     fun parseApodPage(html: String): Triple<String, String, String>? {
         val ic = RegexOption.IGNORE_CASE
         val title = (Regex("""<title>\s*APOD:\s*[^<]*?\d\s*[-–—]\s*([^<]+?)\s*</title>""", ic).find(html)?.groupValues?.get(1)
             ?: Regex("""</center>\s*<center>\s*<b>\s*([^<]{2,200}?)\s*</b>""", ic).find(html)?.groupValues?.get(1)
+            ?: og(html, "title")?.replace(Regex("""^(?:APOD:\s*)?[^-–—]*?\d\s*[-–—]\s*"""), "")
             ?: Regex("""<b>\s*([^<:]{3,200}?)\s*</b>\s*<br>""", ic).find(html)?.groupValues?.get(1))
             ?.replace(Regex("\\s+"), " ")?.trim()
         val img = Regex("""<a\s+href="(image/[^"]+\.(?:jpe?g|png|gif|webp))"""", ic).find(html)?.groupValues?.get(1)
             ?: Regex("""<img\s+src="(image/[^"]+)"""", ic).find(html)?.groupValues?.get(1)
+            ?: og(html, "image")?.takeIf { u -> Regex("""\.(?:jpe?g|png|gif|webp)(?:\?|$)""", ic).containsMatchIn(u) }
         val video = Regex("""<iframe[^>]+src="([^"]+)"""", ic).find(html)?.groupValues?.get(1)
             ?: Regex("""<source[^>]+src="([^"]+)"""", ic).find(html)?.groupValues?.get(1)
+        // Any layout (NASA also serves a newer page): the text after "Explanation:" up to the next section, else og:description.
         val expl = Regex("""Explanation:\s*</b>([\s\S]{20,6000}?)(?:<p>\s*<center>|Tomorrow's picture|<hr>)""", ic).find(html)?.groupValues?.get(1)
-            ?.let { e -> plain(e) }.orEmpty()
+            ?.let { e -> plain(e) }
+            ?: plain(html).substringAfter("Explanation:", "").substringBefore("Tomorrow's picture").take(1500).trim().takeIf { it.length > 40 }
+            ?: og(html, "description").orEmpty()
         if (title.isNullOrBlank() && expl.isBlank()) return null
         fun absUrl(u: String): String = if (u.startsWith("http")) u else if (u.startsWith("//")) "https:$u" else "https://apod.nasa.gov/apod/$u"
         fun abs(raw: String): String = absUrl(raw.replace("&amp;", "&"))
