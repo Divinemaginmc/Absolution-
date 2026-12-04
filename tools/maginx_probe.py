@@ -556,9 +556,10 @@ def more_plugins():
 
 if __name__ == "__main__":
     only = set(sys.argv[1:])  # e.g. "FLUX HD" to run one probe
-    for title, fn in (("web search", ddg), ("weather", weather), ("currency", currency), ("crypto", crypto),
+    # Wave-2 and app plugins first: GitHub keeps only the first ~10 annotations of a step.
+    for title, fn in (("more plugins", more_plugins), ("app plugins", app_plugins), ("web search", ddg), ("weather", weather), ("currency", currency), ("crypto", crypto),
                       ("dictionary", dictionary), ("anime", anime), ("books", books), ("photo edit", photo_edit), ("FLUX HD", flux_hd),
                       ("cloud", cloud), ("providers", providers), ("keyed", keyed),
-                      ("app plugins", app_plugins), ("more plugins", more_plugins)):
+                      ):
         if not only or title in only:
             check(title, fn)
