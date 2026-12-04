@@ -58,6 +58,21 @@ MAGIN X now has **56 live plugins**: 17 from builds 176/177 plus the 39 below.
 photos, album covers) make the model write `![alt](https://…)` on its own line. The chat now draws these inline.
 Tap one to open it full size. Voice replies skip image links.
 
+## 🔌 Your own AI router: 9Router
+
+[9Router](https://github.com/decolua/9router) is a free, open-source, OpenAI-compatible router (40+ providers,
+auto-fallback). MAGIN X can use it as an engine:
+
+1. Start 9Router (`npx 9router` in Termux on the phone, or on a PC). Dashboard: `http://127.0.0.1:20128/dashboard`.
+2. **Change the dashboard password** (default `123456`), connect at least one provider, then
+   API Keys → Create Key → name it `MAGIN X`.
+3. MAGIN X → Settings → Connect → **9Router** → address `http://127.0.0.1:20128/v1` (same phone) or the PC's
+   Tailscale `https://….ts.net` address → paste the key → **Find models** → tap a model → Save.
+4. Once set up it answers first in Auto (the free engines stay as fallback), or pin it under Engine.
+
+Address, key and model live only on the phone. Plain `http://` is allowed only for 127.0.0.1, localhost,
+10.0.2.2 and `*.ts.net`; everything else stays HTTPS-only.
+
 ## ⏸️ Not built, and why
 
 | From the list | Why not (yet) |
