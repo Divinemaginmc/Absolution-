@@ -123,8 +123,27 @@ object Knowledge {
         return feelings.any { t.contains(it) }
     }
 
+    private val archiveWords = listOf(
+        "rolent", "angela", "mishael", "vihenda", "fragstrenght", "fragstrength", "frag strength", "fragsspeed", "fragspeed",
+        "frag speed", "frag crew", "your enemy", "ur enemy", "nemesis", "your rival", "pretended not to care", "season one"
+    )
+
+    /** True when a message is about the creator's stored archive (Rolent, Angela, Mishael, the rivalry). */
+    fun aboutArchive(text: String): Boolean {
+        val t = text.lowercase()
+        return archiveWords.any { t.contains(it) }
+    }
+
+    /** Packs for this turn. Quick one-liners skip the textbooks but still get the archive ("who is Rolent?"). */
+    fun packsForTurn(personaId: String, text: String, quick: Boolean): Set<String> {
+        val all = packsFor(personaId, text)
+        return if (quick && personaId != "psychoroast") all.filter { it == "archive" }.toSet() else all
+    }
+
     /** Which packs a personality may draw from for this message. */
-    fun packsFor(personaId: String, text: String): Set<String> = when (personaId) {
+    fun packsFor(personaId: String, text: String): Set<String> = packsForBase(personaId, text).let { if (aboutArchive(text)) it + "archive" else it }
+
+    private fun packsForBase(personaId: String, text: String): Set<String> = when (personaId) {
         // PSYCHOROAST: real psychology notes for accuracy; no canned roast lines (its roasts must be original).
         "psychoroast" -> setOf("darkpsych", "psychology", "psych2e", "psychideas")
         "mentor" -> buildSet {
@@ -139,8 +158,10 @@ object Knowledge {
     }
 
     /** How much knowledge a personality may pull in: (sections, characters). Psychology gets the most. */
-    fun budgetFor(personaId: String): Pair<Int, Int> = when (personaId) {
-        "psychoroast" -> 3 to 5200
+    fun budgetFor(personaId: String, text: String = ""): Pair<Int, Int> = when {
+        // The archive: whole chapters, so "tell me the full story" gets most of it.
+        aboutArchive(text) -> 6 to 9000
+        personaId == "psychoroast" -> 3 to 5200
         else -> 2 to 3200
     }
 

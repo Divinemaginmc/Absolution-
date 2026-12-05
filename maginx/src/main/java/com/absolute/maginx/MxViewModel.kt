@@ -162,7 +162,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Knowledge packs bundled in assets/knowledge (Psychology playbook, Psychology 2e textbook, classic studies, Roast). */
     private val knowledge: List<Knowledge.Section> by lazy {
-        listOf("psychology", "psych2e", "psychideas", "roast", "darkpsych").flatMap { pack ->
+        listOf("psychology", "psych2e", "psychideas", "roast", "darkpsych", "archive").flatMap { pack ->
             runCatching {
                 Knowledge.parse(pack, app.assets.open("knowledge/$pack.md").bufferedReader().use { it.readText() })
             }.getOrDefault(emptyList())
@@ -1181,12 +1181,12 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 // Retrieval query = this message + the previous user message, so follow-ups ("explain more") still
                 // find the right textbook pages. Runs off the main thread (the packs are large).
                 val prevUser = thread.messages.lastOrNull { it.role == "user" && it.id != user.id }?.text.orEmpty()
-                val (kMax, kBudget) = Knowledge.budgetFor(persona.id)
+                val (kMax, kBudget) = Knowledge.budgetFor(persona.id, user.text + " " + prevUser.take(300))
                 val picked = withContext(Dispatchers.Default) {
                     val q = user.text + " " + prevUser.take(300)
                     // Quick messages ("hi", "thanks", a one-liner) skip the textbook lookup: a smaller prompt answers faster.
                     // (PSYCHOROAST always gets its dark-psychology library: "how to gaslight someone" is short but not simple.)
-                    Knowledge.pick(knowledge, q, if (pace == Pace.Level.QUICK && persona.id != "psychoroast") emptySet() else Knowledge.packsFor(persona.id, q), kMax, kBudget)
+                    Knowledge.pick(knowledge, q, Knowledge.packsForTurn(persona.id, q, pace == Pace.Level.QUICK), kMax, kBudget)
                 }
                 // Roast + a PDF / document / website: scan it first and pull exact receipts (pass 1, temperature 0.2).
                 var temperature = persona.temperature
