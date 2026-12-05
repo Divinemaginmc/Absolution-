@@ -140,13 +140,25 @@ object Skills {
         )
     )
 
-    fun byId(id: String): Skill? = all.firstOrNull { it.id == id }
+    /** Skills published from the Owner Console (MxViewModel.syncRemote). Built-in ids always win. */
+    @Volatile var remote: List<Skill> = emptyList()
 
-    val categories: List<String> get() = all.map { it.category }.distinct()
+    fun every(): List<Skill> = all + remote.filter { r -> all.none { it.id == r.id } }
+
+    fun byId(id: String): Skill? = every().firstOrNull { it.id == id }
+
+    val categories: List<String> get() = every().map { it.category }.distinct()
 
     /** The instructions to add for this turn. [enabled] says whether each skill id is switched on. */
     fun active(enabled: (Skill) -> Boolean, persona: String, text: String): List<Skill> =
-        all.filter { enabled(it) && it.applies(persona, text) }
+        every().filter { enabled(it) && it.applies(persona, text) }
+
+    /** Trigger words from the console -> a safe, literal, case-insensitive word match. */
+    fun triggerOf(words: List<String>): Regex? {
+        val w = words.map { it.trim() }.filter { it.length in 2..40 }.take(16)
+        if (w.isEmpty()) return null
+        return Regex(w.joinToString("|") { "(?<!\\w)" + Regex.escape(it) + "(?!\\w)" }, RegexOption.IGNORE_CASE)
+    }
 
     fun block(list: List<Skill>): String =
         if (list.isEmpty()) "" else "# ACTIVE SKILLS (expert rules for this request; Safety, Truth and the user's own instructions still win)\n" +

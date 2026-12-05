@@ -169,12 +169,14 @@ fun TextTabs(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit, modifie
 }
 
 @Composable
-fun MxField(value: String, onChange: (String) -> Unit, label: String, minLines: Int = 1, modifier: Modifier = Modifier) {
+fun MxField(value: String, onChange: (String) -> Unit, label: String, minLines: Int = 1, modifier: Modifier = Modifier, password: Boolean = false) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
         minLines = minLines,
+        singleLine = password,
+        visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(

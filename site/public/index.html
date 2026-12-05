@@ -192,7 +192,7 @@ section{scroll-margin-top:80px}
 /* ---------- footer ---------- */
 footer{margin-top:110px;border-top:1px solid #161618;padding:46px 0 60px;color:var(--low);font-size:14px}
 .fgrid{display:grid;grid-template-columns:1fr;gap:28px}
-@media (min-width:760px){.fgrid{grid-template-columns:1.4fr 1fr 1fr}}
+@media (min-width:760px){.fgrid{grid-template-columns:1.4fr 1fr 1fr}.fgrid:has(#footLinks:not([hidden])){grid-template-columns:1.4fr 1fr 1fr 1fr}}
 .femb{width:74px;height:74px;border-radius:50%;object-fit:cover;margin-bottom:14px;background:#111}
 footer h4{color:#fff;font-weight:600;margin-bottom:10px;font-size:14px}
 footer li{list-style:none;margin:7px 0}
@@ -257,8 +257,8 @@ footer a:hover{color:#fff}
 
 <main>
   <section class="wrap hero">
-    <a class="eyebrow rv" href="#releases"><b>NEW</b><span id="newsLine">MAGIN X v-1:2 is out</span></a>
-    <h1 class="rv">What do you want to open?</h1>
+    <a class="eyebrow rv" href="#releases"><b>NEW</b><span id="newsLine">MAGIN X v-1:4 is out</span></a>
+    <h1 class="rv" id="heroLine">What do you want to open?</h1>
     <form class="ask rv" id="ask" autocomplete="off">
       <label class="sr" for="q">Ask for an app, the trailer or help</label>
       <textarea id="q" rows="2" placeholder="Download Absolution for Android"></textarea>
@@ -279,9 +279,9 @@ footer a:hover{color:#fff}
       <div class="glow"></div>
       <div class="tr-inner">
         <div class="tr-copy">
-          <div class="k">THE FILM</div>
+          <div class="k" id="trKicker">THE FILM</div>
           <h2>ABSOLUTION</h2>
-          <p>The story behind the app, in full motion. Watch it here, then live it inside Absolution with real-time cutscenes at up to 120 fps.</p>
+          <p id="trText">The story behind the app, in full motion. Watch it here, then live it inside Absolution with real-time cutscenes at up to 120 fps.</p>
           <span class="play"><span class="pb"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15l13-7.5z"/></svg></span>Watch trailer <small id="trDur"></small></span>
         </div>
         <div class="phone"><div class="scr" id="phoneScr"><div class="ph-fallback" id="phFallback"><svg viewBox="0 0 100 100"><use href="#shuriken"/></svg></div></div></div>
@@ -305,14 +305,14 @@ footer a:hover{color:#fff}
     <div class="features">
       <div class="bokeh teal rv" id="bk1">
         <div class="glass"><span class="tab">FREE</span><div class="gi"><svg viewBox="0 0 48 48"><use href="#mxorb"/></svg></div><div><h3>MAGIN X</h3><div class="price">$0 / month</div></div></div>
-        <ul class="bullets"><li style="--c:#4f8bff">Roast master coach</li><li style="--c:#2be4ff">Serious psychology</li><li style="--c:#c8fff4">HD image studio</li></ul>
-        <p class="blurb">A ChatGPT-style AI that is actually fun. It roasts on your side, explains psychology like a professor, makes HD images, searches the web and syncs your chats to your Google account.</p>
+        <ul class="bullets" id="mxBul"><li style="--c:#4f8bff">Roast master coach</li><li style="--c:#2be4ff">Plugins, skills &amp; code</li><li style="--c:#c8fff4">HD image studio</li></ul>
+        <p class="blurb" id="mxBlurb">A ChatGPT-style AI that is actually fun. It roasts on your side, explains psychology like a professor, makes HD images from templates, reads repos and websites with MCP plugins and expert skills, and syncs your chats with a MAGIN X or Google account.</p>
         <a class="swipe" href="#app-maginx" data-hl="maginx">DOWNLOAD <span aria-hidden="true">→</span></a>
       </div>
       <div class="bokeh pink rv" id="bk2">
         <div class="glass"><span class="tab">FREE</span><div class="gi" id="absGlassIcon"><svg viewBox="0 0 100 100"><use href="#shuriken"/></svg></div><div><h3>Absolution</h3><div class="price">$0 / month</div></div></div>
-        <ul class="bullets"><li style="--c:#ff2e9a">Chat and rooms</li><li style="--c:#ff8fc8">Siege battles</li><li style="--c:#ffd6ea">Cinema and arcade</li></ul>
-        <p class="blurb">Chat with friends, end-to-end encrypted. Fight real-time Siege battles, watch cinematic cutscenes, hang out in the Lounge and play hundreds of free games without downloads.</p>
+        <ul class="bullets" id="absBul"><li style="--c:#ff2e9a">Chat and rooms</li><li style="--c:#ff8fc8">Siege battles</li><li style="--c:#ffd6ea">Cinema and arcade</li></ul>
+        <p class="blurb" id="absBlurb">Chat with friends, end-to-end encrypted. Fight real-time Siege battles, watch cinematic cutscenes, hang out in the Lounge and play hundreds of free games without downloads.</p>
         <a class="swipe" href="#app-absolution" data-hl="absolution">DOWNLOAD <span aria-hidden="true">→</span></a>
       </div>
     </div>
@@ -338,11 +338,12 @@ footer a:hover{color:#fff}
     <div>
       <img class="femb" id="femb" alt="" width="74" height="74" hidden>
       <div style="color:#fff;font:700 18px var(--display)">Absolute</div>
-      <p style="margin-top:6px;max-width:360px">Created by Absolute Magin. Engineered to perfection.</p>
+      <p style="margin-top:6px;max-width:360px" id="footLine">Created by Absolute Magin. Engineered to perfection.</p>
       <p style="margin-top:14px">© 2026 Absolute. Games in the Absolution Arcade are provided by GamePix.</p>
     </div>
     <div><h4>Apps</h4><ul><li><a href="#app-absolution" data-hl="absolution">Absolution</a></li><li><a href="#app-maginx" data-hl="maginx">MAGIN X</a></li><li><a href="#trailer" data-open="trailer">ABSOLUTION film</a></li></ul></div>
     <div><h4>Help</h4><ul><li><a href="#install">Install guide</a></li><li><a href="#releases">Releases</a></li><li><a href="privacy.html">Privacy &amp; account deletion</a></li></ul></div>
+    <div id="footLinks" hidden><h4>Links</h4><ul></ul></div>
   </div>
 </footer>
 
@@ -382,11 +383,11 @@ footer a:hover{color:#fff}
     { slug: "absolution", name: "Absolution", tags: ["social", "games"], order: 1,
       genre: "Chat, Siege battles, cinema and a free arcade", kind: "Single-player + Multiplayer", badge: "FREE" },
     { slug: "maginx", name: "MAGIN X", tags: ["ai"], order: 2,
-      genre: "AI assistant, Roast Master, Psychology, HD images", kind: "Personal AI · syncs with Google", badge: "NEW" },
+      genre: "AI assistant, Roast Master, plugins, skills, HD images", kind: "Personal AI · MAGIN X or Google sync", badge: "NEW" },
     { slug: "arcade", name: "Absolution Arcade", tags: ["games"], order: 3, inside: "absolution",
       genre: "Hundreds of free HTML5 games, instant play", kind: "Inside Absolution · no downloads", badge: "FREE" },
   ];
-  let cat = { items: {}, art: {}, trailer: null };
+  let cat = { items: {}, art: {}, trailer: null, site: {} };
 
   async function loadCatalog() {
     try {
@@ -396,6 +397,7 @@ footer a:hover{color:#fff}
         if (it.kind === "app") cat.items[it.slug] = Object.assign({ updated_at: it.updated_at }, it.data);
         else if (it.slug === "art") cat.art = (it.data && it.data.files) || {};
         else if (it.slug === "trailer") cat.trailer = it.data;
+        else if (it.slug === "site") cat.site = it.data || {};
       }
     } catch (_) { /* offline: static content still works */ }
   }
@@ -427,8 +429,8 @@ footer a:hover{color:#fff}
       meta += `<span>APK</span><span class="dot"></span><span>Android 7.0+</span>`;
       cta = `<button class="btn" disabled><span>Link coming with the next build</span></button>`;
     }
-    return `<article class="card rv" id="app-${a.slug}" data-tags="${a.tags.join(" ")}">${artHTML(a)}
-      <div class="body"><h3>${esc(a.name)}</h3><div class="genre">${esc(a.genre)}<br>${esc(a.kind)}</div>
+    return `<article class="card rv" id="app-${a.slug}" data-tags="${a.tags.join(" ")}">${artHTML(Object.assign({}, a, d && d.badge ? { badge: d.badge } : {}))}
+      <div class="body"><h3>${esc(a.name)}</h3><div class="genre">${esc((d && d.tagline) || a.genre)}<br>${esc((d && d.description) || a.kind)}</div>
       <div class="meta">${meta}</div><div class="cta">${cta}</div></div></article>`;
   }
 
@@ -457,12 +459,14 @@ footer a:hover{color:#fff}
       const ic = a.slug === "maginx" ? `<svg viewBox="0 0 48 48"><use href="#mxorb"/></svg>` : (cat.art["absolution-icon.png"] ? `<img src="${esc(cat.art["absolution-icon.png"])}" alt="">` : `<svg viewBox="0 0 100 100"><use href="#shuriken"/></svg>`);
       return `<div class="row"><div class="ri">${ic}</div><div><b>${esc(a.name)} ${esc(d.version || "")}</b>
         <div class="sub">Build ${esc(d.build)} · ${fmtDate(d.date || d.updated_at)} · ${mb(d.size)}${d.parts && d.parts.length > 1 ? ` · ${d.parts.length} parts` : ""}</div>
+        ${d.changelog ? `<div class="sub" style="white-space:pre-line;margin:4px 0">${esc(d.changelog)}</div>` : ""}
         ${d.sha256 ? `<div class="hash" data-copy="${esc(d.sha256)}" title="Copy SHA-256">SHA-256 ${esc(d.sha256)}</div>` : ""}</div>
         ${d.parts || d.external_url ? `<button class="btn ghost" data-dl="${a.slug}" aria-label="Download ${esc(a.name)}"><svg><use href="#dl"/></svg></button>` : ""}</div>`;
     });
     $("#relList").innerHTML = rows.join("") || `<div class="row"><div></div><div class="sub">The first public builds appear here after the next release.</div><div></div></div>`;
     const mx = cat.items.maginx;
-    if (mx && mx.version) $("#newsLine").textContent = `MAGIN X ${mx.version} is out`;
+    if (cat.site.news) $("#newsLine").textContent = cat.site.news;
+    else if (mx && mx.version) $("#newsLine").textContent = `MAGIN X ${mx.version} is out`;
   }
 
   // ---------------------------------------------------------------- downloads
@@ -502,6 +506,22 @@ footer a:hover{color:#fff}
     } catch (e) {
       set(0, "Download"); toast("Download interrupted. Check your connection and try again.");
     } finally { busy.delete(slug); }
+  }
+
+  // ---------------------------------------------------------------- owner-edited words & links (Owner Console → Website)
+  function applySite() {
+    const st = cat.site || {};
+    const text = (sel, v) => { if (v) $(sel).textContent = v; };
+    text("#heroLine", st.hero); text("#trKicker", st.trailer_kicker); text("#trText", st.trailer_text);
+    text("#mxBlurb", st.mx_blurb); text("#absBlurb", st.abs_blurb); text("#footLine", st.footer);
+    const bul = (sel, arr) => { if (!Array.isArray(arr) || !arr.length) return; $$(sel + " li").forEach((li, i) => { if (arr[i]) li.textContent = arr[i]; }); };
+    bul("#mxBul", st.mx_bullets); bul("#absBul", st.abs_bullets);
+    const links = (st.links || []).filter((l) => l && l.label && /^https?:\/\//.test(l.url || ""));
+    if (links.length) {
+      $("#footLinks ul").innerHTML = links.map((l) => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a></li>`).join("");
+      $("#footLinks").hidden = false;
+    }
+    if (cat.trailer && cat.trailer.title) $("#trailerCard").setAttribute("aria-label", "Play " + cat.trailer.title);
   }
 
   // ---------------------------------------------------------------- trailer
@@ -705,7 +725,7 @@ footer a:hover{color:#fff}
   reveal($$(".rv"));
   renderApps(); renderReleases();
   loadCatalog().then(() => {
-    renderApps(); renderReleases(); setupTrailerCard();
+    renderApps(); renderReleases(); setupTrailerCard(); applySite();
     if (cat.art["absolution-emblem.webp"]) { $("#femb").src = cat.art["absolution-emblem.webp"]; $("#femb").hidden = false; } else $("#femb").remove();
     if (cat.art["absolution-icon.png"]) $("#absGlassIcon").innerHTML = `<img src="${esc(cat.art["absolution-icon.png"])}" alt="">`;
     if (location.hash.startsWith("#app-")) setTimeout(() => focusApp(location.hash.slice(5)), 300);

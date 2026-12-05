@@ -532,8 +532,9 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
                 }
             }
             if (m.via.isNotBlank()) {
+                // Engine and model names stay internal (they go to reports); users see the mode only.
                 Text(
-                    m.via + if (m.ms > 0) " · ${"%.1f".format(m.ms / 1000.0)}s" else "",
+                    com.absolute.maginx.data.publicVia(m.via).ifBlank { "MAGIN X" } + if (m.ms > 0) " · ${"%.1f".format(m.ms / 1000.0)}s" else "",
                     color = Mx.Faint, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp)
                 )
             }

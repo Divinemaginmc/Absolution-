@@ -208,7 +208,7 @@ private fun DiscoverTab(vm: MxViewModel, onInstall: (PluginDef) -> Unit, onOpen:
                 }
             }
         }
-        val cats = (Catalog.starter + Catalog.code + Catalog.featured).map { com.absolute.maginx.plugins.Looks.of(it).category }.distinct()
+        val cats = (Catalog.starter + Catalog.code + Catalog.featuredAll).map { com.absolute.maginx.plugins.Looks.of(it).category }.distinct()
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 (listOf("ALL") + cats).forEach { c -> Chip(c, selected = c == category) { category = c } }
@@ -233,7 +233,7 @@ private fun DiscoverTab(vm: MxViewModel, onInstall: (PluginDef) -> Unit, onOpen:
             item { Section("Starter pack · runs on your phone") }
             items(starter, key = { "s_" + it.id }) { p -> StoreCard(vm, p, onInstall, onOpen, onTry) }
         }
-        val featured = Catalog.featured.filter { match(it) && inCat(it) }
+        val featured = Catalog.featuredAll.filter { match(it) && inCat(it) }
         if (featured.isNotEmpty()) {
             item { Section("Featured MCP servers · free") }
             items(featured, key = { "f_" + it.id }) { p -> StoreCard(vm, p, onInstall, onOpen, onTry) }
@@ -249,7 +249,7 @@ private fun DiscoverTab(vm: MxViewModel, onInstall: (PluginDef) -> Unit, onOpen:
             }
             error != null -> item { Text("⚠ $error", color = Mx.Danger, fontSize = 13.sp, modifier = Modifier.padding(8.dp)) }
             else -> {
-                val known = (Catalog.starter + Catalog.code + Catalog.featured).mapNotNull { it.url?.trimEnd('/') }.toSet()
+                val known = (Catalog.starter + Catalog.code + Catalog.featuredAll).mapNotNull { it.url?.trimEnd('/') }.toSet()
                 val list = results.orEmpty().filter { it.url?.trimEnd('/') !in known }
                 if (list.isEmpty()) item { Text("No remote servers found. Press search on the keyboard to look up more.", color = Mx.Sub, fontSize = 13.sp, modifier = Modifier.padding(8.dp)) }
                 items(list, key = { "r_" + it.id + it.url }) { p -> StoreCard(vm, p, onInstall, onOpen) }
@@ -573,7 +573,7 @@ private fun SkillsTab(vm: MxViewModel, modifier: Modifier) {
         item {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF0B2A1C), Color(0xFF0D1117)))).border(1.dp, Pro.GlassLine, RoundedCornerShape(22.dp)).padding(18.dp)) {
                 Text("Skills", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("$count of ${com.absolute.maginx.ai.Skills.all.size} on · each joins only when it fits your message", color = Color(0xFFB7F7CF), fontSize = 13.sp)
+                Text("$count of ${com.absolute.maginx.ai.Skills.every().size} on · each joins only when it fits your message", color = Color(0xFFB7F7CF), fontSize = 13.sp)
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "Expert playbooks MAGIN X follows: real-repo coding, polished UI, Android apps, art direction, vector graphics, " +
@@ -584,7 +584,7 @@ private fun SkillsTab(vm: MxViewModel, modifier: Modifier) {
         }
         com.absolute.maginx.ai.Skills.categories.forEach { cat ->
             item(key = "cat_$cat") { Section(cat) }
-            items(com.absolute.maginx.ai.Skills.all.filter { it.category == cat }, key = { "sk_" + it.id }) { sk -> SkillCard(vm, sk) }
+            items(com.absolute.maginx.ai.Skills.every().filter { it.category == cat }, key = { "sk_" + it.id }) { sk -> SkillCard(vm, sk) }
             if (cat == "Roast") item(key = "heat") {
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Pro.Card).border(1.dp, Pro.Zinc800, RoundedCornerShape(18.dp)).padding(14.dp)

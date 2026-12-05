@@ -161,10 +161,43 @@ object Gateways {
         )
     )
 
-    fun byId(id: String): Gateway? = all.firstOrNull { it.id == id }
+    fun byId(id: String): Gateway? = every().firstOrNull { it.id == id }
 
     /** Your own router (9Router) answers first in Auto once it is set up. */
     const val OWN_ROUTER = "ninerouter"
+
+    /**
+     * MAGIN X cloud: the owner's engines behind one endpoint (supabase/functions/maginx-llm), switched on from the Owner
+     * Console. The phone only knows the public name "magin-x"; which engines answer is decided on the server.
+     * Null until the remote config says the cloud is on (see MxViewModel.syncRemote).
+     */
+    const val CLOUD = "maginx"
+    @Volatile var cloud: Gateway? = null
+
+    fun cloudGateway(supabaseUrl: String, publishableKey: String, install: String, vision: Boolean): Gateway? {
+        val base = supabaseUrl.trim().trimEnd('/')
+        if (!base.startsWith("https://") || publishableKey.isBlank()) return null
+        return Gateway(
+            id = CLOUD, label = "MAGIN X",
+            url = "$base/functions/v1/maginx-llm/chat/completions",
+            keyName = null,
+            models = listOf("magin-x"),
+            deepModels = listOf("magin-x-deep"),
+            vision = if (vision) listOf("magin-x") else emptyList(),
+            headers = mapOf("apikey" to publishableKey, "x-mx-install" to install)
+        )
+    }
+
+    /** Every engine the phone may use right now: the cloud (when on) + the built-in chain. */
+    fun every(): List<Gateway> = listOfNotNull(cloud) + all
+
+    /** The engine names users may see: never a provider or model, only these. */
+    fun publicLabel(id: String): String = when (id) {
+        "auto" -> "Auto"
+        CLOUD -> "MAGIN X cloud"
+        OWN_ROUTER -> "Your router"
+        else -> "Auto"
+    }
 
     /**
      * Turns whatever the user pasted ("127.0.0.1:20128", "http://localhost:20128/v1/", ".../v1/chat/completions")
@@ -238,8 +271,8 @@ class ChatEngine(private val keyOf: (String) -> String) {
     /** The (gateway, model) pairs to try, first model of every gateway before any second model. */
     fun candidates(pinned: String, deep: Boolean, vision: Boolean, prefer: Pair<String, String>? = null): List<Pair<Gateway, String>> {
         // [prefer] = (gateway, model) that started a tool-calling turn: keep the follow-up rounds on it.
-        val ready = Gateways.all.filter { ready(it) && (pinned == "auto" || it.id == pinned) }
-            .sortedBy { if (it.id == prefer?.first) 0 else if (it.id == Gateways.OWN_ROUTER) 1 else 2 }
+        val ready = Gateways.every().filter { ready(it) && (pinned == "auto" || it.id == pinned) }
+            .sortedBy { if (it.id == prefer?.first) 0 else if (it.id == Gateways.OWN_ROUTER) 1 else if (it.id == Gateways.CLOUD) 2 else 3 }
         val now = System.currentTimeMillis()
         val fresh = ready.filter { (benchedUntil[it.id] ?: 0L) < now }
         val order = fresh + ready.filter { it !in fresh }

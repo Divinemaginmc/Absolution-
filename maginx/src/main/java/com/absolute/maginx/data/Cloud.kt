@@ -82,6 +82,23 @@ class Cloud(baseUrl: String, private val apiKey: String) {
         return SignIn.Ok(tok, MxAccount(o.optString("email"), o.optString("name"), o.optString("picture")))
     }
 
+    /** MAGIN X's own accounts (email + password), checked by mx_login / mx_register in the database. */
+    fun signInWithPassword(email: String, password: String, register: Boolean, name: String = ""): SignIn {
+        val o = if (register) rpc("mx_register", JSONObject().put("p_email", email.trim()).put("p_password", password).put("p_name", name.trim()))
+        else rpc("mx_login", JSONObject().put("p_email", email.trim()).put("p_password", password))
+        if (o == null) return SignIn.Fail("No connection to the MAGIN X account server.")
+        if (!o.optBoolean("ok")) return SignIn.Fail(o.optString("error").ifBlank { "Sign-in failed." })
+        val tok = o.optString("token")
+        if (!tok.startsWith("mxs_")) return SignIn.Fail("Sign-in failed: no session.")
+        return SignIn.Ok(tok, MxAccount(o.optString("email"), o.optString("name"), o.optString("picture")))
+    }
+
+    /** Null = changed; otherwise the error to show. */
+    fun changePassword(token: String, old: String, new: String): String? {
+        val o = rpc("mx_password_change", JSONObject().put("p_tok", token).put("p_old", old).put("p_new", new)) ?: return "No connection"
+        return if (o.optBoolean("ok")) null else o.optString("error").ifBlank { "Failed" }
+    }
+
     /** Null = offline; Fail("signed_out") = the session expired or the account was deleted. */
     fun me(token: String): Pair<MxAccount, Int>? {
         val o = rpc("mx_me", JSONObject().put("p_tok", token)) ?: return null
@@ -133,6 +150,20 @@ class Cloud(baseUrl: String, private val apiKey: String) {
         val a = o.optJSONObject("announcement") ?: return null
         return Announcement(a.optLong("id"), a.optString("title"), a.optString("body"))
     }
+
+    /**
+     * Owner-managed extras (Owner Console → MAGIN X cloud): plugins, skills, image templates and whether the
+     * MAGIN X cloud engine is on. [ver] = the version this phone already has; the answer is {"same": true} when
+     * nothing changed. Never contains engine names. Null = offline.
+     */
+    fun remote(install: String, ver: Long): JSONObject? =
+        rpc("mx_remote", JSONObject().put("p_install", install).put("p_ver", if (ver > 0) ver else JSONObject.NULL))?.takeIf { it.optBoolean("ok") }
+
+    /** A report with the whole chat ([thread]) and debug info, shown in the Owner Console → Reported chats. */
+    fun report2(install: String, token: String?, kind: String, body: String, version: String, thread: JSONObject?, debug: JSONObject?): Boolean =
+        rpc("mx_report2", JSONObject().put("p_install", install).put("p_tok", token ?: JSONObject.NULL).put("p_kind", kind)
+            .put("p_body", body).put("p_version", version).put("p_thread", thread ?: JSONObject.NULL).put("p_debug", debug ?: JSONObject.NULL))
+            ?.optBoolean("ok") == true
 
     fun report(install: String, token: String?, kind: String, body: String, version: String): Boolean =
         rpc("mx_report", JSONObject().put("p_install", install).put("p_tok", token ?: JSONObject.NULL)

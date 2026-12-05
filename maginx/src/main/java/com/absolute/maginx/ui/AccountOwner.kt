@@ -110,9 +110,22 @@ fun AccountHeader(vm: MxViewModel) {
                     Spacer(Modifier.width(10.dp))
                     Text(if (vm.signingIn) "Signing in…" else "Continue with Google", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
+                Spacer(Modifier.height(10.dp))
+                var emailOpen by remember { mutableStateOf(false) }
+                Row(
+                    Modifier.clip(RoundedCornerShape(50)).background(Mx.Pill)
+                        .clickable(enabled = !vm.signingIn) { emailOpen = true }
+                        .padding(horizontal = 22.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Outlined.Lock, null, tint = Mx.Text, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Use a MAGIN X account", color = Mx.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (emailOpen) EmailSignInDialog(vm) { emailOpen = false }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Save your chats to your Google account, get them back on any phone, and unlock HD images.",
+                    "Save your chats to your account, get them back on any phone, and unlock HD images.",
                     color = Mx.Faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 24.dp)
                 )
             }
@@ -130,8 +143,14 @@ fun AccountGroup(vm: MxViewModel) {
     Group {
         ListRow(Icons.Outlined.CloudSync, if (vm.syncing) "Syncing…" else "Sync chats now", vm.syncLabel.ifBlank { "Chats sync automatically" }, chevron = false) { vm.syncNow() }
         RowDivider()
-        ToggleRow(Icons.Outlined.AutoAwesome, "HD images (FLUX)", "Sharper, more detailed images · 25 a day", vm.hdImages) { vm.setHdPref(it) }
+        ToggleRow(Icons.Outlined.AutoAwesome, "HD images", "Sharper, more detailed images · 25 a day", vm.hdImages) { vm.setHdPref(it) }
         RowDivider()
+        if (vm.emailAccount) {
+            var pwOpen by remember { mutableStateOf(false) }
+            ListRow(Icons.Outlined.Lock, "Change password", "For your MAGIN X account", chevron = false) { pwOpen = true }
+            RowDivider()
+            if (pwOpen) PasswordDialog(vm) { pwOpen = false }
+        }
         ListRow(Icons.AutoMirrored.Outlined.Logout, "Sign out", "Chats stay on this phone and in your account", chevron = false) { confirmOut = true }
         RowDivider()
         ListRow(Icons.Outlined.Delete, "Delete account", "Removes your account and every chat saved in the cloud", titleColor = Mx.Danger, chevron = false) { confirmDelete = true }
@@ -154,6 +173,66 @@ fun AccountGroup(vm: MxViewModel) {
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
         )
     }
+}
+
+/** MAGIN X account: sign in or create one with email + password (managed in the Owner Console). */
+@Composable
+fun EmailSignInDialog(vm: MxViewModel, onClose: () -> Unit) {
+    var register by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var pw by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = { if (!vm.signingIn) onClose() }, containerColor = Mx.Surface2,
+        title = { Text(if (register) "Create a MAGIN X account" else "Sign in to MAGIN X", color = Mx.Text) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (register) MxField(name, { name = it }, "Your name")
+                MxField(email, { email = it.trim() }, "Email")
+                MxField(pw, { pw = it }, "Password (8+ characters)", password = true)
+                err?.let { Text(it, color = Mx.Danger, fontSize = 13.sp) }
+                Text(
+                    if (register) "Already have an account? Sign in" else "New here? Create an account",
+                    color = Mx.Blue, fontSize = 14.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { register = !register; err = null }.padding(vertical = 6.dp)
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !vm.signingIn, onClick = {
+                err = null
+                vm.signInWithEmail(email, pw, register, name) { e -> if (e == null) onClose() else err = e }
+            }) { Text(if (vm.signingIn) "Please wait…" else if (register) "Create account" else "Sign in") }
+        },
+        dismissButton = { TextButton(onClick = onClose, enabled = !vm.signingIn) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun PasswordDialog(vm: MxViewModel, onClose: () -> Unit) {
+    var old by remember { mutableStateOf("") }
+    var new by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onClose, containerColor = Mx.Surface2,
+        title = { Text("Change password", color = Mx.Text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                MxField(old, { old = it }, "Current password", password = true)
+                MxField(new, { new = it }, "New password (8+ characters)", password = true)
+                err?.let { Text(it, color = Mx.Danger, fontSize = 13.sp) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = {
+                busy = true; err = null
+                vm.changePassword(old, new) { e -> busy = false; if (e == null) { vm.toast = "Password changed."; onClose() } else err = e }
+            }) { Text(if (busy) "Saving…" else "Save") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } }
+    )
 }
 
 // =========================================================================== Announcement + report

@@ -44,6 +44,7 @@ import com.absolute.maginx.data.Project
 import com.absolute.maginx.data.Source
 import com.absolute.maginx.data.Store
 import com.absolute.maginx.data.Cloud
+import com.absolute.maginx.data.RemoteConfig
 import com.absolute.maginx.data.GoogleAuth
 import com.absolute.maginx.data.MxAccount
 import com.absolute.maginx.data.SyncMerge
@@ -104,7 +105,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     val pendingPhotos = mutableStateListOf<String>()
     var pendingFile by mutableStateOf<File?>(null)
 
-    var gateway by mutableStateOf(store.str("gateway", "auto"))
+    /** Which engine the user picked: Auto, MAGIN X cloud or their own router (provider names are never shown). */
+    var gateway by mutableStateOf(store.str("gateway", "auto").let { if (it in setOf("auto", Gateways.CLOUD, Gateways.OWN_ROUTER)) it else "auto" })
+
+    /** The pin actually used: falls back to Auto while the cloud is off. */
+    private val pin: String get() = if (gateway == Gateways.CLOUD && Gateways.cloud == null) "auto" else gateway
     var deep by mutableStateOf(store.bool("deep", false))
     var memoryOn by mutableStateOf(store.bool("memory_on", true))
     var autoSpeak by mutableStateOf(store.bool("auto_speak", false))
@@ -414,7 +419,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     var skillTick by mutableIntStateOf(0)
     fun skillOn(s: Skill): Boolean { skillTick; return store.bool("skill_${s.id}", s.defaultOn) }
     fun setSkill(s: Skill, on: Boolean) { store.putBool("skill_${s.id}", on); skillTick++ }
-    fun activeSkillCount(): Int { skillTick; return Skills.all.count { store.bool("skill_${it.id}", it.defaultOn) } }
+    fun activeSkillCount(): Int { skillTick; return Skills.every().count { store.bool("skill_${it.id}", it.defaultOn) } }
 
     // ------------------------------------------------------------------ "+ Attach Repo" (GitMCP magic bar)
 
@@ -655,7 +660,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             runCatching {
                                 engine.complete(
                                     listOf(ChatEngine.Msg("system", "You extract exact quotes. Output only the list."), ChatEngine.Msg("user", Skills.receiptsPrompt(docName ?: "document", docText))),
-                                    0.2, gateway, false
+                                    0.2, pin, false
                                 ) { _, _ -> }?.text
                             }.getOrNull()
                         }
@@ -711,7 +716,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     h.resetThinking()
                     val withRules = listOf(ChatEngine.Msg("system", system + "\n\n" + ToolText.rules(exposed))) + msgs.drop(1)
                     val out = PluginAgent(engine, h).run(
-                        withRules, temperature, gateway, deep, exposed,
+                        withRules, temperature, pin, deep, exposed,
                         onText = { text, thinking ->
                             if (text.isNotEmpty()) status = ""
                             updateMsg(threadId, reply.id) { it.copy(text = text, reasoning = thinking) }
@@ -722,7 +727,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     used = out.tools
                     pluginsTick++
                     out.result
-                } else engine.complete(msgs, temperature, gateway, deep) { text, thinking ->
+                } else engine.complete(msgs, temperature, pin, deep) { text, thinking ->
                     if (text.isNotEmpty()) status = ""
                     updateMsg(threadId, reply.id) { it.copy(text = text, reasoning = thinking) }
                 }
@@ -814,10 +819,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     fun testEngines() {
         if (testingEngines) return
         testingEngines = true
-        Gateways.all.forEach { g -> engineStatus[g.id] = if (engine.ready(g)) "…" else "needs a key" }
+        Gateways.every().forEach { g -> engineStatus[g.id] = if (engine.ready(g)) "…" else "needs a key" }
         viewModelScope.launch {
             try {
-                Gateways.all.filter { engine.ready(it) }.map { g ->
+                Gateways.every().filter { engine.ready(it) }.map { g ->
                     async {
                         val (ok, ms) = engine.ping(g)
                         engineStatus[g.id] = if (ok) "✅ ${"%.1f".format(ms / 1000.0)} s" else "❌ no answer"
@@ -956,6 +961,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     fun previewModel(t: Template): Any? {
         if (previewTick < 0) return null
         if (t.id in assetPreviews) return "file:///android_asset/tpl/${t.id}.jpg"
+        t.image?.let { return it }
         val f = File(store.previewDir, "${t.id}.jpg")
         return if (f.exists() && f.length() > 2_000) f else null
     }
@@ -1003,6 +1009,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     var usageStats by mutableStateOf(store.bool("usage_stats", true))
     var hdImages by mutableStateOf(store.bool("hd_images", true))
     var announcement by mutableStateOf<Cloud.Announcement?>(null)
+
+    init {
+        // Owner Console config from the last sync: skills, plugins, templates and the MAGIN X cloud engine.
+        store.str("mx_remote").takeIf { it.startsWith("{") }?.let { raw -> runCatching { applyRemote(org.json.JSONObject(raw)) } }
+    }
 
     /** Chats changed on this phone but not uploaded yet: id -> change counter (persisted as ids only). */
     private val dirty = HashMap<String, Int>().apply {
@@ -1139,6 +1150,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             store.putStr("mx_name", r.account.name)
                             store.putStr("mx_pic", r.account.picture)
                             store.putStr("mx_since", "0")
+                            store.putStr("mx_provider", "google")
                             account = r.account
                             if (aboutName.isBlank() && r.account.name.isNotBlank()) {
                                 saveInstructions(r.account.name.substringBefore(' '), aboutWork, aboutMore, style)
@@ -1155,11 +1167,54 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** MAGIN X account (email + password), managed in the Owner Console next to Google accounts. */
+    fun signInWithEmail(email: String, password: String, register: Boolean, name: String, done: (String?) -> Unit) {
+        if (signingIn) return
+        if (!cloud.configured) { done("Accounts aren't available in this build."); return }
+        val e = email.trim()
+        if (!Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(e)) { done("Enter a valid email."); return }
+        if (password.length < 8) { done("The password needs at least 8 characters."); return }
+        signingIn = true
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { cloud.signInWithPassword(e, password, register, name.trim()) }
+            signingIn = false
+            when (r) {
+                is Cloud.SignIn.Fail -> done(r.message)
+                is Cloud.SignIn.Ok -> {
+                    sessionToken = r.token
+                    store.putStr("mx_tok", r.token)
+                    store.putStr("mx_email", r.account.email)
+                    store.putStr("mx_name", r.account.name)
+                    store.putStr("mx_pic", r.account.picture)
+                    store.putStr("mx_since", "0")
+                    store.putStr("mx_provider", "email")
+                    account = r.account
+                    if (aboutName.isBlank() && r.account.name.isNotBlank()) {
+                        saveInstructions(r.account.name.substringBefore(' '), aboutWork, aboutMore, style)
+                    }
+                    markAllDirty()
+                    toast = (if (register) "Welcome to MAGIN X, " else "Signed in as ") + "${r.account.email}. Your chats are now saved to your account."
+                    done(null)
+                    syncNow()
+                    heartbeatOnce()
+                }
+            }
+        }
+    }
+
+    val emailAccount: Boolean get() = store.str("mx_provider") == "email"
+
+    fun changePassword(old: String, new: String, done: (String?) -> Unit) {
+        val tok = sessionToken ?: return done("Sign in first.")
+        if (new.length < 8) return done("The new password needs at least 8 characters.")
+        viewModelScope.launch { done(withContext(Dispatchers.IO) { cloud.changePassword(tok, old, new) }) }
+    }
+
     private fun clearSession() {
         sessionToken = null
         account = null
         cloudChatCount = -1
-        listOf("mx_tok", "mx_email", "mx_name", "mx_pic", "mx_since", "mx_dirty", "mx_sync_label").forEach { store.putStr(it, "") }
+        listOf("mx_tok", "mx_email", "mx_name", "mx_pic", "mx_since", "mx_dirty", "mx_sync_label", "mx_provider").forEach { store.putStr(it, "") }
         synchronized(dirty) { dirty.clear() }
         syncLabel = ""
     }
@@ -1213,7 +1268,36 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var lastRemote = 0L
+
+    /** Applies the Owner Console config (cached copy first, so it works offline and before the first sync). */
+    private fun applyRemote(o: org.json.JSONObject) {
+        val rc = runCatching { RemoteConfig.parse(o) }.getOrNull() ?: return
+        Skills.remote = rc.skills
+        Templates.remote = rc.templates
+        com.absolute.maginx.plugins.Catalog.remote = rc.plugins
+        Gateways.cloud = if (rc.cloud) Gateways.cloudGateway(BuildKeys.get("SUPABASE_URL"), BuildKeys.get("SUPABASE_ANON_KEY"), installId, rc.cloudVision) else null
+        skillTick++
+        previewTick++
+        pluginsTick++
+    }
+
+    /** Pulls the Owner Console config at most every 10 minutes; "same" means nothing changed. */
+    private fun syncRemote() {
+        if (!cloud.configured || System.currentTimeMillis() - lastRemote < 600_000) return
+        lastRemote = System.currentTimeMillis()
+        viewModelScope.launch {
+            val have = store.str("mx_remote_ver").toLongOrNull() ?: 0L
+            val o = withContext(Dispatchers.IO) { cloud.remote(installId, if (store.str("mx_remote").isBlank()) 0L else have) } ?: return@launch
+            if (o.optBoolean("same")) return@launch
+            store.putStr("mx_remote", o.toString())
+            store.putStr("mx_remote_ver", o.optLong("ver").toString())
+            applyRemote(o)
+        }
+    }
+
     private fun heartbeatOnce() {
+        syncRemote()
         if (!cloud.configured || !usageStats) return
         val msgs = msgsSinceBeat
         msgsSinceBeat = 0
@@ -1238,8 +1322,29 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         val m = t.messages[i]
         val prompt = t.messages.take(i).lastOrNull { it.role == "user" }?.text.orEmpty()
         val body = "Reason: $reason\nPersona: ${t.persona}\nEngine: ${m.via}\n\nUser asked:\n${prompt.take(1500)}\n\nMAGIN X replied:\n${m.text.take(3500)}"
+        // The whole conversation up to the reported reply (last 30 messages) + debug info, for the console's Reports tab.
+        val thread = org.json.JSONObject().apply {
+            put("title", t.title)
+            put("messages", org.json.JSONArray().apply {
+                t.messages.take(i + 1).takeLast(30).forEach { x ->
+                    put(org.json.JSONObject().apply {
+                        put("id", x.id); put("role", x.role); put("text", x.text.take(6000)); put("at", x.time)
+                        if (x.images.isNotEmpty()) put("images", x.images.size)
+                        if (x.via.isNotBlank()) put("via", x.via)
+                    })
+                }
+            })
+        }
+        val debug = org.json.JSONObject().apply {
+            put("reason", reason); put("msg_id", msgId); put("persona", t.persona); put("engine", m.via)
+            put("version", BuildConfig.MX_LABEL); put("device", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE}")
+            put("pin", gateway); put("plugins", exposedToolCount()); put("skills", activeSkillCount()); put("cloud", Gateways.cloud != null)
+        }
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) { cloud.report(installId, sessionToken, "reply", body, BuildConfig.MX_LABEL) }
+            val ok = withContext(Dispatchers.IO) {
+                cloud.report2(installId, sessionToken, "reply", body, BuildConfig.MX_LABEL, thread, debug) ||
+                    cloud.report(installId, sessionToken, "reply", body, BuildConfig.MX_LABEL)
+            }
             toast = if (ok) "Thanks, reported. The team will review it." else "Couldn't send the report. Check your internet."
         }
     }

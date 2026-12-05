@@ -502,7 +502,7 @@ fun CustomizeScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
             RowDivider()
             ListRow(Icons.Outlined.Person, "Custom instructions", vm.aboutName.ifBlank { "Tell MAGIN X about you" }) { go(Page.Instructions) }
             RowDivider()
-            ListRow(Icons.Outlined.Hub, "Connect", "AI engines & your own keys") { go(Page.Connect) }
+            ListRow(Icons.Outlined.Hub, "Connect", "AI engine & your own router") { go(Page.Connect) }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -562,13 +562,13 @@ private data class Plugin(val icon: ImageVector, val name: String, val by: Strin
 
 private val plugins = listOf(
     Plugin(Icons.Outlined.Language, "Web Search", "MAGIN X", "Looks things up live and cites sources.", "web"),
-    Plugin(Icons.Outlined.Image, "Image Creator", "Pollinations", "Draw anything (type /image or \"draw a …\"), or attach a photo and say \"turn this into anime\".", "image"),
+    Plugin(Icons.Outlined.Image, "Image Creator", "MAGIN X", "Draw anything (type /image or \"draw a …\"), or attach a photo and say \"turn this into anime\".", "image"),
     Plugin(Icons.AutoMirrored.Outlined.VolumeUp, "Voice Replies", "Neural voices", "Reads every answer out loud in your chosen voice.", "voice"),
     Plugin(Icons.Outlined.Memory, "Memory", "MAGIN X", "Learns your name, city and favourites automatically, plus anything you say \"Remember…\".", "memory"),
-    Plugin(Icons.Outlined.Lightbulb, "Think Longer", "Reasoning models", "Slower, deeper answers for hard problems.", "deep"),
+    Plugin(Icons.Outlined.Lightbulb, "Think Longer", "MAGIN X", "Slower, deeper answers for hard problems.", "deep"),
     Plugin(Icons.Outlined.Mic, "Dictation", "Android", "Talk instead of typing with the mic.", "always"),
     Plugin(Icons.AutoMirrored.Outlined.InsertDriveFile, "File Reader", "MAGIN X", "Attach text, code or CSV files and ask about them.", "always"),
-    Plugin(Icons.Outlined.AutoAwesome, "Vision", "Gemini · Kilo · LLM7", "Send photos and ask what's in them.", "always")
+    Plugin(Icons.Outlined.AutoAwesome, "Vision", "MAGIN X", "Send photos and ask what's in them.", "always")
 )
 
 /** One row in the plugin store: either a live-data plugin (LiveTools) or a built-in feature. */
@@ -768,11 +768,20 @@ fun ConnectScreen(vm: MxViewModel, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Mx.Bg).verticalScroll(rememberScrollState())) {
         PageBar("Connect", onBack)
         Text(
-            "MAGIN X tries free AI engines in order and shows which one answered under each reply. Pick Auto for the fastest, or pin one.",
+            "MAGIN X picks the fastest engine for every message by itself. Leave it on Auto, or connect your own AI router.",
             color = Mx.Sub, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
         )
+        // One overall result: which engines exist and which one answered stay internal.
+        val oks = vm.engineStatus.values.filter { it.startsWith("✅") }
+        val fastest = oks.mapNotNull { it.removePrefix("✅").trim().substringBefore(' ').toDoubleOrNull() }.minOrNull()
+        val summary = when {
+            vm.testingEngines -> "Checking the connection…"
+            vm.engineStatus.isEmpty() -> "⚡ Check connection"
+            fastest != null -> "✅ MAGIN X is answering · ${"%.1f".format(fastest)} s · check again"
+            else -> "❌ No answer · check your internet, then tap to retry"
+        }
         Text(
-            if (vm.testingEngines) "Testing engines…" else "⚡ Test all engines",
+            summary,
             color = if (vm.testingEngines) Mx.Sub else Color.Black, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(50))
@@ -781,41 +790,27 @@ fun ConnectScreen(vm: MxViewModel, onBack: () -> Unit) {
         )
         SectionLabel("Engine")
         Group {
-            EngineRow("Auto (recommended)", "Races the fastest free engines, first answer wins", vm.gateway == "auto", true) { vm.setGatewayPref("auto") }
-            Gateways.all.forEach { g ->
+            EngineRow("Auto (recommended)", "The fastest available engine answers, with automatic fallback", vm.gateway == "auto", true) { vm.setGatewayPref("auto") }
+            if (Gateways.cloud != null) {
                 RowDivider()
-                val ready = tick >= 0 && vm.gatewayReady(g.id)
-                val own = g.id == Gateways.OWN_ROUTER
-                val base = when {
-                    own && ready -> "Your router · ${vm.keyFor("NINEROUTER_MODEL")} · answers first in Auto"
-                    own -> "Not set up · tap to connect your 9Router"
-                    ready -> if (g.keyName == null) "Free · no key" else "Key ready"
-                    else -> "Needs a key"
-                }
-                val status = vm.engineStatus[g.id]
-                EngineRow(g.label, if (status != null) "$base · $status" else base, vm.gateway == g.id, ready) {
-                    if (own && !ready) routerSetup = true else if (ready) vm.setGatewayPref(g.id) else editing = g.keyName
-                }
+                EngineRow("MAGIN X cloud", "Always use the MAGIN X cloud engine", vm.gateway == Gateways.CLOUD, true) { vm.setGatewayPref(Gateways.CLOUD) }
             }
+            RowDivider()
+            val ownReady = tick >= 0 && vm.gatewayReady(Gateways.OWN_ROUTER)
+            EngineRow(
+                "Your router",
+                if (ownReady) "Your 9Router · answers first in Auto" else "Not set up · tap to connect your 9Router",
+                vm.gateway == Gateways.OWN_ROUTER, ownReady
+            ) { if (ownReady) vm.setGatewayPref(Gateways.OWN_ROUTER) else routerSetup = true }
         }
         SectionLabel("Your own AI router")
         Group {
             val set = tick >= 0 && vm.gatewayReady(Gateways.OWN_ROUTER)
             ListRow(
                 Icons.Outlined.Key, "9Router",
-                if (set) "Connected · ${vm.keyFor("NINEROUTER_MODEL")} at ${Gateways.routerBase(vm.keyFor("NINEROUTER_URL"))}"
+                if (set) "Connected at ${Gateways.routerBase(vm.keyFor("NINEROUTER_URL"))}"
                 else "Use the 9Router on this phone (Termux) or your PC (Tailscale)"
             ) { routerSetup = true }
-        }
-        SectionLabel("Your own keys (optional, stored only on this phone)")
-        Group {
-            listOf("GEMINI_API_KEY" to "Gemini", "OPENROUTER_API_KEY" to "OpenRouter", "GROQ_API_KEY" to "Groq", "RUNCRATE_API_KEY" to "Runcrate", "PLUGSKY_API_KEY" to "Plugsky", "POLLINATIONS_API_KEY" to "Pollinations",
-                "HF_TOKEN" to "Hugging Face", "CLOUDFLARE_API_TOKEN" to "Cloudflare token", "CLOUDFLARE_ACCOUNT_ID" to "Cloudflare account ID")
-                .forEachIndexed { i, (k, label) ->
-                    if (i > 0) RowDivider()
-                    val mine = vm.userKey(k).isNotBlank()
-                    ListRow(Icons.Outlined.Key, label, if (mine) "Your key ✓" else if (tick >= 0 && vm.keyFor(k).isNotBlank()) "Built-in key" else "Not set") { editing = k }
-                }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -1083,7 +1078,7 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
         }
         SectionLabel("Chat")
         Group {
-            ListRow(Icons.Outlined.Hub, "AI engine", if (vm.gateway == "auto") "Auto" else Gateways.byId(vm.gateway)?.label) { go(Page.Connect) }
+            ListRow(Icons.Outlined.Hub, "AI engine", Gateways.publicLabel(vm.gateway)) { go(Page.Connect) }
             RowDivider()
             ToggleRow(Icons.Outlined.Lightbulb, "Think longer by default", "Deeper reasoning, slower", vm.deep) { vm.setDeepPref(it) }
             RowDivider()
@@ -1127,7 +1122,7 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
         }
         SectionLabel("About")
         Group {
-            ListRow(Icons.Outlined.Info, BuildConfig.MX_LABEL, "Part of the Absolution family · free AI engines", chevron = false) {
+            ListRow(Icons.Outlined.Info, BuildConfig.MX_LABEL, "Part of the Absolution family", chevron = false) {
                 // Hidden owner console: tap the version 7 times.
                 if (vm.ownerToken != null) go(Page.Owner)
                 else {

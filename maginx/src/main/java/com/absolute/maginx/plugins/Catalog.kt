@@ -116,7 +116,13 @@ object Catalog {
         homepage = home, settings = settings, headers = headers, source = "featured", prefix = Manifest.slug(name, 16).replace('-', '_')
     )
 
-    fun byId(id: String): PluginDef? = (starter + code + featured).firstOrNull { it.id == id }
+    /** MCP servers published from the Owner Console (MxViewModel.syncRemote), listed after the featured ones. */
+    @Volatile var remote: List<PluginDef> = emptyList()
+
+    val featuredAll: List<PluginDef>
+        get() = featured + remote.filter { r -> featured.none { it.id == r.id || it.url?.trimEnd('/') == r.url?.trimEnd('/') } }
+
+    fun byId(id: String): PluginDef? = (starter + code + featuredAll).firstOrNull { it.id == id }
 
     /** GitMCP endpoint for one repo ("+ Attach Repo"): docs, llms.txt and code search for exactly that project. */
     fun gitMcpFor(owner: String, repo: String): PluginDef = PluginDef(

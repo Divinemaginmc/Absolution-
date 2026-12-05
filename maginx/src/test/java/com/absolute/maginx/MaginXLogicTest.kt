@@ -559,4 +559,24 @@ class MaginXLogicTest {
             "<content type=\"text\">Mary Wollstonecraft Shelley</content>\n</entry>\n<entry><id>https://www.gutenberg.org/ebooks/84.opds</id><title>dup</title></entry></feed>"
         assertEquals(listOf(Triple(84, "Frankenstein; or, the modern prometheus", "Mary Wollstonecraft Shelley")), com.absolute.maginx.ai.MoreTools.parseGutenbergOpds(opds))
     }
+
+    @Test fun adminConsole_modelNamesStayHidden_andRemoteSkillsMatch() {
+        // Users only ever see the mode, never the engine or model (those go to reports only).
+        assertEquals("🧠 Mentor", com.absolute.maginx.data.publicVia("🧠 Mentor · Gemini · gemini-x"))
+        assertEquals("", com.absolute.maginx.data.publicVia("Gemini · gemini-x"))
+        assertEquals("HD", com.absolute.maginx.data.publicVia("flux-dev · HD"))
+        assertEquals("Auto", Gateways.publicLabel("grexlabs"))
+        assertEquals("MAGIN X cloud", Gateways.publicLabel(Gateways.CLOUD))
+        // The cloud engine is off until the console turns it on, and never changes the built-in order.
+        assertNull(Gateways.cloud)
+        assertEquals(Gateways.all, Gateways.every())
+        val r = com.absolute.maginx.ai.Skills.triggerOf(listOf("haiku", "poem (short)", "x"))!!
+        assertTrue(r.containsMatchIn("Write me a HAIKU"))
+        assertTrue(r.containsMatchIn("a poem (short) please"))
+        assertFalse(r.containsMatchIn("haikus"))
+        assertNull(com.absolute.maginx.ai.Skills.triggerOf(listOf(" ", "a")))
+        val t = com.absolute.maginx.ai.Template("cx_neon", "Neon", "🌃", Cat.STYLES, "neon city", image = "https://x/y.jpg")
+        Templates.remote = listOf(t)
+        try { assertEquals("cx_neon", Templates.of(Cat.STYLES).first().id) } finally { Templates.remote = emptyList() }
+    }
 }

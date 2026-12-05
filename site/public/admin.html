@@ -113,6 +113,15 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
 .alert{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
 .alert:last-child{border-bottom:0}
 .alert .ic{width:26px;height:26px;border-radius:8px;display:flex;align-items:center;justify-content:center;flex:none;font-weight:800;font-size:13px}
+/* MAGIN X cloud */
+.bub{max-width:92%;padding:9px 12px;border-radius:14px;margin:6px 0;white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.45}
+.bub.u{margin-left:auto;background:rgba(255,46,154,.14);border:1px solid rgba(255,46,154,.3)}
+.bub.a{background:var(--s2);border:1px solid var(--line)}
+.bub.flag{outline:2px solid var(--gold);outline-offset:2px}
+.bub .who{font-size:10px;letter-spacing:1px;color:var(--low);margin-bottom:3px;text-transform:uppercase}
+.tpl{background:var(--s2);border:1px solid var(--line);border-radius:14px;overflow:hidden;font-size:12px}
+.tpl .im{aspect-ratio:3/4;background:var(--s3) center/cover;display:flex;align-items:center;justify-content:center;font-size:30px}
+.tpl .b{padding:8px}
 /* login */
 .login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;position:relative}
 .login .card{width:100%;max-width:400px;text-align:center;padding:30px 26px}
@@ -178,6 +187,15 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     <button class="nav" data-v="control"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Remote switches</button>
     <button class="nav" data-v="releases"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>Releases &amp; website</button>
     <button class="nav" data-v="studio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.6 7.6"/><circle cx="11" cy="11" r="2"/></svg>Studio pack</button>
+    <div class="navh">MAGIN X CLOUD</div>
+    <button class="nav" data-v="mxai"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>AI models</button>
+    <button class="nav" data-v="mxplug"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></svg>MCP plugins</button>
+    <button class="nav" data-v="mxskills"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8l-6.2 4.5 2.4-7.4L2 9.4h7.6z"/></svg>Skills</button>
+    <button class="nav" data-v="mxtpl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg>Image templates</button>
+    <button class="nav" data-v="mxrep"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v4M12 14h.01"/></svg>Reported chats<span class="cnt hidden" id="cMxRep"></span></button>
+    <button class="nav" data-v="mxacc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/><path d="M19 3l2 2-4 4"/></svg>Accounts &amp; sign-in</button>
+    <button class="nav" data-v="mxsync"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 1-15 6.7L3 16M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg>App sync</button>
+    <button class="nav" data-v="site"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>Website</button>
     <div class="navh">SYSTEM</div>
     <button class="nav" data-v="system"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>Storage &amp; health</button>
     <button class="nav" data-v="security"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Security</button>
@@ -369,6 +387,176 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
       </div>
     </section>
 
+    <!-- MAGIN X CLOUD: AI MODELS -->
+    <section class="view hidden" id="v-mxai">
+      <div class="banner" style="margin-bottom:16px"><b>MAGIN X cloud engines</b><div class="small mid">Phones talk to one endpoint (<span class="mono">maginx-llm</span>) and only ever see "MAGIN X". The engines below are tried top to bottom (lowest priority number first) until one answers. Names, URLs and keys never leave this console.</div></div>
+      <div class="tiles" id="aiTiles"></div>
+      <div class="grid g21" style="margin-top:16px">
+        <div class="card scroll"><h3>Engines</h3><table id="aiTable"></table></div>
+        <div class="card">
+          <h3 id="aiFormTitle">Connect an engine</h3>
+          <label class="f">ID (short, lowercase)</label><input id="aiId" placeholder="e.g. main-fast" maxlength="40">
+          <label class="f">Label (only you see it)</label><input id="aiLabel" placeholder="Fast chat">
+          <label class="f">OpenAI-compatible base URL</label><input id="aiUrl" class="mono" placeholder="https://api.example.com/v1">
+          <label class="f">API key</label><input id="aiKey" type="password" autocomplete="off" placeholder="Leave empty to keep the saved key">
+          <label class="row small muted" style="margin-top:6px"><input type="checkbox" id="aiKeyless" style="width:auto"> Keyless (no API key, remove any saved key)</label>
+          <label class="f">Model id</label>
+          <div class="row"><input id="aiModel" class="mono" list="aiModelList" placeholder="model-name" style="flex:1;min-width:160px"><button class="sm" id="aiListBtn">List models</button></div>
+          <datalist id="aiModelList"></datalist>
+          <div class="grid g2"><div><label class="f">Priority (1 = first)</label><input id="aiPrio" type="number" value="100"></div><div><label class="f">Notes</label><input id="aiNotes" maxlength="200"></div></div>
+          <div class="row small" style="margin-top:12px;gap:16px">
+            <label class="row"><input type="checkbox" id="aiOn" checked style="width:auto"> On</label>
+            <label class="row"><input type="checkbox" id="aiTools" checked style="width:auto"> Tool calling</label>
+            <label class="row"><input type="checkbox" id="aiVision" style="width:auto"> Reads images</label>
+            <label class="row"><input type="checkbox" id="aiDeep" style="width:auto"> Deep / reasoning</label>
+          </div>
+          <div class="row" style="margin-top:14px"><button class="sm" id="aiTryBtn">Test before saving</button><button class="primary sm" id="aiSaveBtn">Save engine</button><button class="ghost sm" id="aiNewBtn">New</button></div>
+          <div class="err" id="aiErr"></div>
+          <pre id="aiOut" class="hidden"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- MCP PLUGINS -->
+    <section class="view hidden" id="v-mxplug">
+      <div class="grid g21">
+        <div class="card">
+          <h3>Add an MCP server</h3>
+          <div class="muted small">Paste a server URL, or an MCP JSON config (<span class="mono">{"mcpServers": {...}}</span>). The console connects to it (initialize + tools/list), then the AI writes the listing.</div>
+          <label class="f">URL or MCP JSON</label><textarea id="plPaste" rows="4" class="mono" placeholder="https://mcp.example.com/mcp"></textarea>
+          <label class="f">Headers for the test (optional, one per line: <span class="mono">Name: value</span>)</label><textarea id="plHeaders" rows="2" class="mono" placeholder="Authorization: Bearer …"></textarea>
+          <div class="row" style="margin-top:10px"><button class="primary sm" id="plTest">Check server</button><span class="muted small" id="plStatus"></span></div>
+          <div class="err" id="plErr"></div>
+          <div id="plResult" class="hidden" style="margin-top:14px">
+            <div class="row"><div id="plArt" class="av" style="width:56px;height:56px;border-radius:14px;font-size:28px">🧩</div><div class="grow"><b id="plServer"></b><div class="muted tiny" id="plMeta"></div></div><button class="sm" id="plArtBtn">🎨 Make art</button></div>
+            <div class="grid g2"><div><label class="f">ID</label><input id="plId" maxlength="48"></div><div><label class="f">Icon (emoji)</label><input id="plIcon" maxlength="8"></div></div>
+            <label class="f">Name</label><input id="plName" maxlength="40">
+            <label class="f">Description (shown in the app)</label><textarea id="plDesc" rows="2" maxlength="240"></textarea>
+            <div class="grid g2"><div><label class="f">Author</label><input id="plAuthor"></div><div><label class="f">Homepage</label><input id="plHome" placeholder="https://"></div></div>
+            <label class="f">Headers the app sends (use <span class="mono">{token}</span> to ask each user for their own key; never paste your own key here)</label>
+            <textarea id="plAppHeaders" rows="2" class="mono" placeholder="Authorization: Bearer {token}"></textarea>
+            <label class="f">Image URL (optional)</label><input id="plImage" class="mono">
+            <div class="small" style="margin-top:10px"><b>Tools</b> <span class="muted" id="plToolN"></span></div>
+            <div id="plTools" class="list small" style="max-height:220px;overflow:auto"></div>
+            <div class="row" style="margin-top:12px"><button class="primary sm" id="plSave">Publish to the app</button></div>
+          </div>
+        </div>
+        <div class="card"><h3>Published plugins <span class="pill" id="plN"></span></h3><div class="muted tiny" style="margin-bottom:6px">They appear in Settings → Plugins → Discover on every phone at the next sync.</div><div id="plList" class="list"></div></div>
+      </div>
+    </section>
+
+    <!-- SKILLS -->
+    <section class="view hidden" id="v-mxskills">
+      <div class="grid g21">
+        <div class="card">
+          <h3>New skill from a rough idea</h3>
+          <label class="f">Paste your idea (any format)</label><textarea id="skIdea" rows="6" placeholder="e.g. when people ask for a CV, make it ATS-friendly, one page, action verbs, numbers…"></textarea>
+          <div class="row" style="margin-top:10px"><button class="primary sm" id="skWrite">✨ Write the skill</button><button class="ghost sm" id="skBlank">Start blank</button><span class="muted small" id="skStatus"></span></div>
+          <div class="err" id="skErr"></div>
+          <div id="skForm" class="hidden">
+            <div class="grid g2"><div><label class="f">ID</label><input id="skId" maxlength="48"></div><div><label class="f">Icon</label><input id="skIcon" maxlength="8"></div></div>
+            <div class="grid g2"><div><label class="f">Name</label><input id="skName" maxlength="40"></div><div><label class="f">Category</label><input id="skCat" list="skCats"><datalist id="skCats"><option>Coding</option><option>Android</option><option>Visuals</option><option>Planning</option><option>Roast</option><option>Writing</option><option>Study</option><option>Life</option><option>Business</option></datalist></div></div>
+            <label class="f">Description (settings list)</label><input id="skDesc" maxlength="200">
+            <label class="f">Instruction (added to the AI's rules when it fits)</label><textarea id="skInstr" rows="8" maxlength="2000"></textarea>
+            <label class="f">Trigger words (comma separated)</label><input id="skTrig" placeholder="cv, resume, cover letter">
+            <label class="f">Always on in these personas (comma separated: default, mentor, roast, psychology, learning, search, coder, story, creative)</label><input id="skPers">
+            <label class="row small" style="margin-top:10px"><input type="checkbox" id="skOn" checked style="width:auto"> On by default for users</label>
+            <div class="row" style="margin-top:12px"><button class="primary sm" id="skSave">Publish skill</button></div>
+          </div>
+        </div>
+        <div class="card"><h3>Published skills <span class="pill" id="skN"></span></h3><div class="muted tiny" style="margin-bottom:6px">Shown under Settings → Plugins → Skills, next to the built-in ones.</div><div id="skList" class="list"></div></div>
+      </div>
+    </section>
+
+    <!-- IMAGE TEMPLATES -->
+    <section class="view hidden" id="v-mxtpl">
+      <div class="grid g21">
+        <div class="card">
+          <h3>New template from an image</h3>
+          <div class="muted small">Pick an image. It is uploaded as the tile preview and the AI turns it into a reusable prompt.</div>
+          <label class="f">Image</label><input type="file" id="tpFile" accept="image/png,image/jpeg,image/webp">
+          <img id="tpPrev" class="hidden" alt="" style="margin-top:10px;max-width:220px;border-radius:14px;border:1px solid var(--line)">
+          <div class="row" style="margin-top:10px"><button class="primary sm" id="tpRead">🔎 Transcribe image</button><span class="muted small" id="tpStatus"></span></div>
+          <div class="err" id="tpErr"></div>
+          <div id="tpForm" class="hidden">
+            <div class="grid g3"><div><label class="f">ID</label><input id="tpId" maxlength="48"></div><div><label class="f">Emoji</label><input id="tpEmoji" maxlength="8"></div><div><label class="f">Tab</label><select id="tpCat"><option value="TRENDING">Trending</option><option value="TEMPLATES">Templates</option><option value="STYLES">Styles</option><option value="PHOTO">Your photo</option></select></div></div>
+            <label class="f">Name</label><input id="tpName" maxlength="30">
+            <label class="f">Prompt</label><textarea id="tpPrompt" rows="5" maxlength="1500"></textarea>
+            <label class="f">Photo edit instruction (only for "Your photo")</label><textarea id="tpEdit" rows="2" maxlength="600"></textarea>
+            <label class="f">Preview image URL</label><input id="tpImage" class="mono">
+            <div class="row" style="margin-top:12px"><button class="primary sm" id="tpSave">Publish template</button></div>
+          </div>
+        </div>
+        <div class="card"><h3>Published templates <span class="pill" id="tpN"></span></h3><div id="tpList" class="tiles" style="grid-template-columns:repeat(auto-fill,minmax(130px,1fr))"></div></div>
+      </div>
+    </section>
+
+    <!-- REPORTED CHATS -->
+    <section class="view hidden" id="v-mxrep">
+      <div class="row" style="margin-bottom:14px"><div class="seg" id="repSeg"><button data-r="open" class="on">Open</button><button data-r="all">All</button></div><span class="muted small">When someone reports a reply in the app, the whole chat, the reason and debug info land here.</span></div>
+      <div class="card scroll"><table id="repTable"></table></div>
+    </section>
+
+    <!-- ACCOUNTS -->
+    <section class="view hidden" id="v-mxacc">
+      <div class="tiles" id="accTiles"></div>
+      <div class="grid g21" style="margin-top:16px">
+        <div class="card">
+          <div class="row" style="margin-bottom:10px"><input id="accQ" placeholder="Search email or name…" style="max-width:300px"><span class="muted small" id="accCount"></span></div>
+          <div class="scroll"><table id="accTable"></table></div>
+        </div>
+        <div class="card">
+          <h3>MAGIN X sign-in</h3>
+          <div class="swrow"><div class="grow"><b>Open sign-up</b><div class="muted small">Anyone can create a MAGIN X account (email + password) in the app. Google sign-in always works.</div></div><label class="sw"><input type="checkbox" id="accOpen"><span></span></label></div>
+          <h3 style="margin-top:18px">Create an account</h3>
+          <label class="f">Email</label><input id="accEmail" type="email" autocomplete="off">
+          <label class="f">Name</label><input id="accName">
+          <label class="f">Password (8+ characters)</label><input id="accPass" type="text" autocomplete="off">
+          <div class="row" style="margin-top:10px"><button class="primary sm" id="accCreate">Create account</button><button class="ghost sm" id="accGen">Generate password</button></div>
+          <div class="err" id="accErr"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- APP SYNC -->
+    <section class="view hidden" id="v-mxsync">
+      <div class="tiles" id="syncTiles"></div>
+      <div class="card scroll" style="margin-top:16px"><h3>Latest phones to sync</h3><div class="muted small" style="margin-bottom:8px">Every change you make in AI models, MCP plugins, Skills or Image templates bumps the config version; phones pick it up on launch and every 30 minutes.</div><table id="syncTable"></table></div>
+    </section>
+
+    <!-- WEBSITE -->
+    <section class="view hidden" id="v-site">
+      <div class="row" style="margin-bottom:14px"><a class="btn" href="/" target="_blank" rel="noopener">Open the website ↗</a><span class="muted small">Changes show on the website straight away (it reads them live).</span></div>
+      <div class="grid g2">
+        <div class="card">
+          <h3>Trailer</h3>
+          <div id="stTrPrev"></div>
+          <label class="f">Title</label><input id="stTrTitle">
+          <label class="f">Video URL (MP4)</label><input id="stTrUrl" class="mono" placeholder="https://…/trailer.mp4">
+          <label class="f">Poster image URL</label><div class="row"><input id="stTrPoster" class="mono" style="flex:1;min-width:160px"><label class="btn sm" style="cursor:pointer">Upload<input type="file" id="stTrPosterFile" accept="image/*" class="hidden"></label></div>
+          <label class="f">Short silent loop URL (plays on the card)</label><input id="stTrLoop" class="mono">
+          <div class="grid g3"><div><label class="f">Length (seconds)</label><input id="stTrDur" type="number"></div><div><label class="f">Version</label><input id="stTrV" type="number"></div><div><label class="f">Shape</label><select id="stTrPortrait"><option value="1">Portrait 9:16</option><option value="0">Wide 16:9</option></select></div></div>
+          <label class="f">Card heading / text</label><input id="stTrKicker" placeholder="THE FILM"><textarea id="stTrText" rows="2" style="margin-top:6px" placeholder="The story behind the app, in full motion…"></textarea>
+          <div class="row" style="margin-top:12px"><button class="primary sm" id="stTrSave">Save trailer</button><button class="sm" id="stTrProbe">Read length from video</button></div>
+          <div class="err" id="stTrErr"></div>
+        </div>
+        <div class="card">
+          <h3>Words &amp; links</h3>
+          <label class="f">"NEW" line at the top (empty = automatic from the latest build)</label><input id="stNews">
+          <label class="f">Headline</label><input id="stHero" placeholder="What do you want to open?">
+          <label class="f">MAGIN X blurb</label><textarea id="stMxBlurb" rows="3"></textarea>
+          <label class="f">MAGIN X 3 highlights (one per line)</label><textarea id="stMxBul" rows="3"></textarea>
+          <label class="f">Absolution blurb</label><textarea id="stAbsBlurb" rows="3"></textarea>
+          <label class="f">Absolution 3 highlights (one per line)</label><textarea id="stAbsBul" rows="3"></textarea>
+          <label class="f">Footer links (one per line: <span class="mono">Label | https://…</span>)</label><textarea id="stLinks" rows="3" class="mono"></textarea>
+          <label class="f">Footer line</label><input id="stFoot" placeholder="Created by Absolute Magin. Engineered to perfection.">
+          <div class="row" style="margin-top:12px"><button class="primary sm" id="stSave">Save words &amp; links</button></div>
+          <div class="err" id="stErr"></div>
+        </div>
+      </div>
+      <div class="grid g2" style="margin-top:16px" id="stApps"></div>
+    </section>
+
     <!-- SYSTEM -->
     <section class="view hidden" id="v-system">
       <div class="tiles" id="sysTiles"></div>
@@ -516,7 +704,8 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
 
   // ------------------------------------------------------------ nav
   const TITLES = { overview: "Overview", live: "Live now", people: "Users", moderation: "Reports & safety", crashes: "Crashes",
-    broadcast: "Broadcast", control: "Remote switches", releases: "Releases & website", studio: "Studio pack", system: "Storage & health", security: "Security" };
+    broadcast: "Broadcast", control: "Remote switches", releases: "Releases & website", studio: "Studio pack", system: "Storage & health", security: "Security",
+    mxai: "AI models", mxplug: "MCP plugins", mxskills: "Skills", mxtpl: "Image templates", mxrep: "Reported chats", mxacc: "Accounts & sign-in", mxsync: "App sync", site: "Website" };
   function go(v) {
     view = v;
     document.querySelectorAll(".nav[data-v]").forEach(b => b.classList.toggle("on", b.dataset.v === v));
@@ -525,6 +714,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     history.replaceState(null, "", "#" + v);
     $("side").classList.remove("on"); $("scrim").classList.remove("on");
     if (v === "moderation" && !D.handles) loadHandles();
+    if (v === "mxacc" && !D.acc) loadAccounts();
     window.scrollTo({ top: 0 });
   }
   document.querySelectorAll(".nav[data-v]").forEach(b => b.onclick = () => go(b.dataset.v));
@@ -540,8 +730,10 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     $("refreshBtn").disabled = true;
     const jobs = {
       abs: rpc("admin_overview"), mx: rpc("admin_mx_overview"), rep: rpc("admin_reports"), hub: rpc("admin_hub_status"),
-      cfg: rpc("app_config_get", {}, true), hist: rpc("admin_config_history"), cat: rpc("site_catalog", {}, true)
+      cfg: rpc("app_config_get", {}, true), hist: rpc("admin_config_history"), cat: rpc("site_catalog", {}, true),
+      ai: rpc("admin_mx_ai"), rep2: rpc("admin_mx_reports", { p_all: repAll })
     };
+    if (view === "mxacc" || D.acc) loadAccounts();
     const keys = Object.keys(jobs);
     const res = await Promise.allSettled(Object.values(jobs));
     if (!tok) { loading = false; return; }
@@ -572,6 +764,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     try { renderReleases(); } catch (e) { console.error(e); }
     try { renderStudio(); } catch (e) { console.error(e); }
     try { renderSystem(); } catch (e) { console.error(e); }
+    renderCloud();
   }
 
   // ------------------------------------------------------------ overview
@@ -1013,6 +1206,426 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     try { await rpc("admin_logout_all"); } catch (_) {}
     lock(true);
   };
+
+  // ============================================================ MAGIN X CLOUD
+  async function fx(action, body = {}) {
+    const r = await fetch(`${SB}/functions/v1/maginx-admin`, {
+      method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ key: tok, action, ...body })
+    });
+    let j = null; try { j = await r.json(); } catch (_) {}
+    if (j && j.locked) { lock(true); throw new Error(j.error || "Locked"); }
+    if (!j) throw new Error(`Console helper error ${r.status}`);
+    if (j.ok === false) throw new Error(j.error || "Failed");
+    return j;
+  }
+  const okr = (r) => { if (r && r.ok === false) throw new Error(r.error || "Failed"); return r; };
+  const catOf = (kind) => ((D.ai && D.ai.catalog) || []).filter(c => c.kind === kind);
+  const lines = (s) => String(s || "").split("\n").map(x => x.trim()).filter(Boolean);
+  const csv = (s) => String(s || "").split(",").map(x => x.trim()).filter(Boolean);
+  function parseHeaders(s) {
+    const h = {};
+    lines(s).forEach(l => { const i = l.indexOf(":"); if (i > 0) h[l.slice(0, i).trim()] = l.slice(i + 1).trim(); });
+    return h;
+  }
+  const headersText = (h) => Object.entries(h || {}).map(([k, v]) => `${k}: ${v}`).join("\n");
+  function busy(btn, on, label) { if (!btn) return; if (on) { btn.dataset.l = btn.innerHTML; btn.disabled = true; btn.innerHTML = label || "Working…"; } else { btn.disabled = false; if (btn.dataset.l) btn.innerHTML = btn.dataset.l; } }
+  function downscale(file, max = 1280) {
+    return new Promise((ok, no) => {
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = () => {
+        const s = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement("canvas"); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        ok(c.toDataURL("image/jpeg", 0.88).split(",")[1]);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); no(new Error("That file isn't an image.")); };
+      img.src = url;
+    });
+  }
+  async function catPut(kind, id, data, enabled = true, sort = 100) {
+    okr(await rpc("admin_mx_catalog_put", { p_kind: kind, p_id: id, p_data: data, p_enabled: enabled, p_sort: sort }));
+    await loadAi();
+  }
+  async function loadAi() { try { D.ai = await rpc("admin_mx_ai"); delete ERR.ai; } catch (e) { ERR.ai = e.message; } renderCloud(); }
+  function renderCloud() {
+    try { renderAi(); } catch (e) { console.error(e); }
+    try { renderPlugins(); } catch (e) { console.error(e); }
+    try { renderSkills(); } catch (e) { console.error(e); }
+    try { renderTemplates(); } catch (e) { console.error(e); }
+    try { renderSync(); } catch (e) { console.error(e); }
+    try { renderReports2(); } catch (e) { console.error(e); }
+    try { renderAccounts(); } catch (e) { console.error(e); }
+    try { renderSite(); } catch (e) { console.error(e); }
+  }
+
+  // ------------------------------------------------------------ AI models
+  function renderAi() {
+    const a = D.ai || {}, ms = a.models || [];
+    const on = ms.filter(m => m.enabled);
+    $("aiTiles").innerHTML = [
+      tile("Engines on", `${on.length} / ${ms.length}`, on.length ? "var(--mint)" : "var(--rose)"),
+      tile("Cloud requests today", a.llm_today ?? "—", "var(--cyan)"),
+      tile("Phones using cloud today", a.llm_callers_today ?? "—"),
+      tile("Reads images", on.some(m => m.vision) ? "Yes" : "No", on.some(m => m.vision) ? "var(--mint)" : "var(--gold)")
+    ].join("");
+    const lt = (m) => {
+      const t = m.last_test; if (!t) return '<span class="muted tiny">not tested</span>';
+      return `${t.ok ? '<span class="pill green">OK</span>' : '<span class="pill red">FAIL</span>'} <span class="muted tiny">${t.ms ? t.ms + " ms · " : ""}${rel(t.at)}${t.ok ? ` · tools ${t.tools_ok ? "✓" : "✗"}${"vision_ok" in t ? ` · vision ${t.vision_ok ? "✓" : "✗"}` : ""}` : ""}</span>${!t.ok && t.error ? `<div class="tiny" style="color:var(--rose)">${esc(String(t.error).slice(0, 120))}</div>` : ""}`;
+    };
+    $("aiTable").innerHTML = ms.length ? `<tr><th>#</th><th>Engine</th><th>Flags</th><th>Last test</th><th></th></tr>` + ms.map(m => `<tr>
+      <td>${esc(m.priority)}</td>
+      <td><div class="row" style="gap:6px"><span class="dot ${m.enabled ? "on" : ""}"></span><b>${esc(m.label)}</b></div><div class="mono tiny mid">${esc(m.model)}</div><div class="muted tiny">${esc((m.base_url || "").replace(/^https:\/\//, ""))} · ${m.has_key ? "key saved" : "keyless"}</div></td>
+      <td>${m.tools ? '<span class="pill">tools</span> ' : ""}${m.vision ? '<span class="pill cyan">vision</span> ' : ""}${m.deep ? '<span class="pill pink">deep</span>' : ""}</td>
+      <td>${lt(m)}</td>
+      <td style="white-space:nowrap"><button class="sm" data-aitest="${esc(m.id)}">Test</button> <button class="sm" data-aiedit="${esc(m.id)}">Edit</button> <button class="sm ghost" data-aitoggle="${esc(m.id)}">${m.enabled ? "Turn off" : "Turn on"}</button> <button class="danger sm" data-aidel="${esc(m.id)}">✕</button></td></tr>`).join("")
+      : `<tr><td>${empty("No engines yet. Connect one on the right: any OpenAI-compatible URL with a key, or a keyless one. Until then phones use their built-in engines.")}</td></tr>`;
+  }
+  function aiForm(m) {
+    m = m || {};
+    $("aiFormTitle").textContent = m.id ? `Edit ${m.label || m.id}` : "Connect an engine";
+    $("aiId").value = m.id || ""; $("aiId").disabled = !!m.id; $("aiLabel").value = m.label || ""; $("aiUrl").value = m.base_url || "";
+    $("aiKey").value = ""; $("aiKey").placeholder = m.has_key ? "Saved. Leave empty to keep it" : "Paste the API key (or tick Keyless)";
+    $("aiKeyless").checked = m.id ? !m.has_key : false; $("aiModel").value = m.model || ""; $("aiPrio").value = m.priority ?? 100; $("aiNotes").value = m.notes || "";
+    $("aiOn").checked = m.enabled ?? true; $("aiTools").checked = m.tools ?? true; $("aiVision").checked = !!m.vision; $("aiDeep").checked = !!m.deep;
+    $("aiErr").textContent = ""; $("aiOut").classList.add("hidden");
+  }
+  $("aiNewBtn").onclick = () => aiForm(null);
+  $("aiTable").addEventListener("click", async (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const ms = (D.ai && D.ai.models) || [];
+    if (b.dataset.aiedit) { aiForm(ms.find(m => m.id === b.dataset.aiedit)); $("aiId").scrollIntoView({ behavior: "smooth", block: "center" }); }
+    if (b.dataset.aitest) { busy(b, true, "Testing…"); try { const r = await fx("model_test", { id: b.dataset.aitest }); toast(r.ok ? `Works · ${r.ms} ms` : "Test failed", !r.ok); } catch (err) { toast(err.message, true); } busy(b, false); loadAi(); }
+    if (b.dataset.aitoggle) {
+      const m = ms.find(x => x.id === b.dataset.aitoggle);
+      try { okr(await rpc("admin_mx_model_put", { p_id: m.id, p_label: m.label, p_base_url: m.base_url, p_model: m.model, p_enabled: !m.enabled, p_priority: m.priority, p_vision: m.vision, p_tools: m.tools, p_deep: m.deep, p_notes: m.notes, p_api_key: null })); toast(m.enabled ? "Engine off" : "Engine on"); loadAi(); } catch (err) { toast(err.message, true); }
+    }
+    if (b.dataset.aidel) { if (!confirm("Delete this engine and its key?")) return; try { okr(await rpc("admin_mx_model_delete", { p_id: b.dataset.aidel })); toast("Deleted"); loadAi(); } catch (err) { toast(err.message, true); } }
+  });
+  $("aiListBtn").onclick = async (e) => {
+    $("aiErr").textContent = "";
+    const key = $("aiKeyless").checked ? "" : $("aiKey").value.trim();
+    busy(e.currentTarget, true, "Loading…");
+    try {
+      const r = await fx("model_list", { base_url: $("aiUrl").value.trim(), api_key: key });
+      $("aiModelList").innerHTML = r.models.map(m => `<option value="${esc(m)}">`).join("");
+      toast(`${r.models.length} models: start typing in Model id`);
+      $("aiModel").focus();
+    } catch (err) { $("aiErr").textContent = err.message + (!key && !$("aiKeyless").checked && $("aiKey").placeholder.startsWith("Saved") ? " (saved keys aren't reused for listing: paste it again to list)" : ""); }
+    busy(e.currentTarget, false);
+  };
+  $("aiTryBtn").onclick = async (e) => {
+    $("aiErr").textContent = ""; busy(e.currentTarget, true, "Testing…");
+    try {
+      const typed = $("aiKey").value.trim();
+      const r = (!typed && !$("aiKeyless").checked && $("aiId").disabled)
+        ? await fx("model_test", { id: $("aiId").value })
+        : await fx("model_test", { base_url: $("aiUrl").value.trim(), model: $("aiModel").value.trim(), api_key: $("aiKeyless").checked ? "" : typed, vision: $("aiVision").checked });
+      $("aiOut").classList.remove("hidden"); $("aiOut").textContent = JSON.stringify(r, null, 2);
+      if (r.ok) { $("aiTools").checked = !!r.tools_ok; if ("vision_ok" in r) $("aiVision").checked = !!r.vision_ok; toast(`Works · ${r.ms} ms`); } else $("aiErr").textContent = r.error || "Test failed";
+    } catch (err) { $("aiErr").textContent = err.message; }
+    busy(e.currentTarget, false);
+  };
+  $("aiSaveBtn").onclick = async (e) => {
+    $("aiErr").textContent = "";
+    const typed = $("aiKey").value.trim();
+    const p_api_key = $("aiKeyless").checked ? "" : (typed || null);
+    busy(e.currentTarget, true, "Saving…");
+    try {
+      okr(await rpc("admin_mx_model_put", { p_id: $("aiId").value.trim(), p_label: $("aiLabel").value.trim(), p_base_url: $("aiUrl").value.trim(), p_model: $("aiModel").value.trim(),
+        p_enabled: $("aiOn").checked, p_priority: Number($("aiPrio").value) || 100, p_vision: $("aiVision").checked, p_tools: $("aiTools").checked, p_deep: $("aiDeep").checked, p_notes: $("aiNotes").value.trim(), p_api_key }));
+      toast("Engine saved: phones use it right away"); aiForm(null); await loadAi();
+    } catch (err) { $("aiErr").textContent = err.message; }
+    busy(e.currentTarget, false);
+  };
+
+  // ------------------------------------------------------------ MCP plugins
+  let plTools = [];
+  function renderPlugins() {
+    const ps = catOf("plugin");
+    $("plN").textContent = ps.length;
+    $("plList").innerHTML = ps.length ? ps.map(p => `<div class="row"><span class="av" style="border-radius:10px;font-size:18px">${p.data.image ? `<img src="${esc(p.data.image)}" alt="">` : esc(p.data.icon || "🧩")}</span>
+      <div class="grow"><b>${esc(p.data.name)}</b> ${p.enabled ? "" : '<span class="pill">hidden</span>'}<div class="muted tiny">${esc(p.data.description || "")}</div><div class="mono tiny mid">${esc(p.data.url)} · ${(p.data.tools || []).length} tools</div></div>
+      <button class="sm" data-pledit="${esc(p.id)}">Edit</button><button class="sm ghost" data-pltog="${esc(p.id)}">${p.enabled ? "Hide" : "Show"}</button><button class="danger sm" data-pldel="${esc(p.id)}">✕</button></div>`).join("") : empty("None yet. Check a server on the left to publish it.");
+  }
+  function plFill(d, id) {
+    $("plResult").classList.remove("hidden");
+    $("plId").value = id || d.id || ""; $("plIcon").value = d.icon || "🧩"; $("plName").value = d.name || ""; $("plDesc").value = d.description || "";
+    $("plAuthor").value = d.author || ""; $("plHome").value = d.homepage || ""; $("plImage").value = d.image || ""; $("plAppHeaders").value = headersText(d.headers);
+    $("plArt").innerHTML = d.image ? `<img src="${esc(d.image)}" alt="">` : esc(d.icon || "🧩");
+    plTools = d.tools || [];
+    $("plToolN").textContent = `(${plTools.length})`;
+    $("plTools").innerHTML = plTools.map(t => `<div><b class="mono">${esc(t.name)}</b><div class="muted tiny">${esc((t.description || "").slice(0, 200))}</div></div>`).join("") || empty("No tools reported.");
+  }
+  function plParse() {
+    const raw = $("plPaste").value.trim();
+    let url = raw, headers = parseHeaders($("plHeaders").value);
+    if (raw.startsWith("{")) {
+      const j = JSON.parse(raw);
+      const servers = j.mcpServers || j.servers || (j.url ? { x: j } : j);
+      const first = Object.values(servers)[0] || {};
+      url = first.url || first.serverUrl || "";
+      if (!url && first.command) throw new Error("That's a local (command) server. Phones need a remote https URL; run it behind supergateway or pick its hosted version.");
+      Object.assign(headers, first.headers || {});
+    }
+    return { url, headers };
+  }
+  $("plTest").onclick = async (e) => {
+    $("plErr").textContent = ""; $("plStatus").textContent = "";
+    let q; try { q = plParse(); } catch (err) { $("plErr").textContent = err.message; return; }
+    if (!/^https:\/\//.test(q.url)) { $("plErr").textContent = "Paste an https:// server URL (or a JSON config with one)."; return; }
+    busy(e.currentTarget, true, "Connecting…");
+    try {
+      const r = await fx("mcp_test", { url: q.url, headers: q.headers });
+      $("plServer").textContent = `${r.server && r.server.name || "MCP server"} ${r.server && r.server.version ? "v" + r.server.version : ""}`;
+      $("plMeta").textContent = `${r.transport} · ${r.tools.length} tools · ${r.ms} ms${r.suggestion_error ? " · listing written without AI (" + r.suggestion_error + ")" : ""}`;
+      const tmpl = {};
+      Object.keys(q.headers).forEach(k => tmpl[k] = /authorization/i.test(k) ? "Bearer {token}" : "{token}");
+      plFill({ ...r.suggestion, url: q.url, transport: r.transport, headers: tmpl, tools: r.tools.map(t => ({ name: t.name, description: t.description })) });
+      $("plResult").dataset.url = q.url; $("plResult").dataset.transport = r.transport;
+      $("plStatus").innerHTML = '<span class="ok">✓ Server works</span>';
+    } catch (err) { $("plErr").textContent = err.message; }
+    busy(e.currentTarget, false);
+  };
+  $("plArtBtn").onclick = async (e) => {
+    busy(e.currentTarget, true, "Painting…");
+    try { const r = await fx("plugin_art", { name: $("plName").value, description: $("plDesc").value }); $("plImage").value = r.image; $("plArt").innerHTML = `<img src="${esc(r.image)}" alt="">`; toast("Art ready"); } catch (err) { toast(err.message, true); }
+    busy(e.currentTarget, false);
+  };
+  $("plSave").onclick = async () => {
+    const headers = parseHeaders($("plAppHeaders").value);
+    const ph = new Set(); Object.values(headers).forEach(v => (v.match(/\{([a-z_][a-z0-9_]*)\}/gi) || []).forEach(x => ph.add(x.slice(1, -1))));
+    const risky = Object.values(headers).some(v => !/\{[a-z_]/i.test(v) && v.length > 12);
+    if (risky && !confirm("A header has a fixed value. It will be sent from EVERY phone and is visible inside the app. Continue?")) return;
+    const data = {
+      name: $("plName").value.trim(), description: $("plDesc").value.trim(), icon: $("plIcon").value.trim() || "🧩", image: $("plImage").value.trim(),
+      url: $("plResult").dataset.url, transport: $("plResult").dataset.transport || "auto", author: $("plAuthor").value.trim(), homepage: $("plHome").value.trim(),
+      headers, settings: [...ph].map(k => ({ key: k, label: k === "token" ? `${$("plName").value.trim() || "Server"} key` : k, secret: true, required: true })), tools: plTools.slice(0, 80)
+    };
+    try { await catPut("plugin", $("plId").value.trim(), data); toast("Published: phones get it at the next sync"); $("plResult").classList.add("hidden"); $("plPaste").value = ""; $("plHeaders").value = ""; } catch (err) { $("plErr").textContent = err.message; }
+  };
+  $("plList").addEventListener("click", async (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const p = catOf("plugin").find(x => x.id === (b.dataset.pledit || b.dataset.pltog || b.dataset.pldel)); if (!p) return;
+    if (b.dataset.pledit) { plFill(p.data, p.id); $("plResult").dataset.url = p.data.url; $("plResult").dataset.transport = p.data.transport || "auto"; $("plServer").textContent = p.data.name; $("plMeta").textContent = p.data.url; window.scrollTo({ top: 0, behavior: "smooth" }); }
+    if (b.dataset.pltog) { try { await catPut("plugin", p.id, p.data, !p.enabled, p.sort); } catch (err) { toast(err.message, true); } }
+    if (b.dataset.pldel) { if (!confirm(`Remove ${p.data.name} from every phone?`)) return; try { okr(await rpc("admin_mx_catalog_delete", { p_kind: "plugin", p_id: p.id })); loadAi(); toast("Removed"); } catch (err) { toast(err.message, true); } }
+  });
+
+  // ------------------------------------------------------------ Skills
+  function renderSkills() {
+    const ss = catOf("skill");
+    $("skN").textContent = ss.length;
+    $("skList").innerHTML = ss.length ? ss.map(s => `<div class="row"><span style="font-size:20px">${esc(s.data.icon || "✨")}</span><div class="grow"><b>${esc(s.data.name)}</b> <span class="pill">${esc(s.data.category || "")}</span> ${s.enabled ? "" : '<span class="pill">hidden</span>'}<div class="muted tiny">${esc(s.data.description || "")}</div></div>
+      <button class="sm" data-skedit="${esc(s.id)}">Edit</button><button class="sm ghost" data-sktog="${esc(s.id)}">${s.enabled ? "Hide" : "Show"}</button><button class="danger sm" data-skdel="${esc(s.id)}">✕</button></div>`).join("") : empty("None yet.");
+  }
+  function skFill(s, id) {
+    $("skForm").classList.remove("hidden");
+    $("skId").value = id || s.id || ""; $("skIcon").value = s.icon || "✨"; $("skName").value = s.name || ""; $("skCat").value = s.category || "Planning";
+    $("skDesc").value = s.description || ""; $("skInstr").value = s.instruction || ""; $("skTrig").value = (s.triggers || []).join(", "); $("skPers").value = (s.personas || []).join(", ");
+    $("skOn").checked = s.default_on !== false;
+  }
+  $("skBlank").onclick = () => skFill({});
+  $("skWrite").onclick = async (e) => {
+    $("skErr").textContent = ""; busy(e.currentTarget, true, "Writing…");
+    try { const r = await fx("skill_write", { idea: $("skIdea").value }); skFill(r.skill); $("skStatus").innerHTML = '<span class="ok">✓ Review it, then publish</span>'; } catch (err) { $("skErr").textContent = err.message; }
+    busy(e.currentTarget, false);
+  };
+  $("skSave").onclick = async () => {
+    $("skErr").textContent = "";
+    const data = { name: $("skName").value.trim(), category: $("skCat").value.trim() || "Planning", icon: $("skIcon").value.trim() || "✨", description: $("skDesc").value.trim(),
+      instruction: $("skInstr").value.trim(), triggers: csv($("skTrig").value).map(x => x.toLowerCase()), personas: csv($("skPers").value), default_on: $("skOn").checked };
+    try { await catPut("skill", $("skId").value.trim(), data); toast("Skill published"); $("skForm").classList.add("hidden"); $("skIdea").value = ""; $("skStatus").textContent = ""; } catch (err) { $("skErr").textContent = err.message; }
+  };
+  $("skList").addEventListener("click", async (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const s = catOf("skill").find(x => x.id === (b.dataset.skedit || b.dataset.sktog || b.dataset.skdel)); if (!s) return;
+    if (b.dataset.skedit) { skFill(s.data, s.id); window.scrollTo({ top: 0, behavior: "smooth" }); }
+    if (b.dataset.sktog) { try { await catPut("skill", s.id, s.data, !s.enabled, s.sort); } catch (err) { toast(err.message, true); } }
+    if (b.dataset.skdel) { if (!confirm(`Delete the skill ${s.data.name}?`)) return; try { okr(await rpc("admin_mx_catalog_delete", { p_kind: "skill", p_id: s.id })); loadAi(); toast("Deleted"); } catch (err) { toast(err.message, true); } }
+  });
+
+  // ------------------------------------------------------------ Image templates
+  let tpB64 = "";
+  function renderTemplates() {
+    const ts = catOf("template");
+    $("tpN").textContent = ts.length;
+    const CAT = { TRENDING: "Trending", TEMPLATES: "Templates", STYLES: "Styles", PHOTO: "Your photo" };
+    $("tpList").innerHTML = ts.length ? ts.map(t => `<div class="tpl"><div class="im" style="${t.data.image ? `background-image:url('${esc(t.data.image)}')` : ""}">${t.data.image ? "" : esc(t.data.emoji || "🎨")}</div>
+      <div class="b"><b>${esc(t.data.emoji || "")} ${esc(t.data.name)}</b><div class="muted tiny">${CAT[t.data.cat] || esc(t.data.cat)}${t.enabled ? "" : " · hidden"}</div>
+      <div class="row" style="gap:4px;margin-top:6px"><button class="sm" data-tpedit="${esc(t.id)}">Edit</button><button class="sm ghost" data-tptog="${esc(t.id)}">${t.enabled ? "Hide" : "Show"}</button><button class="danger sm" data-tpdel="${esc(t.id)}">✕</button></div></div></div>`).join("") : empty("None yet.");
+  }
+  function tpFill(t, id) {
+    $("tpForm").classList.remove("hidden");
+    $("tpId").value = id || t.id || ""; $("tpEmoji").value = t.emoji || "🎨"; $("tpCat").value = t.cat || "TEMPLATES"; $("tpName").value = t.name || "";
+    $("tpPrompt").value = t.prompt || ""; $("tpEdit").value = t.edit || ""; $("tpImage").value = t.image || "";
+    if (t.image) { $("tpPrev").src = t.image; $("tpPrev").classList.remove("hidden"); }
+  }
+  $("tpFile").onchange = async () => {
+    const f = $("tpFile").files[0]; if (!f) return;
+    $("tpErr").textContent = "";
+    try { tpB64 = await downscale(f); $("tpPrev").src = "data:image/jpeg;base64," + tpB64; $("tpPrev").classList.remove("hidden"); } catch (err) { $("tpErr").textContent = err.message; }
+  };
+  $("tpRead").onclick = async (e) => {
+    $("tpErr").textContent = "";
+    if (!tpB64) { $("tpErr").textContent = "Choose an image first."; return; }
+    busy(e.currentTarget, true, "Reading the image…");
+    try { const r = await fx("template_image", { b64: tpB64, mime: "image/jpeg" }); tpFill({ ...r.template, image: r.image }); $("tpStatus").innerHTML = '<span class="ok">✓ Review it, then publish</span>'; } catch (err) { $("tpErr").textContent = err.message; }
+    busy(e.currentTarget, false);
+  };
+  $("tpSave").onclick = async () => {
+    $("tpErr").textContent = "";
+    const data = { name: $("tpName").value.trim(), emoji: $("tpEmoji").value.trim() || "🎨", cat: $("tpCat").value, prompt: $("tpPrompt").value.trim(), edit: $("tpCat").value === "PHOTO" ? $("tpEdit").value.trim() : "", image: $("tpImage").value.trim() };
+    if (data.cat === "PHOTO" && !data.edit) { $("tpErr").textContent = "\"Your photo\" templates need an edit instruction."; return; }
+    try { await catPut("template", $("tpId").value.trim(), data); toast("Template published"); $("tpForm").classList.add("hidden"); $("tpPrev").classList.add("hidden"); $("tpFile").value = ""; tpB64 = ""; $("tpStatus").textContent = ""; } catch (err) { $("tpErr").textContent = err.message; }
+  };
+  $("tpList").addEventListener("click", async (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const t = catOf("template").find(x => x.id === (b.dataset.tpedit || b.dataset.tptog || b.dataset.tpdel)); if (!t) return;
+    if (b.dataset.tpedit) { tpFill(t.data, t.id); window.scrollTo({ top: 0, behavior: "smooth" }); }
+    if (b.dataset.tptog) { try { await catPut("template", t.id, t.data, !t.enabled, t.sort); } catch (err) { toast(err.message, true); } }
+    if (b.dataset.tpdel) { if (!confirm(`Delete the template ${t.data.name}?`)) return; try { okr(await rpc("admin_mx_catalog_delete", { p_kind: "template", p_id: t.id })); loadAi(); toast("Deleted"); } catch (err) { toast(err.message, true); } }
+  });
+
+  // ------------------------------------------------------------ Reported chats
+  let repAll = false;
+  async function loadReports2() { try { D.rep2 = await rpc("admin_mx_reports", { p_all: repAll }); } catch (e) { ERR.rep2 = e.message; } renderReports2(); }
+  function renderReports2() {
+    const it = (D.rep2 && D.rep2.items) || [];
+    const open = it.filter(r => !r.done).length;
+    badge("cMxRep", repAll ? open : it.length);
+    $("repTable").innerHTML = it.length ? `<tr><th>When</th><th>What</th><th>Who</th><th>Chat</th><th></th></tr>` + it.map(r => `<tr class="click" data-rep="${r.id}">
+      <td class="small">${rel(r.at)}</td>
+      <td><span class="pill ${r.done ? "" : "gold"}">${esc(r.reason || r.kind || "report")}</span><div class="small" style="margin-top:4px;max-width:440px">${esc((r.body || "").slice(0, 160))}</div>${r.note ? `<div class="muted tiny">📝 ${esc(r.note.slice(0, 80))}</div>` : ""}</td>
+      <td class="small">${esc(r.email || "guest")}<div class="muted tiny">${esc(r.version || "")}</div></td>
+      <td class="small">${r.has_thread ? `${r.msgs} messages${r.persona ? " · " + esc(r.persona) : ""}` : '<span class="muted">text only</span>'}</td>
+      <td>${r.done ? '<span class="muted tiny">done</span>' : ""}</td></tr>`).join("") : `<tr><td>${empty(repAll ? "No reports yet." : "No open reports. 🎉")}</td></tr>`;
+  }
+  function badge(id, n) { const b = $(id); if (!b) return; b.textContent = n; b.classList.toggle("hidden", !n); }
+  $("repSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; repAll = b.dataset.r === "all"; $("repSeg").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); loadReports2(); });
+  $("repTable").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-rep]"); if (tr) openReport(Number(tr.dataset.rep)); });
+  async function openReport(id) {
+    drawer(empty("Loading the chat…"));
+    let r; try { r = await rpc("admin_mx_report_get", { p_id: id }); } catch (err) { drawer(`<div class="err">${esc(err.message)}</div>`); return; }
+    const th = r.thread || {}, dbg = r.debug || {}, msgs = th.messages || [];
+    const flagId = dbg.msg_id;
+    const bubbles = msgs.map(m => {
+      const role = m.role === "user" ? "u" : "a";
+      const extra = [m.images ? `📎 ${m.images} image${m.images > 1 ? "s" : ""}` : "", m.tools ? `🛠 ${esc(Array.isArray(m.tools) ? m.tools.join(", ") : m.tools)}` : "", m.error ? `⚠ ${esc(m.error)}` : ""].filter(Boolean).join(" · ");
+      return `<div class="bub ${role} ${m.id && m.id === flagId ? "flag" : ""}"><div class="who">${role === "u" ? "User" : "MAGIN X"}${m.at ? " · " + esc(new Date(m.at).toLocaleTimeString()) : ""}${m.id && m.id === flagId ? " · REPORTED" : ""}</div>${esc(m.text || "")}${extra ? `<div class="muted tiny" style="margin-top:4px">${extra}</div>` : ""}</div>`;
+    }).join("");
+    drawer(`<div class="row" style="margin-bottom:12px"><div class="grow"><b style="font:700 17px var(--display)">Report #${r.id}</b><div class="muted tiny">${when(r.at)} · ${esc(r.email || "guest")} · ${esc(r.version || "")} · ${esc(r.device || "")} ${r.android ? "· Android " + esc(r.android) : ""}</div></div><button class="ghost sm" id="dClose">✕</button></div>
+      <div class="card" style="margin-bottom:12px"><h3>What happened</h3><div class="small">${esc(r.body || "")}</div>${dbg.reason ? `<div style="margin-top:6px"><span class="pill gold">${esc(dbg.reason)}</span></div>` : ""}</div>
+      <div class="card" style="margin-bottom:12px"><h3>Chat ${th.title ? "· " + esc(th.title) : ""} <span class="pill">${msgs.length}</span></h3>${bubbles || empty("The app sent no chat with this report.")}</div>
+      <div class="card" style="margin-bottom:12px"><h3>Debug</h3><pre>${esc(JSON.stringify(dbg, null, 2))}</pre></div>
+      <div class="card"><h3>Your note</h3><textarea id="repNote" rows="3">${esc(r.note || "")}</textarea>
+      <div class="row" style="margin-top:10px"><button class="primary sm" id="repDone">${r.done ? "Save note" : "Save & mark done"}</button>${r.done ? '<button class="sm" id="repReopen">Reopen</button>' : '<button class="sm" id="repKeep">Save, keep open</button>'}<button class="sm" id="repCopy">Copy as JSON</button></div></div>`);
+    $("dClose").onclick = closeDrawer;
+    const save = async (done) => { try { okr(await rpc("admin_mx_report_note", { p_id: r.id, p_note: $("repNote").value, p_done: done })); toast("Saved"); closeDrawer(); loadReports2(); } catch (err) { toast(err.message, true); } };
+    $("repDone").onclick = () => save(true);
+    if ($("repKeep")) $("repKeep").onclick = () => save(false);
+    if ($("repReopen")) $("repReopen").onclick = () => save(false);
+    $("repCopy").onclick = () => navigator.clipboard.writeText(JSON.stringify(r, null, 2)).then(() => toast("Copied"));
+  }
+
+  // ------------------------------------------------------------ Accounts
+  let accQ = "", accT = null;
+  async function loadAccounts() { try { D.acc = await rpc("admin_mx_accounts", { p_q: accQ }); delete ERR.acc; } catch (e) { ERR.acc = e.message; } renderAccounts(); }
+  function renderAccounts() {
+    const a = D.acc || {}, it = a.items || [];
+    $("accTiles").innerHTML = [tile("Accounts", a.total ?? "—", "var(--cyan)"), tile("MAGIN X sign-in", a.magin ?? "—", "var(--pink2)"), tile("Google", a.google ?? "—"), tile("Disabled", a.disabled ?? "—", a.disabled ? "var(--rose)" : "#fff")].join("");
+    $("accCount").textContent = it.length ? `${it.length} shown` : "";
+    if (D.ai && document.activeElement !== $("accOpen")) $("accOpen").checked = !!D.ai.signup_open;
+    $("accTable").innerHTML = it.length ? `<tr><th>Account</th><th>Sign-in</th><th>Use</th><th>Last seen</th><th></th></tr>` + it.map(u => `<tr>
+      <td><div class="who">${avatar(u.picture, u.name || u.email)}<div><b>${esc(u.name || (u.email || "").split("@")[0])}</b><div class="muted tiny">${esc(u.email || "")}</div></div></div></td>
+      <td>${u.provider === "google" ? '<span class="pill">Google</span>' : '<span class="pill pink">MAGIN X</span>'} ${u.disabled ? '<span class="pill red">disabled</span>' : ""}</td>
+      <td class="small">${u.chats} chats · ${u.devices} device${u.devices === 1 ? "" : "s"}</td>
+      <td class="small">${rel(u.last_seen)}<div class="muted tiny">joined ${rel(u.created_at)}</div></td>
+      <td style="white-space:nowrap"><button class="sm ghost" data-accdis="${esc(u.sub)}" data-v="${u.disabled ? 0 : 1}">${u.disabled ? "Enable" : "Disable"}</button>${u.provider !== "google" ? ` <button class="sm" data-accpw="${esc(u.sub)}">Reset password</button>` : ""} <button class="danger sm" data-accdel="${esc(u.sub)}" data-email="${esc(u.email || "")}">✕</button></td></tr>`).join("") : `<tr><td>${empty("No accounts match.")}</td></tr>`;
+  }
+  $("accQ").addEventListener("input", () => { clearTimeout(accT); accT = setTimeout(() => { accQ = $("accQ").value.trim(); loadAccounts(); }, 300); });
+  $("accOpen").onchange = async () => { try { okr(await rpc("admin_mx_signup_open", { p_open: $("accOpen").checked })); if (D.ai) D.ai.signup_open = $("accOpen").checked; toast($("accOpen").checked ? "Sign-up open" : "Sign-up paused (existing accounts still work)"); } catch (err) { toast(err.message, true); $("accOpen").checked = !$("accOpen").checked; } };
+  const genPw = () => { const c = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"; const a = crypto.getRandomValues(new Uint32Array(14)); return Array.from(a, x => c[x % c.length]).join(""); };
+  $("accGen").onclick = () => { $("accPass").value = genPw(); };
+  $("accCreate").onclick = async () => {
+    $("accErr").className = "err"; $("accErr").textContent = "";
+    try {
+      okr(await rpc("admin_mx_account_create", { p_email: $("accEmail").value.trim(), p_password: $("accPass").value, p_name: $("accName").value.trim() }));
+      $("accErr").className = "err ok"; $("accErr").textContent = `Created. Share the email + password with them; they can sign in from MAGIN X → Settings → Account.`;
+      $("accEmail").value = $("accName").value = $("accPass").value = ""; loadAccounts();
+    } catch (err) { $("accErr").textContent = err.message; }
+  };
+  $("accTable").addEventListener("click", async (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    try {
+      if (b.dataset.accdis) { okr(await rpc("admin_mx_account_set", { p_sub: b.dataset.accdis, p_disabled: b.dataset.v === "1", p_password: null, p_name: null })); toast(b.dataset.v === "1" ? "Disabled and signed out everywhere" : "Enabled"); }
+      if (b.dataset.accpw) { const pw = prompt("New password (8+ characters). Leave as is to use this generated one:", genPw()); if (!pw) return; okr(await rpc("admin_mx_account_set", { p_sub: b.dataset.accpw, p_disabled: null, p_password: pw, p_name: null })); prompt("Password changed and old sessions signed out. Copy it for the user:", pw); }
+      if (b.dataset.accdel) { if (!confirm(`Delete ${b.dataset.email || "this account"} and its synced chats? This can't be undone.`)) return; okr(await rpc("admin_mx_account_delete", { p_sub: b.dataset.accdel })); toast("Account deleted"); }
+      loadAccounts();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  // ------------------------------------------------------------ App sync
+  function renderSync() {
+    const a = D.ai || {}, s = a.sync || {};
+    $("syncTiles").innerHTML = [tile("Config version", a.ver ? new Date(Number(a.ver)).toLocaleString() : "—", "var(--cyan)"), tile("Phones active (7 days)", s.active_7d ?? "—"),
+      tile("On the latest config", s.synced ?? "—", "var(--mint)"), tile("Ever synced", s.ever ?? "—"),
+      tile("Published", `${catOf("plugin").length} plugins · ${catOf("skill").length} skills · ${catOf("template").length} templates`)].join("");
+    const ls = s.list || [];
+    $("syncTable").innerHTML = ls.length ? `<tr><th>Install</th><th>App</th><th>Synced</th><th>Last seen</th><th></th></tr>` + ls.map(i => `<tr><td class="mono tiny">${esc(String(i.install).slice(0, 13))}…</td><td class="small">${esc(i.version || "")}<div class="muted tiny">${esc(i.device || "")}</div></td><td class="small">${rel(i.cfg_at)}</td><td class="small">${rel(i.last_seen)}</td><td>${i.current ? '<span class="pill green">latest</span>' : '<span class="pill gold">older</span>'}</td></tr>`).join("")
+      : `<tr><td>${empty("No phone has synced yet. The new build (v-1:4) syncs on launch.")}</td></tr>`;
+  }
+
+  // ------------------------------------------------------------ Website
+  const siteItem = (slug) => ((D.cat && D.cat.items) || []).find(i => i.slug === slug);
+  let siteTouched = false;
+  ["stTrTitle", "stTrUrl", "stTrPoster", "stTrLoop", "stTrDur", "stTrV", "stTrPortrait", "stTrKicker", "stTrText", "stNews", "stHero", "stMxBlurb", "stMxBul", "stAbsBlurb", "stAbsBul", "stLinks", "stFoot"]
+    .forEach(id => $(id).addEventListener("input", () => siteTouched = true));
+  function renderSite() {
+    const tr = (siteItem("trailer") || {}).data || {}, st = (siteItem("site") || {}).data || {};
+    $("stTrPrev").innerHTML = tr.url ? `<video src="${esc(tr.url)}" ${tr.poster ? `poster="${esc(tr.poster)}"` : ""} controls preload="none" style="width:100%;max-height:260px;border-radius:12px;background:#000"></video>` : empty("No trailer yet.");
+    if (!siteTouched) {
+      $("stTrTitle").value = tr.title || ""; $("stTrUrl").value = tr.url || ""; $("stTrPoster").value = tr.poster || ""; $("stTrLoop").value = tr.loop || "";
+      $("stTrDur").value = tr.duration ? Math.round(tr.duration) : ""; $("stTrV").value = tr.v || 1; $("stTrPortrait").value = tr.portrait === false ? "0" : "1";
+      $("stTrKicker").value = st.trailer_kicker || ""; $("stTrText").value = st.trailer_text || "";
+      $("stNews").value = st.news || ""; $("stHero").value = st.hero || ""; $("stMxBlurb").value = st.mx_blurb || ""; $("stMxBul").value = (st.mx_bullets || []).join("\n");
+      $("stAbsBlurb").value = st.abs_blurb || ""; $("stAbsBul").value = (st.abs_bullets || []).join("\n");
+      $("stLinks").value = (st.links || []).map(l => `${l.label} | ${l.url}`).join("\n"); $("stFoot").value = st.footer || "";
+    }
+    const appCard = (slug, label) => { const d = (siteItem(slug) || {}).data || {};
+      return `<div class="card"><h3>${label} card</h3><div class="muted tiny">${esc(d.version || "")} · build ${esc(d.build || "?")} (set by the build)</div>
+        <label class="f">Genre line</label><input data-app="${slug}" data-k="tagline" value="${esc(d.tagline || "")}">
+        <label class="f">Second line</label><input data-app="${slug}" data-k="description" value="${esc(d.description || "")}">
+        <label class="f">Badge</label><input data-app="${slug}" data-k="badge" value="${esc(d.badge || "")}" placeholder="NEW / FREE" maxlength="10">
+        <label class="f">What's new (shown under Releases)</label><textarea data-app="${slug}" data-k="changelog" rows="3">${esc(d.changelog || "")}</textarea>
+        <div class="row" style="margin-top:10px"><button class="primary sm" data-appsave="${slug}">Save ${label}</button></div></div>`; };
+    if (!$("stApps").contains(document.activeElement)) $("stApps").innerHTML = appCard("maginx", "MAGIN X") + appCard("absolution", "Absolution");
+  }
+  async function sitePut(slug, kind, data) { okr(await rpc("admin_site_put", { p_slug: slug, p_kind: kind, p_data: data, p_sort: null })); D.cat = await rpc("site_catalog", {}, true); }
+  $("stTrPosterFile").onchange = async () => { const f = $("stTrPosterFile").files[0]; if (!f) return; try { const r = await fx("upload", { b64: await downscale(f, 1600), mime: "image/jpeg", folder: "site" }); $("stTrPoster").value = r.url; siteTouched = true; toast("Poster uploaded"); } catch (err) { toast(err.message, true); } };
+  $("stTrProbe").onclick = () => { const u = $("stTrUrl").value.trim(); if (!u) return; const v = document.createElement("video"); v.preload = "metadata"; v.onloadedmetadata = () => { $("stTrDur").value = Math.round(v.duration); $("stTrPortrait").value = v.videoHeight > v.videoWidth ? "1" : "0"; siteTouched = true; toast(`${Math.round(v.duration)} s · ${v.videoWidth}×${v.videoHeight}`); }; v.onerror = () => toast("Couldn't read that video", true); v.src = u; };
+  $("stTrSave").onclick = async () => {
+    $("stTrErr").textContent = "";
+    const url = $("stTrUrl").value.trim(); if (!/^https:\/\//.test(url)) { $("stTrErr").textContent = "The video URL must start with https://"; return; }
+    const old = (siteItem("trailer") || {}).data || {};
+    const data = { ...old, title: $("stTrTitle").value.trim() || "Trailer", url, poster: $("stTrPoster").value.trim(), loop: $("stTrLoop").value.trim(), duration: Number($("stTrDur").value) || old.duration || 0, v: Number($("stTrV").value) || 1, portrait: $("stTrPortrait").value === "1" };
+    const st = (siteItem("site") || {}).data || {};
+    try { await sitePut("trailer", "media", data); await sitePut("site", "content", { ...st, trailer_kicker: $("stTrKicker").value.trim(), trailer_text: $("stTrText").value.trim() }); siteTouched = false; toast("Trailer saved: live on the website"); renderSite(); renderReleases(); } catch (err) { $("stTrErr").textContent = err.message; }
+  };
+  $("stSave").onclick = async () => {
+    $("stErr").textContent = "";
+    const links = lines($("stLinks").value).map(l => { const [label, url] = l.split("|").map(x => (x || "").trim()); return { label, url }; }).filter(l => l.label && /^https?:\/\//.test(l.url));
+    const st = (siteItem("site") || {}).data || {};
+    const data = { ...st, news: $("stNews").value.trim(), hero: $("stHero").value.trim(), mx_blurb: $("stMxBlurb").value.trim(), mx_bullets: lines($("stMxBul").value).slice(0, 3),
+      abs_blurb: $("stAbsBlurb").value.trim(), abs_bullets: lines($("stAbsBul").value).slice(0, 3), links, footer: $("stFoot").value.trim() };
+    try { await sitePut("site", "content", data); siteTouched = false; toast("Saved: live on the website"); } catch (err) { $("stErr").textContent = err.message; }
+  };
+  $("stApps").addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-appsave]"); if (!b) return;
+    const slug = b.dataset.appsave, data = {};
+    $("stApps").querySelectorAll(`[data-app="${slug}"]`).forEach(i => data[i.dataset.k] = i.value.trim());
+    try { await sitePut(slug, "app", data); toast("Saved: live on the website"); } catch (err) { toast(err.message, true); }
+  });
 
   // ------------------------------------------------------------ boot
   if (tok && exp > Date.now()) { show(); ping(); }

@@ -129,7 +129,7 @@ private fun Welcome(onContinue: (String?) -> Unit, onGoogle: (() -> Unit)? = nul
         }
         Text(
             "By continuing, you agree to the Terms and acknowledge the Privacy Policy. Chats stay on this phone unless you " +
-                "sign in with Google to save them to your account; messages are sent to free AI engines to get answers.",
+                "sign in with Google to save them to your account; messages are sent to the MAGIN X AI engines to get answers.",
             color = Mx.Faint, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
         )
     }
