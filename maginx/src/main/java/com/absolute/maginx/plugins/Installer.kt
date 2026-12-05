@@ -380,7 +380,7 @@ object Installer {
     /**
      * Looks inside a repo (or one folder of it) and converts what it finds:
      * maginx-plugin.json / server.json -> plugin; .claude-plugin/marketplace.json -> marketplace; SKILL.md -> skills;
-     * commands/*.md -> slash-command skills; .mcp.json -> MCP plugins. Nothing usable -> the repo's docs via GitMCP.
+     * commands/NAME.md -> slash-command skills; .mcp.json -> MCP plugins. Nothing usable -> the repo's docs via GitMCP.
      */
     fun scanRepo(owner: String, repo: String, ref: String, path: String, only: List<String> = emptyList(), label: String = ""): Manifest.Import {
         val title = label.ifBlank { if (path.isBlank()) "$owner/$repo" else "$owner/$repo/$path" }
