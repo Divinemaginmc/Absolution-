@@ -524,6 +524,9 @@ object LiveTools {
         Regex("(?is)<meta[^>]+(?:name|property)=[\"']$name[\"'][^>]*content=[\"']([^\"']*)").find(html)?.groupValues?.get(1)
             ?: Regex("(?is)<meta[^>]+content=[\"']([^\"']*)[\"'][^>]*(?:name|property)=[\"']$name[\"']").find(html)?.groupValues?.get(1)
 
+    /** Reads one page (HTML, else the free Jina reader for JavaScript pages): research mode uses it for web pages and Reddit threads. */
+    fun readPage(url: String): Source? = read(url)
+
     private fun read(url: String): Source? {
         val (code, html) = fetchRaw(url, mapOf("User-Agent" to BROWSER_UA, "Accept" to "text/html,application/xhtml+xml,*/*"), cap = 600_000)
         var title = ""
