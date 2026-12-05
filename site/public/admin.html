@@ -1388,6 +1388,20 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     $("plToolN").textContent = `(${plTools.length})`;
     $("plTools").innerHTML = plTools.map(t => `<div><b class="mono">${esc(t.name)}</b><div class="muted tiny">${esc((t.description || "").slice(0, 200))}</div></div>`).join("") || empty("No tools reported.");
   }
+  // Local (npx / docker / uvx) servers can't run on a phone. Map the common ones to what MAGIN X has instead.
+  const BRIDGE = "https://ykutypzblaanhvxzrmar.supabase.co/functions/v1/maginx-mcp/";
+  function localServer(cmd) {
+    const c = cmd.toLowerCase();
+    const builtIn = (name) => ({ msg: `MAGIN X already has ${name} built in: Settings → Plugins → Starter pack on every phone. Nothing to add.` });
+    if (/brave/.test(c)) return { bridge: BRIDGE + "brave", keyHeader: "X-Brave-Key", keyName: "api_key" };
+    if (/(server-time|mcp-server-time|mcp\/time)\b/.test(c)) return { bridge: BRIDGE + "time" };
+    if (/memory/.test(c)) return builtIn("Memory (knowledge graph)");
+    if (/sequential.?thinking/.test(c)) return builtIn("Sequential thinking");
+    if (/filesystem/.test(c)) return builtIn("Files (a workspace folder on the phone)");
+    if (/(server-fetch|mcp-server-fetch|mcp\/fetch)\b/.test(c)) return builtIn("Fetch");
+    if (/github/.test(c)) return builtIn("GitHub (plus GitHub's official remote server in Discover)");
+    return { msg: "That config starts a program on a computer (command/docker), and phones can't run programs. Find the server's hosted version, an https link ending in /mcp (check its docs or smithery.ai), and paste that link instead. Or ask for it to be added to the MAGIN X bridge, the way Brave Search and Time are." };
+  }
   function plParse() {
     const raw = $("plPaste").value.trim();
     let url = raw, headers = parseHeaders($("plHeaders").value);
@@ -1396,7 +1410,11 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
       const servers = j.mcpServers || j.servers || (j.url ? { x: j } : j);
       const first = Object.values(servers)[0] || {};
       url = first.url || first.serverUrl || "";
-      if (!url && first.command) throw new Error("That's a local (command) server. Phones need a remote https URL; run it behind supergateway or pick its hosted version.");
+      if (!url && first.command) {
+        const local = localServer([first.command, ...(first.args || []), Object.keys(servers)[0] || ""].join(" "));
+        if (local.bridge) { url = local.bridge; if (local.keyHeader) headers[local.keyHeader] = `{${local.keyName}}`; }
+        else throw new Error(local.msg);
+      }
       Object.assign(headers, first.headers || {});
     }
     // Placeholder values are not real keys: keep them for the app template but don't send them in the test.
