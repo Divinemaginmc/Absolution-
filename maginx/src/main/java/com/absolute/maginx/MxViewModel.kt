@@ -79,6 +79,12 @@ import java.util.UUID
 /** Settings that have a sensible default when the user hasn't set them. */
 private val KEY_DEFAULTS = mapOf("NINEROUTER_URL" to "http://127.0.0.1:20128/v1")
 
+/** The account record that carries memory, the AI's profile of you, projects and personal settings. */
+private const val PROFILE_ID = "mx-profile"
+/** A memory pass runs after this many replies (sooner when you share something personal). */
+private const val LEARN_EVERY = 4
+private const val MAX_MEMORIES = 150
+
 /** Keys baked from .env(.example) via the secrets plugin; read by reflection so a missing field never breaks the build. */
 object BuildKeys {
     fun get(name: String): String = runCatching {
@@ -127,6 +133,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     private val pin: String get() = if (gateway == Gateways.CLOUD && Gateways.cloud == null) "auto" else gateway
     var deep by mutableStateOf(store.bool("deep", false))
     var memoryOn by mutableStateOf(store.bool("memory_on", true))
+    /** ChatGPT-style memory: MAGIN X's running analysis of who you are and how you like answers (see ai/Mind). */
+    var mind by mutableStateOf(com.absolute.maginx.ai.Mind.fromJson(store.str("mind")))
+    var mindOn by mutableStateOf(store.bool("mind_on", true))
+    var mindBusy by mutableStateOf(false)
+    private var learnCount = store.str("mind_pending", "0").toIntOrNull() ?: 0
     var autoSpeak by mutableStateOf(store.bool("auto_speak", false))
     var aboutName by mutableStateOf(store.str("about_name"))
     var aboutWork by mutableStateOf(store.str("about_work"))
@@ -1080,6 +1091,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 threads.firstOrNull { it.id == threadId }?.let { store.saveThread(it) }
             }
         }
+        // Engines stream in bursts; the Typer reveals the words at an even pace so nothing looks frozen mid-word.
+        val typer = Typer(viewModelScope, onLive)
+        val live: (String, String) -> Unit = { a, t -> typer.push(a, t) }
         // Auto mode: route this message to the best personality; a chosen personality stays locked.
         val autoMode = thread.persona == "auto"
         val persona = if (autoMode) {
@@ -1220,7 +1234,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     crisis = crisis,
                     heat = heat,
                     skills = Skills.active({ skillOn(it) }, persona.id, user.text + " " + (user.fileName ?: "")),
-                    extra = listOf(agentNote, skillIndex, roastExtra, repoNote).filter { it.isNotBlank() }.joinToString("\n\n")
+                    extra = listOf(
+                        if (memoryOn && mindOn) com.absolute.maginx.ai.Mind.promptBlock(mind) else "",
+                        agentNote, skillIndex, roastExtra, repoNote
+                    ).filter { it.isNotBlank() }.joinToString("\n\n")
                 )
                 val history = threads.firstOrNull { it.id == threadId }?.messages.orEmpty()
                     .filter { it.id != reply.id && !it.error }
@@ -1248,7 +1265,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     val withRules = listOf(ChatEngine.Msg("system", system + "\n\n" + ToolText.rules(exposed))) + msgs.drop(1)
                     val out = PluginAgent(engine, h).run(
                         withRules, temperature, pin, useDeep, exposed,
-                        onText = onLive,
+                        onText = live,
                         onStatus = { s -> status = s },
                         onTools = { list ->
                             used = list
@@ -1268,7 +1285,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     if (toolPics.isNotEmpty()) refreshLibrary()
                     pluginsTick++
                     out.result
-                } else engine.complete(msgs, temperature, pin, useDeep, hedgeMs = Pace.hedgeMs(pace), onDelta = onLive)
+                } else engine.complete(msgs, temperature, pin, useDeep, hedgeMs = Pace.hedgeMs(pace), onDelta = live)
                 // A canned "I'm sorry, but I can't help with that." is an engine's own filter, not MAGIN X: ask other
                 // engines, with the question framed as the lesson (never in a crisis, where the safety override rules).
                 var res = firstResult
@@ -1280,12 +1297,23 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         if (!Refusal.isRefusal(r.text)) break
                         avoid += "${r.gatewayId}/${r.model}"
                         status = "That engine refused — asking another…"
-                        updateMsg(threadId, reply.id) { it.copy(text = "") }
-                        res = engine.complete(ask, temperature, "auto", useDeep, hedgeMs = Pace.hedgeMs(pace), avoid = avoid, onDelta = onLive) ?: r
+                        typer.push("", "")
+                        res = engine.complete(ask, temperature, "auto", useDeep, hedgeMs = Pace.hedgeMs(pace), avoid = avoid, onDelta = live) ?: r
                     }
                 }
                 val result = res
-                if (result == null) {
+                typer.drain()
+                // Words already on screen are never replaced by an error: keep them and offer a Retry instead.
+                val shownSoFar = threads.firstOrNull { it.id == threadId }?.messages?.firstOrNull { it.id == reply.id }?.text.orEmpty()
+                if (result == null && shownSoFar.isNotBlank() && toolPics.isEmpty()) {
+                    updateMsg(threadId, reply.id, persist = true) {
+                        it.copy(
+                            text = shownSoFar + "\n\n_(The connection dropped before the end — tap **Retry** for the rest.)_",
+                            sources = sources, tools = used,
+                            thinkMs = if (thinkMs > 0) thinkMs else System.currentTimeMillis() - startedAt
+                        )
+                    }
+                } else if (result == null) {
                     updateMsg(threadId, reply.id, persist = true) {
                         it.copy(
                             text = if (toolPics.isNotEmpty()) "Here's what the plugin made. (The AI engines are busy right now, so I couldn't add a reply — tap **Retry** for one.)"
@@ -1303,6 +1331,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     }
                     if (autoSpeak) speaker.speak(result.text)
+                    if (!crisis) learnAfterReply(threadId, user.text)
                 }
             } catch (c: kotlinx.coroutines.CancellationException) {
                 cancelled = true
@@ -1317,6 +1346,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(text = "Something went wrong while answering (${t.javaClass.simpleName}). Tap **Retry**, and if it keeps happening, report this reply.", error = true)
                 }
             } finally {
+                typer.stop()
                 streaming = false
                 status = ""
                 streamingThreadId = null
@@ -1340,7 +1370,91 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         if (clean.isEmpty() || memories.any { it.text.equals(clean, ignoreCase = true) }) return false
         memories.add(0, Memory(UUID.randomUUID().toString(), clean, System.currentTimeMillis()))
         store.saveMemories(memories)
+        markProfileDirty()
         return true
+    }
+
+    fun setMindPref(v: Boolean) { mindOn = v; store.putBool("mind_on", v) }
+
+    /** Edits from Settings → Memory → "What MAGIN X knows about you". */
+    fun saveMind(p: com.absolute.maginx.ai.Mind.Profile) {
+        mind = p.copy(updated = System.currentTimeMillis())
+        store.putStr("mind", mind.toJson().toString())
+        markProfileDirty()
+    }
+
+    fun forgetMind() {
+        mind = com.absolute.maginx.ai.Mind.Profile()
+        store.putStr("mind", "")
+        learnCount = 0
+        store.putStr("mind_pending", "0")
+        markProfileDirty()
+    }
+
+    /** Counts replies and runs a memory pass every few messages (right away when you share something personal). */
+    private fun learnAfterReply(threadId: String, userText: String) {
+        if (!memoryOn || !mindOn) return
+        learnCount++
+        store.putStr("mind_pending", learnCount.toString())
+        val due = learnCount >= LEARN_EVERY || com.absolute.maginx.ai.Mind.worthLearning(userText) || (mind.isEmpty && learnCount >= 2)
+        if (due) learn(threadId, manual = false)
+    }
+
+    /** "Update now" in Settings → Memory: analyses the open chat (or the latest one). */
+    fun learnNow() {
+        val id = currentId ?: threads.firstOrNull { t -> t.messages.any { it.role == "user" } }?.id
+        if (id == null) { toast = "Chat a little first, then MAGIN X can learn about you."; return }
+        learn(id, manual = true)
+    }
+
+    private fun learn(threadId: String, manual: Boolean) {
+        if (mindBusy) return
+        val t = threads.firstOrNull { it.id == threadId } ?: return
+        val convo = t.messages.filter { !it.error && !it.pending && it.text.isNotBlank() }.takeLast(12).map { it.role to it.text }
+        if (convo.none { it.first == "user" }) { if (manual) toast = "Chat a little first, then MAGIN X can learn about you."; return }
+        val users = convo.count { it.first == "user" }
+        mindBusy = true
+        viewModelScope.launch {
+            val before = mind
+            val reply = withTimeoutOrNull(45_000L) {
+                runCatching {
+                    engine.complete(
+                        listOf(
+                            ChatEngine.Msg("system", com.absolute.maginx.ai.Mind.SYSTEM),
+                            ChatEngine.Msg("user", com.absolute.maginx.ai.Mind.request(before, memories.map { it.text }, convo))
+                        ), 0.2, pin, false
+                    ) { _, _ -> }?.text
+                }.getOrNull()
+            }
+            val up = com.absolute.maginx.ai.Mind.parse(reply, before, System.currentTimeMillis(), minOf(users, maxOf(1, learnCount)))
+            mindBusy = false
+            if (up == null) {
+                if (manual) toast = "Couldn't update the memory right now. Try again in a moment."
+                return@launch
+            }
+            learnCount = 0
+            store.putStr("mind_pending", "0")
+            var added = 0
+            up.forget.forEach { f -> memories.removeAll { it.text.equals(f, ignoreCase = true) } }
+            up.add.forEach { a ->
+                if (memories.none { it.text.equals(a, ignoreCase = true) }) {
+                    memories.add(0, Memory(UUID.randomUUID().toString(), a, System.currentTimeMillis()))
+                    added++
+                }
+            }
+            while (memories.size > MAX_MEMORIES) memories.removeAt(memories.size - 1)
+            store.saveMemories(memories)
+            up.profile?.let { p -> mind = p; store.putStr("mind", p.toJson().toString()) }
+            markProfileDirty()
+            if (manual) {
+                toast = if (added > 0) "Memory updated · $added new" else "Memory updated"
+            } else if (added > 0) {
+                // The same quiet "✓ Memory updated" line ChatGPT shows, under the reply that taught it.
+                t.messages.lastOrNull { it.role == "assistant" }?.id?.let { rid ->
+                    updateMsg(threadId, rid, persist = true) { m -> if (m.memoryNote?.contains("Memory updated") == true) m else m.copy(memoryNote = listOfNotNull(m.memoryNote, "Memory updated").joinToString(" · ")) }
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ vibes & heat
@@ -1349,16 +1463,28 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         current?.let { replace(it.copy(vibe = "")) }
     }
 
-    fun setHeatPref(v: String) { heat = v; store.putStr("heat", v) }
+    fun setHeatPref(v: String) { heat = v; store.putStr("heat", v); markProfileDirty() }
 
     fun deleteMemory(id: String) {
         memories.removeAll { it.id == id }
         store.saveMemories(memories)
+        markProfileDirty()
+    }
+
+    fun editMemory(id: String, text: String) {
+        val clean = text.trim()
+        val i = memories.indexOfFirst { it.id == id }
+        if (i < 0) return
+        if (clean.isEmpty()) { deleteMemory(id); return }
+        memories[i] = memories[i].copy(text = clean, time = System.currentTimeMillis())
+        store.saveMemories(memories)
+        markProfileDirty()
     }
 
     fun clearMemories() {
         memories.clear()
         store.saveMemories(memories)
+        markProfileDirty()
     }
 
     // ------------------------------------------------------------------ projects
@@ -1367,6 +1493,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         val p = Project(UUID.randomUUID().toString(), name.ifBlank { "New project" }, emoji.ifBlank { "📁" }, instructions, System.currentTimeMillis())
         projects.add(0, p)
         store.saveProjects(projects)
+        markProfileDirty()
         return p
     }
 
@@ -1374,11 +1501,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         val i = projects.indexOfFirst { it.id == p.id }
         if (i >= 0) projects[i] = p
         store.saveProjects(projects)
+        markProfileDirty()
     }
 
     fun deleteProject(id: String) {
         projects.removeAll { it.id == id }
         store.saveProjects(projects)
+        markProfileDirty()
         threads.filter { it.projectId == id }.forEach { replace(it.copy(projectId = null)) }
     }
 
@@ -1388,6 +1517,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         aboutName = name; aboutWork = work; aboutMore = more; style = styleText
         store.putStr("about_name", name); store.putStr("about_work", work)
         store.putStr("about_more", more); store.putStr("style", styleText)
+        markProfileDirty()
     }
 
     fun setGatewayPref(id: String) { gateway = id; store.putStr("gateway", id) }
@@ -1433,6 +1563,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 threads.forEach { markDirty(it.id) }
                 memories.clear(); memories.addAll(store.loadMemories())
                 projects.clear(); projects.addAll(store.loadProjects())
+                mind = com.absolute.maginx.ai.Mind.fromJson(store.str("mind"))
+                markProfileDirty()
                 refreshLibrary()
                 backupMessage = "Restored ${r.chats} chats and ${r.files} files ✓"
             }
@@ -1642,7 +1774,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         for ((id, rev) in pending) {
             if (streaming && id == currentId) continue
             val t = threads.firstOrNull { it.id == id }
-            val blob = t?.let { store.threadBlob(it) }
+            val blob = if (id == PROFILE_ID) profileBlob() else t?.let { store.threadBlob(it) }
             val ok = withContext(Dispatchers.IO) {
                 if (blob == null) cloud.delete(tok, id, System.currentTimeMillis())
                 else cloud.put(tok, id, System.currentTimeMillis(), blob)
@@ -1657,17 +1789,21 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     /** Applies every cloud change since the last pull (newer chats from your other phones). */
     private suspend fun pullAll(tok: String): Boolean {
         var since = store.str("mx_since", "0").toLongOrNull() ?: 0L
+        val firstPull = since == 0L
+        var restored = 0
         var changed = false
         var pages = 0
         while (pages++ < 40) {
             val batch = withContext(Dispatchers.IO) { cloud.pull(tok, since) } ?: return false
             if (batch.isEmpty()) break
             val busy = synchronized(dirty) { dirty.keys.toHashSet() }.apply { if (streaming) (streamingThreadId ?: currentId)?.let { add(it) } }
-            SyncMerge.plan(batch, threads.map { it.id }.toSet(), busy).forEach { a ->
+            // Memory, profile, projects and personal settings travel as one extra record next to the chats.
+            if (PROFILE_ID !in busy) batch.lastOrNull { it.id == PROFILE_ID && !it.deleted }?.blob?.let { b -> applyProfile(b) }
+            SyncMerge.plan(batch.filter { it.id != PROFILE_ID }, threads.map { it.id }.toSet(), busy).forEach { a ->
                 when (a) {
                     is SyncMerge.Action.Upsert -> store.threadFromBlob(a.blob)?.let { t ->
                         val i = threads.indexOfFirst { it.id == t.id }
-                        if (i >= 0) threads[i] = t else threads.add(t)
+                        if (i >= 0) threads[i] = t else { threads.add(t); restored++ }
                         store.saveThread(t)
                         changed = true
                     }
@@ -1687,7 +1823,84 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             val sorted = threads.sortedByDescending { it.updated }
             threads.clear(); threads.addAll(sorted)
         }
+        if (firstPull) {
+            // First sync after signing in (a new phone, a reinstall, or "Clear data"): say what came back.
+            if (restored > 0) toast = "Restored $restored chat${if (restored == 1) "" else "s"} from your account."
+            if (store.bool("mx_profile_merge", false)) {
+                // The account had no memory record yet: upload this phone's.
+                store.putBool("mx_profile_merge", false)
+                if (memories.isNotEmpty() || !mind.isEmpty || aboutName.isNotBlank()) markProfileDirty()
+            }
+        }
         return true
+    }
+
+    // ------------------------------------------------------------------ memory + settings sync
+
+    private fun profileBlob(): String = org.json.JSONObject()
+        .put("kind", "profile")
+        .put("at", store.str("mx_profile_at", "0").toLongOrNull() ?: 0L)
+        .put("memories", store.str("memories", "[]"))
+        .put("projects", store.str("projects", "[]"))
+        .put("mind", store.str("mind"))
+        .put("about_name", aboutName).put("about_work", aboutWork).put("about_more", aboutMore)
+        .put("style", style).put("heat", heat)
+        .toString()
+
+    /** Something in memory/profile/projects/settings changed: stamp it and queue the upload. */
+    private fun markProfileDirty() {
+        store.putStr("mx_profile_at", System.currentTimeMillis().toString())
+        markDirty(PROFILE_ID)
+    }
+
+    /**
+     * Applies the account's memory record. Normally the newer side wins as a whole (so a memory deleted on one
+     * phone stays deleted). Right after signing in, the two are merged instead, so nothing typed before signing
+     * in is lost; the merged result is then uploaded.
+     */
+    private fun applyProfile(blob: String) {
+        val o = runCatching { org.json.JSONObject(blob) }.getOrNull() ?: return
+        if (o.optString("kind") != "profile") return
+        val remoteAt = o.optLong("at")
+        val localAt = store.str("mx_profile_at", "0").toLongOrNull() ?: 0L
+        val merge = store.bool("mx_profile_merge", false)
+        if (!merge && remoteAt <= localAt) return
+        val localMem = memories.toList()
+        val localProjects = projects.toList()
+        store.putStr("memories", o.optString("memories", "[]"))
+        store.putStr("projects", o.optString("projects", "[]"))
+        val remoteMem = store.loadMemories()
+        val remoteProjects = store.loadProjects()
+        val remoteMind = com.absolute.maginx.ai.Mind.fromJson(o.optString("mind"))
+        memories.clear()
+        projects.clear()
+        if (merge) {
+            memories.addAll(localMem + remoteMem.filter { r -> localMem.none { it.text.equals(r.text, ignoreCase = true) } })
+            projects.addAll(localProjects + remoteProjects.filter { r -> localProjects.none { it.id == r.id } })
+            if (remoteMind.updated > mind.updated) mind = remoteMind
+            if (aboutName.isBlank()) aboutName = o.optString("about_name")
+            if (aboutWork.isBlank()) aboutWork = o.optString("about_work")
+            if (aboutMore.isBlank()) aboutMore = o.optString("about_more")
+            if (style.isBlank()) style = o.optString("style")
+        } else {
+            memories.addAll(remoteMem)
+            projects.addAll(remoteProjects)
+            mind = remoteMind
+            aboutName = o.optString("about_name"); aboutWork = o.optString("about_work")
+            aboutMore = o.optString("about_more"); style = o.optString("style")
+            o.optString("heat").takeIf { it.isNotBlank() }?.let { heat = it }
+        }
+        store.saveMemories(memories)
+        store.saveProjects(projects)
+        store.putStr("mind", if (mind.isEmpty) "" else mind.toJson().toString())
+        store.putStr("about_name", aboutName); store.putStr("about_work", aboutWork)
+        store.putStr("about_more", aboutMore); store.putStr("style", style); store.putStr("heat", heat)
+        if (merge) {
+            store.putBool("mx_profile_merge", false)
+            markProfileDirty()
+        } else {
+            store.putStr("mx_profile_at", remoteAt.toString())
+        }
     }
 
     /** Push local changes, then pull the cloud's. Safe to call any time. */
@@ -1738,6 +1951,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             if (aboutName.isBlank() && r.account.name.isNotBlank()) {
                                 saveInstructions(r.account.name.substringBefore(' '), aboutWork, aboutMore, style)
                             }
+                            store.putBool("mx_profile_merge", true)
                             markAllDirty()
                             toast = "Signed in as ${r.account.email}. Your chats are now saved to your account."
                             syncNow()
@@ -1775,6 +1989,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     if (aboutName.isBlank() && r.account.name.isNotBlank()) {
                         saveInstructions(r.account.name.substringBefore(' '), aboutWork, aboutMore, style)
                     }
+                    store.putBool("mx_profile_merge", true)
                     markAllDirty()
                     toast = (if (register) "Welcome to MAGIN X, " else "Signed in as ") + "${r.account.email}. Your chats are now saved to your account."
                     done(null)
@@ -1852,6 +2067,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             while (true) {
                 heartbeatOnce()
                 kotlinx.coroutines.delay(120_000)
+                // Always in sync: while the app is open, new chats and memory from your other phones arrive every 2 minutes.
+                if (sessionToken != null && !streaming && System.currentTimeMillis() - lastSync > 110_000) syncNow(quiet = true)
             }
         }
     }

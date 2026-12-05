@@ -6,6 +6,11 @@ import android.util.Base64
 import android.util.Log
 import com.absolute.maginx.data.Source
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -231,16 +236,51 @@ object ImageGen {
     const val AICREATE_MCP = "https://aicreate.com/api/mcp"
     const val HF_FLUX_SPACE = "https://black-forest-labs-flux-1-schnell.hf.space"
 
+    /**
+     * Round 1: the fast engines race side by side and the first real picture wins (one slow or broken engine
+     * used to hold everything up for minutes, one after the other). Round 2: the other keyed models, then the
+     * slow AI Horde queue as the last resort.
+     */
     suspend fun generate(prompt: String, aspect: Aspect, key: String, outDir: File): File? = withContext(Dispatchers.IO) {
         val seed = (System.currentTimeMillis() % 1_000_000L)
-        aicreate(prompt, aspect, outDir)?.let { lastEngine = "AICreate · FLUX"; return@withContext it }
-        if (key.isNotBlank()) generateGen(prompt, aspect, key, outDir, GEN_MODELS)?.let { (f, m) -> lastEngine = m; return@withContext f }
-        hfSpace(prompt, aspect, outDir)?.let { lastEngine = "FLUX.1 schnell"; return@withContext it }
-        for ((url, k) in urls(prompt, aspect.w, aspect.h, seed, key)) {
-            fetch(url, k, File(outDir, "mx_${System.currentTimeMillis()}.jpg"))?.let { lastEngine = "Pollinations"; return@withContext it }
+        val fast = buildList<suspend () -> Pair<File, String>?> {
+            add { aicreate(prompt, aspect, outDir)?.let { it to "AICreate · FLUX" } }
+            if (key.isNotBlank()) add { generateGen(prompt, aspect, key, outDir, GEN_MODELS.take(1)) }
+            add { hfSpace(prompt, aspect, outDir)?.let { it to "FLUX.1 schnell" } }
+            for ((url, k) in urls(prompt, aspect.w, aspect.h, seed, key)) add { fetch(url, k, newFile(outDir))?.let { it to "Pollinations" } }
         }
+        firstOf(fast, ROUND1_MS)?.let { (f, name) -> lastEngine = name; return@withContext f }
+        if (key.isNotBlank()) generateGen(prompt, aspect, key, outDir, GEN_MODELS.drop(1))?.let { (f, m) -> lastEngine = m; return@withContext f }
         horde(prompt, aspect, outDir)?.let { lastEngine = "AI Horde"; return@withContext it }
         null
+    }
+
+    private const val ROUND1_MS = 75_000L
+    private val racers = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Unique name: engines racing in parallel can finish in the same millisecond. */
+    private fun newFile(outDir: File): File = File(outDir, "mx_${System.currentTimeMillis()}_${(1000..9999).random()}.jpg")
+
+    /**
+     * Runs [tries] in parallel and returns the first non-null result. Pictures that finish after the winner (or
+     * after [timeoutMs]) are deleted so they don't pile up in the library.
+     */
+    private suspend fun firstOf(tries: List<suspend () -> Pair<File, String>?>, timeoutMs: Long): Pair<File, String>? {
+        if (tries.isEmpty()) return null
+        val won = CompletableDeferred<Pair<File, String>?>()
+        val left = java.util.concurrent.atomic.AtomicInteger(tries.size)
+        val jobs = tries.map { t ->
+            racers.launch {
+                val r = runCatching { t() }.getOrNull()
+                if (r != null && !won.complete(r)) runCatching { r.first.delete() }
+                if (left.decrementAndGet() == 0) won.complete(null)
+            }
+        }
+        val r = withTimeoutOrNull(timeoutMs) { won.await() }
+        // Timed out: close the race, but a picture that landed at the last moment still counts.
+        val result = r ?: if (!won.complete(null)) won.await() else null
+        jobs.forEach { it.cancel() }
+        return result
     }
 
     /**
@@ -263,7 +303,7 @@ object ImageGen {
         if (bytes == null || bytes.size < 2_000) return null
         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
         outDir.mkdirs()
-        val out = File(outDir, "mx_${System.currentTimeMillis()}.jpg")
+        val out = newFile(outDir)
         FileOutputStream(out).use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
         return out
     }

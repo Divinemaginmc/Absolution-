@@ -12,6 +12,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -23,6 +25,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -188,11 +191,13 @@ class ChatEngine(private val keyOf: (String) -> String) {
         /** Non-empty = the model wants these plugin tools run before it answers. */
         val toolCalls: List<ToolCall> = emptyList(),
         val gatewayId: String = "",
-        val model: String = ""
+        val model: String = "",
+        /** True = the engine went quiet mid-answer and [text] is what arrived before it stopped. */
+        val partial: Boolean = false
     )
 
-    /** What one streamed attempt produced. */
-    private data class Out(val text: String, val thinking: String, val calls: List<ToolCall>)
+    /** What one streamed attempt produced ([cut] = the stream stalled or broke after real text arrived). */
+    private data class Out(val text: String, val thinking: String, val calls: List<ToolCall>, val cut: Boolean = false)
 
     /** Engines that answered "400" to a request with native tools: they get the <tool_call> text protocol instead. */
     private val noNativeTools: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -265,7 +270,44 @@ class ChatEngine(private val keyOf: (String) -> String) {
         val vision = messages.any { it.imagesB64.isNotEmpty() }
         val cands = candidates(pinned, deep, vision, prefer).filter { (g, m) -> "${g.id}/$m" !in avoid }.take(14)
         if (cands.isEmpty()) return null
-        return withTimeoutOrNull(TOTAL_MS) { race(cands, messages, temperature, deep, tools, toolPrompt, hedgeMs, onDelta) }
+        val started = System.currentTimeMillis()
+        // Remember everything shown so far: whatever happens next, text the user already saw is never thrown away.
+        var seenText = ""
+        var seenThinking = ""
+        val first = withTimeoutOrNull(TOTAL_MS) {
+            race(cands, messages, temperature, deep, tools, toolPrompt, hedgeMs) { a, t -> seenText = a; seenThinking = t; onDelta(a, t) }
+        } ?: return seenText.takeIf { it.isNotBlank() }?.let {
+            Result(it, seenThinking, "partial answer", System.currentTimeMillis() - started, partial = true)
+        }
+        // Tool rounds are short and re-planned by PluginAgent anyway; only a plain answer is continued.
+        if (!first.partial || tools.isNotEmpty() || first.toolCalls.isNotEmpty()) return first
+        // The engine went quiet mid-answer: other engines pick up from the exact cut and the pieces are stitched,
+        // so the reply reads as one answer instead of freezing on half a word.
+        var text = first.text
+        var last = first
+        val skip = avoid.toMutableSet()
+        for (round in 0 until MAX_CONTINUES) {
+            skip += "${last.gatewayId}/${last.model}"
+            val more = candidates(pinned, deep, vision, null).filter { (g, m) -> "${g.id}/$m" !in skip }.take(10)
+            if (more.isEmpty()) break
+            val base = text
+            var piece = ""
+            val ask = messages + Msg("assistant", base) + Msg("user", CONTINUE_PROMPT)
+            val next = withTimeoutOrNull(CONTINUE_MS) {
+                race(more, ask, temperature, deep, emptyList(), "", hedgeMs) { a, t ->
+                    piece = a
+                    onDelta(stitchAnswer(base, a), t.ifBlank { first.reasoning })
+                }
+            }
+            val got = next?.text ?: piece
+            if (got.isBlank()) break
+            text = stitchAnswer(base, got)
+            if (next != null && !next.partial) {
+                return Result(text, first.reasoning, "${first.via} → ${next.via}", System.currentTimeMillis() - started, emptyList(), next.gatewayId, next.model)
+            }
+            last = next ?: last
+        }
+        return first.copy(text = text, ms = System.currentTimeMillis() - started)
     }
 
     private suspend fun race(
@@ -285,7 +327,10 @@ class ChatEngine(private val keyOf: (String) -> String) {
         val firstTokenMs = if (deep) FIRST_TOKEN_DEEP_MS else FIRST_TOKEN_MS
         val driver = launch {
             for ((i, c) in cands.withIndex()) {
-                if (winner.get() >= 0 || outcome.isCompleted) break
+                // An engine is answering: wait. If it then fails (no text at all), the race goes on with the next ones
+                // instead of giving up with "All free AI engines are busy".
+                while (winner.get() >= 0 && !outcome.isCompleted) events.receive()
+                if (outcome.isCompleted) break
                 val (g, model) = c
                 attempts += launch {
                     val started = System.currentTimeMillis()
@@ -314,7 +359,8 @@ class ChatEngine(private val keyOf: (String) -> String) {
                     if (!inTime) work.cancel()
                     val out = if (inTime) work.await() else null
                     if (out != null && (out.text.isNotBlank() || out.calls.isNotEmpty()) && winner.get() == i) {
-                        outcome.complete(Result(out.text, out.thinking, "${g.label} · $model", System.currentTimeMillis() - started, out.calls, g.id, model))
+                        outcome.complete(Result(out.text, out.thinking, "${g.label} · $model", System.currentTimeMillis() - started, out.calls, g.id, model, partial = out.cut))
+                        if (out.cut) benchedUntil[g.id] = System.currentTimeMillis() + 45_000L
                     } else {
                         winner.compareAndSet(i, -1)
                         benchedUntil[g.id] = System.currentTimeMillis() + 45_000L
@@ -500,6 +546,22 @@ class ChatEngine(private val keyOf: (String) -> String) {
             }
             val call = client.newCall(rb.build())
             val handle = currentCoroutineContext().job.invokeOnCompletion { runCatching { call.cancel() } }
+            // Stall watchdog: once words are flowing, a stream that goes silent for [STALL_MS] is closed, and the
+            // words so far are kept (the caller continues them on another engine) instead of waiting 30 s for
+            // the socket to time out and then losing everything.
+            val lastLine = java.util.concurrent.atomic.AtomicLong(0L)
+            val stallMs = if (deep) STALL_DEEP_MS else STALL_MS
+            val dog = launch {
+                while (isActive) {
+                    delay(1_000L)
+                    val seen = lastLine.get()
+                    if (seen > 0L && System.currentTimeMillis() - seen > stallMs) {
+                        Log.d(TAG, "${g.id}/$model stalled for ${stallMs / 1000}s mid-answer")
+                        runCatching { call.cancel() }
+                        break
+                    }
+                }
+            }
             try {
                 call.execute().use { r ->
                     if (!r.isSuccessful) {
@@ -541,8 +603,17 @@ class ChatEngine(private val keyOf: (String) -> String) {
                     val argsOf = HashMap<Int, StringBuilder>()
                     val extras = HashMap<Int, String>()
                     var lastEmit = 0L
+                    var cut = false
                     while (true) {
-                        val line = source.readUtf8Line() ?: break
+                        val line = try {
+                            source.readUtf8Line()
+                        } catch (e: IOException) {
+                            // Stalled (watchdog) or the connection dropped: keep the words that already arrived.
+                            if (!currentCoroutineContext().isActive || names.isNotEmpty() || visible(PromptBuilder.splitThink(answer.toString()).first).isBlank()) throw e
+                            cut = true
+                            null
+                        } ?: break
+                        if (thinking.isNotEmpty() || answer.isNotEmpty()) lastLine.set(System.currentTimeMillis())
                         val t = line.trim()
                         if (!t.startsWith("data:")) continue
                         val data = t.removePrefix("data:").trim()
@@ -568,7 +639,8 @@ class ChatEngine(private val keyOf: (String) -> String) {
                             }
                         }
                         val now = System.currentTimeMillis()
-                        if (newCall || now - lastEmit > 45) {
+                        if (lastLine.get() == 0L && (thinking.isNotEmpty() || answer.isNotEmpty())) lastLine.set(now)
+                        if (newCall || now - lastEmit > 40) {
                             lastEmit = now
                             val split = PromptBuilder.splitThink(answer.toString())
                             val th = (thinking.toString() + split.second).trim()
@@ -580,9 +652,10 @@ class ChatEngine(private val keyOf: (String) -> String) {
                     }
                     val split = PromptBuilder.splitThink(answer.toString())
                     val th = (thinking.toString() + split.second).trim()
-                    finish(split.first, th, calls, known, onDelta)
+                    finish(split.first, th, calls, known, onDelta).let { if (cut) it.copy(text = visible(it.text), cut = true) else it }
                 }?.let { return@withContext it }
             } finally {
+                dog.cancel()
                 handle.dispose()
             }
         }
@@ -612,5 +685,28 @@ class ChatEngine(private val keyOf: (String) -> String) {
         const val FIRST_TOKEN_MS = 25_000L
         const val FIRST_TOKEN_DEEP_MS = 60_000L
         const val TOTAL_MS = 150_000L
+        /** Silence mid-answer before the stream is treated as stalled (deep/thinking models get longer). */
+        const val STALL_MS = 9_000L
+        const val STALL_DEEP_MS = 18_000L
+        /** How many times a cut-off answer may be continued on another engine, and how long each try may take. */
+        const val MAX_CONTINUES = 2
+        const val CONTINUE_MS = 90_000L
+        const val CONTINUE_PROMPT = "Your previous message was cut off mid-way by a network error. Continue it EXACTLY from " +
+            "the last character, as if nothing happened: no greeting, no recap, no apology, do not repeat what is already written, " +
+            "keep the same language, format and tone. If it stopped mid-word, finish that word first."
     }
+}
+
+/**
+ * Joins an answer that was cut off with its continuation. Engines often repeat the last few words before going
+ * on; that overlap (12+ characters) is dropped so nothing appears twice.
+ */
+internal fun stitchAnswer(base: String, more: String): String {
+    if (more.isEmpty()) return base
+    val tail = base.takeLast(240)
+    var cut = 0
+    for (k in minOf(tail.length, more.length) downTo 12) {
+        if (tail.endsWith(more.substring(0, k))) { cut = k; break }
+    }
+    return base + more.substring(cut)
 }

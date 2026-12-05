@@ -148,6 +148,23 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
   .g2,.g3,.g21{grid-template-columns:1fr}
   .top h1{font-size:22px}
 }
+
+/* 🎁 Owner gifts (Dec 2026) */
+.hb{display:flex;flex-direction:column;gap:9px}.hbr{display:flex;align-items:center;gap:10px;font-size:12px}
+.hbl{width:118px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mid)}.hbr b{min-width:30px;text-align:right;font-weight:600}
+.vb{width:100%;height:120px;display:block}.vbx{display:flex;justify-content:space-between;font-size:11px;color:var(--low);margin-top:4px}
+.pal{position:fixed;inset:0;background:rgba(0,0,0,.62);z-index:90;display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 0}
+.palbox{width:100%;max-width:560px;background:var(--s1);border:1px solid var(--line2);border-radius:16px;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.7)}
+.palbox input{border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;padding:16px;font-size:16px}
+#palList{max-height:52vh;overflow:auto}.pi{padding:10px 16px;cursor:pointer;display:flex;gap:10px;align-items:center}
+.pi.on,.pi:hover{background:var(--s3)}.pi .k{margin-left:auto;color:var(--low);font-size:11px}
+.gift{background:linear-gradient(135deg,rgba(255,46,154,.16),rgba(79,139,255,.12));border:1px solid rgba(255,46,154,.35)}
+.todo label{display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.todo label:last-child{border-bottom:0}.todo input{width:auto}.todo .done{text-decoration:line-through;color:var(--low)}
+.todo .x{margin-left:auto;background:none;border:0;color:var(--low);cursor:pointer;padding:0 4px}
+.sw5{display:flex;gap:10px;flex-wrap:wrap}.sw5 button{width:30px;height:30px;border-radius:50%;padding:0;border:2px solid var(--line2);cursor:pointer}
+.sw5 button.on{border-color:#fff}.kbd{display:inline-block;border:1px solid var(--line2);border-bottom-width:2px;border-radius:6px;padding:0 6px;font:11px ui-monospace,Menlo,monospace;color:var(--mid)}
+.hl{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}.hl:last-child{border-bottom:0}
 </style>
 </head>
 <body>
@@ -196,6 +213,11 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     <button class="nav" data-v="mxacc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/><path d="M19 3l2 2-4 4"/></svg>Accounts &amp; sign-in</button>
     <button class="nav" data-v="mxsync"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 1-15 6.7L3 16M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg>App sync</button>
     <button class="nav" data-v="site"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>Website</button>
+    <div class="navh">🎁 OWNER GIFTS</div>
+    <button class="nav" data-v="insights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>Insights</button>
+    <button class="nav" data-v="cloud"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z"/><path d="M12 12v5M10 15l2 2 2-2"/></svg>Cloud &amp; memory</button>
+    <button class="nav" data-v="builds"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8l-9-5-9 5v8l9 5z"/><path d="M3.3 7.6 12 12l8.7-4.4M12 22V12"/></svg>Builds &amp; downloads</button>
+    <button class="nav" data-v="toolkit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18M12 8c-2-4-6-4-6-1s6 1 6 1zm0 0c2-4 6-4 6-1s-6 1-6 1z"/></svg>Owner toolkit</button>
     <div class="navh">SYSTEM</div>
     <button class="nav" data-v="system"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>Storage &amp; health</button>
     <button class="nav" data-v="security"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Security</button>
@@ -210,6 +232,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
       <button class="mobnav ghost" id="menuBtn" aria-label="Menu"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
       <div><h1 id="title">Overview</h1><div class="meta" id="updated">Connecting…</div></div>
       <div class="grow"></div>
+      <button class="ghost sm" id="palBtn" title="Command palette (Ctrl+K)">⌘K</button>
       <label class="row small muted" title="Refresh every 20 seconds"><span class="sw"><input type="checkbox" id="auto" checked><span></span></span>Auto</label>
       <button id="refreshBtn">↻ Refresh</button>
     </div>
@@ -561,6 +584,52 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
       <div class="card scroll" style="margin-top:16px"><h3>Latest phones to sync</h3><div class="muted small" style="margin-bottom:8px">Every change you make in AI models, MCP plugins, Skills or Image templates bumps the config version; phones pick it up on launch and every 30 minutes.</div><table id="syncTable"></table></div>
     </section>
 
+    <!-- 🎁 INSIGHTS -->
+    <section class="view hidden" id="v-insights">
+      <div class="card gift" style="margin-bottom:16px"><div class="row"><span style="font-size:24px">🎁</span><div><b>Today in one line</b><div class="small" id="inStory">Loading…</div></div></div></div>
+      <div class="tiles" id="inTiles"></div>
+      <div class="card" style="margin-top:16px"><h3>Last 14 days · MAGIN X</h3><div id="inDays"></div></div>
+      <div class="grid g3" style="margin-top:16px">
+        <div class="card"><h3>App versions</h3><div id="inVer"></div></div>
+        <div class="card"><h3>Android versions</h3><div id="inAndroid"></div></div>
+        <div class="card"><h3>Phone brands</h3><div id="inDevice"></div></div>
+        <div class="card"><h3>Languages</h3><div id="inLocale"></div></div>
+        <div class="card"><h3>Favourite personalities · 30 days</h3><div id="inPersona"></div></div>
+        <div class="card scroll"><h3>Most active phones</h3><table id="inPower"></table></div>
+      </div>
+    </section>
+
+    <!-- 🎁 CLOUD & MEMORY -->
+    <section class="view hidden" id="v-cloud">
+      <div class="tiles" id="clTiles"></div>
+      <div class="grid g2" style="margin-top:16px">
+        <div class="card"><h3>Compression</h3><div class="muted small" style="margin-bottom:8px">MAGIN X v-1:13 gzips every chat before upload. Plain chats are from older versions and compress the next time they change.</div><div id="clGz"></div></div>
+        <div class="card"><h3>Chat sizes</h3><div id="clBuckets"></div></div>
+      </div>
+      <div class="card scroll" style="margin-top:16px"><h3>Storage per account</h3><div class="muted small" style="margin-bottom:8px">"Memory" = the account has a synced AI memory profile (what MAGIN X learned about that person). No chat content is shown here.</div><table id="clAcc"></table></div>
+    </section>
+
+    <!-- 🎁 BUILDS -->
+    <section class="view hidden" id="v-builds">
+      <div class="row" style="margin-bottom:14px"><button class="sm" id="blReload">↻ Reload from GitHub</button><a class="btn sm" href="https://github.com/jevibeapexer/Manux/actions" target="_blank" rel="noopener">Open CI runs ↗</a><span class="muted small">Live download counts of every APK attached to a build.</span></div>
+      <div class="tiles" id="blTiles"></div>
+      <div id="blList" style="margin-top:16px"></div>
+    </section>
+
+    <!-- 🎁 TOOLKIT -->
+    <section class="view hidden" id="v-toolkit">
+      <div class="card gift" style="margin-bottom:16px"><b>🌴 Enjoy the vacation.</b> <span class="small">Everything here works from the Admin app too. Press <span class="kbd">Ctrl</span> + <span class="kbd">K</span> (or tap ⌘K) to jump anywhere.</span></div>
+      <div class="grid g2">
+        <div class="card"><h3>Quick broadcasts</h3><div class="muted small" style="margin-bottom:10px">Fills in the Broadcast form so you only have to check it and press send.</div><div class="row" id="tkTpl" style="flex-wrap:wrap;gap:8px"></div></div>
+        <div class="card"><h3>Health board</h3><div id="tkHealth" class="small"></div><div class="row" style="margin-top:10px"><button class="sm" id="tkPing">Run checks</button><span class="muted tiny" id="tkPingAt"></span></div></div>
+        <div class="card"><h3>To-do</h3><div class="row"><input id="tkTodoIn" placeholder="Add a task and press Enter" style="flex:1"></div><div class="todo" id="tkTodo" style="margin-top:8px"></div></div>
+        <div class="card"><h3>Owner notes</h3><textarea id="tkNotes" rows="8" placeholder="Ideas, passwords hints (never real ones), plans for after the break… Saved on this device."></textarea><div class="muted tiny" id="tkNotesAt" style="margin-top:6px"></div></div>
+        <div class="card"><h3>Look &amp; feel</h3><div class="muted small" style="margin-bottom:10px">Accent colour for the console (saved on this device).</div><div class="sw5" id="tkAccent"></div></div>
+        <div class="card"><h3>Snapshot &amp; shortcuts</h3><div class="row" style="margin-bottom:10px"><button class="sm" id="tkSnap">⬇ Export dashboard snapshot (JSON)</button></div>
+          <div class="small list"><div><span class="kbd">Ctrl</span>+<span class="kbd">K</span> or <span class="kbd">/</span> command palette</div><div><span class="kbd">R</span> refresh now</div><div><span class="kbd">G</span> then <span class="kbd">O</span> / <span class="kbd">I</span> / <span class="kbd">C</span> / <span class="kbd">B</span> / <span class="kbd">T</span> overview, insights, cloud, builds, toolkit</div><div><span class="kbd">Esc</span> close</div></div></div>
+      </div>
+    </section>
+
     <!-- WEBSITE -->
     <section class="view hidden" id="v-site">
       <div class="row" style="margin-bottom:14px"><a class="btn" href="/" target="_blank" rel="noopener">Open the website ↗</a><span class="muted small">Changes show on the website straight away (it reads them live).</span></div>
@@ -640,6 +709,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
 <div class="drawer" id="drawer"></div>
 <div id="toast"></div>
 
+<div class="pal hidden" id="pal"><div class="palbox"><input id="palIn" placeholder="Jump to a page or run a command…" autocomplete="off"><div id="palList"></div><div class="muted tiny" style="padding:8px 16px;border-top:1px solid var(--line)">↑ ↓ move · Enter open · Esc close</div></div></div>
 <script>
 (() => {
   "use strict";
@@ -752,6 +822,9 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     $("side").classList.remove("on"); $("scrim").classList.remove("on");
     if (v === "moderation" && !D.handles) loadHandles();
     if (v === "mxacc" && !D.acc) loadAccounts();
+    if (v === "cloud") loadCloud();
+    if (v === "builds" && !G.rel) loadBuilds();
+    if (v === "toolkit" && !G.pinged) runHealth();
     window.scrollTo({ top: 0 });
   }
   document.querySelectorAll(".nav[data-v]").forEach(b => b.onclick = () => go(b.dataset.v));
@@ -798,6 +871,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     try { renderCrashes(); } catch (e) { console.error(e); }
     try { renderAnnouncements(); renderAnnBuild(); } catch (e) { console.error(e); }
     try { renderControl(); } catch (e) { console.error(e); }
+    try { renderGift(); if (view === "cloud") loadCloud(); } catch (e) { console.error(e); }
     try { renderReleases(); } catch (e) { console.error(e); }
     try { renderStudio(); } catch (e) { console.error(e); }
     try { renderSystem(); } catch (e) { console.error(e); }
@@ -1884,6 +1958,226 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     const slug = b.dataset.appsave, data = {};
     $("stApps").querySelectorAll(`[data-app="${slug}"]`).forEach(i => data[i.dataset.k] = i.value.trim());
     try { await sitePut(slug, "app", data); toast("Saved: live on the website"); } catch (err) { toast(err.message, true); }
+  });
+
+  // ------------------------------------------------------------ 🎁 Owner gifts (Dec 2026)
+  // Insights, Cloud & memory, Builds & downloads, Owner toolkit, a command palette and keyboard shortcuts.
+  const G = { cloud: null, cloudErr: "", rel: null, relErr: "", pinged: false, lastReports: null, cloudBusy: false };
+  Object.assign(TITLES, { insights: "Insights", cloud: "Cloud & memory", builds: "Builds & downloads", toolkit: "Owner toolkit" });
+  const kb = (b) => (b || 0) >= 1048576 ? mb(b) : ((b || 0) / 1024).toFixed(1) + " KB";
+  const tally = (arr, f) => { const m = new Map(); arr.forEach(x => { const k = f(x); if (k) m.set(k, (m.get(k) || 0) + 1); }); return [...m.entries()].sort((a, b) => b[1] - a[1]); };
+  function hbars(pairs, max = 8, cls = "") {
+    if (!pairs.length) return empty("No data yet.");
+    const top = pairs.slice(0, max), hi = Math.max(...top.map(p => p[1]), 1);
+    return `<div class="hb">${top.map(([k, n]) => `<div class="hbr"><span class="hbl" title="${esc(k)}">${esc(k)}</span><div class="bar ${cls}" style="flex:1;margin:0"><i style="width:${Math.max(4, n / hi * 100)}%"></i></div><b>${n}</b></div>`).join("")}</div>`;
+  }
+  function vbars(days, key, color) {
+    if (!days.length) return empty("No activity yet.");
+    const hi = Math.max(...days.map(d => Number(d[key]) || 0), 1), w = 100 / days.length;
+    return `<svg class="vb" viewBox="0 0 100 40" preserveAspectRatio="none">${days.map((d, i) => { const v = Number(d[key]) || 0, h = v / hi * 36;
+      return `<rect x="${(i * w + w * 0.15).toFixed(2)}" y="${(40 - Math.max(h, 0.6)).toFixed(2)}" width="${(w * 0.7).toFixed(2)}" height="${Math.max(h, 0.6).toFixed(2)}" rx="0.8" fill="${color}"><title>${esc(d.day)}: ${v}</title></rect>`; }).join("")}</svg>
+      <div class="vbx"><span>${esc((days[0] || {}).day || "")}</span><span>peak ${hi}</span><span>${esc((days[days.length - 1] || {}).day || "")}</span></div>`;
+  }
+  function dayStory() {
+    const mx = D.mx || {};
+    const n = (v) => Number(v) || 0, s = (v, w) => `${n(v)} ${w}${n(v) === 1 ? "" : "s"}`;
+    const bits = [`Today MAGIN X had ${s(mx.active_today, "active phone")} and ${s(mx.msgs_today, "message")}`];
+    if (n(mx.new_today)) bits.push(s(mx.new_today, "new install"));
+    if (n(mx.open_reports)) bits.push(`${s(mx.open_reports, "reported chat")} waiting for you`);
+    if (mx.synced_chats != null) bits.push(`${s(mx.synced_chats, "chat")} safe in the cloud`);
+    return bits.join(", ") + ".";
+  }
+  function renderGift() {
+    if (!$("v-insights")) return;
+    const mx = D.mx || {}, inst = mx.installs_list || [], days = mx.daily || [];
+    const sum = (a, k) => a.reduce((t, d) => t + (Number(d[k]) || 0), 0);
+    const wk = sum(days.slice(-7), "msgs"), pw = sum(days.slice(-14, -7), "msgs");
+    const trend = pw ? Math.round((wk - pw) / pw * 100) : null;
+    const seen7 = inst.filter(i => i.last_seen && Date.now() - new Date(i.last_seen).getTime() < 7 * 864e5).length;
+    const avg = inst.length ? Math.round(inst.reduce((t, i) => t + (Number(i.msgs_total) || 0), 0) / inst.length) : 0;
+    $("inStory").textContent = dayStory();
+    $("inTiles").innerHTML = [tile("Messages · 7 days", wk.toLocaleString(), "var(--pink2)"),
+      tile("vs the week before", trend == null ? "—" : (trend >= 0 ? "▲ " : "▼ ") + Math.abs(trend) + "%", trend == null ? "" : trend >= 0 ? "var(--mint)" : "var(--rose)"),
+      tile("Phones active · 7 days", seen7, "var(--cyan)"), tile("Still using it", inst.length ? Math.round(seen7 / inst.length * 100) + "%" : "—", "var(--gold)"),
+      tile("Avg messages per phone", avg), tile("Online right now", mx.online_now ?? "—", "var(--mint)")].join("");
+    $("inDays").innerHTML = `<div class="legend" style="margin-bottom:6px"><span>Active phones per day</span></div>${vbars(days, "active", "var(--cyan)")}<div class="legend" style="margin:16px 0 6px"><span>Messages per day</span></div>${vbars(days, "msgs", "var(--pink)")}`;
+    $("inVer").innerHTML = hbars(tally(inst, i => i.version), 6);
+    $("inAndroid").innerHTML = hbars(tally(inst, i => i.android ? "Android " + i.android : ""), 6, "cy");
+    $("inDevice").innerHTML = hbars(tally(inst, i => String(i.device || "").trim().split(/[\s_]/)[0]), 6);
+    $("inLocale").innerHTML = hbars(tally(inst, i => i.locale), 6, "cy");
+    $("inPersona").innerHTML = hbars((mx.personas || []).map(p => [p.persona, Number(p.n) || 0]), 8);
+    const power = [...inst].sort((a, b) => (Number(b.msgs_total) || 0) - (Number(a.msgs_total) || 0)).slice(0, 6);
+    $("inPower").innerHTML = power.length ? `<tr><th>Phone</th><th>Msgs</th><th>Sessions</th><th>Seen</th></tr>` + power.map(i => `<tr><td class="small">${esc(i.email || i.device || String(i.install || "").slice(0, 10))}<div class="muted tiny">${esc(i.version || "")}</div></td><td>${Number(i.msgs_total) || 0}</td><td>${Number(i.sessions) || 0}</td><td class="small">${rel(i.last_seen)}</td></tr>`).join("") : `<tr><td>${empty("No installs yet.")}</td></tr>`;
+    // Tab title shows what is waiting; a toast when a new report arrives while the console is open.
+    const waiting = Number(mx.open_reports) || 0;
+    document.title = (waiting ? `(${waiting}) ` : "") + "Owner Console";
+    if (G.lastReports != null && waiting > G.lastReports) toast(`🔔 ${waiting - G.lastReports} new reported chat${waiting - G.lastReports === 1 ? "" : "s"}`);
+    G.lastReports = waiting;
+  }
+
+  async function loadCloud() {
+    if (G.cloudBusy) return; G.cloudBusy = true;
+    try { G.cloud = await rpc("admin_mx_cloud_stats"); G.cloudErr = ""; } catch (e) { G.cloudErr = e.message; }
+    G.cloudBusy = false;
+    renderCloud();
+  }
+  function renderCloud() {
+    const c = G.cloud;
+    if (!c) { $("clTiles").innerHTML = empty(G.cloudErr ? "⚠ " + esc(G.cloudErr) : "Loading…"); return; }
+    const live = (Number(c.compressed) || 0) + (Number(c.plain) || 0), pct = live ? Math.round(c.compressed / live * 100) : 0;
+    $("clTiles").innerHTML = [tile("Chats in the cloud", c.chats, "var(--cyan)"), tile("Storage used", kb(c.bytes)), tile("Average chat", kb(c.avg_bytes)),
+      tile("Compressed", pct + "%", pct >= 50 ? "var(--mint)" : "var(--gold)"), tile("AI memory profiles", c.memory_profiles, "var(--pink2)"),
+      tile("Changes · 24 h", c.synced_24h, "var(--mint)"), tile("Deleted chats", c.deleted)].join("");
+    $("clGz").innerHTML = `<div class="small">${c.compressed} compressed · ${c.plain} plain</div><div class="bar cy" style="height:10px"><i style="width:${pct}%"></i></div>`;
+    const b = c.size_buckets || {};
+    $("clBuckets").innerHTML = hbars([["under 10 KB", b.lt10k || 0], ["10 – 100 KB", b.lt100k || 0], ["100 KB – 1 MB", b.lt1m || 0], ["over 1 MB", b.ge1m || 0]].filter(x => x[1] > 0), 4, "cy");
+    const acc = c.per_account || [];
+    $("clAcc").innerHTML = acc.length ? `<tr><th>Account</th><th>Chats</th><th>Size</th><th>Compressed</th><th>Memory</th><th>Last sync</th></tr>` + acc.map(a => `<tr><td class="small">${esc(a.email || "(no account)")}<div class="muted tiny">${esc(a.name || "")}</div></td><td>${Number(a.chats) || 0}</td><td class="small">${kb(a.bytes)}</td><td class="small">${Number(a.compressed) || 0}</td><td>${a.memory ? '<span class="pill green">yes</span>' : '<span class="pill">not yet</span>'}</td><td class="small">${rel(Number(a.last_sync) || 0)}</td></tr>`).join("") : `<tr><td>${empty("Nobody has synced yet.")}</td></tr>`;
+  }
+
+  async function loadBuilds() {
+    $("blList").innerHTML = empty("Loading builds from GitHub…");
+    try {
+      const r = await fetch("https://api.github.com/repos/jevibeapexer/Manux/releases?per_page=15", { headers: { Accept: "application/vnd.github+json" } });
+      if (!r.ok) throw new Error(`GitHub answered ${r.status}${r.status === 403 ? " (hourly limit, try later)" : ""}`);
+      G.rel = await r.json(); G.relErr = "";
+    } catch (e) { G.relErr = e.message; }
+    renderBuilds();
+  }
+  function renderBuilds() {
+    if (!G.rel) { $("blTiles").innerHTML = ""; $("blList").innerHTML = empty("⚠ " + esc(G.relErr || "Not loaded yet")); return; }
+    const rels = G.rel.filter(r => /^apk-build-\d+/.test(r.tag_name || ""));
+    const assets = rels.flatMap(r => r.assets || []);
+    const dl = (re) => assets.filter(a => re.test(a.name)).reduce((t, a) => t + (a.download_count || 0), 0);
+    const latest = rels[0];
+    $("blTiles").innerHTML = [tile("Latest build", latest ? "#" + latest.tag_name.replace("apk-build-", "") : "—", "var(--cyan)"), tile("Published", latest ? rel(latest.published_at) : "—"),
+      tile("Absolution downloads", dl(/^Absolution/i), "var(--pink2)"), tile("MAGIN X downloads", dl(/^MAGINX/i), "var(--mint)"), tile("Admin downloads", dl(/^Admin/i), "var(--gold)")].join("");
+    $("blList").innerHTML = rels.length ? rels.map(r => `<div class="card" style="padding:14px 16px;margin-bottom:10px"><div class="row"><b>${esc(r.name || r.tag_name)}</b><span class="grow"></span><span class="muted tiny">${rel(r.published_at)}</span></div>
+      <div class="list" style="margin-top:4px">${(r.assets || []).map(a => `<div class="row small"><a href="${esc(a.browser_download_url)}" target="_blank" rel="noopener">${esc(a.name)}</a><span class="grow"></span><span class="muted">${mb(a.size)}</span><span class="pill">${Number(a.download_count) || 0} ⬇</span></div>`).join("") || '<div class="muted small">No files attached</div>'}</div></div>`).join("") : empty("No builds yet.");
+  }
+  $("blReload").onclick = () => loadBuilds();
+
+  // ---- toolkit: quick broadcasts
+  const TPL = [
+    { l: "🌴 On vacation", t: "Taking a short break 🌴", b: "The team is on holiday for a while. Both apps keep working and your chats stay safe in your account. New features land when we're back!", h: "168" },
+    { l: "🛠 Maintenance", t: "Quick maintenance", b: "We're improving the servers. Sync and sign-in may pause for a few minutes; nothing you've saved is lost.", h: "6" },
+    { l: "🎉 New update", t: "New update is out!", b: "MAGIN X v-1:13: smoother typing, no more frozen replies, ChatGPT-style memory and compressed account sync. Update from the site.", h: "72" },
+    { l: "🙏 Thank you", t: "Thank you 💜", b: "Thanks for using Absolution and MAGIN X. Your reports make every build better. Keep them coming!", h: "24" }
+  ];
+  $("tkTpl").innerHTML = TPL.map((x, i) => `<button class="sm" data-tpl="${i}">${esc(x.l)}</button>`).join("");
+  $("tkTpl").onclick = (e) => {
+    const b = e.target.closest("button[data-tpl]"); if (!b) return;
+    const x = TPL[Number(b.dataset.tpl)];
+    $("annTitle").value = x.t; $("annBody").value = x.b; $("annHours").value = x.h;
+    go("broadcast"); toast("Template filled in: check it, then press Broadcast");
+  };
+
+  // ---- toolkit: health board (status + speed of every backend piece the apps rely on)
+  async function runHealth() {
+    G.pinged = true;
+    const checks = [
+      ["Database API", () => fetch(`${SB}/rest/v1/rpc/mx_me`, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ p_tok: "mxs_probe" }) }), (st) => st === 200],
+      ["Owner session", () => fetch(`${SB}/rest/v1/rpc/admin_hub_status`, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ p_key: tok }) }), (st, j) => st === 200 && !(j && j.error)],
+      ["Sign-in function", () => fetch(`${SB}/functions/v1/maginx-auth`, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ id_token: "" }) }), (st) => st === 400],
+      ["HD image function", () => fetch(`${SB}/functions/v1/maginx-image`, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ token: "", prompt: "test" }) }), (st) => st === 403],
+      ["Website", () => fetch(`${SITE}/`, { cache: "no-store" }), (st) => st === 200],
+      ["GitHub builds", () => fetch("https://api.github.com/repos/jevibeapexer/Manux/releases?per_page=1"), (st) => st === 200]
+    ];
+    $("tkHealth").innerHTML = checks.map(([n]) => `<div class="hl"><span class="dot"></span>${esc(n)}<span class="grow"></span><span class="muted">checking…</span></div>`).join("");
+    const res = await Promise.all(checks.map(async ([n, f, ok]) => {
+      const t = performance.now();
+      try { const r = await f(); let j = null; try { j = await r.clone().json(); } catch (_) {} return [n, ok(r.status, j), `${r.status} · ${Math.round(performance.now() - t)} ms`]; }
+      catch (e) { return [n, false, "unreachable"]; }
+    }));
+    $("tkHealth").innerHTML = res.map(([n, good, m]) => `<div class="hl"><span class="dot ${good ? "on" : ""}" style="${good ? "" : "background:var(--rose)"}"></span>${esc(n)}<span class="grow"></span><span class="${good ? "muted" : ""}" style="${good ? "" : "color:var(--rose)"}">${esc(m)}</span></div>`).join("");
+    $("tkPingAt").textContent = "Checked " + new Date().toLocaleTimeString();
+  }
+  $("tkPing").onclick = () => runHealth();
+
+  // ---- toolkit: to-do + notes (this device only)
+  const todos = () => { try { return JSON.parse(localStorage.getItem("mx_hub_todo") || "[]"); } catch (_) { return []; } };
+  function renderTodo() {
+    const l = todos();
+    $("tkTodo").innerHTML = l.length ? l.map((t, i) => `<label><input type="checkbox" data-td="${i}" ${t.d ? "checked" : ""}><span class="${t.d ? "done" : ""}">${esc(t.t)}</span><button class="x" data-tx="${i}" title="Remove">✕</button></label>`).join("") : '<div class="muted small" style="padding:6px 0">Nothing to do. Enjoy the break 🌴</div>';
+  }
+  $("tkTodoIn").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return; const v = e.target.value.trim(); if (!v) return;
+    localStorage.setItem("mx_hub_todo", JSON.stringify([...todos(), { t: v.slice(0, 200), d: false }])); e.target.value = ""; renderTodo();
+  });
+  $("tkTodo").addEventListener("click", (e) => {
+    const x = e.target.closest("[data-tx]"), c = e.target.closest("[data-td]"); const l = todos();
+    if (x) { e.preventDefault(); l.splice(Number(x.dataset.tx), 1); }
+    else if (c) l[Number(c.dataset.td)].d = c.checked; else return;
+    localStorage.setItem("mx_hub_todo", JSON.stringify(l)); renderTodo();
+  });
+  renderTodo();
+  $("tkNotes").value = localStorage.getItem("mx_hub_notes") || "";
+  $("tkNotes").addEventListener("input", () => { clearTimeout(renderTodo._n); renderTodo._n = setTimeout(() => { localStorage.setItem("mx_hub_notes", $("tkNotes").value); $("tkNotesAt").textContent = "Saved " + new Date().toLocaleTimeString(); }, 500); });
+
+  // ---- toolkit: accent colour
+  const ACCENTS = [["#ff2e9a", "#ff8fc8"], ["#4f8bff", "#9dbcff"], ["#3ddc97", "#9ff0c9"], ["#ffc94d", "#ffe29a"], ["#b46bff", "#d8b4ff"], ["#2be4ff", "#9ef2ff"]];
+  function setAccent(i) {
+    const a = ACCENTS[i] || ACCENTS[0];
+    document.documentElement.style.setProperty("--pink", a[0]); document.documentElement.style.setProperty("--pink2", a[1]);
+    localStorage.setItem("mx_hub_accent", String(i));
+    $("tkAccent").innerHTML = ACCENTS.map((c, k) => `<button data-ac="${k}" class="${k === i ? "on" : ""}" style="background:${c[0]}" title="Accent ${k + 1}"></button>`).join("");
+  }
+  $("tkAccent").onclick = (e) => { const b = e.target.closest("button[data-ac]"); if (b) setAccent(Number(b.dataset.ac)); };
+  setAccent(Number(localStorage.getItem("mx_hub_accent") || 0));
+
+  // ---- toolkit: snapshot export (everything the console has loaded, as one JSON file)
+  $("tkSnap").onclick = () => {
+    const snap = { exported_at: new Date().toISOString(), absolution: D.abs, maginx: D.mx, reports: D.rep, hub: D.hub, ai: D.ai, cloud: G.cloud, builds: (G.rel || []).map(r => ({ tag: r.tag_name, at: r.published_at, assets: (r.assets || []).map(a => ({ name: a.name, size: a.size, downloads: a.download_count })) })) };
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(snap, null, 2)], { type: "application/json" }));
+    a.download = `owner-snapshot-${new Date().toISOString().slice(0, 10)}.json`; a.click(); toast("Snapshot exported");
+  };
+
+  // ---- command palette + keyboard shortcuts
+  let palSel = 0, palItems = [];
+  const CMDS = [
+    { n: "↻ Refresh now", run: () => load() },
+    { n: "⏯ Toggle auto-refresh", run: () => { $("auto").checked = !$("auto").checked; restartTimer(); toast("Auto-refresh " + ($("auto").checked ? "on" : "off")); } },
+    { n: "🩺 Run health checks", run: () => { go("toolkit"); runHealth(); } },
+    { n: "⬇ Export dashboard snapshot", run: () => $("tkSnap").click() },
+    { n: "🌴 Fill the vacation broadcast", run: () => $("tkTpl").querySelector('[data-tpl="0"]').click() },
+    { n: "🌐 Open the website", run: () => window.open(SITE + "/", "_blank", "noopener") },
+    { n: "🔒 Sign out", run: () => lock(false) }
+  ];
+  function palRender() {
+    const q = $("palIn").value.trim().toLowerCase();
+    const pages = Object.entries(TITLES).filter(([v]) => $("v-" + v)).map(([v, t]) => ({ n: "→ " + t, k: "page", run: () => go(v) }));
+    palItems = [...pages, ...CMDS.map(c => ({ ...c, k: "command" }))].filter(i => !q || q.split(/\s+/).every(w => i.n.toLowerCase().includes(w)));
+    palSel = Math.min(palSel, Math.max(0, palItems.length - 1));
+    $("palList").innerHTML = palItems.length ? palItems.map((i, k) => `<div class="pi ${k === palSel ? "on" : ""}" data-pi="${k}">${esc(i.n)}<span class="k">${i.k}</span></div>`).join("") : `<div class="pi muted">No match</div>`;
+    const on = $("palList").querySelector(".pi.on"); if (on) on.scrollIntoView({ block: "nearest" });
+  }
+  function palOpen() { if (!tok) return; $("pal").classList.remove("hidden"); $("palIn").value = ""; palSel = 0; palRender(); setTimeout(() => { if (!$("pal").classList.contains("hidden")) $("palIn").focus(); }, 0); }
+  function palClose() { $("pal").classList.add("hidden"); $("palIn").blur(); }
+  function palRun(k) { const i = palItems[k]; palClose(); if (i) i.run(); }
+  $("palBtn").onclick = palOpen;
+  $("palIn").addEventListener("input", () => { palSel = 0; palRender(); });
+  $("palIn").addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); palSel = Math.min(palSel + 1, palItems.length - 1); palRender(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); palSel = Math.max(palSel - 1, 0); palRender(); }
+    else if (e.key === "Enter") { e.preventDefault(); palRun(palSel); }
+    else if (e.key === "Escape") palClose();
+  });
+  $("palList").onclick = (e) => { const p = e.target.closest("[data-pi]"); if (p) palRun(Number(p.dataset.pi)); };
+  $("pal").onclick = (e) => { if (e.target === $("pal")) palClose(); };
+  let gKey = 0;
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("pal").classList.contains("hidden") ? palOpen() : palClose(); return; }
+    if (e.key === "Escape" && !$("pal").classList.contains("hidden")) { palClose(); return; }
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "") || (document.activeElement || {}).isContentEditable;
+    if (typing || e.ctrlKey || e.metaKey || e.altKey || !tok) return;
+    const k = e.key.toLowerCase();
+    if (Date.now() - gKey < 1200) {
+      const to = { o: "overview", i: "insights", c: "cloud", b: "builds", t: "toolkit", u: "people", r: "mxrep", s: "system" }[k];
+      gKey = 0; if (to) { e.preventDefault(); go(to); } return;
+    }
+    if (k === "/") { e.preventDefault(); palOpen(); }
+    else if (k === "g") gKey = Date.now();
+    else if (k === "r") { e.preventDefault(); load(); toast("Refreshing…"); }
   });
 
   // ------------------------------------------------------------ boot

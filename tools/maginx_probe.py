@@ -554,10 +554,110 @@ def more_plugins():
         print("::notice title=MAGIN X more plugins detail 2::" + detail[3900:7800])
     return not bad, f"{len(res) - len(bad)}/{len(res)} live" + (f"; FAIL: {' | '.join(n + ' ' + m[:70] for n, _, m in bad)}" if bad else "")
 
+
+def _is_image(b):
+    return len(b) > 2000 and (b[:3] == b"\xff\xd8\xff" or b[:8] == b"\x89PNG\r\n\x1a\n" or b[:4] == b"RIFF")
+
+
+def images():
+    """Every text-to-image engine the app races (ImageGen.generate), called the way the app calls it."""
+    prompt = "a red fox sitting in fresh snow at golden hour, detailed illustration"
+    out = []
+
+    def aicreate():
+        h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "User-Agent": "MAGIN-X-CI/1.4"}
+
+        def rpc(body, sid=None):
+            hh = dict(h)
+            if sid:
+                hh["Mcp-Session-Id"] = sid
+            req = urllib.request.Request("https://aicreate.com/api/mcp", data=json.dumps(body).encode(), method="POST", headers=hh)
+            with urllib.request.urlopen(req, timeout=90) as r:
+                raw = r.read().decode("utf-8", "replace")
+                sid2 = r.headers.get("Mcp-Session-Id") or sid
+            if raw.lstrip().startswith("{"):
+                return json.loads(raw), sid2
+            for line in raw.splitlines():
+                if line.startswith("data:") and line[5:].strip().startswith("{"):
+                    o = json.loads(line[5:].strip())
+                    if "result" in o or "error" in o:
+                        return o, sid2
+            return {}, sid2
+
+        _, sid = rpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "maginx-ci", "version": "1"}}})
+        try:
+            rpc({"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)
+        except Exception:  # noqa: BLE001
+            pass
+        o, _ = rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "generate_image", "arguments": {"prompt": prompt, "width": 1024, "height": 1024}}}, sid)
+        for c in (o.get("result") or {}).get("content") or []:
+            if c.get("type") == "image" and c.get("data"):
+                return len(base64.b64decode(c["data"]))
+        raise RuntimeError(str(o)[:120])
+
+    def gen(model):
+        key = env_key()
+        if not key:
+            raise RuntimeError("no key")
+        code, text = post_json("https://gen.pollinations.ai/v1/images/generations",
+                               {"model": model, "prompt": prompt, "size": "1024x1024", "response_format": "b64_json", "n": 1},
+                               {"Authorization": "Bearer " + key}, timeout=95)
+        if code != 200:
+            raise RuntimeError(f"HTTP {code} {text[:90]}")
+        d = (json.loads(text).get("data") or [{}])[0]
+        if d.get("b64_json"):
+            return len(base64.b64decode(d["b64_json"]))
+        raise RuntimeError("no image")
+
+    def hf():
+        base = "https://black-forest-labs-flux-1-schnell.hf.space"
+        code, text = post_json(base + "/gradio_api/call/infer", {"data": [prompt, 0, True, 1024, 1024, 4]}, timeout=60)
+        if code != 200:
+            raise RuntimeError(f"HTTP {code} {text[:80]}")
+        eid = json.loads(text).get("event_id")
+        ev = get(f"{base}/gradio_api/call/infer/{eid}", timeout=95)
+        done = ev.rsplit("event: complete", 1)
+        if len(done) < 2:
+            raise RuntimeError(ev[-100:])
+        url = json.loads(done[1].split("data:", 1)[1].split("\n", 1)[0].strip())[0]["url"]
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "MAGIN-X-CI/1.4"}), timeout=60) as r:
+            return len(r.read())
+
+    def public():
+        url = "https://image.pollinations.ai/prompt/" + urllib.parse.quote(prompt) + "?model=flux&width=1024&height=1024&seed=7&nologo=true"
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "MAGIN-X/1.1 (Android)"}), timeout=95) as r:
+            b = r.read()
+        if not _is_image(b):
+            raise RuntimeError(f"not an image ({len(b)} bytes)")
+        return len(b)
+
+    from concurrent.futures import ThreadPoolExecutor
+    tests = [("aicreate", aicreate), ("flux.2-klein", lambda: gen("black-forest-labs/flux.2-klein-4b")),
+             ("z-image", lambda: gen("tongyi-mai/z-image-turbo")), ("mai-flash", lambda: gen("microsoft/mai-image-2.7-flash")),
+             ("hf-space", hf), ("pollinations", public)]
+
+    def one(t):
+        name, fn = t
+        start = time.time()
+        try:
+            n = fn()
+            return name, True, f"{n // 1024} KB {time.time() - start:.1f}s"
+        except urllib.error.HTTPError as e:
+            return name, False, f"HTTP {e.code} {time.time() - start:.0f}s"
+        except Exception as e:  # noqa: BLE001
+            return name, False, f"{type(e).__name__}: {str(e)[:80]} {time.time() - start:.0f}s"
+
+    with ThreadPoolExecutor(6) as ex:
+        res = list(ex.map(one, tests))
+    out = [f"{n} {'ok' if ok else 'FAIL'} {m}" for n, ok, m in res]
+    good = sum(1 for _, ok, _ in res if ok)
+    return good > 0, f"{good}/{len(res)} engines drew: " + " | ".join(out)
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])  # e.g. "FLUX HD" to run one probe
     # Wave-2 and app plugins first: GitHub keeps only the first ~10 annotations of a step.
-    for title, fn in (("more plugins", more_plugins), ("app plugins", app_plugins), ("web search", ddg), ("weather", weather), ("currency", currency), ("crypto", crypto),
+    for title, fn in (("images", images), ("more plugins", more_plugins), ("app plugins", app_plugins), ("web search", ddg), ("weather", weather), ("currency", currency), ("crypto", crypto),
                       ("dictionary", dictionary), ("anime", anime), ("books", books), ("photo edit", photo_edit), ("FLUX HD", flux_hd),
                       ("cloud", cloud), ("providers", providers), ("keyed", keyed),
                       ):

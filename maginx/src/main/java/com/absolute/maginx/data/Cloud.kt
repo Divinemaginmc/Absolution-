@@ -120,12 +120,12 @@ class Cloud(baseUrl: String, private val apiKey: String) {
         val arr = o.optJSONArray("chats") ?: JSONArray()
         return (0 until arr.length()).map { i ->
             val c = arr.getJSONObject(i)
-            CloudChat(c.optString("id"), c.optLong("updated"), c.optBoolean("deleted"), if (c.isNull("blob")) null else c.optString("blob"))
+            CloudChat(c.optString("id"), c.optLong("updated"), c.optBoolean("deleted"), if (c.isNull("blob")) null else Pack.unpack(c.optString("blob")))
         }
     }
 
     fun put(token: String, id: String, updated: Long, blob: String): Boolean {
-        val o = rpc("mx_chat_put", JSONObject().put("p_tok", token).put("p_id", id).put("p_updated", updated).put("p_blob", blob))
+        val o = rpc("mx_chat_put", JSONObject().put("p_tok", token).put("p_id", id).put("p_updated", updated).put("p_blob", Pack.pack(blob)))
             ?: return false
         // A chat the server will never take (too big / limit) must not block the rest of the queue.
         return o.optBoolean("ok") || o.optString("error") in setOf("too big", "bad id", "chat limit")
@@ -254,4 +254,24 @@ object SyncMerge {
                 else -> Action.Upsert(c.id, c.blob)
             }
         }
+}
+
+/**
+ * Chats travel to the account gzip-compressed and base64-encoded with a "gz1:" prefix. Chat JSON is mostly text
+ * and shrinks 3-6x, so syncing is faster on mobile data and big chats stay far under the server's size limit.
+ * Plain blobs uploaded by older versions still read fine.
+ */
+object Pack {
+    private const val PREFIX = "gz1:"
+
+    fun pack(s: String): String = runCatching {
+        val bos = java.io.ByteArrayOutputStream()
+        java.util.zip.GZIPOutputStream(bos).use { it.write(s.toByteArray(Charsets.UTF_8)) }
+        PREFIX + android.util.Base64.encodeToString(bos.toByteArray(), android.util.Base64.NO_WRAP)
+    }.getOrDefault(s)
+
+    fun unpack(s: String): String = if (!s.startsWith(PREFIX)) s else runCatching {
+        val raw = android.util.Base64.decode(s.substring(PREFIX.length), android.util.Base64.NO_WRAP)
+        java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(raw)).use { it.readBytes().toString(Charsets.UTF_8) }
+    }.getOrDefault(s)
 }

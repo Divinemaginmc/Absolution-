@@ -495,7 +495,7 @@ fun CustomizeScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
         Group {
             ListRow(Icons.Outlined.Extension, "Plugins", "Web search, images, voice and more") { go(Page.Plugins) }
             RowDivider()
-            ListRow(Icons.Outlined.Memory, "Memory", if (vm.memoryOn) "On · ${vm.memories.size} saved" else "Off") { go(Page.Memory) }
+            ListRow(Icons.Outlined.Memory, "Memory", if (vm.memoryOn) "On · ${vm.memories.size} saved" + (if (!vm.mind.isEmpty) " · knows you" else "") else "Off") { go(Page.Memory) }
             RowDivider()
             ListRow(Icons.Outlined.Psychology, "Personality", "${persona.emoji} ${persona.name}") { go(Page.Personality) }
             RowDivider()
@@ -693,28 +693,79 @@ internal fun CodexTab(vm: MxViewModel, onTry: (String) -> Unit, modifier: Modifi
 fun MemoryScreen(vm: MxViewModel, onBack: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    var confirmForget by remember { mutableStateOf(false) }
+    var editingProfile by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<com.absolute.maginx.data.Memory?>(null) }
+    val p = vm.mind
     Column(Modifier.fillMaxSize().background(Mx.Bg)) {
         PageBar("Memory", onBack) {
             RoundIcon(Icons.Outlined.Add, "Add memory", { adding = true }, bg = Color.Transparent)
         }
-        Group {
-            ToggleRow(Icons.Outlined.Memory, "Reference saved memories", "Say \"Remember that…\" in any chat", vm.memoryOn) { vm.setMemoryPref(it) }
-        }
-        SectionLabel("Saved memories (${vm.memories.size})")
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Group {
+                    ToggleRow(Icons.Outlined.Memory, "Reference saved memories", "Say \"Remember that…\" in any chat", vm.memoryOn) { vm.setMemoryPref(it) }
+                    ToggleRow(Icons.Outlined.Psychology, "Learn about me from chats", "MAGIN X keeps a profile of you and how you like answers", vm.mindOn) { vm.setMindPref(it) }
+                }
+            }
+            item { SectionLabel("What MAGIN X knows about you") }
+            item {
+                Column(
+                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Mx.Surface).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (p.isEmpty) {
+                        Text(
+                            if (vm.mindOn) "Nothing yet. Chat normally: after a few messages MAGIN X writes down who you are, what you're working on and how you like replies, the way ChatGPT's memory does."
+                            else "Learning is off. Turn on \"Learn about me from chats\" to let MAGIN X build a profile of you.",
+                            color = Mx.Sub, fontSize = 14.sp, lineHeight = 20.sp
+                        )
+                    } else {
+                        if (p.summary.isNotBlank()) Text(p.summary, color = Mx.Text, fontSize = 15.sp, lineHeight = 22.sp)
+                        MindLine("Personality", p.traits.joinToString(" · "))
+                        MindLine("How you like answers", p.style)
+                        MindLine("Interests", p.interests.joinToString(" · "))
+                        MindLine("Goals", p.goals.joinToString(" · "))
+                        MindLine("Avoid", p.avoid.joinToString(" · "))
+                        val ago = ((System.currentTimeMillis() - p.updated) / 60_000L).coerceAtLeast(0)
+                        Text(
+                            "Based on ${p.basedOn} of your messages · updated " + when {
+                                ago < 1 -> "just now"; ago < 60 -> "$ago min ago"; ago < 1440 -> "${ago / 60} h ago"; else -> "${ago / 1440} days ago"
+                            },
+                            color = Mx.Faint, fontSize = 12.sp
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Chip(if (vm.mindBusy) "Analysing…" else "Update now") { if (!vm.mindBusy) vm.learnNow() }
+                        Chip("Edit") { editingProfile = true }
+                        if (!p.isEmpty) Chip("Forget") { confirmForget = true }
+                    }
+                }
+            }
+            item { SectionLabel("Saved memories (${vm.memories.size})") }
             if (vm.memories.isEmpty()) {
-                item { Text("Nothing saved yet. Try: \"Remember that I'm learning Kotlin.\"", color = Mx.Faint, fontSize = 14.sp, modifier = Modifier.padding(4.dp)) }
+                item { Text("Nothing saved yet. Try: \"Remember that I'm learning Kotlin.\"", color = Mx.Faint, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
             }
             items(vm.memories, key = { it.id }) { m ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Mx.Surface).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Mx.Surface)
+                        .clickable { editing = m }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(m.text, color = Mx.Text, fontSize = 15.sp, modifier = Modifier.weight(1f))
                     Icon(Icons.Outlined.Delete, "Delete", tint = Mx.Sub, modifier = Modifier.size(20.dp).clickable { vm.deleteMemory(m.id) })
                 }
             }
             if (vm.memories.isNotEmpty()) {
                 item {
-                    Text("Clear all memories", color = Mx.Danger, fontSize = 15.sp, modifier = Modifier.padding(vertical = 16.dp).clickable { confirmClear = true })
+                    Text("Clear all memories", color = Mx.Danger, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp).clickable { confirmClear = true })
                 }
+            }
+            item {
+                Text(
+                    "Memory syncs to your MAGIN X account with your chats (compressed), so it comes back on a new phone or after a reset once you sign in.",
+                    color = Mx.Faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp)
+                )
             }
         }
     }
@@ -728,6 +779,55 @@ fun MemoryScreen(vm: MxViewModel, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } }
         )
     }
+    editing?.let { m ->
+        var t by remember(m.id) { mutableStateOf(m.text) }
+        AlertDialog(
+            onDismissRequest = { editing = null }, containerColor = Mx.Surface2,
+            title = { Text("Edit memory", color = Mx.Text) },
+            text = { MxField(t, { t = it }, "Memory", minLines = 2) },
+            confirmButton = { TextButton(onClick = { vm.editMemory(m.id, t); editing = null }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } }
+        )
+    }
+    if (editingProfile) {
+        var summary by remember { mutableStateOf(p.summary) }
+        var traits by remember { mutableStateOf(p.traits.joinToString(", ")) }
+        var styleText by remember { mutableStateOf(p.style) }
+        var interests by remember { mutableStateOf(p.interests.joinToString(", ")) }
+        var goals by remember { mutableStateOf(p.goals.joinToString(", ")) }
+        var avoid by remember { mutableStateOf(p.avoid.joinToString(", ")) }
+        fun split(v: String) = v.split(',', '·').map { it.trim() }.filter { it.isNotBlank() }
+        AlertDialog(
+            onDismissRequest = { editingProfile = false }, containerColor = Mx.Surface2,
+            title = { Text("Your profile", color = Mx.Text) },
+            text = {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item { MxField(summary, { summary = it }, "Who you are", minLines = 3) }
+                    item { MxField(traits, { traits = it }, "Personality (comma separated)") }
+                    item { MxField(styleText, { styleText = it }, "How you like answers", minLines = 2) }
+                    item { MxField(interests, { interests = it }, "Interests") }
+                    item { MxField(goals, { goals = it }, "Goals") }
+                    item { MxField(avoid, { avoid = it }, "Things to avoid") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.saveMind(p.copy(summary = summary.trim(), traits = split(traits), style = styleText.trim(), interests = split(interests), goals = split(goals), avoid = split(avoid)))
+                    editingProfile = false
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editingProfile = false }) { Text("Cancel") } }
+        )
+    }
+    if (confirmForget) {
+        AlertDialog(
+            onDismissRequest = { confirmForget = false }, containerColor = Mx.Surface2,
+            title = { Text("Forget your profile?", color = Mx.Text) },
+            text = { Text("MAGIN X will forget its analysis of you. Saved memories below stay unless you delete them.", color = Mx.Sub) },
+            confirmButton = { TextButton(onClick = { vm.forgetMind(); confirmForget = false }) { Text("Forget", color = Mx.Danger) } },
+            dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Cancel") } }
+        )
+    }
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false }, containerColor = Mx.Surface2,
@@ -736,6 +836,15 @@ fun MemoryScreen(vm: MxViewModel, onBack: () -> Unit) {
             confirmButton = { TextButton(onClick = { vm.clearMemories(); confirmClear = false }) { Text("Clear", color = Mx.Danger) } },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } }
         )
+    }
+}
+
+@Composable
+private fun MindLine(label: String, value: String) {
+    if (value.isBlank()) return
+    Column {
+        Text(label, color = Mx.Faint, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(value, color = Mx.Text, fontSize = 14.sp, lineHeight = 20.sp)
     }
 }
 

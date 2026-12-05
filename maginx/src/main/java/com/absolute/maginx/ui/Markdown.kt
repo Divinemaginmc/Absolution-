@@ -197,7 +197,7 @@ fun mdInline(text: String, onLink: Boolean = true): AnnotatedString = buildAnnot
 
 @Composable
 fun Markdown(text: String, modifier: Modifier = Modifier, previous: Map<String, String> = emptyMap()) {
-    val blocks = MdParser.parse(text)
+    val blocks = androidx.compose.runtime.remember(text) { MdParser.parse(text) }
     val artifacts = remember(text) { com.absolute.maginx.ai.Artifacts.extract(text) }
     SelectionContainer {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -216,7 +216,7 @@ private fun MdBlockView(b: MdBlock, artifacts: List<com.absolute.maginx.ai.Artif
             fontSize = when (b.level) { 1 -> 22.sp; 2 -> 19.sp; else -> 17.sp },
             modifier = Modifier.padding(top = 4.dp)
         )
-        is MdBlock.Para -> Text(mdInline(b.text), color = Mx.Text, fontSize = 16.sp, lineHeight = 25.sp)
+        is MdBlock.Para -> Text(androidx.compose.runtime.remember(b.text) { mdInline(b.text) }, color = Mx.Text, fontSize = 16.sp, lineHeight = 25.sp)
         is MdBlock.Bullet -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
             Text(if (b.ordered != null) "${b.ordered}." else "•", color = Mx.Text, fontSize = 16.sp, modifier = Modifier.width(24.dp))
             Text(mdInline(b.text), color = Mx.Text, fontSize = 16.sp, lineHeight = 25.sp)

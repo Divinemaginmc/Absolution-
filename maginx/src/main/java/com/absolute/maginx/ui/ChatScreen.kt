@@ -277,8 +277,20 @@ private fun EmptyState(persona: Persona, name: String, chatKey: String?, onPick:
 private fun MessageList(vm: MxViewModel, messages: List<ChatMsg>, onImage: (String) -> Unit) {
     val state = rememberLazyListState()
     val lastLen = messages.lastOrNull()?.text?.length ?: 0
-    LaunchedEffect(messages.size, lastLen / 80) {
+    // A new message glides into view. While a reply types out, the list follows it with instant (not animated)
+    // steps, and only if you're already at the bottom: restarting an animation every few words made it stutter.
+    LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) state.animateScrollToItem(messages.size - 1, scrollOffset = 100_000)
+    }
+    val following by androidx.compose.runtime.remember {
+        androidx.compose.runtime.derivedStateOf {
+            val info = state.layoutInfo
+            val lastSeen = info.visibleItemsInfo.lastOrNull()
+            lastSeen == null || lastSeen.index >= info.totalItemsCount - 1
+        }
+    }
+    LaunchedEffect(lastLen / 48) {
+        if (messages.isNotEmpty() && following && !state.isScrollInProgress) state.scrollToItem(messages.size - 1, scrollOffset = 100_000)
     }
     val lastAssistantId = messages.lastOrNull { it.role == "assistant" }?.id
     LazyColumn(
