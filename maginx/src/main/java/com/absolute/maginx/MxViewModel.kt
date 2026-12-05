@@ -301,7 +301,14 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun host(): PluginHost = pluginHost ?: withContext(Dispatchers.IO) {
         synchronized(hostLock) {
             pluginHost ?: PluginHost(File(getApplication<Application>().filesDir, "plugins"), File(getApplication<Application>().filesDir, "workspace"))
-                .also { h -> h.ensureStarter(); h.probe = AndroidWebProbe(getApplication()); pluginHost = h }
+                .also { h ->
+                    h.ensureStarter(); h.probe = AndroidWebProbe(getApplication())
+                    runCatching {
+                        h.refreshFrom(com.absolute.maginx.plugins.Catalog.featured + com.absolute.maginx.plugins.Catalog.remote)
+                        remotePluginIds?.let { h.retireRemote(it) }
+                    }
+                    pluginHost = h
+                }
         }
     }
 
@@ -1021,6 +1028,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     var hdImages by mutableStateOf(store.bool("hd_images", true))
     var announcement by mutableStateOf<Cloud.Announcement?>(null)
 
+    /** Ids of the plugins the Owner Console currently publishes (null until a config has been seen). */
+    @Volatile private var remotePluginIds: Set<String>? = null
+
     init {
         // Owner Console config from the last sync: skills, plugins, templates and the MAGIN X cloud engine.
         store.str("mx_remote").takeIf { it.startsWith("{") }?.let { raw -> runCatching { applyRemote(org.json.JSONObject(raw)) } }
@@ -1288,6 +1298,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         Skills.remote = rc.skills
         Templates.remote = rc.templates
         com.absolute.maginx.plugins.Catalog.remote = rc.plugins
+        if (o.has("plugins")) remotePluginIds = rc.plugins.map { it.id }.toSet()
+        pluginHost?.let { h -> runCatching { h.refreshFrom(rc.plugins); remotePluginIds?.let { h.retireRemote(it) } } }
         Gateways.cloud = if (rc.cloud) Gateways.cloudGateway(BuildKeys.get("SUPABASE_URL"), BuildKeys.get("SUPABASE_ANON_KEY"), installId, rc.cloudVision) else null
         skillTick++
         previewTick++

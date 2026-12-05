@@ -137,6 +137,44 @@ class PluginHost(private val dir: File, val workspace: File) {
         return def
     }
 
+    /**
+     * Installed plugins are snapshots. When the built-in list or the Owner Console changes a server (URL, transport,
+     * headers, key fields, listing), update the installed copy in place: the user's keys, on/off state and cached tools stay.
+     */
+    @Synchronized
+    fun refreshFrom(defs: List<PluginDef>): Int {
+        var n = 0
+        defs.forEach { d ->
+            val i = entries.indexOfFirst { it.def.id == d.id && it.def.source == "featured" && it.def.kind == d.kind }
+            if (i < 0) return@forEach
+            val cur = entries[i].def
+            val next = cur.copy(
+                name = d.name, description = d.description, icon = d.icon, author = d.author, homepage = d.homepage,
+                url = d.url, transport = d.transport, headers = d.headers, settings = d.settings
+            )
+            if (next == cur) return@forEach
+            entries[i] = entries[i].copy(def = next)
+            drop(cur.id)
+            status[cur.id] = "Updated · reconnects on next use"
+            n++
+        }
+        if (n > 0) save()
+        return n
+    }
+
+    /** Owner Console plugins the owner hid or deleted: switch the installed copies off (the user can still remove them). */
+    @Synchronized
+    fun retireRemote(liveIds: Set<String>): Int {
+        var n = 0
+        entries.forEachIndexed { i, e ->
+            if (e.def.id.startsWith("cx-") && e.def.source == "featured" && e.def.id !in liveIds && e.enabled) {
+                entries[i] = e.copy(enabled = false); drop(e.def.id); status[e.def.id] = "Withdrawn by MAGIN X"; n++
+            }
+        }
+        if (n > 0) save()
+        return n
+    }
+
     private fun samePlugin(a: PluginDef, b: PluginDef): Boolean =
         a.kind == b.kind && a.native == b.native && a.url?.trimEnd('/') == b.url?.trimEnd('/') && (a.kind != "http" || a.name == b.name)
 
