@@ -8,7 +8,7 @@ import java.util.concurrent.ConcurrentHashMap
  * plugin system runs in unit tests and in the CI probe. Blocking: call from a background thread.
  *
  * Files (inside the app's private storage, never backed up): plugins/installed.json, plugins/settings.json,
- * plugins/memory.jsonl; the Filesystem plugin's sandbox is [workspace].
+ * plugins/oauth.json (sign-in tokens, see [McpAuth]), plugins/memory.jsonl; the Filesystem plugin's sandbox is [workspace].
  */
 class PluginHost(private val dir: File, val workspace: File) {
     /** Off-screen browser for the DevTools plugin; the app sets an Android WebView implementation. */
@@ -25,7 +25,20 @@ class PluginHost(private val dir: File, val workspace: File) {
     /** Human status per plugin id ("9 tools", "Connecting…", "⚠ HTTP 401 …"). */
     val status = ConcurrentHashMap<String, String>()
 
+    /** Thrown by [refresh] when a server wants the user to sign in (OAuth) before it lists its tools. */
+    class SignInRequired(msg: String) : IllegalStateException(msg)
+
+    // MCP sign-in (OAuth) state, persisted in oauth.json.
+    private val tokens = HashMap<String, McpAuth.Tokens>()
+    /** client_id per sign-in server + redirect, so signing in again doesn't register a new app every time. */
+    private val clientIds = HashMap<String, String>()
+    /** Plugins whose server answered 401 with a sign-in challenge. */
+    private val signInIds = HashSet<String>()
+    private var pending: McpAuth.Pending? = null
+    private val challenges = ConcurrentHashMap<String, String>()
+
     private val installedFile get() = File(dir, "installed.json")
+    private val oauthFile get() = File(dir, "oauth.json")
     private val settingsFile get() = File(dir, "settings.json")
     val memoryFile: File get() = File(dir, "memory.jsonl")
 
@@ -45,6 +58,25 @@ class PluginHost(private val dir: File, val workspace: File) {
         PJson.obj(runCatching { settingsFile.readText() }.getOrNull())?.forEach { (id, v) ->
             settings[id] = v.asObj()?.mapNotNull { (k, x) -> (x as? String)?.let { k to it } }?.toMap()?.toMutableMap() ?: mutableMapOf()
         }
+        tokens.clear(); clientIds.clear(); signInIds.clear(); pending = null
+        PJson.obj(runCatching { oauthFile.readText() }.getOrNull())?.let { o ->
+            o.obj("tokens")?.forEach { (id, v) -> McpAuth.tokensFrom(v.asObj())?.let { tokens[id] = it } }
+            o.obj("clients")?.forEach { (k, v) -> (v as? String)?.let { clientIds[k] = it } }
+            o.list("sign_in").forEach { (it as? String)?.let(signInIds::add) }
+            pending = McpAuth.pendingFrom(o.obj("pending"))
+        }
+    }
+
+    @Synchronized
+    private fun saveOAuth() {
+        dir.mkdirs()
+        val data = mapOf(
+            "tokens" to tokens.mapValues { McpAuth.toMap(it.value) },
+            "clients" to clientIds,
+            "sign_in" to signInIds.toList(),
+            "pending" to pending?.let { McpAuth.toMap(it) }
+        )
+        writeAtomic(oauthFile, PJson.str(data))
     }
 
     @Synchronized
@@ -182,6 +214,11 @@ class PluginHost(private val dir: File, val workspace: File) {
     fun uninstall(id: String) {
         entries.removeAll { it.def.id == id }
         settings.remove(id)
+        tokens.remove(id)?.let { t -> Thread { McpAuth.revoke(t) }.start() }
+        signInIds.remove(id)
+        if (pending?.pluginId == id) pending = null
+        challenges.remove(id)
+        saveOAuth()
         drop(id)
         status.remove(id)
         save()
@@ -261,8 +298,94 @@ class PluginHost(private val dir: File, val workspace: File) {
         if (empty) null else k to value
     }.toMap()
 
-    private fun client(p: PluginDef): McpClient = clients.getOrPut(p.id) {
-        McpClient(p.url ?: throw IllegalStateException("No server URL"), resolveHeaders(p), p.transport)
+    private fun client(p: PluginDef): McpClient = clients[p.id] ?: run {
+        val url = p.url ?: throw IllegalStateException("No server URL")
+        var h = resolveHeaders(p)
+        validToken(p.id)?.let { t -> h = h.filterKeys { !it.equals("Authorization", true) } + ("Authorization" to "Bearer ${t.access}") }
+        McpClient(url, h, p.transport).also { clients[p.id] = it }
+    }
+
+    // ------------------------------------------------------------------ MCP sign-in (OAuth)
+
+    @Synchronized
+    fun isSignedIn(id: String): Boolean = tokens.containsKey(id)
+
+    /** The server asked for sign-in and there's no token (or it was rejected). */
+    @Synchronized
+    fun needsSignIn(id: String): Boolean = id in signInIds && !tokens.containsKey(id)
+
+    /** Offers sign-in in the UI: the server asked for it before, or we're signed in. */
+    @Synchronized
+    fun usesSignIn(id: String): Boolean = id in signInIds || tokens.containsKey(id)
+
+    /** The stored token, renewed first when it's about to expire. Null = none / renewal failed (then signed out). */
+    private fun validToken(id: String): McpAuth.Tokens? {
+        val t = synchronized(this) { tokens[id] } ?: return null
+        if (!t.expired()) return t
+        return renew(id, t)
+    }
+
+    private fun renew(id: String, t: McpAuth.Tokens): McpAuth.Tokens? = try {
+        val n = McpAuth.refresh(t)
+        synchronized(this) { tokens[id] = n; saveOAuth() }
+        n
+    } catch (e: McpAuth.AuthError) {
+        synchronized(this) { tokens.remove(id); signInIds += id; saveOAuth() }
+        status[id] = "Needs sign-in"
+        null
+    } catch (e: java.io.IOException) {
+        t // offline: keep the old token, the server decides
+    }
+
+    /**
+     * Starts a sign-in for an installed MCP plugin: discovers the server's sign-in setup, registers MAGIN X there
+     * (once per server), and returns the browser link. The browser comes back to [McpAuth.REDIRECT] -> [finishSignIn].
+     */
+    fun beginSignIn(id: String): String {
+        val p = get(id) ?: throw IllegalStateException("Not installed")
+        val url = p.url ?: throw IllegalStateException("This plugin has no server URL.")
+        val server = McpAuth.discover(url, challenges[id])
+        val key = server.authorize + "|" + McpAuth.REDIRECT
+        val clientId = synchronized(this) { clientIds[key] } ?: McpAuth.register(server).also { cid -> synchronized(this) { clientIds[key] = cid; saveOAuth() } }
+        val pend = McpAuth.begin(id, server, clientId)
+        synchronized(this) { pending = pend; signInIds += id; saveOAuth() }
+        status[id] = "Waiting for sign-in in the browser…"
+        return pend.url
+    }
+
+    /** The plugin waiting for the browser, if any (for messages). */
+    @Synchronized
+    fun pendingSignIn(): String? = pending?.takeIf { !it.stale() }?.pluginId
+
+    /** Browser came back with ?code=&state=. Swaps the code for tokens; returns the plugin id (caller then refreshes). */
+    fun finishSignIn(state: String?, code: String?): String {
+        val pend = synchronized(this) { pending }
+        if (pend == null || state.isNullOrBlank() || pend.state != state) throw McpAuth.AuthError("This sign-in link is old or wasn't started on this phone. Open the plugin and tap Sign in again.")
+        if (pend.stale()) { synchronized(this) { pending = null; saveOAuth() }; throw McpAuth.AuthError("That sign-in took too long. Tap Sign in again.") }
+        if (code.isNullOrBlank()) throw McpAuth.AuthError("The server didn't send a sign-in code back.")
+        val t = try { McpAuth.finish(pend, code) } catch (e: McpAuth.AuthError) {
+            // A cached registration the server forgot: drop it so the next attempt registers again.
+            if (e.message.orEmpty().contains("client", true)) synchronized(this) { clientIds.remove(pend.server.authorize + "|" + McpAuth.REDIRECT); saveOAuth() }
+            throw e
+        }
+        synchronized(this) { tokens[pend.pluginId] = t; pending = null; saveOAuth() }
+        challenges.remove(pend.pluginId)
+        drop(pend.pluginId)
+        return pend.pluginId
+    }
+
+    /** User cancelled in the browser (?error=access_denied …). */
+    @Synchronized
+    fun cancelSignIn(state: String?) {
+        val pend = pending ?: return
+        if (state == null || pend.state == state) { pending = null; status[pend.pluginId] = "Needs sign-in"; saveOAuth() }
+    }
+
+    fun signOut(id: String) {
+        val t = synchronized(this) { tokens.remove(id).also { signInIds += id; saveOAuth() } }
+        drop(id)
+        status[id] = "Signed out"
+        t?.let { McpAuth.revoke(it) }
     }
 
     /** Connects to an MCP server and caches its tools/list. Returns the tools or throws with a readable message. */
@@ -271,7 +394,7 @@ class PluginHost(private val dir: File, val workspace: File) {
         if (p.kind != "mcp") return p.tools
         missingSettings(p).firstOrNull()?.let { throw IllegalStateException("Add ${it.label} in this plugin's settings first.") }
         status[id] = "Connecting…"
-        try {
+        fun attempt(): List<ToolDef> {
             drop(id)
             val c = client(p)
             c.connect()
@@ -279,6 +402,27 @@ class PluginHost(private val dir: File, val workspace: File) {
             updateTools(id, tools)
             status[id] = "${tools.size} tools" + if (c.serverName.isNotBlank()) " · ${c.serverName}" else ""
             return tools
+        }
+        try {
+            return try {
+                attempt()
+            } catch (e: McpClient.McpError) {
+                if (e.code != 401) throw e
+                // Expired token: renew once and retry. No (working) token + a sign-in challenge: ask the user to sign in.
+                val t = synchronized(this) { tokens[id] }
+                if (t != null && t.refresh.isNotBlank() && renew(id, t.copy(expiresAt = 1)) != null) attempt()
+                else throw e
+            }
+        } catch (e: McpClient.McpError) {
+            drop(id)
+            if (e.code == 401 && (e.challenge?.contains("resource_metadata", true) == true || usesSignIn(id))) {
+                e.challenge?.let { challenges[id] = it }
+                synchronized(this) { tokens.remove(id); signInIds += id; saveOAuth() }
+                status[id] = "Needs sign-in"
+                throw SignInRequired("${p.name} needs you to sign in. Tap Sign in.")
+            }
+            status[id] = "⚠ " + (e.message ?: e.javaClass.simpleName).take(140)
+            throw e
         } catch (e: Exception) {
             drop(id)
             status[id] = "⚠ " + (e.message ?: e.javaClass.simpleName).take(140)
@@ -311,10 +455,22 @@ class PluginHost(private val dir: File, val workspace: File) {
     private fun callMcp(p: PluginDef, tool: String, args: Map<String, Any?>): ToolResult = try {
         client(p).call(tool, args)
     } catch (e: McpClient.McpError) {
-        // One reconnect for dropped sessions / sleeping servers.
-        if (e.code in listOf(401, 403)) throw e
-        drop(p.id)
-        client(p).call(tool, args)
+        if (e.code == 401 && usesSignIn(p.id)) {
+            // Signed-in server: renew the token once, else tell the model (and so the user) to sign in again.
+            val t = synchronized(this) { tokens[p.id] }
+            drop(p.id)
+            if (t != null && renew(p.id, t.copy(expiresAt = 1)) != null) client(p).call(tool, args)
+            else {
+                synchronized(this) { tokens.remove(p.id); signInIds += p.id; saveOAuth() }
+                status[p.id] = "Needs sign-in"
+                throw McpClient.McpError("Not signed in to ${p.name}. Ask the user to open Plugins → ${p.name} and tap Sign in.", 401)
+            }
+        } else {
+            // One reconnect for dropped sessions / sleeping servers.
+            if (e.code in listOf(401, 403)) throw e
+            drop(p.id)
+            client(p).call(tool, args)
+        }
     } catch (e: java.io.IOException) {
         drop(p.id)
         client(p).call(tool, args)

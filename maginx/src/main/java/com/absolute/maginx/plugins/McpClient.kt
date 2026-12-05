@@ -25,7 +25,8 @@ class McpClient(
     private val timeoutMs: Int = 30_000
 ) : Closeable {
 
-    class McpError(msg: String, val code: Int = 0) : IOException(msg)
+    /** [challenge] = the WWW-Authenticate header of a 401/403 (MCP sign-in starts from it, see McpAuth). */
+    class McpError(msg: String, val code: Int = 0, val challenge: String? = null) : IOException(msg)
 
     var serverName: String = ""
         private set
@@ -185,7 +186,7 @@ class McpClient(
             val c = conn ?: throw McpError("No connection")
             c.getHeaderField("Mcp-Session-Id")?.let { if (it.isNotBlank()) sessionId = it }
             if (id == null) return null // notification: 202 Accepted, no body
-            if (code == 401 || code == 403) throw McpError("The server needs a valid token (HTTP $code). Add it in the plugin's settings.", code)
+            if (code == 401 || code == 403) throw McpError("The server needs a valid token (HTTP $code). Add it in the plugin's settings.", code, c.getHeaderField("WWW-Authenticate"))
             if (code !in 200..299) {
                 val err = runCatching { c.errorStream?.use { String(Net.readCapped(it, 4000)) } }.getOrNull().orEmpty()
                 throw McpError("HTTP $code${if (err.isNotBlank()) ": " + err.take(200) else ""}", code)
@@ -252,7 +253,7 @@ class McpClient(
             c.connectTimeout = 15_000
             c.readTimeout = 0
             val code = c.responseCode
-            if (code == 401 || code == 403) throw McpError("The server needs a valid token (HTTP $code). Add it in the plugin's settings.", code)
+            if (code == 401 || code == 403) throw McpError("The server needs a valid token (HTTP $code). Add it in the plugin's settings.", code, c.getHeaderField("WWW-Authenticate"))
             if (code !in 200..299) throw McpError("HTTP $code opening the event stream", code)
             if (!c.contentType.orEmpty().contains("event-stream")) throw McpError("Not an MCP server (no event stream at this URL)", 415)
             conn = c

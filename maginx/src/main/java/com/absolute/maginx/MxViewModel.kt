@@ -371,13 +371,70 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ------------------------------------------------------------------ MCP sign-in (OAuth, see plugins/McpAuth.kt)
+
+    fun pluginNeedsSignIn(id: String): Boolean { pluginsTick; return pluginHost?.needsSignIn(id) == true }
+    fun pluginUsesSignIn(id: String): Boolean { pluginsTick; return pluginHost?.usesSignIn(id) == true }
+    fun pluginSignedIn(id: String): Boolean { pluginsTick; return pluginHost?.isSignedIn(id) == true }
+
+    /** Prepares the server's sign-in page. [onReady] gets the browser link, or null and a readable problem. */
+    fun signInPlugin(id: String, onReady: (url: String?, error: String?) -> Unit) {
+        viewModelScope.launch {
+            val h = host()
+            val r = withContext(Dispatchers.IO) { runCatching { h.beginSignIn(id) } }
+            pluginsTick++
+            r.fold({ onReady(it, null) }, { e -> onReady(null, e.message ?: e.javaClass.simpleName) })
+        }
+    }
+
+    /** The browser came back to com.absolute.maginx:/oauth?code=…&state=… (MainActivity forwards it here). */
+    fun onOAuthRedirect(uri: android.net.Uri) {
+        val state = uri.getQueryParameter("state")
+        val code = uri.getQueryParameter("code")
+        val error = uri.getQueryParameter("error")
+        viewModelScope.launch {
+            val h = host()
+            if (error != null) {
+                withContext(Dispatchers.IO) { h.cancelSignIn(state) }
+                pluginsTick++
+                toast = if (error == "access_denied") "Sign-in cancelled." else "⚠ Sign-in failed: ${uri.getQueryParameter("error_description") ?: error}"
+                return@launch
+            }
+            toast = "Signing in…"
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    val id = h.finishSignIn(state, code)
+                    val name = h.get(id)?.name ?: "the plugin"
+                    val tools = runCatching { h.refresh(id) }
+                    name to tools
+                }
+            }
+            pluginsTick++
+            toast = r.fold(
+                { (name, tools) -> tools.fold({ "Signed in to $name. ${it.size} tools ready." }, { "Signed in to $name, but loading its tools failed: ${it.message}" }) },
+                { "⚠ ${it.message ?: "Sign-in failed"}" }
+            )
+        }
+    }
+
+    fun signOutPlugin(id: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            val h = host()
+            withContext(Dispatchers.IO) { runCatching { h.signOut(id) } }
+            pluginsTick++
+            onDone()
+        }
+    }
+
     /** Installs, then (remote servers) connects right away so the tools are ready. [onDone] = null or a problem. */
     fun installPlugin(p: PluginDef, settings: Map<String, String> = emptyMap(), onDone: (String?) -> Unit = {}) {
         viewModelScope.launch {
             val h = host()
             val def = withContext(Dispatchers.IO) { h.install(p, settings) }
             pluginsTick++
-            if (def.kind == "mcp" && h.missingSettings(def).isEmpty()) refreshPlugin(def.id) { e -> onDone(e?.let { "Installed, but connecting failed: $it" }) }
+            if (def.kind == "mcp" && h.missingSettings(def).isEmpty()) refreshPlugin(def.id) { e ->
+                onDone(e?.let { if (h.needsSignIn(def.id)) "${def.name} installed. Open it and tap Sign in to connect." else "Installed, but connecting failed: $it" })
+            }
             else onDone(null)
         }
     }

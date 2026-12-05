@@ -470,7 +470,23 @@ private fun PluginDetail(vm: MxViewModel, id: String, onClose: () -> Unit, onTry
     var allTools by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
+    var signingIn by remember { mutableStateOf(false) }
+    var signInLink by remember { mutableStateOf<String?>(null) }
+    val clip = LocalClipboardManager.current
     val status = vm.pluginStatus(id)
+    val needsSignIn = p.kind == "mcp" && vm.pluginNeedsSignIn(id)
+    val signedIn = p.kind == "mcp" && vm.pluginSignedIn(id)
+    fun startSignIn() {
+        if (signingIn) return
+        signingIn = true
+        vm.signInPlugin(id) { link, err ->
+            signingIn = false
+            if (link == null) { onToast("⚠ ${err ?: "Sign-in isn't available for this server."}"); return@signInPlugin }
+            signInLink = link
+            if (runCatching { uri.openUri(link) }.isSuccess) onToast("Sign in on ${p.name}'s page and tap Allow. You'll come straight back here.")
+            else onToast("Couldn't open a browser. Copy the sign-in link below and open it in your browser.")
+        }
+    }
     AlertDialog(
         onDismissRequest = onClose,
         containerColor = Mx.Surface,
@@ -495,6 +511,30 @@ private fun PluginDetail(vm: MxViewModel, id: String, onClose: () -> Unit, onTry
                     color = if (status.startsWith("⚠") || status.startsWith("Needs")) Color(0xFFFFB74D) else Mx.Sub, fontSize = 12.sp
                 )
                 p.url?.let { u -> Text(u, color = Mx.Faint, fontSize = 12.sp, fontFamily = FontFamily.Monospace) }
+                if (needsSignIn) {
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x22FFB74D)).padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Sign in to connect", color = Mx.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            "${p.name} wants you to sign in before it shares its tools. MAGIN X opens its sign-in page in your browser. " +
+                                "Sign in there and tap Allow, then you come straight back and the tools load. MAGIN X never sees your password.",
+                            color = Mx.Sub, fontSize = 12.sp
+                        )
+                        Text(
+                            if (signingIn) "Opening…" else "Sign in", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White).clickable { startSignIn() }.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                        signInLink?.let { link ->
+                            Text(link, color = Mx.Faint, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "Copy sign-in link", color = Mx.Blue, fontSize = 13.sp,
+                                modifier = Modifier.clickable { clip.setText(AnnotatedString(link)); onToast("Sign-in link copied.") }
+                            )
+                        }
+                    }
+                } else if (signedIn) Text("✓ Signed in", color = Color(0xFF81C784), fontSize = 12.sp)
                 if (p.homepage.startsWith("http")) Text(
                     "Website ↗", color = Mx.Blue, fontSize = 13.sp,
                     modifier = Modifier.clickable { runCatching { uri.openUri(p.homepage) } }
@@ -553,6 +593,8 @@ private fun PluginDetail(vm: MxViewModel, id: String, onClose: () -> Unit, onTry
                             vm.refreshPlugin(id) { e -> refreshing = false; onToast(e?.let { "⚠ $it" } ?: "${p.name} connected.") }
                         }
                     }
+                    if (signedIn) Chip("Sign out") { vm.signOutPlugin(id) { onToast("Signed out of ${p.name}.") } }
+                    else if (p.kind == "mcp" && vm.pluginUsesSignIn(id) && !needsSignIn) Chip(if (signingIn) "Opening…" else "Sign in") { startSignIn() }
                     Chip(if (confirmRemove) "Tap again to remove" else "Uninstall") {
                         if (confirmRemove) { vm.uninstallPlugin(id); onToast("${p.name} removed."); onClose() } else confirmRemove = true
                     }

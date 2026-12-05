@@ -1,5 +1,6 @@
 package com.absolute.maginx
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -24,6 +25,21 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         setContent { MxTheme { MxApp(vm) } }
+        if (savedInstanceState == null) handleLink(intent)
+    }
+
+    /** singleTask: the browser's sign-in redirect arrives here while the app is already open. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleLink(intent)
+    }
+
+    /** com.absolute.maginx:/oauth?code=…&state=… after signing in to an MCP server (plugins/McpAuth.kt). */
+    private fun handleLink(i: Intent?) {
+        val uri = i?.data ?: return
+        if (i.action != Intent.ACTION_VIEW || uri.scheme != "com.absolute.maginx") return
+        if (uri.path?.trimEnd('/') == "/oauth") vm.onOAuthRedirect(uri)
+        setIntent(Intent(i).setData(null))
     }
 
     override fun onStart() {
