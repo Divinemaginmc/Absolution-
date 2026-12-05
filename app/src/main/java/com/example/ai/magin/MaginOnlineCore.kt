@@ -185,8 +185,7 @@ object MaginOnlineCore {
     ): OnlineResult? = race(messages, tier, temperature, maxTokens, timeoutMs, onPartial = null)
 
     /**
-     * One specific provider + model, no race (used by the 12-brain [com.example.ai.brains.MobBrainRouter] so
-     * every mob keeps its own independent brain). Returns null on failure / bench.
+     * One specific provider + model, no race. Returns null on failure / bench.
      */
     suspend fun direct(
         providerId: String,
