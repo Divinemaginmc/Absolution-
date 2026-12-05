@@ -82,7 +82,8 @@ class McpClient(
                     name = name,
                     description = (t.str("description") ?: t.str("title") ?: name).trim(),
                     schema = t.obj("inputSchema") ?: mapOf("type" to "object", "properties" to emptyMap<String, Any?>()),
-                    readOnly = t.obj("annotations").bool("readOnlyHint") ?: false
+                    readOnly = t.obj("annotations").bool("readOnlyHint") ?: false,
+                    widget = t.obj("_meta").let { m -> m.obj("ui").str("resourceUri") ?: m.str("ui/resourceUri") ?: m.str("openai/outputTemplate") } != null
                 )
             }
             cursor = r.str("nextCursor")?.takeIf { it.isNotEmpty() }
@@ -353,18 +354,65 @@ class McpClient(
 
         /** MCP CallToolResult -> text for the model. */
         fun toolResult(r: Map<String, Any?>): ToolResult {
+            val images = ArrayList<ToolImage>()
+            fun isImageType(m: String?) = m?.lowercase()?.startsWith("image/") == true && !m.lowercase().contains("svg")
+            fun isWebImage(u: String?) = u != null && Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(u) &&
+                Regex("\\.(png|jpe?g|webp|gif)(\\?|#|$)", RegexOption.IGNORE_CASE).containsMatchIn(u)
+            fun add(img: ToolImage): String {
+                if (images.size >= MAX_IMAGES || images.any { it.url.isNotEmpty() && it.url == img.url }) return ""
+                images += img
+                return "[image ${images.size} (${img.mime})]"
+            }
             val parts = r.list("content").mapNotNull { it.asObj() }.map { c ->
                 when (c.str("type")) {
                     "text" -> c.str("text").orEmpty()
-                    "image" -> "[image ${c.str("mimeType") ?: ""}, ${(c.str("data")?.length ?: 0) * 3 / 4 / 1024} KB]"
+                    "image" -> {
+                        val d = c.str("data").orEmpty().substringAfter("base64,").trim()
+                        if (d.length in 100..MAX_IMAGE_CHARS) add(ToolImage(c.str("mimeType") ?: "image/png", data = d))
+                        else "[image ${c.str("mimeType") ?: ""}, ${d.length * 3 / 4 / 1024} KB, not shown]"
+                    }
                     "audio" -> "[audio ${c.str("mimeType") ?: ""}]"
-                    "resource_link" -> "[${c.str("name") ?: c.str("title") ?: "link"}](${c.str("uri").orEmpty()})"
-                    "resource" -> c.obj("resource").let { res -> res.str("text") ?: "[resource ${res.str("uri").orEmpty()}]" }
+                    "resource_link" -> {
+                        val u = c.str("uri")
+                        if (isImageType(c.str("mimeType")) && u?.startsWith("http", true) == true || isWebImage(u)) add(ToolImage(c.str("mimeType") ?: "image/*", url = u!!))
+                        else "[${c.str("name") ?: c.str("title") ?: "link"}](${u.orEmpty()})"
+                    }
+                    "resource" -> c.obj("resource").let { res ->
+                        val blob = res.str("blob").orEmpty()
+                        val u = res.str("uri")
+                        when {
+                            isImageType(res.str("mimeType")) && blob.length in 100..MAX_IMAGE_CHARS -> add(ToolImage(res.str("mimeType")!!, data = blob))
+                            res.str("text") != null -> res.str("text")!!
+                            isWebImage(u) -> add(ToolImage(res.str("mimeType") ?: "image/*", url = u!!))
+                            else -> "[resource ${u.orEmpty()}]"
+                        }
+                    }
                     else -> PJson.str(c)
                 }
             }.filter { it.isNotBlank() }
-            val text = parts.joinToString("\n\n").ifBlank { r["structuredContent"]?.let { PJson.str(it, pretty = true) } ?: "(no output)" }
-            return ToolResult(text, r.bool("isError") ?: false)
+            // Some servers only put the picture's address in structuredContent ({"imageUrl": "https://…png"}).
+            if (images.isEmpty()) imageUrls(r["structuredContent"]).forEach { add(ToolImage("image/*", url = it)) }
+            val text = parts.joinToString("\n\n").ifBlank { r["structuredContent"]?.let { PJson.str(it, pretty = true) } ?: if (images.isNotEmpty()) "(image)" else "(no output)" }
+            return ToolResult(text, r.bool("isError") ?: false, images)
         }
+
+        /** http(s) image addresses anywhere in a JSON value (keys like url/imageUrl/image, or values ending .png/.jpg/.webp). */
+        fun imageUrls(v: Any?, depth: Int = 0): List<String> {
+            if (v == null || depth > 6) return emptyList()
+            return when (v) {
+                is String -> if (Regex("^https?://\\S+\\.(png|jpe?g|webp|gif)(\\?\\S*)?$", RegexOption.IGNORE_CASE).matches(v.trim())) listOf(v.trim()) else emptyList()
+                is Map<*, *> -> v.entries.flatMap { (k, x) ->
+                    val key = k.toString().lowercase()
+                    if (x is String && x.startsWith("http", true) && (key.contains("image") || key.contains("img") || key == "thumbnail")) listOf(x.trim())
+                    else imageUrls(x, depth + 1)
+                }
+                is List<*> -> v.flatMap { imageUrls(it, depth + 1) }
+                else -> emptyList()
+            }.distinct().take(MAX_IMAGES)
+        }
+
+        const val MAX_IMAGES = 4
+        /** ~15 MB of picture. */
+        const val MAX_IMAGE_CHARS = 20_000_000
     }
 }

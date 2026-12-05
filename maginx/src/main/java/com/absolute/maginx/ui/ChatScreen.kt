@@ -448,10 +448,20 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
         }
         m.images.forEach { p ->
             Spacer(Modifier.height(10.dp))
-            AsyncImage(
-                model = File(p), contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(RoundedCornerShape(18.dp)).clickable { onImage(p) }
-            )
+            // Never fail silently: a missing or unreadable picture gets a visible note instead of empty space.
+            var broken by remember(p) { mutableStateOf(!File(p).let { it.isFile && it.length() > 0 }) }
+            if (broken) {
+                Text(
+                    "⚠ This image couldn't be loaded. Tap Retry to make it again.", color = Mx.Sub, fontSize = 13.sp,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Mx.Surface2).padding(12.dp)
+                )
+            } else {
+                AsyncImage(
+                    model = File(p), contentDescription = null, contentScale = ContentScale.Crop,
+                    onError = { broken = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 420.dp).clip(RoundedCornerShape(18.dp)).clickable { onImage(p) }
+                )
+            }
         }
         if (m.sources.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))

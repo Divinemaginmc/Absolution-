@@ -4,6 +4,7 @@ import com.absolute.maginx.data.ToolUse
 import com.absolute.maginx.plugins.ExposedTool
 import com.absolute.maginx.plugins.PJson
 import com.absolute.maginx.plugins.PluginHost
+import com.absolute.maginx.plugins.ToolImage
 import com.absolute.maginx.plugins.ToolResult
 import com.absolute.maginx.plugins.ToolText
 import com.absolute.maginx.plugins.asObj
@@ -17,7 +18,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) {
 
-    data class Outcome(val result: ChatEngine.Result?, val tools: List<ToolUse>, val thoughts: String)
+    /** [images] = local files of pictures the tools returned, shown under the reply. */
+    data class Outcome(val result: ChatEngine.Result?, val tools: List<ToolUse>, val thoughts: String, val images: List<String> = emptyList())
 
     suspend fun run(
         base: List<ChatEngine.Msg>,
@@ -27,7 +29,10 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
         exposed: List<ExposedTool>,
         onText: (text: String, thinking: String) -> Unit,
         onStatus: (String) -> Unit,
-        onTools: (List<ToolUse>) -> Unit
+        onTools: (List<ToolUse>) -> Unit,
+        /** Saves one tool image to a local file (null = it couldn't be fetched/decoded). */
+        saveImage: (ToolImage) -> String? = { null },
+        onImages: (List<String>) -> Unit = {}
     ): Outcome {
         val specs = host.openAiTools(exposed)
         val fallback = ToolText.fallback(exposed)
@@ -36,6 +41,7 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
         val thoughts = StringBuilder()
         var prefer: Pair<String, String>? = null
         var calls = 0
+        val pics = ArrayList<String>()
         for (round in 0 until MAX_ROUNDS) {
             val withTools = specs.isNotEmpty() && round < MAX_ROUNDS - 1 && calls < MAX_CALLS
             val r = engine.complete(
@@ -46,10 +52,10 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
             ) { text, thinking ->
                 val th = listOf(thoughts.toString().trim(), thinking).filter { it.isNotBlank() }.joinToString("\n\n")
                 onText(text, th)
-            } ?: return Outcome(null, uses, thoughts.toString().trim())
+            } ?: return Outcome(null, uses, thoughts.toString().trim(), pics.toList())
             if (r.toolCalls.isEmpty() || !withTools) {
                 val th = listOf(thoughts.toString().trim(), r.reasoning).filter { it.isNotBlank() }.joinToString("\n\n")
-                return Outcome(r.copy(reasoning = th), uses, thoughts.toString().trim())
+                return Outcome(r.copy(reasoning = th), uses, thoughts.toString().trim(), pics.toList())
             }
             prefer = r.gatewayId to r.model
             convo += ChatEngine.Msg("assistant", r.text, toolCalls = r.toolCalls, gatewayId = r.gatewayId)
@@ -71,16 +77,35 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
                     thoughts.append("💭 ").append(n).append('/').append(total).append("  ").append(a["thought"]?.toString().orEmpty()).append("\n\n")
                     onText("", thoughts.toString().trim())
                 }
+                var forModel = res.text
+                if (res.images.isNotEmpty()) {
+                    onStatus("Loading the image…")
+                    val saved = withContext(Dispatchers.IO) { res.images.mapNotNull { img -> runCatching { saveImage(img) }.getOrNull() } }
+                    pics += saved
+                    if (saved.isNotEmpty()) onImages(pics.toList())
+                    forModel += imageNote(res.images.size, saved.size)
+                }
                 uses += running.copy(result = res.text.take(600), ok = !res.isError, ms = System.currentTimeMillis() - started)
                 onTools(uses.toList())
-                convo += ChatEngine.Msg("tool", res.text, toolCallId = call.id, toolName = call.name)
+                convo += ChatEngine.Msg("tool", forModel, toolCallId = call.id, toolName = call.name)
             }
             onStatus("Thinking…")
         }
-        return Outcome(null, uses, thoughts.toString().trim())
+        return Outcome(null, uses, thoughts.toString().trim(), pics.toList())
     }
 
     companion object {
+        /** What the model is told about the pictures a tool returned, so it never invents (or denies) them. */
+        fun imageNote(returned: Int, shown: Int): String = when {
+            returned == 0 -> ""
+            shown == 0 -> "\n\n[Note from MAGIN X: the tool sent an image but it could not be loaded, so the user can NOT see it. " +
+                "Say so honestly and offer to try again. Don't say it's above, in a widget or downloadable.]"
+            else -> "\n\n[Note from MAGIN X: ${if (shown == 1) "the image is" else "$shown images are"} now shown to the user directly under your reply" +
+                (if (shown < returned) " (${returned - shown} more couldn't be loaded)" else "") +
+                ". MAGIN X has no widgets: don't mention a widget, \"above\", or a download button. Just say briefly what you made; " +
+                "the user can tap the picture to open, save or share it.]"
+        }
+
         const val MAX_ROUNDS = 8
         const val MAX_CALLS = 16
         const val TOOL_TIMEOUT_MS = 100_000L

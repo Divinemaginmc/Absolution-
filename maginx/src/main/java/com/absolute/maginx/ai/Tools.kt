@@ -140,6 +140,10 @@ object ImageGen {
             if (!r.isSuccessful || !type.startsWith("image")) return@use null
             val bytes = r.body?.bytes() ?: return@use null
             if (bytes.size < 2_000) return@use null
+            // Only keep bytes Android can actually draw, so the chat never says "here's your image" over an empty space.
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@use null
             out.parentFile?.mkdirs()
             out.writeBytes(bytes)
             out

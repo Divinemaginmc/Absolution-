@@ -767,7 +767,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                                 append("\n\n[Attached file: ").append(m.fileName).append("]")
                                 m.fileText?.let { append("\n").append(it) }
                             }
-                        }.ifBlank { if (m.images.isNotEmpty()) "What is in this image?" else "…" }
+                        }.let { if (m.role == "assistant" && m.images.isNotEmpty()) "$it\n\n[MAGIN X showed ${m.images.size} image(s) with this reply.]" else it }
+                            .ifBlank { if (m.images.isNotEmpty()) "What is in this image?" else "…" }
                         val imgs = if (m.id == user.id) m.images.mapNotNull { Media.base64Jpeg(it) } else emptyList()
                         add(ChatEngine.Msg(m.role, content, imgs))
                     }
@@ -776,6 +777,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val h = if (pluginsOn) runCatching { host() }.getOrNull() else null
                 val exposed = h?.let { withContext(Dispatchers.IO) { it.exposed() } }.orEmpty()
                 var used: List<ToolUse> = emptyList()
+                var toolPics: List<String> = emptyList()
                 val result = if (h != null && exposed.isNotEmpty()) {
                     h.resetThinking()
                     val withRules = listOf(ChatEngine.Msg("system", system + "\n\n" + ToolText.rules(exposed))) + msgs.drop(1)
@@ -786,9 +788,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             updateMsg(threadId, reply.id) { it.copy(text = text, reasoning = thinking) }
                         },
                         onStatus = { s -> status = s },
-                        onTools = { list -> used = list; updateMsg(threadId, reply.id) { it.copy(tools = list) } }
+                        onTools = { list -> used = list; updateMsg(threadId, reply.id) { it.copy(tools = list) } },
+                        saveImage = { img -> saveToolImage(img) },
+                        onImages = { list -> toolPics = list; updateMsg(threadId, reply.id) { it.copy(images = list) } }
                     )
                     used = out.tools
+                    toolPics = out.images
+                    if (toolPics.isNotEmpty()) refreshLibrary()
                     pluginsTick++
                     out.result
                 } else engine.complete(msgs, temperature, pin, deep) { text, thinking ->
@@ -798,15 +804,16 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 if (result == null) {
                     updateMsg(threadId, reply.id, persist = true) {
                         it.copy(
-                            text = "All free AI engines are busy or unreachable right now. Check your internet, then tap " +
+                            text = if (toolPics.isNotEmpty()) "Here's what the plugin made. (The AI engines are busy right now, so I couldn't add a reply — tap **Retry** for one.)"
+                            else "All free AI engines are busy or unreachable right now. Check your internet, then tap " +
                                 "**Retry**. Settings → Customize → Connect → Test all engines shows which ones work.",
-                            error = true, tools = used
+                            error = toolPics.isEmpty(), tools = used, images = toolPics
                         )
                     }
                 } else {
                     updateMsg(threadId, reply.id, persist = true) {
                         it.copy(
-                            text = result.text, reasoning = result.reasoning, ms = result.ms, sources = sources, tools = used,
+                            text = result.text, reasoning = result.reasoning, ms = result.ms, sources = sources, tools = used, images = toolPics,
                             via = if (autoMode) "${persona.emoji} ${persona.name} · ${result.via}" else result.via
                         )
                     }
@@ -1491,13 +1498,43 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * A picture a plugin tool returned (base64 or a web address) -> a local file in the image library.
+     * Decoded first, so only real images reach the chat; PNG stays PNG (stickers keep their transparency).
+     */
+    private fun saveToolImage(img: com.absolute.maginx.plugins.ToolImage): String? {
+        val bytes = if (img.data.isNotBlank()) {
+            runCatching { android.util.Base64.decode(img.data.substringAfter("base64,"), android.util.Base64.DEFAULT) }.getOrNull()
+        } else if (img.url.isNotBlank()) {
+            val r = runCatching {
+                com.absolute.maginx.plugins.Net.request(img.url, headers = mapOf("Accept" to "image/*"), timeoutMs = 45_000, maxBytes = 20_000_000, publicOnly = true)
+            }.getOrNull()
+            if (r != null && r.ok && (r.type.startsWith("image", true) || r.type.isBlank() || r.type.contains("octet", true))) r.raw else null
+        } else null
+        if (bytes == null || bytes.size < 64) return null
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val mime = (bounds.outMimeType ?: img.mime).lowercase()
+        val ext = when {
+            "png" in mime -> "png"
+            "webp" in mime -> "webp"
+            "gif" in mime -> "gif"
+            else -> "jpg"
+        }
+        val f = File(store.imagesDir, "mx_plugin_${System.currentTimeMillis()}_${(1000..9999).random()}.$ext")
+        return runCatching { f.writeBytes(bytes); f.absolutePath }.getOrNull()
+    }
+
     /** Best image engine available: FLUX HD (signed in) first, then the free Pollinations engines. */
     private suspend fun makeImage(prompt: String, aspect: ImageGen.Aspect): Pair<File?, String> {
         val tok = sessionToken
         if (tok != null && hdImages && cloud.configured) {
             val shape = when { aspect.w == aspect.h -> "square"; aspect.w < aspect.h -> "portrait"; else -> "landscape" }
             val hd = withContext(Dispatchers.IO) { cloud.hdImage(tok, prompt, shape) }
-            if (hd is Cloud.Hd.Ok) {
+            val drawable = hd is Cloud.Hd.Ok && android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                .also { android.graphics.BitmapFactory.decodeByteArray(hd.bytes, 0, hd.bytes.size, it) }.outWidth > 0
+            if (hd is Cloud.Hd.Ok && drawable) {
                 val f = File(store.imagesDir, "mx_hd_${System.currentTimeMillis()}.jpg")
                 val saved = withContext(Dispatchers.IO) { runCatching { f.writeBytes(hd.bytes); f }.getOrNull() }
                 if (saved != null) return saved to "${hd.model} · HD"

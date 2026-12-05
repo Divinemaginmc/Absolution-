@@ -34,7 +34,9 @@ data class ToolDef(
     /** JSON Schema of the arguments (object). */
     val schema: Map<String, Any?> = mapOf("type" to "object", "properties" to emptyMap<String, Any?>()),
     val http: HttpCall? = null,
-    val readOnly: Boolean = false
+    val readOnly: Boolean = false,
+    /** MCP Apps / ChatGPT-apps tool with an interactive HTML widget (_meta.ui.resourceUri). MAGIN X can't show those. */
+    val widget: Boolean = false
 )
 
 data class PluginDef(
@@ -70,7 +72,10 @@ data class PluginDef(
         }
 }
 
-data class ToolResult(val text: String, val isError: Boolean = false)
+/** An image a tool returned: base64 [data] (MCP "image" content / resource blob) or a web [url]. */
+data class ToolImage(val mime: String, val data: String = "", val url: String = "")
+
+data class ToolResult(val text: String, val isError: Boolean = false, val images: List<ToolImage> = emptyList())
 
 /** One tool the model can call, already mapped to a unique function name. */
 data class ExposedTool(val fn: String, val plugin: PluginDef, val tool: ToolDef)
@@ -228,7 +233,7 @@ object Manifest {
         "settings" to p.settings.map { linkedMapOf("key" to it.key, "label" to it.label, "secret" to it.secret, "required" to it.required, "hint" to it.hint) },
         "tools" to p.tools.map { t ->
             linkedMapOf(
-                "name" to t.name, "description" to t.description, "parameters" to t.schema, "readOnly" to t.readOnly,
+                "name" to t.name, "description" to t.description, "parameters" to t.schema, "readOnly" to t.readOnly, "widget" to t.widget,
                 "http" to t.http?.let { h -> linkedMapOf("method" to h.method, "url" to h.url, "headers" to h.headers, "body" to h.body) }
             )
         }
@@ -247,7 +252,8 @@ object Manifest {
                 http = h?.str("url")?.let { u ->
                     HttpCall(h.str("method")?.uppercase() ?: "GET", u, strMap(h.obj("headers")), h["body"]?.let { b -> if (b is String) b else PJson.str(b) })
                 },
-                readOnly = t.bool("readOnly") ?: (t.obj("annotations").bool("readOnlyHint") ?: false)
+                readOnly = t.bool("readOnly") ?: (t.obj("annotations").bool("readOnlyHint") ?: false),
+                widget = t.bool("widget") ?: false
             )
         }
         val url = m.str("url") ?: m.obj("mcp").str("url")
