@@ -1,0 +1,28 @@
+name: Cloud functions check
+
+# Smoke-tests the deployed MAGIN X edge functions from outside (boot, auth guard, public model list, one real chat).
+# Runs when this file changes on a push.
+on:
+  push:
+    paths:
+      - '.github/workflows/cloud-check.yml'
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check
+        run: |
+          F=https://ykutypzblaanhvxzrmar.supabase.co/functions/v1
+          K=sb_publishable_AsnfV4X9pxGyUzEoa8h8yA_pJvjLh4W
+          a=$(curl -sS -m 30 -w ' [%{http_code}]' "$F/maginx-llm/models" -H "apikey: $K" | head -c 300)
+          echo "::notice title=maginx-llm GET models::$a"
+          b=$(curl -sS -m 30 -w ' [%{http_code}]' -X POST "$F/maginx-admin" -H "apikey: $K" -H 'Content-Type: application/json' -d '{"key":"nope","action":"model_list"}' | head -c 300)
+          echo "::notice title=maginx-admin no key::$b"
+          c=$(curl -sS -m 90 -w ' [%{http_code}]' -X POST "$F/maginx-llm/chat/completions" -H "apikey: $K" -H 'Content-Type: application/json' \
+            -H 'x-mx-install: 00000000-check-0000-0000-000000000000' \
+            -d '{"model":"magin-x","messages":[{"role":"user","content":"Reply with exactly: cloud ok"}],"max_tokens":20}' | head -c 400)
+          echo "::notice title=maginx-llm chat::$c"
+          d=$(curl -sS -m 30 https://api.puter.com/puterai/chat/models/details | jq -c '[.models[] | select(.id=="gpt-6-luna" or .id=="gpt-6-luna-pro" or .id=="claude-sonnet-5" or .id=="gemini-3.5-flash-lite" or .id=="gpt-5.4-nano" or .id=="deepseek-v4.1-flash") | {id, tool_call, in: .modalities.input, c: .costs}] | unique_by(.id)' | head -c 900)
+          echo "::notice title=Puter suggested models::$d"
