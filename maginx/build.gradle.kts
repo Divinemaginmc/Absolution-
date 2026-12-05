@@ -15,7 +15,7 @@ android {
     targetSdk = 36
     versionCode = System.getenv("VERSION_CODE")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
     versionName = "1.5"
-    buildConfigField("String", "MX_LABEL", "\"MAGIN X v-1:8\"")
+    buildConfigField("String", "MX_LABEL", "\"MAGIN X v-1:9\"")
   }
 
   signingConfigs {
@@ -53,6 +53,10 @@ android {
     checkReleaseBuilds = false
     abortOnError = false
   }
+  // The live tool-calling test (LiveAgentTest) runs ChatEngine in plain JVM: android.util.Log becomes a no-op.
+  testOptions {
+    unitTests.isReturnDefaultValues = true
+  }
 }
 
 secrets {
@@ -88,4 +92,12 @@ dependencies {
   implementation(libs.androidx.credentials.play.services)
   implementation(libs.googleid)
   testImplementation(libs.junit)
+  // Real org.json + a Main dispatcher for the live end-to-end tool-calling test (CI only, MX_LIVE=1).
+  testImplementation("org.json:json:20250517")
+  testImplementation(libs.kotlinx.coroutines.test)
+}
+
+// The live tool-calling test only runs when CI sets MX_LIVE=1 (passed explicitly to the test JVM).
+tasks.withType<Test>().configureEach {
+  System.getenv("MX_LIVE")?.let { environment("MX_LIVE", it) }
 }

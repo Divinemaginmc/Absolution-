@@ -104,3 +104,28 @@ fun GitHubDialog(vm: MxViewModel) {
         }
     )
 }
+
+/** "Allow MAGIN X to …?" before a plugin sends, posts, deletes, pays or pushes anything. */
+@Composable
+fun ToolConfirmDialog(vm: MxViewModel) {
+    val c = vm.toolConfirm ?: return
+    AlertDialog(
+        onDismissRequest = { vm.answerToolConfirm(false) },
+        containerColor = Pro.Card,
+        title = { Text("Allow this action?", color = Mx.Text) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${c.plugin} wants to run ${c.tool.replace('_', ' ')}.", color = Mx.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                if (c.details.isNotBlank()) {
+                    Text(
+                        c.details, color = Mx.Sub, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Mx.Pill).padding(10.dp)
+                    )
+                }
+                Text("This changes something outside MAGIN X (it can send, post, delete or buy). Nothing happens unless you allow it.", color = Mx.Faint, fontSize = 12.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = { vm.answerToolConfirm(true) }) { Text("Allow", color = Pro.Green) } },
+        dismissButton = { TextButton(onClick = { vm.answerToolConfirm(false) }) { Text("Don't allow", color = Mx.Sub) } }
+    )
+}

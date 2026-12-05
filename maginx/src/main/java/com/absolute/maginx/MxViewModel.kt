@@ -769,6 +769,34 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     /** Signed-in GitHub username ("" = not signed in). The token itself lives only in [store] and [GitHubAccess]. */
     var githubLogin by mutableStateOf("")
     var githubDialog by mutableStateOf(false)
+
+    // ------------------------------------------------------------------ confirm risky tool actions
+
+    /** A tool call waiting for the user's OK (send, post, delete, pay, push...). */
+    class ToolConfirm(val plugin: String, val tool: String, val details: String, val answer: kotlinx.coroutines.CompletableDeferred<Boolean>)
+
+    var toolConfirm by mutableStateOf<ToolConfirm?>(null)
+    var confirmActions by mutableStateOf(store.bool("confirm_actions", true))
+
+    fun setConfirmActionsPref(v: Boolean) { confirmActions = v; store.putBool("confirm_actions", v) }
+
+    fun answerToolConfirm(ok: Boolean) {
+        toolConfirm?.answer?.complete(ok)
+        toolConfirm = null
+    }
+
+    /** Shows the Allow / Don't allow dialog and waits (3 minutes, then it counts as "no"). */
+    private suspend fun askToolOk(t: com.absolute.maginx.plugins.ExposedTool?, args: String): Boolean {
+        val answer = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val pretty = PluginHost.parseArgs(args)?.entries?.joinToString("\n") { (k, v) ->
+            "$k: " + (if (v is String) v else com.absolute.maginx.plugins.PJson.str(v)).take(400)
+        } ?: args.take(600)
+        toolConfirm = ToolConfirm("${t?.plugin?.icon ?: "🧩"} ${t?.plugin?.name ?: "Plugin"}", t?.tool?.name ?: "action", pretty.take(1500), answer)
+        if (!appVisible) ReplyService.ready(getApplication(), "MAGIN X needs your OK to run ${t?.tool?.name ?: "an action"}.")
+        val ok = kotlinx.coroutines.withTimeoutOrNull(180_000L) { answer.await() } ?: false
+        if (toolConfirm?.answer === answer) toolConfirm = null
+        return ok
+    }
     /** Device-flow sign-in in progress: the code the user types at github.com/login/device. */
     var githubDevice by mutableStateOf<com.absolute.maginx.plugins.GitHubAccess.Device?>(null)
     var githubBusy by mutableStateOf(false)
@@ -1229,7 +1257,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         local = localRun,
                         refresh = { withContext(Dispatchers.IO) { h.exposed() } + localList },
                         maxRounds = if (agent) PluginAgent.AGENT_ROUNDS else PluginAgent.MAX_ROUNDS,
-                        maxCalls = if (agent) PluginAgent.AGENT_CALLS else PluginAgent.MAX_CALLS
+                        maxCalls = if (agent) PluginAgent.AGENT_CALLS else PluginAgent.MAX_CALLS,
+                        confirm = if (confirmActions) { t, args -> askToolOk(t, args) } else null
                     )
                     used = out.tools
                     toolPics = out.images

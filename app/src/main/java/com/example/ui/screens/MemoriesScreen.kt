@@ -961,6 +961,9 @@ fun MemoriesScreen(
                                     modifier = Modifier.padding(horizontal = 4.dp)
                                 )
                             }
+                            item(span = StaggeredGridItemSpan.FullLine, key = "coming_soon_life_memory") {
+                                ComingSoonLifeMemoryCard(Modifier.padding(horizontal = 4.dp))
+                            }
                             itemsIndexed(
                                 items = filteredMemories,
                                 key = { _, item -> item.id },
@@ -1019,6 +1022,9 @@ fun MemoriesScreen(
                                     onNextTrack = onNextMusicTrack,
                                     onOpenStudio = onOpenMusicStudio
                                 )
+                            }
+                            item(key = "coming_soon_life_memory_feed") {
+                                ComingSoonLifeMemoryCard()
                             }
                             items(
                                 items = filteredMemories,

@@ -40,7 +40,9 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
         refresh: (suspend () -> List<ExposedTool>)? = null,
         /** Agent mode: many more rounds and calls, so it can work until the job is done. */
         maxRounds: Int = MAX_ROUNDS,
-        maxCalls: Int = MAX_CALLS
+        maxCalls: Int = MAX_CALLS,
+        /** Asks the user before a risky action (Risk.sensitive: send, post, delete, pay, push...). null = never ask. */
+        confirm: (suspend (ExposedTool?, String) -> Boolean)? = null
     ): Outcome {
         var exposed = exposed
         var specs = host.openAiTools(exposed)
@@ -90,7 +92,18 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
                 val mine = local[call.name] ?: t?.takeIf { it.plugin.kind == "local" }?.let { local[it.fn] }
                 val sig = call.name + "|" + (PluginHost.parseArgs(call.arguments)?.let { PJson.str(it.toSortedMap()) } ?: call.arguments.trim())
                 val earlier = failed[sig]
-                var res = if (earlier != null) {
+                // Sensitive actions wait for the user's OK; a "no" is final for this task.
+                var declined = false
+                if (earlier == null && mine == null && confirm != null && Risk.sensitive(t)) {
+                    onStatus("Waiting for your OK: ${t?.tool?.name ?: call.name}…")
+                    declined = !confirm(t, call.arguments)
+                }
+                var res = if (declined) {
+                    ToolResult(
+                        "NOT RUN: the user said no to ${t?.tool?.name ?: call.name} (${argSummary(call.arguments)}). Don't call it again " +
+                            "and don't try to do the same thing another way. Tell the user it was not done and offer an alternative."
+                    )
+                } else if (earlier != null) {
                     ToolResult("This exact call already failed earlier in this task: ${earlier.take(300)}\nDon't repeat it. Use a different tool or different arguments, or continue with what you have.", true)
                 } else if (mine != null) {
                     changed = true
@@ -127,7 +140,10 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
                     if (saved.isNotEmpty()) onImages(pics.toList())
                     forModel += imageNote(res.images.size, saved.size)
                 }
-                uses += running.copy(result = res.text.take(600), ok = !res.isError, ms = System.currentTimeMillis() - started)
+                uses += running.copy(
+                    result = if (declined) "Not run: you said no." else res.text.take(600),
+                    ok = !res.isError && !declined, ms = System.currentTimeMillis() - started
+                )
                 onTools(uses.toList())
                 convo += ChatEngine.Msg("tool", forModel, toolCallId = call.id, toolName = call.name)
             }

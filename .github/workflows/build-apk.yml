@@ -477,6 +477,29 @@ jobs:
         timeout-minutes: 6
         run: python3 tools/maginx_probe.py || true
 
+      # MAGIN X: LIVE end-to-end tool calling (real MCP servers + real engines, the app's own classes). Report only.
+      - name: MAGIN X - live tool-calling test
+        continue-on-error: true
+        timeout-minutes: 12
+        env:
+          MX_LIVE: "1"
+        run: |
+          gradle :maginx:testDebugUnitTest --tests 'com.absolute.maginx.live.LiveAgentTest' -q 2>&1 | tail -n 40 || true
+          R=maginx/build/live-agent-report.md
+          if [ -f "$R" ]; then
+            cat "$R" >> "$GITHUB_STEP_SUMMARY"
+            python3 - "$R" <<'PY'
+          import sys
+          t = open(sys.argv[1], encoding="utf-8").read()
+          enc = lambda s: s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          chunks = [t[i:i + 3800] for i in range(0, len(t), 3800)][:9]
+          for n, c in enumerate(chunks, 1):
+              print(f"::notice title=LIVE tool calls {n}/{len(chunks)}::{enc(c)}")
+          PY
+          else
+            echo "::warning title=LIVE tool calls::no report written"
+          fi
+
       # MAGIN X: separate side-app APK, published in the same release. Never blocks Absolution.
       - name: MAGIN X - test, build, sign, publish
         continue-on-error: true
