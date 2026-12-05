@@ -70,6 +70,7 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Flag
@@ -665,6 +666,11 @@ private fun Composer(
             Modifier.horizontalScroll(rememberScrollState()).padding(start = 52.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            // Chat / Agent switch: Agent plans, uses and installs tools and keeps going until the job is done.
+            ModeChip(if (vm.agentMode) "🤖 Agent" else "💬 Chat", vm.agentMode) {
+                vm.setAgentModePref(!vm.agentMode)
+                vm.toast = if (vm.agentMode) "Agent mode: give MAGIN X a job and it works step by step until it's done." else "Chat mode"
+            }
             ModeChip("${persona.emoji} ${persona.name}", true, onPersona)
             val vibe = vm.current?.vibe.orEmpty()
             if (vibe.isNotBlank()) ModeChip("🎭 ${vibe.take(22)} ✕", true) { vm.clearVibe() }
@@ -680,7 +686,7 @@ private fun Composer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.weight(1f).padding(vertical = 11.dp)) {
-                    if (text.isEmpty()) Text(if (vm.imageMode) "Describe an image" else "Ask MAGIN X", color = Mx.Sub, fontSize = 16.sp)
+                    if (text.isEmpty()) Text(if (vm.imageMode) "Describe an image" else if (vm.agentMode) "Give MAGIN X a job" else "Ask MAGIN X", color = Mx.Sub, fontSize = 16.sp)
                     BasicTextField(
                         value = text,
                         onValueChange = onText,
@@ -731,6 +737,7 @@ private fun PlusSheet(
             PlusTile(Icons.AutoMirrored.Outlined.InsertDriveFile, "Files", Modifier.weight(1f), onFiles)
         }
         Spacer(Modifier.height(10.dp))
+        PlusRow(Icons.Outlined.SmartToy, "Agent mode", if (vm.agentMode) "On · works step by step until the job is done" else "Plans, uses and installs tools, finishes the job", vm.agentMode) { vm.setAgentModePref(!vm.agentMode); onDone() }
         PlusRow(Icons.Outlined.Image, "Create image", "Turn words into pictures", vm.imageMode) { vm.imageMode = !vm.imageMode; onDone() }
         PlusRow(Icons.Outlined.Language, "Web search", "Look it up and cite sources", vm.webToggle) { vm.webToggle = !vm.webToggle; onDone() }
         PlusRow(Icons.Outlined.Lightbulb, "Think longer", "Deeper reasoning, slower", vm.deep) { vm.setDeepPref(!vm.deep); onDone() }

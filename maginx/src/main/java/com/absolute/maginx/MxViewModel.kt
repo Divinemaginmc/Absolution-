@@ -20,6 +20,16 @@ import com.absolute.maginx.plugins.PluginDef
 import com.absolute.maginx.plugins.PluginHost
 import com.absolute.maginx.plugins.ToolText
 import com.absolute.maginx.plugins.FetchServer
+import com.absolute.maginx.plugins.ExposedTool
+import com.absolute.maginx.plugins.Installer
+import com.absolute.maginx.plugins.MarketEntry
+import com.absolute.maginx.plugins.PJson
+import com.absolute.maginx.plugins.SkillPack
+import com.absolute.maginx.plugins.ToolDef
+import com.absolute.maginx.plugins.ToolResult
+import com.absolute.maginx.plugins.asList
+import com.absolute.maginx.plugins.asObj
+import com.absolute.maginx.plugins.str
 import com.absolute.maginx.ai.Skill
 import com.absolute.maginx.ai.Skills
 import com.absolute.maginx.util.AndroidWebProbe
@@ -443,10 +453,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Add tab: understands URLs, MCP JSON, GitHub repos, manifests and npx commands. Downloads if needed. */
     suspend fun previewImport(text: String): Manifest.Import = withContext(Dispatchers.IO) {
-        when (val r = Manifest.import(text)) {
-            is Manifest.Import.Fetch -> Catalog.download(r)
-            else -> r
-        }
+        runCatching { Installer.preview(text) }.getOrElse { e -> Manifest.Import.Problem("Couldn't check that: ${e.message ?: e.javaClass.simpleName}") }
+    }
+
+    /** Add tab: one plugin from a Claude marketplace -> its skills / servers. */
+    suspend fun previewMarketPlugin(e: MarketEntry, market: Manifest.Import.Market): Manifest.Import = withContext(Dispatchers.IO) {
+        rememberMarket(market.name, market.repo)
+        runCatching { Installer.claudePlugin(e) }.getOrElse { x -> Manifest.Import.Problem(x.message ?: "Couldn't read ${e.name}.") }
     }
 
     suspend fun searchRegistry(query: String): Result<List<PluginDef>> = withContext(Dispatchers.IO) {
@@ -486,6 +499,269 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     fun skillOn(s: Skill): Boolean { skillTick; return store.bool("skill_${s.id}", s.defaultOn) }
     fun setSkill(s: Skill, on: Boolean) { store.putBool("skill_${s.id}", on); skillTick++ }
     fun activeSkillCount(): Int { skillTick; return Skills.every().count { store.bool("skill_${it.id}", it.defaultOn) } }
+
+    // ------------------------------------------------------------------ installed skills + the universal installer (v-1:6)
+
+    /** Skills the user installed (SKILL.md files, Claude plugin skills and slash commands). Saved as JSON; always in the prompt index. */
+    var userSkills by mutableStateOf<List<Skill>>(emptyList())
+        private set
+
+    private fun skillOf(p: SkillPack) = Skill(
+        p.id, p.name, "Installed", if (p.kind == "command") "⌨️" else "🧠",
+        p.description.ifBlank { "Installed from ${p.source}" }, p.instruction, defaultOn = true,
+        trigger = Skills.userTrigger(p.name, p.kind == "command"), source = p.source.ifBlank { "added" }
+    )
+
+    private fun loadUserSkills() {
+        val list = PJson.parseOrNull(store.str("user_skills")).asList().mapNotNull { it.asObj() }.mapNotNull { m ->
+            val id = m.str("id") ?: return@mapNotNull null
+            val name = m.str("name") ?: return@mapNotNull null
+            skillOf(SkillPack(id, name, m.str("description").orEmpty(), m.str("instruction").orEmpty(), m.str("source").orEmpty(), m.str("kind") ?: "skill"))
+        }
+        userSkills = list
+        Skills.user = list
+        Installer.markets = PJson.obj(store.str("claude_markets")).orEmpty().mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
+        Installer.cloudBase = BuildKeys.get("SUPABASE_URL")
+    }
+
+    private fun saveUserSkills(list: List<Skill>) {
+        store.putStr("user_skills", PJson.str(list.map { s ->
+            linkedMapOf("id" to s.id, "name" to s.name, "description" to s.description, "instruction" to s.instruction, "source" to s.source,
+                "kind" to if (s.name.startsWith("/")) "command" else "skill")
+        }))
+        userSkills = list
+        Skills.user = list
+        skillTick++
+    }
+
+    /** Adds (or updates) installed skills; they're switched on and join the prompt from the next message. */
+    fun addSkills(packs: List<SkillPack>): Int {
+        if (packs.isEmpty()) return 0
+        val fresh = packs.distinctBy { it.id }.map { skillOf(it) }
+        saveUserSkills(userSkills.filter { u -> fresh.none { it.id == u.id } } + fresh)
+        fresh.forEach { store.putBool("skill_${it.id}", true) }
+        return fresh.size
+    }
+
+    fun removeSkill(id: String) = saveUserSkills(userSkills.filter { it.id != id })
+
+    private fun rememberMarket(name: String, repo: String) {
+        val m = Installer.markets + (name to repo)
+        Installer.markets = m
+        store.putStr("claude_markets", PJson.str(m))
+    }
+
+    init { loadUserSkills() }
+
+    /** Installs what the Add tab (or the AI) found: plugins connect right away, skills go straight into the AI's prompt. */
+    suspend fun installBundle(plugins: List<PluginDef>, skills: List<SkillPack>, settings: Map<String, String> = emptyMap()): String {
+        val h = host()
+        val lines = ArrayList<String>()
+        for (p in plugins) {
+            val dup = h.installed().firstOrNull { it.id == p.id || (p.kind == "native" && it.kind == "native" && it.native == p.native) || (p.url != null && it.url?.trimEnd('/') == p.url.trimEnd('/')) }
+            if (dup != null && dup.tools.isNotEmpty()) { lines += "${p.name}: already installed (${dup.tools.size} tools)."; continue }
+            val own = settings.filterKeys { k -> p.settings.any { it.key == k } }
+            val def = withContext(Dispatchers.IO) { h.install(p, own) }
+            pluginsTick++
+            val missing = h.missingSettings(def)
+            lines += when {
+                missing.isNotEmpty() -> "${def.name}: installed, but it needs ${missing.joinToString { it.label }} (Plugins → ${def.name} → Settings)."
+                def.kind != "mcp" -> "${def.name}: installed, ${def.tools.size} tools ready."
+                else -> {
+                    val r = withContext(Dispatchers.IO) { runCatching { h.refresh(def.id) } }
+                    pluginsTick++
+                    r.fold(
+                        { t -> "${def.name}: installed and connected, ${t.size} tools ready." },
+                        { e -> if (h.needsSignIn(def.id)) "${def.name}: installed. The user must open Plugins → ${def.name} and tap Sign in." else "${def.name}: installed, but connecting failed (${e.message ?: e.javaClass.simpleName})." }
+                    )
+                }
+            }
+        }
+        val n = addSkills(skills)
+        if (n > 0) lines += "$n skill${if (n == 1) "" else "s"} added to the AI: " + skills.joinToString { it.name }.take(400) + "."
+        return lines.joinToString("\n").ifBlank { "Nothing to install." }
+    }
+
+    // ------------------------------------------------------------------ Chat / Agent mode
+
+    /** Agent mode: plans, uses (and installs) tools and keeps working until the job is done, like a coding agent. */
+    var agentMode by mutableStateOf(store.bool("agent_mode", false))
+        private set
+    fun setAgentModePref(on: Boolean) { agentMode = on; store.putBool("agent_mode", on) }
+
+    private val installWords = Regex(
+        "(?<!\\w)(install|uninstall|add|get|enable|remove|find|search for|connect)(?!\\w).{0,60}(?<!\\w)(plugins?|skills?|mcp|servers?|tools?|connectors?|integrations?|marketplace)(?!\\w)" +
+            "|(?<!\\w)(npx|uvx|npm i|pip install|/plugin|skills add)(?!\\w)|SKILL\\.md|\\.claude-plugin",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun localDef(): PluginDef = PluginDef(
+        id = "maginx-core", name = "MAGIN X", icon = "🛠️", kind = "local", author = "MAGIN X", prefix = "mx",
+        description = "MAGIN X itself: install plugins and skills, list them, load skills."
+    )
+
+    private fun obj(props: Map<String, Any?>, required: List<String> = emptyList()): Map<String, Any?> =
+        linkedMapOf("type" to "object", "properties" to props).also { if (required.isNotEmpty()) it["required"] = required }
+
+    private fun prop(type: String, desc: String): Map<String, Any?> = linkedMapOf("type" to type, "description" to desc)
+
+    /**
+     * Tools the app runs itself (plugin kind "local"): the installer ("install the Notion plugin", "add obra/superpowers",
+     * any npx / Claude plugin command) and skills. Returned with their handlers for [PluginAgent].
+     */
+    private fun localTools(h: PluginHost, installer: Boolean, skills: Boolean, agent: Boolean): Pair<List<ExposedTool>, Map<String, suspend (Map<String, Any?>) -> ToolResult>> {
+        val def = localDef()
+        val tools = ArrayList<ExposedTool>()
+        val run = LinkedHashMap<String, suspend (Map<String, Any?>) -> ToolResult>()
+        fun add(name: String, desc: String, schema: Map<String, Any?>, f: suspend (Map<String, Any?>) -> ToolResult) {
+            val t = ToolDef(name, desc, schema)
+            val fn = Manifest.fnName("mx", name)
+            tools += ExposedTool(fn, def, t)
+            run[fn] = f
+        }
+        if (installer) {
+            add(
+                "find_plugins",
+                "Search plugins (MCP servers) MAGIN X can install: the built-in catalog first, then the official MCP Registry. Use it when the user asks for a " +
+                    "capability (\"a plugin for Notion\", \"something to search papers\")" + (if (agent) " or when the task needs a tool you don't have" else "") + ".",
+                obj(mapOf("query" to prop("string", "What the plugin should do or its name, e.g. 'notion', 'web search', 'pdf'")), listOf("query"))
+            ) { a -> withContext(Dispatchers.IO) { findPlugins(h, a["query"]?.toString().orEmpty()) } }
+            add(
+                "install",
+                "Install a plugin or skill into MAGIN X. `source` can be: a catalog id from find_plugins; an MCP server URL; MCP JSON; a GitHub repo " +
+                    "(owner/repo or link: plugin, SKILL.md skills or a Claude plugin); a SKILL.md link; `npx skills add owner/repo --skill name`; " +
+                    "`/plugin marketplace add owner/repo`; `/plugin install name@marketplace`; or an npx / uvx / npm / pip / docker command (MAGIN X " +
+                    "swaps it for a built-in or hosted version, since phones can't run programs). Plugins add tools you can use right after; skills join " +
+                    "your instructions. Only install what the user asked for" + (if (agent) ", or a catalog plugin the current task clearly needs (then tell the user)" else "") +
+                    ". For a marketplace, call it again with `plugins` set to the names to install.",
+                obj(
+                    mapOf(
+                        "source" to prop("string", "What to install (see the description)"),
+                        "plugins" to linkedMapOf("type" to "array", "items" to mapOf("type" to "string"), "description" to "For a Claude marketplace: which plugins to install"),
+                        "settings" to linkedMapOf("type" to "object", "description" to "Setting values the user gave in this chat, e.g. {\"api_key\": \"...\"}. Never invent keys.")
+                    ),
+                    listOf("source")
+                )
+            ) { a -> runInstall(h, a) }
+            add(
+                "uninstall",
+                "Remove an installed plugin or skill by id or name. Only when the user asked to remove it.",
+                obj(mapOf("id" to prop("string", "Plugin id / name or skill name")), listOf("id"))
+            ) { a ->
+                val q = a["id"]?.toString()?.trim().orEmpty()
+                val p = h.installed().firstOrNull { it.id.equals(q, true) || it.name.equals(q, true) }
+                val s = userSkills.firstOrNull { it.id.equals(q, true) || it.name.equals(q, true) || it.name.equals("/$q", true) }
+                when {
+                    p != null -> { withContext(Dispatchers.IO) { h.uninstall(p.id) }; pluginsTick++; ToolResult("Removed the plugin ${p.name}.") }
+                    s != null -> { removeSkill(s.id); ToolResult("Removed the skill ${s.name}.") }
+                    else -> ToolResult("Nothing installed is called '$q'. Use list_installed.", true)
+                }
+            }
+        }
+        if (installer || skills) {
+            add("list_installed", "List the installed plugins (with their tool counts and anything they still need) and installed skills.", obj(emptyMap())) { _ ->
+                ToolResult(buildString {
+                    append("PLUGINS:\n")
+                    h.installed().forEach { p ->
+                        val miss = h.missingSettings(p)
+                        append("- ${p.name} (id ${p.id}, ${p.kindLabel}): ${p.tools.size} tools")
+                        if (miss.isNotEmpty()) append(", needs ${miss.joinToString { it.label }}")
+                        if (h.needsSignIn(p.id)) append(", needs sign-in")
+                        append('\n')
+                    }
+                    append("SKILLS INSTALLED BY THE USER:\n")
+                    if (userSkills.isEmpty()) append("(none)\n")
+                    userSkills.forEach { s -> append("- ${s.name} (${if (skillOn(s)) "on" else "off"}, from ${s.source}): ${s.description.take(120)}\n") }
+                })
+            }
+            add(
+                "load_skill",
+                "Open the full text of a skill (installed playbook) by name, then follow it. Use it before a task that matches an installed skill.",
+                obj(mapOf("name" to prop("string", "Skill name from the INSTALLED SKILLS list")), listOf("name"))
+            ) { a ->
+                val q = a["name"]?.toString()?.trim().orEmpty()
+                val s = Skills.every().firstOrNull { it.name.equals(q, true) || it.id.equals(q, true) || it.name.equals("/$q", true) }
+                    ?: Skills.every().firstOrNull { it.name.contains(q, true) }
+                if (s == null) ToolResult("No skill called '$q'. Installed: ${userSkills.joinToString { it.name }.take(600)}", true)
+                else ToolResult("SKILL ${s.name} (follow it for this task):\n\n${s.instruction}")
+            }
+        }
+        return tools to run
+    }
+
+    private fun findPlugins(h: PluginHost, query: String): ToolResult {
+        val words = query.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 2 }
+        val all = (Catalog.starter + Catalog.code + Catalog.featuredAll).distinctBy { it.id }
+        val local = all.map { p ->
+            val hay = "${p.id} ${p.name} ${p.description}".lowercase()
+            p to words.fold(0) { acc, w -> acc + (if (p.name.lowercase().contains(w) || p.id.contains(w)) 3 else 0) + (if (hay.contains(w)) 1 else 0) }
+        }.filter { it.second > 0 }.sortedByDescending { it.second }.take(8).map { it.first }
+        val reg = if (local.size >= 5) emptyList() else runCatching { Catalog.searchRegistry(query, 12) }.getOrDefault(emptyList()).take(6)
+        val installed = h.installed()
+        if (local.isEmpty() && reg.isEmpty()) return ToolResult("No plugin found for '$query'. If the user has a link, GitHub repo or npx command for it, install that as the source.")
+        return ToolResult(buildString {
+            local.forEach { p ->
+                val have = installed.any { it.id == p.id || (p.kind == "native" && it.native == p.native) }
+                append("- source=\"${p.id}\" · ${p.name} (${if (p.kind == "native") "built in, runs on the phone" else "cloud"}${if (p.settings.any { it.required }) ", needs ${p.settings.filter { it.required }.joinToString { it.label }}" else ""})${if (have) " [INSTALLED]" else ""}: ${p.description.take(160)}\n")
+            }
+            reg.forEach { p -> append("- source=\"${p.url}\" · ${p.name} (MCP Registry, hosted)${if (p.settings.any { it.required }) ", needs a key" else ""}: ${p.description.take(160)}\n") }
+            append("Install one with mx__install.")
+        })
+    }
+
+    private suspend fun runInstall(h: PluginHost, a: Map<String, Any?>): ToolResult {
+        val source = a["source"]?.toString()?.trim().orEmpty()
+        if (source.isEmpty()) return ToolResult("Give a source to install.", true)
+        val picks = (a["plugins"] as? List<*>)?.mapNotNull { it?.toString()?.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        val settings = (a["settings"] as? Map<*, *>)?.entries?.mapNotNull { (k, v) -> (v as? String)?.let { k.toString() to it } }?.toMap().orEmpty()
+        val known = (Catalog.starter + Catalog.code + Catalog.featuredAll).firstOrNull { it.id.equals(source, true) || it.name.equals(source, true) }
+        if (known != null) return ToolResult(installBundle(listOf(known), emptyList(), settings))
+        return when (val r = withContext(Dispatchers.IO) { Installer.preview(source) }) {
+            is Manifest.Import.Plugins -> ToolResult(installBundle(r.list, emptyList(), settings))
+            is Manifest.Import.Bundle -> {
+                val text = installBundle(r.plugins, r.skills, settings)
+                ToolResult(text + (if (r.warnings.isNotEmpty()) "\nNotes: " + r.warnings.joinToString(" ").take(600) else ""))
+            }
+            is Manifest.Import.Market -> {
+                rememberMarket(r.name, r.repo)
+                if (picks.isEmpty()) ToolResult(
+                    "Marketplace “${r.name}” (${r.repo}) added. It has ${r.entries.size} plugins:\n" +
+                        r.entries.take(60).joinToString("\n") { "- ${it.name}${if (it.category.isNotBlank()) " [${it.category}]" else ""}: ${it.description.take(110)}" } +
+                        "\nAsk the user which ones they want (unless they already said), then call install again with this source and `plugins`."
+                ) else {
+                    val out = StringBuilder()
+                    for (name in picks.take(6)) {
+                        val e = r.entries.firstOrNull { it.name.equals(name, true) }
+                        if (e == null) { out.append("$name: not in ${r.name}.\n"); continue }
+                        when (val b = withContext(Dispatchers.IO) { Installer.claudePlugin(e) }) {
+                            is Manifest.Import.Bundle -> out.append(installBundle(b.plugins, b.skills, settings)).append('\n')
+                            is Manifest.Import.Plugins -> out.append(installBundle(b.list, emptyList(), settings)).append('\n')
+                            is Manifest.Import.Problem -> out.append("${e.name}: ${b.message}\n")
+                            else -> out.append("${e.name}: nothing MAGIN X can run.\n")
+                        }
+                    }
+                    ToolResult(out.toString().trim())
+                }
+            }
+            is Manifest.Import.Command -> ToolResult(
+                "“${r.name}” only runs as a program on a computer and has no built-in or hosted version, so it can't be installed on the phone. " +
+                    "The user can run this on a PC (or Termux) and paste the address it prints into Plugins → Add: ${r.bridge}", true
+            )
+            is Manifest.Import.Problem -> ToolResult(r.message, true)
+            is Manifest.Import.Fetch -> ToolResult("Couldn't download ${r.label}.", true)
+        }
+    }
+
+    /** Agent mode rules (added to the system prompt). */
+    private fun agentRules(hasInstaller: Boolean): String = buildString {
+        append("AGENT MODE IS ON: you are an autonomous agent, not just a chat. Get the user's job DONE end to end:\n")
+        append("1. Understand the goal; ask ONE short question only if it is truly impossible to proceed without the answer.\n")
+        append("2. Plan briefly (use sequential thinking for big jobs), then act step by step with your tools: research, read, write files in /workspace, call APIs.\n")
+        append("3. After each step check the result; if something failed, try another way instead of stopping. Never claim a step worked unless a tool result shows it.\n")
+        if (hasInstaller) append("4. If you need a capability you don't have, use mx__find_plugins and install a catalog plugin, then use its new tools right away. Load matching skills with mx__load_skill.\n")
+        append("Keep going without asking permission for safe, reversible steps. Ask first before anything that spends money, sends messages, deletes or publishes.\n")
+        append("Finish with a short report: what you did, the result (files, links, answers), and anything left for the user.")
+    }
 
     // ------------------------------------------------------------------ "+ Attach Repo" (GitMCP magic bar)
 
@@ -705,7 +981,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     status = "Searching the web…"
                     sources = (sources + WebSearch.search(user.text)).distinctBy { it.url }.take(9)
                 }
-                status = if (deep) "Thinking longer…" else "Thinking…"
+                status = if (agentMode) "Agent is planning…" else if (deep) "Thinking longer…" else "Thinking…"
 
                 val project = projects.firstOrNull { it.id == thread.projectId }
                 // Retrieval query = this message + the previous user message, so follow-ups ("explain more") still
@@ -750,6 +1026,17 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     "ATTACHED REPO: The user attached github.com/$o/$r (branch ${repoBranch.ifBlank { "main" }}). It is connected through its GitMCP " +
                         "tools: read its docs and code with them before answering questions about it, and quote exact file paths."
                 }.orEmpty()
+                // Tools for this turn: installed plugins, plus MAGIN X's own tools (installer, skills) when they can help.
+                val agent = agentMode
+                val h = if (pluginsOn || agent) runCatching { host() }.getOrNull() else null
+                val pluginTools = h?.let { withContext(Dispatchers.IO) { it.exposed() } }.orEmpty()
+                val wantInstaller = h != null && (agent || installWords.containsMatchIn(user.text))
+                val wantSkillTools = h != null && userSkills.isNotEmpty() && (agent || pluginTools.isNotEmpty())
+                val (localList, localRun) = if (h != null && (wantInstaller || wantSkillTools)) localTools(h, wantInstaller, wantSkillTools, agent)
+                    else emptyList<ExposedTool>() to emptyMap<String, suspend (Map<String, Any?>) -> ToolResult>()
+                val exposed = pluginTools + localList
+                val skillIndex = Skills.index(userSkills.filter { skillOn(it) }, canLoad = localRun.keys.any { it.endsWith("load_skill") })
+                val agentNote = if (agent) agentRules(wantInstaller) else ""
                 val system = PromptBuilder.system(
                     persona = persona,
                     name = aboutName,
@@ -764,7 +1051,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     crisis = crisis,
                     heat = heat,
                     skills = Skills.active({ skillOn(it) }, persona.id, user.text + " " + (user.fileName ?: "")),
-                    extra = listOf(roastExtra, repoNote).filter { it.isNotBlank() }.joinToString("\n\n")
+                    extra = listOf(agentNote, skillIndex, roastExtra, repoNote).filter { it.isNotBlank() }.joinToString("\n\n")
                 )
                 val history = threads.firstOrNull { it.id == threadId }?.messages.orEmpty()
                     .filter { it.id != reply.id && !it.error }
@@ -785,8 +1072,6 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 // Real plugins: the AI may call tools (fetch, memory, GitHub, MCP servers...) before it answers.
-                val h = if (pluginsOn) runCatching { host() }.getOrNull() else null
-                val exposed = h?.let { withContext(Dispatchers.IO) { it.exposed() } }.orEmpty()
                 var used: List<ToolUse> = emptyList()
                 var toolPics: List<String> = emptyList()
                 val result = if (h != null && exposed.isNotEmpty()) {
@@ -801,7 +1086,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         onStatus = { s -> status = s },
                         onTools = { list -> used = list; updateMsg(threadId, reply.id) { it.copy(tools = list) } },
                         saveImage = { img -> saveToolImage(img) },
-                        onImages = { list -> toolPics = list; updateMsg(threadId, reply.id) { it.copy(images = list) } }
+                        onImages = { list -> toolPics = list; updateMsg(threadId, reply.id) { it.copy(images = list) } },
+                        local = localRun,
+                        refresh = { withContext(Dispatchers.IO) { h.exposed() } + localList },
+                        maxRounds = if (agent) PluginAgent.AGENT_ROUNDS else PluginAgent.MAX_ROUNDS,
+                        maxCalls = if (agent) PluginAgent.AGENT_CALLS else PluginAgent.MAX_CALLS
                     )
                     used = out.tools
                     toolPics = out.images
@@ -825,7 +1114,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     updateMsg(threadId, reply.id, persist = true) {
                         it.copy(
                             text = result.text, reasoning = result.reasoning, ms = result.ms, sources = sources, tools = used, images = toolPics,
-                            via = if (autoMode) "${persona.emoji} ${persona.name} · ${result.via}" else result.via
+                            via = (if (agent) "🤖 Agent · " else "") + (if (autoMode) "${persona.emoji} ${persona.name} · ${result.via}" else result.via)
                         )
                     }
                     if (autoSpeak) speaker.speak(result.text)

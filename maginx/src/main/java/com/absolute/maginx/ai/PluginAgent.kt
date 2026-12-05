@@ -32,18 +32,26 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
         onTools: (List<ToolUse>) -> Unit,
         /** Saves one tool image to a local file (null = it couldn't be fetched/decoded). */
         saveImage: (ToolImage) -> String? = { null },
-        onImages: (List<String>) -> Unit = {}
+        onImages: (List<String>) -> Unit = {},
+        /** Tools run by the app itself (plugin kind "local": installer, skills). Name -> handler. */
+        local: Map<String, suspend (Map<String, Any?>) -> ToolResult> = emptyMap(),
+        /** Called after a local tool ran: returns the tool list again, so plugins installed mid-task can be used at once. */
+        refresh: (suspend () -> List<ExposedTool>)? = null,
+        /** Agent mode: many more rounds and calls, so it can work until the job is done. */
+        maxRounds: Int = MAX_ROUNDS,
+        maxCalls: Int = MAX_CALLS
     ): Outcome {
-        val specs = host.openAiTools(exposed)
-        val fallback = ToolText.fallback(exposed)
+        var exposed = exposed
+        var specs = host.openAiTools(exposed)
+        var fallback = ToolText.fallback(exposed)
         val convo = base.toMutableList()
         val uses = ArrayList<ToolUse>()
         val thoughts = StringBuilder()
         var prefer: Pair<String, String>? = null
         var calls = 0
         val pics = ArrayList<String>()
-        for (round in 0 until MAX_ROUNDS) {
-            val withTools = specs.isNotEmpty() && round < MAX_ROUNDS - 1 && calls < MAX_CALLS
+        for (round in 0 until maxRounds) {
+            val withTools = specs.isNotEmpty() && round < maxRounds - 1 && calls < maxCalls
             val r = engine.complete(
                 convo, temperature, pinned, deep,
                 tools = if (withTools) specs else emptyList(),
@@ -59,6 +67,7 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
             }
             prefer = r.gatewayId to r.model
             convo += ChatEngine.Msg("assistant", r.text, toolCalls = r.toolCalls, gatewayId = r.gatewayId)
+            var changed = false
             for (call in r.toolCalls) {
                 calls++
                 val t = exposed.firstOrNull { it.fn == call.name } ?: exposed.firstOrNull { it.tool.name == call.name }
@@ -67,7 +76,14 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
                 val running = ToolUse(label, t?.plugin?.icon ?: "🧩", t?.tool?.name ?: call.name, argSummary(call.arguments), "", true, -1L)
                 onTools(uses + running)
                 val started = System.currentTimeMillis()
-                val res = withContext(Dispatchers.IO) {
+                val mine = local[call.name] ?: t?.takeIf { it.plugin.kind == "local" }?.let { local[it.fn] }
+                val res = if (mine != null) {
+                    changed = true
+                    val args = PluginHost.parseArgs(call.arguments)
+                    if (args == null) ToolResult("The arguments were not valid JSON: ${call.arguments.take(200)}", true)
+                    else withTimeoutOrNull(TOOL_TIMEOUT_MS) { runCatching { mine(args) }.getOrElse { e -> ToolResult("${t?.tool?.name ?: call.name} failed: ${e.message ?: e.javaClass.simpleName}", true) } }
+                        ?: ToolResult("$label didn't finish within ${TOOL_TIMEOUT_MS / 1000} seconds.", true)
+                } else withContext(Dispatchers.IO) {
                     withTimeoutOrNull(TOOL_TIMEOUT_MS) { host.call(call.name, call.arguments, exposed).second }
                 } ?: ToolResult("$label didn't answer within ${TOOL_TIMEOUT_MS / 1000} seconds.", true)
                 if (t?.tool?.name == "sequentialthinking") {
@@ -89,7 +105,17 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
                 onTools(uses.toList())
                 convo += ChatEngine.Msg("tool", forModel, toolCallId = call.id, toolName = call.name)
             }
-            onStatus("Thinking…")
+            if (changed && refresh != null) {
+                // The installer may have added plugins: their tools join the very next round ("upgrades").
+                runCatching { refresh() }.getOrNull()?.let { fresh ->
+                    if (fresh.map { it.fn } != exposed.map { it.fn }) {
+                        exposed = fresh
+                        specs = host.openAiTools(fresh)
+                        fallback = ToolText.fallback(fresh)
+                    }
+                }
+            }
+            onStatus(if (maxRounds > MAX_ROUNDS) "Agent · step ${round + 2}…" else "Thinking…")
         }
         return Outcome(null, uses, thoughts.toString().trim(), pics.toList())
     }
@@ -108,12 +134,20 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
 
         const val MAX_ROUNDS = 8
         const val MAX_CALLS = 16
+        /** Agent mode: keeps going until the job is done (or these run out; the last round always answers in words). */
+        const val AGENT_ROUNDS = 30
+        const val AGENT_CALLS = 80
         const val TOOL_TIMEOUT_MS = 100_000L
 
         fun statusFor(t: ExposedTool?, args: String): String {
             val a = PluginHost.parseArgs(args).orEmpty()
             val p = t?.plugin?.name ?: "plugin"
             return when (t?.tool?.name) {
+                "install" -> "Installing ${a["source"]?.toString()?.take(40) ?: "a plugin"}…"
+                "find_plugins" -> "Searching plugins…"
+                "load_skill" -> "Opening skill ${a["name"]?.toString()?.take(30).orEmpty()}…"
+                "list_installed" -> "Checking what's installed…"
+                "uninstall" -> "Removing ${a["id"]?.toString()?.take(30).orEmpty()}…"
                 "fetch" -> "Reading ${a["url"]?.toString()?.substringAfter("://")?.substringBefore('/') ?: "the page"}…"
                 "sequentialthinking" -> "Thinking step by step…"
                 "search_nodes", "read_graph", "open_nodes" -> "Checking memory…"

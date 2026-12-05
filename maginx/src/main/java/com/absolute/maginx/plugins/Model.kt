@@ -351,6 +351,13 @@ object Manifest {
         /** A local command (npx / uvx / node / python): can't run on Android, show the bridge instructions. */
         data class Command(val name: String, val command: String, val bridge: String) : Import()
         data class Problem(val message: String) : Import()
+        /** What the universal installer found (plugins/Installer.kt): plugins and/or skills, with a one-line explanation. */
+        data class Bundle(
+            val title: String, val note: String, val plugins: List<PluginDef>, val skills: List<SkillPack>,
+            val warnings: List<String> = emptyList()
+        ) : Import()
+        /** A Claude Code marketplace: the user picks plugins from it. */
+        data class Market(val name: String, val repo: String, val description: String, val entries: List<MarketEntry>) : Import()
     }
 
     /**
@@ -460,7 +467,7 @@ object Manifest {
         )
     }
 
-    private fun command(name: String, command: String): Import.Command {
+    fun command(name: String, command: String): Import.Command {
         val bridge = "npx -y supergateway --stdio \"$command\" --outputTransport streamableHttp --port 8000"
         return Import.Command(name, command, bridge)
     }

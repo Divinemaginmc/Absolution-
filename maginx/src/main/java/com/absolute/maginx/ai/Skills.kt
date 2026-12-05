@@ -16,8 +16,11 @@ data class Skill(
     /** Personas where the skill always applies. */
     val personas: Set<String> = emptySet(),
     /** Message patterns that make it apply in any persona; null = only via [personas]. */
-    val trigger: Regex? = null
+    val trigger: Regex? = null,
+    /** Installed by the user (Add tab or "install …" in chat): where it came from, e.g. "obra/superpowers". "" = built in. */
+    val source: String = ""
 ) {
+    val installed: Boolean get() = source.isNotEmpty()
     fun applies(persona: String, text: String): Boolean = persona in personas || (trigger?.containsMatchIn(text) == true)
 }
 
@@ -143,7 +146,43 @@ object Skills {
     /** Skills published from the Owner Console (MxViewModel.syncRemote). Built-in ids always win. */
     @Volatile var remote: List<Skill> = emptyList()
 
-    fun every(): List<Skill> = all + remote.filter { r -> all.none { it.id == r.id } }
+    /** Skills the user installed (SKILL.md files, Claude plugin skills and slash commands). Set by the view model. */
+    @Volatile var user: List<Skill> = emptyList()
+
+    fun every(): List<Skill> {
+        val base = all + remote.filter { r -> all.none { it.id == r.id } }
+        return base + user.filter { u -> base.none { it.id == u.id } }
+    }
+
+    private val STOP = setOf(
+        "skill", "skills", "using", "with", "writing", "write", "code", "make", "making", "the", "and", "for", "from", "into", "your",
+        "tool", "tools", "helper", "guide", "best", "practices", "pro", "max", "mode", "plugin", "official", "basic", "simple", "general"
+    )
+
+    /** An installed skill joins the prompt when the message names it (or its main words), or starts with its /command. */
+    fun userTrigger(name: String, command: Boolean): Regex {
+        if (command) return Regex("^\\s*" + Regex.escape(name) + "(?!\\w)", RegexOption.IGNORE_CASE)
+        val clean = name.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+        val words = clean.split(' ').filter { it.length >= 4 && it !in STOP }
+            .map { w -> if (w.length >= 8 && (w.endsWith("ing") || w.endsWith("ion"))) w.dropLast(3) else w }
+        val alts = (listOf(clean.replace(" ", "[ _-]?")) + words.map { Regex.escape(it) }).filter { it.length >= 3 }.distinct()
+        return Regex(alts.joinToString("|") { "(?<!\\w)$it" }, RegexOption.IGNORE_CASE)
+    }
+
+    /**
+     * The "skill index" that is always in the prompt when the user has installed skills: one line each, so the AI knows
+     * every playbook it has and can load a full one (mx__load_skill) or follow it when its text is already below.
+     */
+    fun index(list: List<Skill>, canLoad: Boolean): String {
+        val u = list.take(40)
+        if (u.isEmpty()) return ""
+        return buildString {
+            append("INSTALLED SKILLS (playbooks the user added; follow the matching one closely when a request fits it")
+            append(if (canLoad) ". If its full text isn't in ACTIVE SKILLS below, call mx__load_skill with its name first" else "")
+            append("):\n")
+            u.forEach { s -> append("- ").append(s.name).append(": ").append(s.description.replace('\n', ' ').take(160)).append('\n') }
+        }.trim()
+    }
 
     fun byId(id: String): Skill? = every().firstOrNull { it.id == id }
 
@@ -160,9 +199,16 @@ object Skills {
         return Regex(w.joinToString("|") { "(?<!\\w)" + Regex.escape(it) + "(?!\\w)" }, RegexOption.IGNORE_CASE)
     }
 
-    fun block(list: List<Skill>): String =
-        if (list.isEmpty()) "" else "# ACTIVE SKILLS (expert rules for this request; Safety, Truth and the user's own instructions still win)\n" +
-            list.joinToString("\n\n") { it.instruction }
+    fun block(list: List<Skill>): String {
+        if (list.isEmpty()) return ""
+        // Installed skills can be long: keep the prompt bounded (built-in ones are short and always fit).
+        var budget = 24_000
+        val parts = list.mapNotNull { s ->
+            val text = if (s.installed) "SKILL ${s.name}:\n${s.instruction}" else s.instruction
+            if (budget <= 0) null else text.take(budget).also { budget -= it.length }
+        }
+        return "# ACTIVE SKILLS (expert rules for this request; Safety, Truth and the user's own instructions still win)\n" + parts.joinToString("\n\n")
+    }
 
     // ---------------------------------------------------------------- roast heat tiers
 

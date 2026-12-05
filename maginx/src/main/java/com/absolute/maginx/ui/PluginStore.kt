@@ -297,22 +297,34 @@ private fun AddTab(vm: MxViewModel, onInstall: (PluginDef) -> Unit, modifier: Mo
         scope.launch { result = vm.previewImport(text); busy = false }
     }
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp).navigationBarsPadding()) {
-        Text("Add a plugin", color = Mx.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text("Add anything", color = Mx.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
         Text(
-            "Paste any of these: an MCP server URL, MCP JSON from a README (mcpServers), a GitHub repo with a maginx-plugin.json or server.json, " +
-                "or a plugin manifest URL.",
+            "Paste an npx / npm / uvx / pip / docker command, a package name, a Claude plugin command, a GitHub repo, a SKILL.md link, " +
+                "an MCP server URL or MCP JSON. MAGIN X works out what it is and converts it for your phone: servers run on the phone or in " +
+                "the cloud (plugins = upgrades with new tools), skills plug straight into the AI's brain. Or just ask in chat: “install the Notion plugin”.",
             color = Mx.Sub, fontSize = 13.sp
         )
         Spacer(Modifier.height(12.dp))
-        MxField(text, { text = it; result = null }, "URL, MCP JSON or GitHub repo", minLines = 4)
+        MxField(text, { text = it; result = null }, "Command, package, repo, link or JSON", minLines = 4)
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                "DeepWiki URL" to "https://mcp.deepwiki.com/mcp",
-                "MCP JSON" to "{\n  \"mcpServers\": {\n    \"context7\": { \"url\": \"https://mcp.context7.com/mcp\" }\n  }\n}",
-                "GitHub repo" to "https://github.com/owner/repo"
-            ).forEach { (label, sample) -> Chip(label) { text = sample; result = null } }
+        Text("Examples", color = Mx.Faint, fontSize = 12.sp)
+        Spacer(Modifier.height(6.dp))
+        listOf(
+            "npx -y @modelcontextprotocol/server-memory",
+            "npx skills add anthropics/skills --skill pdf",
+            "/plugin marketplace add anthropics/claude-plugins-official",
+            "/plugin install superpowers@superpowers-marketplace",
+            "https://github.com/obra/superpowers",
+            "uvx mcp-server-time",
+            "npm i @upstash/context7-mcp@latest",
+            "https://mcp.deepwiki.com/mcp"
+        ).forEach { sample ->
+            Text(
+                sample, color = Mx.Text, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(bottom = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Mx.Surface)
+                    .clickable { text = sample; result = null; check() }.padding(horizontal = 10.dp, vertical = 8.dp)
+            )
         }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -360,6 +372,32 @@ private fun AddTab(vm: MxViewModel, onInstall: (PluginDef) -> Unit, modifier: Mo
                     )
                 }
             }
+            is Manifest.Import.Bundle -> BundleView(vm, r, onInstall)
+            is Manifest.Import.Market -> {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Mx.Surface).padding(14.dp)) {
+                    Text("🛒 ${r.name}", color = Mx.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    Text("Claude Code marketplace · ${r.repo} · ${r.entries.size} plugins", color = Mx.Sub, fontSize = 12.sp)
+                    if (r.description.isNotBlank()) Text(r.description, color = Mx.Sub, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                    Text("Tap a plugin to see what MAGIN X can take from it (skills, slash commands, cloud servers).", color = Mx.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                }
+                Spacer(Modifier.height(8.dp))
+                r.entries.take(150).forEach { e ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(14.dp)).background(Mx.Surface)
+                            .clickable(enabled = !busy && e.supported) {
+                                busy = true
+                                scope.launch { result = vm.previewMarketPlugin(e, r); busy = false }
+                            }.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(e.name, color = if (e.supported) Mx.Text else Mx.Sub, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            if (e.description.isNotBlank()) Text(e.description, color = Mx.Sub, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(if (e.supported) "Open ›" else "Local only", color = Mx.Faint, fontSize = 12.sp)
+                    }
+                }
+            }
             is Manifest.Import.Problem -> Text("⚠ ${r.message}", color = Mx.Danger, fontSize = 13.sp)
             is Manifest.Import.Fetch, null -> {}
         }
@@ -376,6 +414,66 @@ private fun AddTab(vm: MxViewModel, onInstall: (PluginDef) -> Unit, modifier: Mo
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Mx.Surface).padding(10.dp)
         )
     }
+}
+
+/** What the universal installer found: cloud / built-in plugins (each installs like a store card) and skills (one tap). */
+@Composable
+private fun BundleView(vm: MxViewModel, r: Manifest.Import.Bundle, onInstall: (PluginDef) -> Unit) {
+    var skillMsg by remember(r) { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Mx.Surface).padding(14.dp)) {
+        Text(r.title, color = Mx.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(4.dp))
+        Text(r.note, color = Mx.Sub, fontSize = 13.sp)
+        r.warnings.take(6).forEach { w -> Text("• $w", color = Mx.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
+    }
+    Spacer(Modifier.height(8.dp))
+    if (r.plugins.isNotEmpty()) {
+        Text("Plugins (upgrades: new tools)", color = Mx.Sub, fontSize = 13.sp)
+        Spacer(Modifier.height(6.dp))
+        r.plugins.forEach { p ->
+            StoreCard(vm, p, onInstall, onOpen = { })
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+    if (r.skills.isNotEmpty()) {
+        vm.skillTick
+        val have = vm.userSkills.map { it.id }.toSet()
+        val missing = r.skills.filter { it.id !in have }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Skills (wired into the AI's brain)", color = Mx.Sub, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            Text(
+                if (missing.isEmpty()) "Added ✓" else if (missing.size == r.skills.size) "Add all ${r.skills.size}" else "Add ${missing.size} more",
+                color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (missing.isEmpty()) Mx.Sub else Color.White)
+                    .clickable(enabled = missing.isNotEmpty()) {
+                        val n = vm.addSkills(r.skills)
+                        skillMsg = "$n skill${if (n == 1) "" else "s"} added. They're in Plugins → Skills and join the AI's prompt from your next message."
+                    }.padding(horizontal = 14.dp, vertical = 7.dp)
+            )
+        }
+        skillMsg?.let { Text(it, color = Color(0xFFB7F7CF), fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp)) }
+        Spacer(Modifier.height(6.dp))
+        r.skills.forEach { sk ->
+            val added = sk.id in have
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(14.dp)).background(Mx.Surface).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(if (sk.kind == "command") "⌨️" else "🧠", fontSize = 18.sp)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(sk.name, color = Mx.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    if (sk.description.isNotBlank()) Text(sk.description, color = Mx.Sub, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+                Text(
+                    if (added) "Added" else "Add", color = if (added) Mx.Sub else Mx.Text, fontSize = 12.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Mx.Pill).clickable(enabled = !added) { vm.addSkills(listOf(sk)) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
+    }
+    if (r.plugins.isEmpty() && r.skills.isEmpty()) Text("Nothing MAGIN X can install from this.", color = Mx.Sub, fontSize = 13.sp)
 }
 
 private const val MANIFEST_SAMPLE = """{
@@ -611,6 +709,7 @@ private fun PluginDetail(vm: MxViewModel, id: String, onClose: () -> Unit, onTry
 @Composable
 private fun SkillsTab(vm: MxViewModel, modifier: Modifier) {
     val count = vm.activeSkillCount()
+    vm.skillTick
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = modifier.navigationBarsPadding()) {
         item {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF0B2A1C), Color(0xFF0D1117)))).border(1.dp, Pro.GlassLine, RoundedCornerShape(22.dp)).padding(18.dp)) {
@@ -619,7 +718,9 @@ private fun SkillsTab(vm: MxViewModel, modifier: Modifier) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "Expert playbooks MAGIN X follows: real-repo coding, polished UI, Android apps, art direction, vector graphics, " +
-                        "execution plans and roast receipts. Safety, truth and your own instructions always come first.",
+                        "execution plans and roast receipts. Add more from any GitHub repo, `npx skills add …` or a Claude plugin in the Add tab " +
+                        "(or ask in chat). Installed skills are listed in the AI's prompt and their full playbook joins when your message fits. " +
+                        "Safety, truth and your own instructions always come first.",
                     color = Color(0xFF9FB8A8), fontSize = 12.sp
                 )
             }
@@ -647,7 +748,8 @@ private fun SkillsTab(vm: MxViewModel, modifier: Modifier) {
 private fun SkillCard(vm: MxViewModel, sk: com.absolute.maginx.ai.Skill) {
     val on = vm.skillOn(sk)
     val accent = when (sk.category) {
-        "Coding" -> Color(0xFF22C55E); "Android" -> Color(0xFF3DDC84); "Visuals" -> Color(0xFFA78BFA); "Planning" -> Color(0xFFEC4899); else -> Color(0xFFEF4444)
+        "Coding" -> Color(0xFF22C55E); "Android" -> Color(0xFF3DDC84); "Visuals" -> Color(0xFFA78BFA); "Planning" -> Color(0xFFEC4899)
+        "Installed" -> Color(0xFF38BDF8); else -> Color(0xFFEF4444)
     }
     var open by remember { mutableStateOf(false) }
     Column(
@@ -667,6 +769,13 @@ private fun SkillCard(vm: MxViewModel, sk: com.absolute.maginx.ai.Skill) {
                 }
             }
             NeonToggle(on, accent) { vm.setSkill(sk, it) }
+        }
+        if (sk.installed) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("From ${sk.source}", color = Mx.Faint, fontSize = 11.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "Remove", color = Mx.Danger, fontSize = 12.sp,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Mx.Pill).clickable { vm.removeSkill(sk.id) }.padding(horizontal = 12.dp, vertical = 5.dp)
+            )
         }
         Spacer(Modifier.height(8.dp))
         Text(sk.description, color = Mx.Sub, fontSize = 13.sp, lineHeight = 18.sp)
