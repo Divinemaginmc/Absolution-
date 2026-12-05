@@ -62,7 +62,7 @@ import com.example.social.SocialTokens
 import com.example.social.VaultItem
 import com.example.social.VaultStore
 import com.example.ui.chat.ChatNeon
-import com.example.ui.chat.MinecraftSounds
+import com.example.ui.chat.ChatSounds
 import com.example.ui.chat.Sfx
 import com.example.ui.theme.ChakraPetchFontFamily
 import kotlinx.coroutines.launch
@@ -104,7 +104,7 @@ fun VaultDropCard(data: JSONObject, outgoing: Boolean, fresh: Boolean, onToast: 
         if (lid.value < 1f) {
             kotlinx.coroutines.delay(250)
             lid.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessLow))
-            if (!outgoing) MinecraftSounds.play(context, Sfx.AMETHYST_CHIME, 0.9f)
+            if (!outgoing) ChatSounds.play(context, Sfx.AMETHYST_CHIME, 0.9f)
         }
     }
     Column(

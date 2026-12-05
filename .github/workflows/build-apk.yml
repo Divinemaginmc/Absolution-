@@ -548,6 +548,46 @@ jobs:
           gh release upload "apk-build-${{ github.run_number }}" "$OUT" --clobber
           echo "::notice title=MAGIN X::Published $OUT"
 
+      # Absolution Admin: owner-console connector app (WebView of absolution-app.vercel.app/admin.html).
+      # Own APK in the same release; never blocks Absolution or MAGIN X. Not published on the public website.
+      - name: Admin app - build, sign, publish
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          set -o pipefail
+          if ! gradle :admin:assembleOptimized 2>&1 | tee admin-build.log; then
+            body=$(grep -E '^e: |error:|What went wrong|FAILED' admin-build.log | head -n 40 | head -c 5000 | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
+            echo "::error title=Admin app build failure::${body}"
+            exit 1
+          fi
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -n 1)
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          RAW="admin/build/outputs/apk/optimized/admin-optimized.apk"
+          OUT="Admin-build-${{ github.run_number }}.apk"
+          python3 - "$RAW" admin-unsigned.apk <<'PY'
+          import sys, zipfile
+          src, dst = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w") as zout:
+              for item in zin.infolist():
+                  up = item.filename.upper()
+                  if up.startswith("META-INF/") and "/" not in up[9:] and (
+                      up == "META-INF/MANIFEST.MF" or up.endswith((".SF", ".RSA", ".DSA", ".EC")) or up.startswith("META-INF/SIG-")):
+                      continue
+                  info = zipfile.ZipInfo(filename=item.filename, date_time=item.date_time)
+                  info.compress_type = item.compress_type
+                  info.external_attr = item.external_attr
+                  zout.writestr(info, zin.read(item.filename), compress_type=item.compress_type)
+          PY
+          "$ZIPALIGN" -f -P 16 4 admin-unsigned.apk admin-aligned.apk
+          "$APKSIGNER" sign --ks debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
+            --min-sdk-version 24 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
+            --out "$OUT" admin-aligned.apk
+          "$APKSIGNER" verify --min-sdk-version 24 "$OUT"
+          gh release upload "apk-build-${{ github.run_number }}" "$OUT" --clobber
+          echo "::notice title=Admin app::Published $OUT ($(du -h "$OUT" | cut -f1))"
+
       # Website (absolution-app.vercel.app): latest APKs (40 MB parts when big), the trailer (web cut,
       # once) and the site art go to the public absolution-media bucket + the public site catalog.
       - name: Website - publish apps, trailer and art

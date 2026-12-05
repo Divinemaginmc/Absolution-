@@ -238,7 +238,7 @@ fun AccountScreen(
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
-                    // 🟢 Minecraft XP bar (levels 1–100) + lifetime Aura.
+                    // 🟢 XP bar (levels 1–100) + lifetime Aura.
                     com.example.ui.components.MyXpBar(Modifier.fillMaxWidth().padding(vertical = 2.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

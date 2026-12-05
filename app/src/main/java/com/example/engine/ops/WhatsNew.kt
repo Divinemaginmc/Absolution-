@@ -30,10 +30,16 @@ object WhatsNew {
     private const val PREFS = "absolution_whats_new"
 
     val NOTES: Map<String, List<String>> = mapOf(
+        "v-2:7" to listOf(
+            "🧹 Minecraft mode is gone: no more mobs, siege, AR battle, cutscenes or cheat codes. Chats are lighter, faster and calmer.",
+            "☀️ Morning briefing at 7:30: today's reminders and your vault summary in one notification (switch in Settings → Alarms).",
+            "🧩 New home-screen widget \"Absolution · Today\": your next reminders at a glance.",
+            "✨ Chat effects, sounds and the MAGIN-X voice stay, now under one ✨ Chat effects card in Settings.",
+        ),
         "v-2:6" to listOf(
             "🤍 Messages got the 2027 look: clean white wallpaper, soft glass bubbles with no outlines, one time per group of messages.",
             "⭕ Story rings: chats with something new get an animated ring; online friends get a green dot.",
-            "🧭 Slim chat header: AR battle, voices, the 12 Brains and wallpaper moved into the ⋯ menu; the referee strip folds away and hides while you scroll.",
+            "🧭 Slim chat header: voices and wallpaper moved into the ⋯ menu; the referee strip folds away and hides while you scroll.",
             "🎤 New composer: ＋ for memes and games, one rounded box, and a mic that turns into Send when you type.",
         ),
         "v-2:5" to listOf(
@@ -44,9 +50,8 @@ object WhatsNew {
         ),
         "v-2:4" to listOf(
             "🪪 Pick your own @handle: names are now unique, checked live as you type (\"taken, try @raven_512\").",
-            "🎭 The cast has new names: Vael, Razz, Nyxara, Rattles, Thrum, Ferro, Slick, Ruckus, Barto and Lumi. Old /summon names still work.",
+            "🎭 Fresh names across the app.",
             "🎞 MAGIN-X reacts to big GIFs properly now, and stops blaming \"Reddit\" when one is slow.",
-            "🎬 Cutscenes have 880 hand-written lines, so battles stay fresh even when the AI is busy.",
         ),
         "v-2:3" to listOf(
             "🧊 Deluxe is now pure frosted glass: see-through milky panels over a soft glowing backdrop.",

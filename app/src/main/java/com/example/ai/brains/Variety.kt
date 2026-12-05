@@ -103,7 +103,7 @@ object Variety {
         "Make it a rhetorical question.",
         "Quote or twist ONE specific word someone actually said in the recent chat.",
         "Be brutally short: six words or fewer.",
-        "Drop a clever Minecraft pun or item reference (diamonds, redstone, beds, TNT, the Nether...).",
+        "Drop a clever gaming pun or reference.",
         "Call back to something said earlier in the chat.",
         "Deliver it like a quiet threat or a secret.",
         "Hype it up like a sports commentator.",

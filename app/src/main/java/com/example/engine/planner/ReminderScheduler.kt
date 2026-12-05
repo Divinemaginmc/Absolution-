@@ -70,6 +70,8 @@ object ReminderScheduler {
         old.filter { it.id !in keepIds }.forEach { cancel(ctx, it.id) }
         keep.forEach { r -> if (old.none { it == r }) schedule(ctx, r) }
         save(ctx, keep)
+        runCatching { BriefingWidget.refresh(ctx) }
+        runCatching { MorningBriefing.schedule(ctx) }
         // Snoozed alarms share the reminder's PendingIntent: re-arm them (unless the reminder is gone).
         val allIds = items.map { it.id }.toSet()
         val snoozes = snoozed(ctx).filter { it.id in allIds }
@@ -143,6 +145,9 @@ object ReminderScheduler {
     }.getOrDefault(emptyList())
 
     private fun load(c: Context) = decode(prefs(c).getString(K_SET, null))
+
+    /** The active reminders as last synced by the app (used by the morning briefing and the widget). */
+    fun scheduled(c: Context): List<Reminder> = load(c.applicationContext)
     private fun save(c: Context, list: List<Reminder>) = prefs(c).edit().putString(K_SET, encode(list)).apply()
 
     internal fun notifId(id: String) = 4200 + (id.hashCode() and 0x3fff)
@@ -176,6 +181,10 @@ object ReminderScheduler {
 /** Alarm fired / Done / Snooze. Works with the app closed. */
 class PlannerAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            MorningBriefing.ACTION_FIRE -> { runCatching { MorningBriefing.fire(context) }; return }
+            MorningBriefing.ACTION_OFF -> { runCatching { MorningBriefing.setOn(context, false) }; return }
+        }
         val id = intent.getStringExtra("id") ?: return
         val title = intent.getStringExtra("title").orEmpty()
         val text = intent.getStringExtra("text").orEmpty()
@@ -212,5 +221,7 @@ class PlannerAlarmReceiver : BroadcastReceiver() {
 class PlannerBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         runCatching { ReminderScheduler.restore(context) }
+        runCatching { MorningBriefing.schedule(context) }
+        runCatching { BriefingWidget.refresh(context) }
     }
 }

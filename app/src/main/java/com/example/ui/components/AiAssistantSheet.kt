@@ -452,7 +452,6 @@ fun AiAssistantContent(
                 )
             }
         }
-        MaginDragonHost()
     }
 
     if (showMemoryCore) MaginMemoryCoreSheet(onDismiss = { showMemoryCore = false })

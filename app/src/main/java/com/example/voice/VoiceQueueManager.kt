@@ -5,7 +5,6 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.util.Base64
 import android.util.Log
-import com.example.ui.chat.MobStage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -103,14 +102,13 @@ object VoiceQueueManager {
         prefetch.clear()
         stageDone.values.forEach { it.complete(false) }
         stageDone.clear()
-        MobStage.stopVoice()
         runCatching { player?.stop(); player?.release() }
         player = null
         AndroidTtsFallback.stop()
         _speaking.value = null
     }
 
-    /** Called by [MobStage] when the WebView reports a voice clip starting / ending. */
+    /** Called when a WebView player reports a voice clip starting / ending. */
     fun onStageCue(kind: String, id: String) {
         when (kind) {
             "voiceEnd" -> stageDone.remove(id)?.complete(true)
@@ -159,21 +157,7 @@ object VoiceQueueManager {
         val rawMs = if (clip.mime.contains("wav")) clip.bytes.size / 48L else clip.bytes.size / 6L
         val estMs = (rawMs / clip.rate.coerceAtLeast(0.5f)).toLong()
         val budget = maxOf(estMs, line.spoken.length * 85L) + 3_000L
-        // 1) The 3D stage: studio FX + jaw sync + speaker rim light.
-        if (MobStage.canSpeak) {
-            val d = CompletableDeferred<Boolean>()
-            stageDone[line.id] = d
-            val b64 = Base64.encodeToString(clip.bytes, Base64.NO_WRAP)
-            if (MobStage.speak(line.id, line.ch.id, b64, clip.mime, clip.fx ?: line.ch.fx, line.display, clip.rate)) {
-                val ok = withTimeoutOrNull(budget) { d.await() }
-                stageDone.remove(line.id)
-                if (ok != null) return
-                MobStage.stopVoice()
-                return
-            }
-            stageDone.remove(line.id)
-        }
-        // 2) No stage on screen → plain native playback (still the neural voice, just no FX).
+        // Native playback of the neural voice.
         playNative(ctx, clip, budget)
     }
 

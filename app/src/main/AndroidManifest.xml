@@ -90,6 +90,18 @@
         </provider>
         <!-- v-2:2 Planner engine: real alarms -->
         <receiver android:name="com.example.engine.planner.PlannerAlarmReceiver" android:exported="false" />
+        <!-- Planner: home-screen widget "Absolution · Today" (NOT_BUILT A11). -->
+        <receiver
+            android:name="com.example.engine.planner.BriefingWidget"
+            android:exported="false"
+            android:label="@string/widget_briefing_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/briefing_widget_info" />
+        </receiver>
         <receiver android:name="com.example.engine.planner.PlannerBootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

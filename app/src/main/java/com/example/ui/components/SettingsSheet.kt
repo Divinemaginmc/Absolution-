@@ -1110,24 +1110,10 @@ fun SettingsSheet(
 
                                     OfflineBrainCard()
 
-                                    MobHapticsCard()
+                                    ChatEffectsCard()
 
-                                    // 🎙️ Neural voices + ⚔️ Siege intensity + 🧍 Player Twin + 🧠 Brains.
-                                    SiegeVoiceCard()
-
-                                    // ⚡ World & Emotion Director: fire any GTA stunt, activity or emotion.
-                                    OutlinedButton(
-                                        onClick = {
-                                            onDismiss()
-                                            com.example.ui.chat.WorldDirector.show()
-                                        },
-                                        shape = nexusCutShape(10.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("settings_world_director_btn")
-                                    ) {
-                                        Text("⚡ World & Emotion Director", fontWeight = FontWeight.Bold)
-                                    }
+                                    // 🎙️ Neural voices.
+                                    NeuralVoiceCard()
 
                                     ProgressSkinsCard()
 
@@ -1382,6 +1368,8 @@ fun SettingsSheet(
                                         icon = Icons.AutoMirrored.Rounded.VolumeUp,
                                         subtitle = "Tap any chime to audition and assign it as your self-reminder alert sound."
                                     )
+
+                                    MorningBriefingSetting()
 
                                     AlarmSoundPreference.entries.forEach { sound ->
                                         val selected = settings.alarmSound == sound
@@ -2338,7 +2326,7 @@ private fun ProAiRoutingCard() {
 
 
 /**
- * 🎭 Mob voices — Groq Orpheus key box. Paste a `gsk_…` key, see today's remaining voice budget
+ * 🎭 MAGIN-X voice — Groq Orpheus key box. Paste a `gsk_…` key, see today's remaining voice budget
  * and hear each mob's acted voice (one request per new line; repeats come from the cache).
  */
 @Composable
@@ -2353,14 +2341,14 @@ private fun GroqVoiceCard() {
     val keyLine = when {
         saved.isNotBlank() -> "Your key on this device (${com.example.voice.VoiceKeys.masked(saved)})"
         buildKey -> "Groq key built into this app"
-        else -> "No Groq key — mobs use Edge / Kokoro voices"
+        else -> "No Groq key — MAGIN-X uses Edge / Kokoro voices"
     }
-    val cast = remember { com.example.voice.VoiceCharacter.ranked }
+    val cast = remember { listOf(com.example.voice.VoiceCharacter.MAGIN_X) }
     NeonGlassCard(accent = NeonInk.Cyan, modifier = Modifier.fillMaxWidth()) {
-        NexusKicker("Mob voices · Groq Orpheus")
+        NexusKicker("MAGIN-X voice · Groq Orpheus")
         Spacer(Modifier.height(8.dp))
         Text(
-            "Every mob gets an acted voice with emotion (groans, sighs, laughs), its own speed and its own filter. " +
+            "MAGIN-X gets an acted voice with emotion (groans, sighs, laughs), its own speed and its own filter. " +
                 "Free Groq keys allow about 100 new lines a day; lines you've heard before replay from the cache, and when the budget runs out the Edge voices take over.",
             style = MaterialTheme.typography.bodySmall,
             color = NeonInk.TextLow
@@ -2444,7 +2432,7 @@ private fun VoiceLab(remaining: Int) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val smooth by com.example.voice.NeuralVoice.smoothFlow.collectAsStateWithLifecycle()
     val engines by com.example.voice.NeuralVoice.engines.collectAsStateWithLifecycle()
-    val cast = remember { com.example.voice.VoiceCharacter.ranked }
+    val cast = remember { listOf(com.example.voice.VoiceCharacter.MAGIN_X) }
     NexusKicker("Voice Lab")
     Spacer(Modifier.height(6.dp))
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -2476,7 +2464,7 @@ private fun VoiceLab(remaining: Int) {
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
         ) {
-            com.example.ui.chat.MobLogo(ch.id, 30.dp)
+            Text(ch.emoji, fontSize = 22.sp, modifier = Modifier.width(30.dp))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(ch.displayName, style = MaterialTheme.typography.labelLarge, color = NeonInk.TextHigh)

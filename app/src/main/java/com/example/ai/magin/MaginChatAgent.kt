@@ -85,7 +85,7 @@ object MaginChatAgent {
                 val chatNote = "[CHAT CONTEXT — you are inside a ${if (isRoom) "public room" else "DM"} between humans. Keep it under 70 words, punchy, mirror their slang.]\n$contextLines"
                 val userTurn = if (visual != null) "${visual.promptHint()}\n$task" else task
                 if (prompt.isNotBlank()) MaginEmotion.appraise(prompt, aboutMagin = true)
-                val messages = MaginX.buildChat(emptyList(), userTurn, extraContext = listOfNotNull(com.example.ui.chat.CheatCodes.WORLD_LORE, chatNote, battleFacts(conversationId)).joinToString("\n"), images = listOfNotNull(visual?.base64Jpeg), group = true)
+                val messages = MaginX.buildChat(emptyList(), userTurn, extraContext = listOfNotNull(chatNote).joinToString("\n"), images = listOfNotNull(visual?.base64Jpeg), group = true)
                 MaginMemoryCore.learnFrom(prompt)
                 var reply = MaginX.askMaginAI(messages, temperature = 0.92, maxTokens = 300, onPartial = streamTo(conversationId))
                 if (reply != null && MaginX.isRepeat(reply.text)) {
@@ -110,7 +110,6 @@ object MaginChatAgent {
                             val url = findImage(action.query)
                             if (url != null) engine.sendAsMagin(conversationId, url)
                         }
-                        MaginAction.SpawnDragon -> MaginX.emitUi(action)
                         else -> Unit // theme / sound / clear are personal settings — not applied from shared chats
                     }
                 }
@@ -172,7 +171,7 @@ object MaginChatAgent {
                     MaginMemoryCore.learnFrom(userText)
                     MaginEmotion.appraise(userText, aboutMagin = true)
                 }
-                val chat = MaginX.buildChat(turns, userTurn, extraContext = listOfNotNull(com.example.ui.chat.CheatCodes.WORLD_LORE, roastArena(userText)).joinToString("\n"), images = listOfNotNull(visual?.base64Jpeg))
+                val chat = MaginX.buildChat(turns, userTurn, extraContext = listOfNotNull(roastArena(userText)).joinToString("\n"), images = listOfNotNull(visual?.base64Jpeg))
                 var reply = MaginX.askMaginAI(chat, temperature = 0.92, onPartial = streamTo(conv), deliberate = true)
                 if (reply != null && MaginX.isRepeat(reply.text)) {
                     reply = MaginX.askMaginAI(
@@ -221,7 +220,6 @@ object MaginChatAgent {
                     }
                 }
             }
-            MaginAction.SpawnDragon -> MaginX.emitUi(action)
             is MaginAction.Sound -> {
                 com.example.ui.chat.ChatFxPrefs.setSound(app, action.on)
                 MaginX.emitUi(action)
@@ -255,38 +253,20 @@ object MaginChatAgent {
     }
 
     /**
-     * ⚔️ Roast arena for the AI channel: when the user roasts MAGIN-X (or a siege is raging here),
-     * MAGIN-X stops being a plain assistant and fights back — sharper, specific, playful, short.
+     * ⚔️ Roast arena for the AI channel: when the user roasts MAGIN-X, MAGIN-X stops being a plain assistant and
+     * fights back — sharper, specific, playful, short.
      */
     private fun roastArena(userText: String): String? {
         val read = com.example.ui.chat.RoastMeter.read(userText)
-        val hud = com.example.siege.SiegeEngine.hud.value?.takeIf { it.conv == ChatEngine.MAGIN_CONVERSATION_ID }
-        val battle = hud?.on == true
-        if (read.score < 0.25f && !battle) return null
+        if (read.score < 0.25f) return null
         val level = (read.score * 10).toInt().coerceIn(1, 10)
         return buildString {
             append("[ROAST ARENA] ")
-            if (read.score >= 0.25f) append("The user is roasting ${if (read.atAi) "YOU" else "someone"} (savage level $level/10, ${read.tier.label}). ")
+            append("The user is roasting ${if (read.atAi) "YOU" else "someone"} (savage level $level/10, ${read.tier.label}). ")
             append("Clap back like a battle rapper: one to three sentences, a specific, creative roast of THEIR message (its logic, its wording, its effort), ")
             append("escalate one notch above their level, never about race, religion, body, disability, family tragedy or other protected traits. ")
             append("No lectures, no 'chill', no 'calm down', no emojis-only replies. End with a short dare to hit harder. ")
-            if (battle) append("A siege is live in this channel: Vael ${hud!!.hpH}/${hud.hpMax} HP, Razz ${hud.hpE}/${hud.hpMax} HP. Savage messages from the user damage the villains, so hype the user's best lines and taunt the villains too. ")
-            if (battle) append(BATTLE_NUMBERS_RULE)
-            else append("Their roast is filling the SAVAGE METER (${hud?.meter ?: 0}/100); at 100 Vael and Razz ambush the channel. Tease that the meter is climbing. ")
         }
-    }
-
-    /** The HUD owns the numbers: AI text that invents "480 → 465" contradicts the bars on screen. */
-    private const val BATTLE_NUMBERS_RULE =
-        "NEVER write HP numbers, damage maths or arrows like '480 → 465': the on-screen HUD shows the real HP. Describe hits with words (crushed, chipped, staggered). "
-
-    /** Live siege facts for any chat (group rooms included), or null when no battle is on there. */
-    private fun battleFacts(conversationId: String): String? {
-        val hud = com.example.siege.SiegeEngine.hud.value?.takeIf { it.conv == conversationId && it.on } ?: return null
-        val finalBattle = hud.enragedH && hud.enragedE
-        return "[SIEGE LIVE] Vael ${hud.hpH}/${hud.hpMax}, Razz ${hud.hpE}/${hud.hpMax}" +
-            (if (finalBattle) ". FINAL BATTLE: you, Vael and Razz speak as one Villain Council, each with your own mind. " else ". ") +
-            BATTLE_NUMBERS_RULE
     }
 
     /** Offline / every-cloud-down clapbacks so a roast never gets a limp answer. */

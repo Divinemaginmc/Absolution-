@@ -164,8 +164,8 @@ import com.example.ui.chat.messagesWallpaper
 import com.example.ui.chat.ChatImages
 import com.example.ui.chat.ChatNeon
 import com.example.ui.chat.MemePickerSheet
-import com.example.ui.chat.MinecraftFxController
-import com.example.ui.chat.MinecraftSounds
+import com.example.ui.chat.ChatLayoutController
+import com.example.ui.chat.ChatSounds
 import com.example.ui.chat.NeonAvatar
 import com.example.ui.chat.PixelCornerShape
 import com.example.ui.chat.RoleBadge
@@ -177,27 +177,14 @@ import com.example.ui.chat.isImageMessage
 import com.example.ui.chat.neonColorFor
 import com.example.ui.chat.neonGlass
 import com.example.ui.chat.previewText
-import com.example.ui.chat.rememberMinecraftFx
-import com.example.ui.chat.MobStage
-import com.example.ui.chat.MobRefereeDirector
-import com.example.ui.chat.MobDragonListener
-import com.example.ui.chat.MaginEmotionMeter
-import com.example.ui.chat.WorldDirector
-import com.example.ui.chat.WorldDirectorPill
-import com.example.ui.chat.GtaHud
-import com.example.ui.chat.GtaWantedHud
-import com.example.ui.chat.GtaMomentOverlay
-import com.example.ui.chat.gtaWastedGrade
+import com.example.ui.chat.rememberChatLayout
 import com.example.ui.chat.MaginCheerBanner
+import com.example.ui.chat.MaginEmotionMeter
 import com.example.ui.chat.AuraBoardPill
-import com.example.ui.chat.findActivity
-import com.example.ui.chat.mobKick
-import com.example.ui.chat.mobGlow
 import com.example.ui.chat.ArrowNote
 import com.example.ui.chat.ArrowNoteCard
 import com.example.ui.chat.MaginAiBadge
 import com.example.ui.chat.MaginAvatar
-import com.example.ui.chat.MaginRefereeOverlay
 import com.example.ui.chat.MaginThinkingPulse
 import com.example.ui.chat.MoodPill
 import com.example.ui.chat.RefereeBadge
@@ -231,12 +218,11 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val REACTION_EMOJIS = listOf("❤️", "😂", "🔥", "😮", "😢", "👍", "🐉")
-private const val SPECIAL_REACTION = "🐉"
 
 /**
  * Messages: neon-glass inbox (Direct Messages | Public Rooms) ⇄ chat room. The open conversation
  * id is hoisted so deep links (absolution://chat?user=...) and profiles can jump into a DM.
- * Includes the optional Minecraft theme (Skeleton, Warden, Ender Dragon) and sound mode.
+ * Includes chat sound mode.
  */
 /**
  * ☁️ Light, airy neon palette for the Messages tab (sits on the CapCut Sky wallpaper).
@@ -307,14 +293,10 @@ fun MessagesScreen(
     var showCreateRoom by rememberSaveable { mutableStateOf(false) }
     var showBadgePicker by rememberSaveable { mutableStateOf(false) }
     var roomsTab by rememberSaveable { mutableStateOf(false) }
-    // Minecraft mode is gone: the 3D mobs are always part of the chat, styling follows the app's neon theme.
-    val minecraftMode = false
-    val mobScope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { context.findActivity()?.let { MobStage.attach(it) } }
     var soundOn by remember { mutableStateOf(ChatFxPrefs.sound(context)) }
     var whiteWallpaper by remember { mutableStateOf(ChatFxPrefs.whiteWallpaper(context)) }
 
-    LaunchedEffect(Unit) { MinecraftSounds.init(context) }
+    LaunchedEffect(Unit) { ChatSounds.init(context) }
     // 🏰 Absolutions (Discord-style servers): start syncing + surface their toasts.
     LaunchedEffect(Unit) {
         AbsolutionHub.start(context)
@@ -322,10 +304,10 @@ fun MessagesScreen(
     }
     val latestSound by rememberUpdatedState(soundOn)
     val sfx: (Sfx, Float) -> Unit = remember(context) {
-        { s, vol -> if (latestSound) MinecraftSounds.play(context, s, vol) }
+        { s, vol -> if (latestSound) ChatSounds.play(context, s, vol) }
     }
 
-    val fx = rememberMinecraftFx(enabled = minecraftMode && openConversationId != null)
+    val fx = rememberChatLayout()
 
     // MAGIN-X [ACTION:SOUND_ON/OFF] from the AI DM flips the chat sound toggle live.
     LaunchedEffect(Unit) {
@@ -336,10 +318,6 @@ fun MessagesScreen(
 
     val joinRoomWithFlyby: (String) -> Unit = { roomId ->
         onOpenConversation(onJoinRoom(roomId))
-        mobScope.launch {
-            delay(450)
-            MobStage.play("DRAGON_FLYBY", headerPx = fx.headerBottomPx, sound = soundOn)
-        }
     }
 
     Box(
@@ -414,12 +392,11 @@ fun MessagesScreen(
                     onBack = { onOpenConversation(null) },
                     onShowToast = onShowToast,
                     fx = fx,
-                    minecraftMode = minecraftMode,
                     soundOn = soundOn,
                     onToggleSound = {
                         soundOn = !soundOn
                         ChatFxPrefs.setSound(context, soundOn)
-                        if (soundOn) MinecraftSounds.play(context, Sfx.XP_ORB, 0.7f)
+                        if (soundOn) ChatSounds.play(context, Sfx.XP_ORB, 0.7f)
                     },
                     sfx = sfx,
                     onDeleteMessage = onDeleteMessage,
@@ -458,10 +435,6 @@ fun MessagesScreen(
             onCreate = { name, topic ->
                 showCreateRoom = false
                 onOpenConversation(onCreateRoom(name, topic))
-                mobScope.launch {
-                    delay(450)
-                    MobStage.play("DRAGON_FLYBY", headerPx = fx.headerBottomPx, sound = soundOn)
-                }
                 onShowToast("#${ChatProtocol.normalizeId(name)} created — share it with friends!")
             }
         )
@@ -1211,8 +1184,7 @@ private fun ChatThread(
     onRetry: () -> Unit,
     onBack: () -> Unit,
     onShowToast: (String) -> Unit,
-    fx: MinecraftFxController,
-    minecraftMode: Boolean,
+    fx: ChatLayoutController,
     soundOn: Boolean,
     onToggleSound: () -> Unit,
     sfx: (Sfx, Float) -> Unit,
@@ -1227,14 +1199,9 @@ private fun ChatThread(
     val mobHostContext = LocalContext.current
     DisposableEffect(conversationId) {
         latestMounted(conversationId)
-        // (Re)attach first: if the 3D layer was dropped (renderer reset, activity recreated) the cast comes back.
-        mobHostContext.findActivity()?.let { MobStage.attach(it) }
-        MobStage.setActive(true)
-        com.example.ui.cinema.CutsceneRuntime.init(mobHostContext)
         onDispose {
             latestUnmounted(conversationId)
             fx.typing = false
-            MobStage.setActive(false)
             com.example.voice.VoiceQueueManager.stopAll() // leaving the chat silences every voice
         }
     }
@@ -1251,14 +1218,10 @@ private fun ChatThread(
     val messages by messagesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val listState = rememberLazyListState()
     var draft by rememberSaveable(conversationId) { mutableStateOf("") }
-    // 🎬 Keyboard rule: no cutscene steals the screen mid-sentence; sending (draft cleared) lets it through.
-    val typingNow = draft.isNotBlank()
-    LaunchedEffect(typingNow) { com.example.ui.cinema.CutsceneRuntime.setKeyboard(typingNow) }
     var replyTo by remember(conversationId) { mutableStateOf<ChatMessage?>(null) }
     var showMemes by rememberSaveable { mutableStateOf(false) }
     var showArcade by rememberSaveable { mutableStateOf(false) }
     var arcadeGame by rememberSaveable { mutableStateOf<String?>(null) }
-    var showCheats by rememberSaveable { mutableStateOf(false) }
     var showVault by rememberSaveable { mutableStateOf(false) }
     val title = if (conversationId == ChatEngine.MAGIN_CONVERSATION_ID) ChatEngine.MAGIN_NAME
         else conversation?.title ?: conversationId.substringAfter(':').let { if (conversationId.startsWith("room:")) "#$it" else it }
@@ -1266,26 +1229,15 @@ private fun ChatThread(
     val peerId = conversation?.targetId ?: conversationId.substringAfter(':')
     val peerPresence = if (!isRoom) presence[peerId] else null
     val peerBadge = if (!isRoom) directory.firstOrNull { it.id == peerId }?.badge else null
-    // 💬 Battle lines from every mob (own brain, own logo) are woven into the thread by time.
-    val mobLog by com.example.siege.SiegeChatLog.lines.collectAsStateWithLifecycle()
-    val mobLines = mobLog[conversationId].orEmpty()
-    val rows = remember(messages, mobLines) { buildThreadRows(messages, mobLines) }
+    val rows = remember(messages) { buildThreadRows(messages) }
     val activeIds = remember(roomInfo) { roomInfo?.activeMembers?.map { it.userId }?.toSet() ?: emptySet() }
     val badgeOf = remember(directory) { directory.associate { it.id to it.badge } }
     val isOnline: (String) -> Boolean = { id -> id in activeIds || presence[id]?.online == true }
     val mentionTokens = remember(myChatId) { listOf("@$myChatId", "@everyone", "@here").filter { it.length > 1 } }
-    // 📸 AR Mob Battle (rear camera): snaps post straight into this chat.
-    com.example.ui.chat.ArBattleHost(
-        conversationId = conversationId,
-        myId = myChatId,
-        onPost = { text -> if (myChatId.isNotBlank()) onSend(conversationId, text, null) },
-        onShowToast = onShowToast
-    )
 
     // ── MAGIN-X: AI DM, live referee, @ai and ✨ AI Reply
     val threadContext = LocalContext.current
     val isMaginDm = conversationId == ChatEngine.MAGIN_CONVERSATION_ID
-    // ⚔️ The MAGIN-X AI channel gets the full show too: savage meter, ambushes, heroes, voices.
     val referee: com.example.ui.chat.MaginRefereeController? = rememberMaginReferee(conversationId, messages)
     val bubbleBounds = remember(conversationId) { HashMap<String, Rect>() }
     val maginThinking by MaginChatAgent.thinking.collectAsState()
@@ -1339,21 +1291,17 @@ private fun ChatThread(
     }
     LaunchedEffect(maginBusy) { if (maginBusy) sfx(Sfx.AI_PULSE, 0.6f) }
 
-    // Event FX: incoming message → sculk wave + click (or Warden heartbeat on @mention);
-    // reactions → amethyst chime; dragon reaction → Ender Dragon flyby.
+    // Event FX: incoming message → click (or a heartbeat on @mention); reactions → chime.
     var primed by remember(conversationId) { mutableStateOf(false) }
     var lastMessageId by remember(conversationId) { mutableStateOf<String?>(null) }
     var lastReactionTotal by remember(conversationId) { mutableIntStateOf(0) }
-    var lastDragonTotal by remember(conversationId) { mutableIntStateOf(0) }
     val reactionTotal = messages.sumOf { it.reactions.size }
-    val dragonTotal = messages.sumOf { m -> m.reactions.count { it.emoji == SPECIAL_REACTION } }
     LaunchedEffect(messages) {
         val last = messages.lastOrNull()
         if (!primed) {
             if (messages.isNotEmpty() || last == null) {
                 lastMessageId = last?.id
                 lastReactionTotal = reactionTotal
-                lastDragonTotal = dragonTotal
                 delay(600)
                 primed = true
             }
@@ -1361,17 +1309,10 @@ private fun ChatThread(
         }
         if (last != null && last.id != lastMessageId) {
             lastMessageId = last.id
-            // Social tokens get their own mob moment (works for both sides).
+            // Social tokens get their own sound (works for both sides).
             com.example.social.SocialTokens.parse(last.text)?.let { tok ->
-                val side = if (last.outgoing) "right" else "left"
                 when (tok.kind) {
-                    "drop" -> {
-                        MobStage.play("CHEST_DROP", messageId = last.id, side = side, headerPx = fx.headerBottomPx, sound = soundOn, sign = "📦 VAULT DROP")
-                        sfx(Sfx.AMETHYST_CHIME, 0.9f)
-                    }
-                    "battle" -> {
-                        MobStage.play("ROAST_WIN", messageId = last.id, side = side, headerPx = fx.headerBottomPx, sound = soundOn, sign = "⚔️ ROAST BATTLE", savage = true)
-                    }
+                    "drop" -> sfx(Sfx.AMETHYST_CHIME, 0.9f)
                     "lobby" -> sfx(Sfx.LEVEL_UP, 0.6f)
                     else -> Unit
                 }
@@ -1379,45 +1320,11 @@ private fun ChatThread(
             if (!last.outgoing) {
                 val mentioned = mentionTokens.any { last.text.contains(it, ignoreCase = true) }
                 if (mentioned) ChatImpact.thump()
-                if (minecraftMode) fx.vibrate()
                 sfx(if (mentioned) Sfx.WARDEN_HEARTBEAT else Sfx.SCULK_CLICK, if (mentioned) 1f else 0.8f)
             }
         }
         if (reactionTotal > lastReactionTotal) sfx(Sfx.AMETHYST_CHIME, 0.85f)
         lastReactionTotal = reactionTotal
-        if (dragonTotal > lastDragonTotal) {
-            MobStage.play("DRAGON_FLYBY", headerPx = fx.headerBottomPx, sound = soundOn)
-        }
-        lastDragonTotal = dragonTotal
-    }
-
-    fun cheatCtx(): com.example.ui.chat.CheatCodes.Ctx {
-        val last = messages.lastOrNull { it.text.isNotBlank() && !isImageMessage(it.text) }
-        return com.example.ui.chat.CheatCodes.Ctx(
-            context = threadContext,
-            conversationId = conversationId,
-            isMaginDm = isMaginDm,
-            isRoom = isRoom,
-            myName = ChatEngine.get(threadContext).currentUserName.ifBlank { myChatId },
-            lastMessageId = last?.id,
-            lastRect = last?.let { bubbleBounds[it.id] },
-            lastSide = if (last?.outgoing == true) "right" else "left",
-            headerPx = fx.headerBottomPx,
-            inputPx = fx.inputTopPx,
-            soundOn = soundOn,
-            toast = onShowToast,
-            post = { t -> if (myChatId.isNotBlank()) onSend(conversationId, t, null) },
-            toggleSound = onToggleSound,
-            openArcade = { id -> arcadeGame = id; showArcade = true },
-            openVault = { showVault = true },
-            openAr = { com.example.ui.chat.ArBattle.open(conversationId) },
-            openHelp = { showCheats = true },
-            startTrivia = {
-                if (com.example.social.ChatGames.busy(conversationId)) onShowToast("A chat game is already running here")
-                else { com.example.social.ChatGames.startTrivia(threadContext, conversationId); sfx(Sfx.AMETHYST_CHIME, 0.8f) }
-            },
-            impact = { ChatImpact.wardenBoom() }
-        )
     }
 
     fun send(text: String) {
@@ -1427,15 +1334,8 @@ private fun ChatThread(
         aiChipsLoading = false
         chipsDismissedFor = lastIncoming?.id
         val lower = clean.lowercase()
-        if (lower.startsWith("/roastbattle")) {
-            if (isMaginDm) {
-                // Roast the AI: the villains ambush the MAGIN-X channel right now.
-                if (com.example.siege.SiegeEngine.forceAmbush(conversationId)) {
-                    ChatImpact.wardenBoom()
-                    onShowToast("⚔️ Battle on! Roast hard: savage messages hit the villains")
-                } else onShowToast("A battle is already raging here")
-                return
-            }
+        // In the MAGIN-X DM a roast battle is just a message: MAGIN-X claps back itself.
+        if (lower.startsWith("/roastbattle") && !isMaginDm) {
             if (com.example.social.ChatGames.busy(conversationId)) { onShowToast("A chat game is already running here"); return }
             val arg = clean.substringAfter(' ', "").trim().removePrefix("@").trim()
             val opponent: Pair<String, String>? = when {
@@ -1451,18 +1351,6 @@ private fun ChatThread(
             com.example.social.ChatGames.startRoastBattle(threadContext, conversationId, opponent.first, opponent.second)
             ChatImpact.wardenBoom()
             return
-        }
-        // 🪄 Cheat codes (/battle, /summon entity303, /nuke, /dragon, /game…) + plain-words summons in the MAGIN-X DM.
-        val cheatCtx = cheatCtx()
-        if (clean.startsWith("/")) {
-            when (val r = com.example.ui.chat.CheatCodes.run(cheatCtx, clean)) {
-                is com.example.ui.chat.CheatCodes.Result.Handled -> { sfx(Sfx.AMETHYST_CHIME, 0.6f); return }
-                is com.example.ui.chat.CheatCodes.Result.Rewrite -> clean = r.text
-                is com.example.ui.chat.CheatCodes.Result.NotCheat -> Unit
-            }
-        } else if (isMaginDm) {
-            // "summon entity 303", "I want team fight": MAGIN-X makes it happen, then reacts in character.
-            com.example.ui.chat.CheatCodes.natural(clean)?.let { line -> com.example.ui.chat.CheatCodes.run(cheatCtx, line) }
         }
         com.example.social.XpLedger.onChatMessage(clean)
         when {
@@ -1489,7 +1377,6 @@ private fun ChatThread(
             else -> onSend(conversationId, clean, replyTo)
         }
         replyTo = null
-        if (minecraftMode) fx.shoot()
         sfx(Sfx.BOW_SHOOT, 0.9f)
         scope.launch {
             delay(260)
@@ -1505,7 +1392,7 @@ private fun ChatThread(
             .onGloballyPositioned { rootTop = it.boundsInRoot().top }
             .testTag("chat_thread_$conversationId")
     ) {
-        Column(modifier = Modifier.fillMaxSize().chatImpactCamera().gtaWastedGrade().imePadding()) {
+        Column(modifier = Modifier.fillMaxSize().chatImpactCamera().imePadding()) {
             // Header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1579,11 +1466,10 @@ private fun ChatThread(
                         }
                     }
                 }
-                // v-2:6: AR battle, neural voices, 12 Brains, sounds and wallpaper live in one ⋯ menu.
+                // v-2:6: voices and wallpaper live in one ⋯ menu.
                 // The most-used one (sound) keeps its own icon.
                 val voiceCtx = LocalContext.current
                 var voicesOn by remember { mutableStateOf(com.example.voice.NeuralVoice.enabled(voiceCtx)) }
-                var showBrains by remember { mutableStateOf(false) }
                 var moreOpen by remember { mutableStateOf(false) }
                 val speaking by com.example.voice.VoiceQueueManager.speaking.collectAsState()
                 IconButton(onClick = onToggleSound, modifier = Modifier.size(40.dp).testTag("chat_sound_toggle")) {
@@ -1599,15 +1485,6 @@ private fun ChatThread(
                     }
                     androidx.compose.material3.DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
                         androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("📸  AR mob battle") },
-                            onClick = {
-                                moreOpen = false
-                                sfx(Sfx.AI_PULSE, 0.6f)
-                                com.example.ui.chat.ArBattle.open(conversationId)
-                            },
-                            modifier = Modifier.testTag("chat_ar_battle_btn")
-                        )
-                        androidx.compose.material3.DropdownMenuItem(
                             text = { Text(if (!voicesOn) "🔇  Voices: off" else if (speaking != null) "🔊  Voices: speaking" else "🎙️  Voices: on") },
                             onClick = {
                                 com.example.voice.NeuralVoice.unlock()
@@ -1617,17 +1494,12 @@ private fun ChatThread(
                             modifier = Modifier.testTag("chat_voice_toggle")
                         )
                         androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("🧠  The 12 Brains") },
-                            onClick = { moreOpen = false; showBrains = true }
-                        )
-                        androidx.compose.material3.DropdownMenuItem(
                             text = { Text(if (whiteWallpaper) "🖼️  Wallpaper: white" else "🖼️  Wallpaper: app") },
                             onClick = { moreOpen = false; onToggleWallpaper() },
                             modifier = Modifier.testTag("chat_wallpaper_toggle")
                         )
                     }
                 }
-                if (showBrains) com.example.ui.components.BrainsDrawer(onDismiss = { showBrains = false })
                 ConnectionDot(state = connectionState, onRetry = onRetry)
             }
 
@@ -1662,9 +1534,6 @@ private fun ChatThread(
                     MaginEmotionMeter()
                     Spacer(Modifier.width(6.dp))
                     AuraBoardPill(conversationId = conversationId)
-                    Spacer(Modifier.width(6.dp))
-                    // ⚡ World & Emotion Director (replaces the old FX test dock).
-                    WorldDirectorPill()
                     Text(
                         "˄",
                         color = Msg27.TextLow,
@@ -1694,7 +1563,7 @@ private fun ChatThread(
             // Messages
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 10.dp, bottom = if (minecraftMode) 34.dp else 12.dp),
+                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier
                     .weight(1f)
@@ -1716,8 +1585,6 @@ private fun ChatThread(
                 items(rows, key = { it.key }) { row ->
                     when (row) {
                         is ThreadRow.DayHeader -> DayChip(row.label)
-                        is ThreadRow.Mob -> com.example.ui.chat.MobChatLine(row.line, row.firstInGroup, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null))
-                        is ThreadRow.Council -> com.example.ui.chat.VillainCouncilCard(row.lines, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null))
                         is ThreadRow.Bubble -> Column(modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) {
                             if (referee != null && referee.topicDividers.containsKey(row.message.id)) TopicShiftDivider()
                             MessageBubble(
@@ -1726,7 +1593,6 @@ private fun ChatThread(
                                 firstInGroup = row.firstInGroup,
                                 lastInGroup = row.lastInGroup,
                                 myChatId = myChatId,
-                                minecraftMode = minecraftMode,
                                 senderOnline = isOnline(row.message.senderId),
                                 senderBadge = row.message.senderBadge ?: badgeOf[row.message.senderId],
                                 onReply = { replyTo = it },
@@ -1747,7 +1613,7 @@ private fun ChatThread(
                     }
                 }
                 if (typingName != null) {
-                    item(key = "typing_indicator") { TypingBubble(name = typingName, minecraftMode = minecraftMode) }
+                    item(key = "typing_indicator") { TypingBubble(name = typingName) }
                 }
                 if (maginBusy) {
                     item(key = "magin_thinking") {
@@ -1918,12 +1784,6 @@ private fun ChatThread(
                 }
             }
 
-            // 🪄 cheat-code autocomplete while typing "/…"
-            com.example.ui.chat.CheatSuggestStrip(
-                draft = draft,
-                onFill = { draft = it },
-                onRun = { code -> send(code); draft = "" }
-            )
             // Input bar (v-2:6): ＋ · one rounded glass box (memes · field · ✨) · mic ⇄ send
             val speechLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
                 androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -1935,10 +1795,6 @@ private fun ChatThread(
                 }
             }
             var plusOpen by remember { mutableStateOf(false) }
-            // ⚡ In a siege the composer is your weapon: lightning outline + "Strike Vael…"
-            // (the 3D villain stands in the lane right above it).
-            val composerHud by com.example.siege.SiegeEngine.hud.collectAsStateWithLifecycle()
-            val composerSiege = composerHud?.let { it.conv == conversationId && it.on } == true
             Row(
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1980,11 +1836,7 @@ private fun ChatThread(
                         .weight(1f)
                         .clip(RoundedCornerShape(24.dp))
                         .background(Msg27.Glass)
-                        .border(
-                            if (composerSiege) 1.5.dp else 1.dp,
-                            if (composerSiege) Color(0xFF7FE9FF) else Msg27.Hairline,
-                            RoundedCornerShape(24.dp)
-                        )
+                        .border(1.dp, Msg27.Hairline, RoundedCornerShape(24.dp))
                         .padding(horizontal = 2.dp)
                 ) {
                     IconButton(
@@ -1998,10 +1850,9 @@ private fun ChatThread(
                         onValueChange = { value ->
                             draft = value
                             onTyping(conversationId, value.isNotBlank())
-                            com.example.ui.chat.MobStage.typing(value.length)
                         },
                         enabled = postLock == null,
-                        placeholder = { Text(if (postLock != null) postLock else if (myChatId.isBlank()) "Setting up your chat ID…" else if (composerSiege) "⚡ Strike Vael… savage = damage" else if (isMaginDm) "Ask MAGIN-X anything" else "Message · @ai to summon", color = Sky.TextLow, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        placeholder = { Text(if (postLock != null) postLock else if (myChatId.isBlank()) "Setting up your chat ID…" else if (isMaginDm) "Ask MAGIN-X anything" else "Message · @ai to summon", color = Sky.TextLow, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         minLines = 1,
                         maxLines = 6,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
@@ -2015,7 +1866,7 @@ private fun ChatThread(
                             focusedTextColor = Msg27.Ink,
                             unfocusedTextColor = Msg27.Ink,
                             disabledTextColor = Msg27.TextLow,
-                            cursorColor = if (composerSiege) Color(0xFF7FE9FF) else Msg27.Accent
+                            cursorColor = Msg27.Accent
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -2080,157 +1931,31 @@ private fun ChatThread(
                 }
             }
         }
-        if (referee != null) {
-            MobRefereeDirector(
-                controller = referee,
-                bubbleBounds = bubbleBounds,
-                rootTop = rootTop,
-                headerBottomPx = fx.headerBottomPx,
-                inputTopPx = fx.inputTopPx,
-                isOutgoing = { id -> messages.firstOrNull { it.id == id }?.outgoing == true },
-                soundOn = soundOn
-            )
-        }
-        MobDragonListener(soundOn = soundOn, headerBottomPx = fx.headerBottomPx + rootTop)
-
-        // Resident 3D cast: keep it standing exactly on the input bar (it follows the keyboard) and
-        // let it react to every new message — my bubbles take a Skeleton arrow, incoming ones send a
-        // sculk pulse to the cyber-wolf, an @mention summons the Warden.
-        val latestRootTop by rememberUpdatedState(rootTop)
-        LaunchedEffect(fx.headerBottomPx, fx.inputTopPx, rootTop, soundOn) {
-            MobStage.layout(fx.headerBottomPx + rootTop, fx.inputTopPx + rootTop, soundOn)
-        }
-        // AbsoluteMagin quality tier → 3D stage pixel ratio / shadows / frame cap.
-        val animTier by com.example.engine.anim.AnimationEngine.tier.collectAsState()
-        val studioPack by com.example.engine.studio.StudioEngine.pack.collectAsState()
-        LaunchedEffect(animTier, studioPack.motion.stageFps) { MobStage.qualityChanged() }
-        val openedAt = remember(conversationId) { android.os.SystemClock.uptimeMillis() }
-        var mobSeenId by remember(conversationId) { mutableStateOf<String?>(null) }
-        val newestMessage = messages.lastOrNull()
-        LaunchedEffect(newestMessage?.id) {
-            val m = newestMessage ?: return@LaunchedEffect
-            if (m.id == mobSeenId) return@LaunchedEffect
-            mobSeenId = m.id
-            // History loading in when the chat opens is not "a new message".
-            if (android.os.SystemClock.uptimeMillis() - openedAt < 1200L) return@LaunchedEffect
-            delay(420) // let the list scroll the bubble into place first
-            val b = bubbleBounds[m.id]?.let { Rect(it.left, it.top + latestRootTop, it.right, it.bottom + latestRootTop) }
-            val kind = when {
-                m.outgoing -> "mine"
-                mentionTokens.any { m.text.contains(it, ignoreCase = true) } -> "mention"
-                else -> "theirs"
-            }
-            val why = com.example.ui.chat.MobContext.classify(m.text, m.outgoing, isImageMessage(m.text))
-            MobStage.ping(kind, m.id, b, why)
-        }
-        // Lounge radio / YouTube playing → the Allay dances.
-        val loungeNow by com.example.social.Lounge.nowPlaying.collectAsStateWithLifecycle()
-        val loungeListening by com.example.social.Lounge.listening.collectAsStateWithLifecycle()
-        LaunchedEffect(loungeNow != null && loungeListening) { MobStage.music(loungeNow != null && loungeListening) }
-        // Living mobs stand on, sit on, jump between and mine the visible bubbles: keep them fed with
-        // the on-screen bubble rects (root px). Only real changes cross the bridge.
-        LaunchedEffect(conversationId) {
-            while (true) {
-                delay(240)
-                val top = latestRootTop
-                val headerLine = fx.headerBottomPx + top
-                val inputLine = fx.inputTopPx + top
-                if (inputLine <= headerLine + 10f) continue
-                // Forget rects of bubbles that scrolled off (stale rects = boxes / mobs on nothing).
-                val onScreen = listState.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key.toString() }
-                if (onScreen.isNotEmpty()) bubbleBounds.keys.retainAll(onScreen)
-                val vis = ArrayList<Pair<String, Rect>>()
-                for ((id, r) in bubbleBounds) {
-                    val rr = Rect(r.left, r.top + top, r.right, r.bottom + top)
-                    if (rr.top >= headerLine && rr.bottom <= inputLine && rr.width > 24f && rr.height > 12f) vis.add(id to rr)
-                }
-                vis.sortBy { it.second.top }
-                MobStage.bubbles(vis.takeLast(16))
-            }
-        }
         ChatImpactHost()
 
-        // 🚨 GTA HUD (top-right), MAGIN-X cheer toast, WASTED / MISSION PASSED moments.
+        // MAGIN-X cheer toast under the header.
         val hudDensity = LocalDensity.current
-        val directorOpen by WorldDirector.open.collectAsStateWithLifecycle()
-        val hudOn = remember(directorOpen) { GtaHud.hudOn(threadContext) }
         val headerDp = with(hudDensity) { fx.headerBottomPx.coerceAtLeast(0f).toDp() }
-        // During a siege the battle strip owns the top: the GTA stars step aside (no stacked widgets).
-        val siegeHud by com.example.siege.SiegeEngine.hud.collectAsStateWithLifecycle()
-        val siegeOn = siegeHud?.let { it.conv == conversationId && it.on } == true
-        if (referee != null && referee.enabled && hudOn && !siegeOn) {
-            GtaWantedHud(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = headerDp + 4.dp, end = 10.dp)
-            )
-        }
-        // ⚔️ SIEGE HUD: boss bars, buffs, combo, counter-roast timer (left of the GTA stars).
-        com.example.ui.chat.SiegeHud(
-            conversationId = conversationId,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(top = headerDp + 2.dp, start = 8.dp, end = if (referee != null && referee.enabled && hudOn && !siegeOn) 124.dp else 8.dp)
-        )
         MaginCheerBanner(
             Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = headerDp + 40.dp, start = 14.dp, end = 14.dp)
         )
-        GtaMomentOverlay()
-        // Director triggers aim at the newest bubble on screen (the one before it is the "loser").
-        val directorMessages by rememberUpdatedState(messages)
-        val directorTop by rememberUpdatedState(rootTop)
-        val directorHeader by rememberUpdatedState(fx.headerBottomPx)
-        val directorInput by rememberUpdatedState(fx.inputTopPx)
-        val directorSound by rememberUpdatedState(soundOn)
-        DisposableEffect(conversationId) {
-            WorldDirector.chatTarget = {
-                val top = directorTop
-                fun rr(id: String?) = id?.let { bubbleBounds[it] }?.let { Rect(it.left, it.top + top, it.right, it.bottom + top) }
-                val shown = directorMessages.filter { it.text.isNotBlank() && bubbleBounds.containsKey(it.id) }
-                val last = shown.lastOrNull() ?: directorMessages.lastOrNull()
-                val other = shown.lastOrNull { it.id != last?.id && it.senderId != last?.senderId } ?: shown.dropLast(1).lastOrNull()
-                val h = directorHeader + top
-                val i = directorInput + top
-                WorldDirector.Target(
-                    messageId = last?.id,
-                    rect = rr(last?.id),
-                    outgoing = last?.outgoing == true,
-                    otherId = other?.id,
-                    otherRect = rr(other?.id),
-                    visibleRects = shown.takeLast(6).mapNotNull { rr(it.id) }.filter { it.bottom > h && it.top < i },
-                    headerPx = h,
-                    inputPx = i,
-                    sound = directorSound
-                )
-            }
-            onDispose {
-                WorldDirector.chatTarget = null
-                WorldDirector.hide()
-            }
-        }
 
-        // 👑 Arcade / roast-battle victory: banner + chord, COOL wolf for my win, Warden boom otherwise.
+        // 👑 Arcade / roast-battle victory: banner + chord, a cool flash for my win, a boom otherwise.
         com.example.ui.components.ArcadeVictoryBanner(conversationId) { v ->
-            val myBubble = messages.lastOrNull()?.id
             when {
                 v.iWon -> {
-                    MobStage.play("VICTORY", messageId = myBubble, headerPx = fx.headerBottomPx + rootTop, inputPx = fx.inputTopPx + rootTop, sign = "👑 +${v.payout}", aura = v.payout, sound = soundOn)
                     ChatImpact.cool()
                     if (ChatFxPrefs.haptics(threadContext)) ChatImpact.haptic(ChatImpact.Haptic.TAP)
                 }
-                v.iPlayed -> {
-                    MobStage.play("ROAST_WIN", messageId = myBubble, headerPx = fx.headerBottomPx + rootTop, inputPx = fx.inputTopPx + rootTop, sign = "👑 " + v.winnerName.take(12), savage = true, sound = soundOn)
-                    ChatImpact.wardenBoom()
-                }
-                else -> MobStage.play("COOL_VIBE", messageId = myBubble, headerPx = fx.headerBottomPx + rootTop, inputPx = fx.inputTopPx + rootTop, sign = "👑 " + v.winnerName.take(12), sound = soundOn)
+                v.iPlayed -> ChatImpact.wardenBoom()
+                else -> Unit
             }
         }
         LaunchedEffect(conversationId) {
             com.example.social.ArcadeHub.xpBursts.collect { b ->
                 if (b.conversationId != conversationId) return@collect
-                MobStage.play("XP_BURST", messageId = messages.lastOrNull()?.id, headerPx = fx.headerBottomPx + rootTop, inputPx = fx.inputTopPx + rootTop, sign = "+${b.amount} XP", sound = soundOn)
                 sfx(Sfx.XP_ORB, 1f)
                 if (b.mine) {
                     onShowToast("+${b.amount} XP 🟢")
@@ -2249,15 +1974,6 @@ private fun ChatThread(
                 send(meme.url)
             },
             onDismiss = { showMemes = false }
-        )
-    }
-    if (showCheats) {
-        com.example.ui.chat.CheatSheetDialog(
-            onPick = { code ->
-                showCheats = false
-                if (code.endsWith(" ")) draft = code else send(code)
-            },
-            onDismiss = { showCheats = false }
         )
     }
     if (showArcade) {
@@ -2301,39 +2017,13 @@ private fun neonFieldColors(accent: Color): TextFieldColors = OutlinedTextFieldD
 private sealed class ThreadRow(val key: String) {
     class DayHeader(val label: String) : ThreadRow("day_$label")
     class Bubble(val message: ChatMessage, val firstInGroup: Boolean, var lastInGroup: Boolean = true) : ThreadRow(message.id)
-    /** A mob / villain battle line with its logo + name tag. */
-    class Mob(val line: com.example.siege.SiegeChatLog.Line, val firstInGroup: Boolean) : ThreadRow(line.id)
-    /** FINAL BATTLE: Herobrine + Entity 303 + MAGIN-X lines merged into one Villain Council card. */
-    class Council(val lines: List<com.example.siege.SiegeChatLog.Line>) : ThreadRow("council_" + lines.first().id)
 }
 
-private fun buildThreadRows(messages: List<ChatMessage>, mobLines: List<com.example.siege.SiegeChatLog.Line> = emptyList()): List<ThreadRow> {
-    val rows = ArrayList<ThreadRow>(messages.size + mobLines.size + 4)
+private fun buildThreadRows(messages: List<ChatMessage>): List<ThreadRow> {
+    val rows = ArrayList<ThreadRow>(messages.size + 4)
     var lastDay = ""
     var previous: ChatMessage? = null
-    var mi = 0
-    var lastMobWho = ""
-    fun emitMobs(until: Long) {
-        while (mi < mobLines.size && mobLines[mi].at <= until) {
-            val l = mobLines[mi]
-            if (l.council) {
-                // Group consecutive council lines (≤ 25 s apart) into one card.
-                val group = ArrayList<com.example.siege.SiegeChatLog.Line>()
-                while (mi < mobLines.size && mobLines[mi].council && mobLines[mi].at <= until &&
-                    (group.isEmpty() || mobLines[mi].at - group.last().at <= 25_000L)) { group += mobLines[mi]; mi++ }
-                rows += ThreadRow.Council(group)
-                lastMobWho = ""
-            } else {
-                rows += ThreadRow.Mob(l, l.who != lastMobWho)
-                lastMobWho = l.who
-                mi++
-            }
-            previous = null
-        }
-    }
     messages.forEach { m ->
-        emitMobs(m.timestampMillis)
-        lastMobWho = ""
         val day = formatDay(m.timestampMillis)
         var newDay = false
         if (day != lastDay) {
@@ -2346,7 +2036,6 @@ private fun buildThreadRows(messages: List<ChatMessage>, mobLines: List<com.exam
         rows += ThreadRow.Bubble(m, first)
         previous = m
     }
-    emitMobs(Long.MAX_VALUE)
     // v-2:6: one time per group: only the last bubble of a group shows it (and gets the tail corner).
     for (i in rows.indices) {
         val b = rows[i] as? ThreadRow.Bubble ?: continue
@@ -2370,7 +2059,6 @@ private fun MessageBubble(
     isRoom: Boolean,
     firstInGroup: Boolean,
     myChatId: String,
-    minecraftMode: Boolean,
     lastInGroup: Boolean = true,
     senderOnline: Boolean,
     senderBadge: String?,
@@ -2444,7 +2132,6 @@ private fun MessageBubble(
     // v-2:6: 20 dp corners, small tail corner on the last bubble of a group, no borders.
     val maginPlain = isMagin && !showMaginSender && token == null
     val shape: Shape = when {
-        minecraftMode -> RoundedCornerShape(15.dp)
         outgoing -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = if (lastInGroup) 6.dp else 20.dp)
         else -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = if (lastInGroup) 6.dp else 20.dp, bottomEnd = 20.dp)
     }
@@ -2525,18 +2212,16 @@ private fun MessageBubble(
                         modifier = Modifier
                             .onGloballyPositioned { onBounds(it.boundsInRoot()) }
                             .absEditable(if (isMagin) "chat.bubble.magin" else if (outgoing) "chat.bubble.out" else "chat.bubble.in", if (isMagin) "MAGIN bubbles" else if (outgoing) "My bubbles" else "Their bubbles")
-                            .mobKick(message.id)
-                            .mobGlow(message.id)
                             .then(if (isMagin && token == null && !maginPlain) Modifier.maginGlow(shape) else Modifier)
                             // Theirs: frosted white with a soft shadow (opaque, so the shadow never shows through).
-                            .then(if (!outgoing && !isMagin && token == null && !image && !minecraftMode) Modifier.shadow(1.5.dp, shape, clip = false, ambientColor = Color(0x220F172A), spotColor = Color(0x220F172A)) else Modifier)
+                            .then(if (!outgoing && !isMagin && token == null && !image) Modifier.shadow(1.5.dp, shape, clip = false, ambientColor = Color(0x220F172A), spotColor = Color(0x220F172A)) else Modifier)
                             .clip(shape)
                             .then(
                                 when {
                                     token != null -> Modifier
                                     maginPlain -> Modifier
                                     isMagin -> maginBubbleBackground(shape)
-                                    else -> bubbleBackground(outgoing, minecraftMode, message.id, shape, skinId)
+                                    else -> bubbleBackground(outgoing, message.id, shape, skinId)
                                 }
                             )
                             .combinedClickable(
@@ -2556,10 +2241,10 @@ private fun MessageBubble(
                     ) {
                         Column(modifier = Modifier.padding(start = if (image) 0.dp else 12.dp, end = if (image) 0.dp else 10.dp, top = if (image) 0.dp else 7.dp, bottom = 6.dp)) {
                             if (message.replyToId != null) {
-                                ReplyQuote(name = message.replyToName ?: "message", text = message.replyToText.orEmpty(), outgoing = outgoing, minecraftMode = minecraftMode)
+                                ReplyQuote(name = message.replyToName ?: "message", text = message.replyToText.orEmpty(), outgoing = outgoing)
                                 Spacer(Modifier.height(5.dp))
                             }
-                            val textColor = bubbleTextColor(outgoing, minecraftMode)
+                            val textColor = bubbleTextColor(outgoing)
                             if (token != null) {
                                 com.example.ui.components.SocialTokenCard(
                                     conversationId = message.conversationId,
@@ -2670,14 +2355,13 @@ private fun MessageBubble(
     }
 }
 
-private fun bubbleTextColor(outgoing: Boolean, minecraftMode: Boolean): Color = when {
-    minecraftMode -> Sky.OnAccent
+private fun bubbleTextColor(outgoing: Boolean): Color = when {
     outgoing -> Sky.OnAccent
     else -> Sky.White
 }
 
-/** Bubble fill: neon gradient / glass normally; sculk & obsidian blocks with pixel corners in Minecraft mode. */
-private fun bubbleBackground(outgoing: Boolean, minecraftMode: Boolean, seed: String, shape: Shape, skinId: String = "nexus"): Modifier = when {
+/** Bubble fill: the unlocked bubble skin for my own bubbles, otherwise the neon gradient / white. */
+private fun bubbleBackground(outgoing: Boolean, seed: String, shape: Shape, skinId: String = "nexus"): Modifier = when {
     // Unlocked bubble skin (Settings → Skins) wins over the theme for my own bubbles.
     outgoing && skinId != "nexus" -> com.example.social.Skins.bubbleSkin(skinId).let { sk ->
         Modifier
@@ -2688,19 +2372,11 @@ private fun bubbleBackground(outgoing: Boolean, minecraftMode: Boolean, seed: St
                 if (skinId == "obsidian" || skinId == "netherite") drawBlockTexture(seed, sk.border.copy(alpha = 0.14f))
             }
     }
-    minecraftMode && outgoing -> Modifier
-        .background(Brush.verticalGradient(listOf(Sky.Sculk, Sky.SculkDeep)))
-        .border(BorderStroke(1.5.dp, Sky.SculkGlow.copy(alpha = 0.75f)), shape)
-        .drawBehind { drawBlockTexture(seed, Sky.SculkGlow.copy(alpha = 0.16f)) }
-    minecraftMode -> Modifier
-        .background(Sky.ObsidianBlock)
-        .border(BorderStroke(1.5.dp, Sky.ObsidianFleck), shape)
-        .drawBehind { drawBlockTexture(seed, Sky.ObsidianFleck.copy(alpha = 0.55f)) }
     outgoing -> Modifier.background(Msg27.MineBrush)
     else -> Modifier.background(Color.White)
 }
 
-/** Deterministic pixel flecks so each block bubble looks like a textured Minecraft block. */
+/** Deterministic pixel flecks for the obsidian / netherite bubble skins. */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBlockTexture(seed: String, color: Color) {
     val px = 4.dp.toPx()
     var h = seed.hashCode()
@@ -2717,17 +2393,17 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBlockTexture(se
 }
 
 @Composable
-private fun ReplyQuote(name: String, text: String, outgoing: Boolean, minecraftMode: Boolean) {
+private fun ReplyQuote(name: String, text: String, outgoing: Boolean) {
     Row(
         modifier = Modifier
-            .clip(if (minecraftMode) RoundedCornerShape(9.dp) else RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(if (outgoing) Color.Black.copy(alpha = 0.16f) else Sky.Cyan.copy(alpha = 0.10f))
             .padding(end = 8.dp)
             .heightIn(min = 34.dp)
     ) {
-        Box(Modifier.width(3.dp).height(38.dp).background(if (minecraftMode) Sky.SculkGlow else Sky.Cyan))
+        Box(Modifier.width(3.dp).height(38.dp).background(Sky.Cyan))
         Column(modifier = Modifier.padding(start = 7.dp, top = 3.dp, bottom = 3.dp)) {
-            Text(name, color = if (minecraftMode) Sky.SculkGlow else Sky.Cyan, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            Text(name, color = Sky.Cyan, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
             Text(previewText(text), color = if (outgoing) Sky.OnAccent.copy(alpha = 0.85f) else Sky.TextMid, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -2931,19 +2607,19 @@ private fun StatusTick(status: MessageStatus, onBubble: Boolean) {
 }
 
 @Composable
-private fun TypingBubble(name: String, minecraftMode: Boolean) {
+private fun TypingBubble(name: String) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp).testTag("chat_typing_indicator")) {
         NeonAvatar(name = name, size = 28.dp, online = true)
         Spacer(Modifier.width(6.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .clip(if (minecraftMode) RoundedCornerShape(12.dp) else RoundedCornerShape(16.dp))
-                .background(if (minecraftMode) Sky.ObsidianBlock else Sky.GlassStrong)
-                .border(BorderStroke(1.dp, if (minecraftMode) Sky.SculkGlow.copy(alpha = 0.5f) else Sky.Cyan.copy(alpha = 0.35f)), if (minecraftMode) RoundedCornerShape(12.dp) else RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .background(Sky.GlassStrong)
+                .border(BorderStroke(1.dp, Sky.Cyan.copy(alpha = 0.35f)), RoundedCornerShape(16.dp))
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
-            TypingDots(color = if (minecraftMode) Sky.SculkGlow else Sky.Cyan)
+            TypingDots(color = Sky.Cyan)
         }
         Spacer(Modifier.width(8.dp))
         Text("$name is typing…", color = Sky.TextLow, fontSize = 12.sp)

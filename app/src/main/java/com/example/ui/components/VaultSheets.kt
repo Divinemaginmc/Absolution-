@@ -65,7 +65,7 @@ import com.example.social.VaultStore
 import com.example.ui.chat.ChatNeon
 import com.example.ui.chat.ChatImpact
 import com.example.ui.chat.ChatFxPrefs
-import com.example.ui.chat.MinecraftSounds
+import com.example.ui.chat.ChatSounds
 import com.example.ui.chat.Sfx
 import com.example.ui.theme.ChakraPetchFontFamily
 import kotlinx.coroutines.delay
@@ -151,7 +151,7 @@ fun VaultSheet(
                             if (t.isNotEmpty()) {
                                 val type = VaultItem.guessType(t)
                                 if (VaultStore.save(context, type, if (type == "text") t.take(40) else "", t)) {
-                                    MinecraftSounds.play(context, Sfx.AMETHYST_CHIME, 0.6f)
+                                    ChatSounds.play(context, Sfx.AMETHYST_CHIME, 0.6f)
                                     onToast("Stashed in your Vault")
                                 } else onToast("Already in your Vault")
                                 draft = ""
@@ -258,7 +258,7 @@ fun VaultDropDialog(
         if (delivered == null) return@LaunchedEffect
         lid.snapTo(0f)
         lid.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessLow))
-        MinecraftSounds.play(context, Sfx.AMETHYST_CHIME, 1f)
+        ChatSounds.play(context, Sfx.AMETHYST_CHIME, 1f)
         if (ChatFxPrefs.haptics(context)) ChatImpact.haptic(ChatImpact.Haptic.TICK)
         delay(1_700)
         onDismiss()

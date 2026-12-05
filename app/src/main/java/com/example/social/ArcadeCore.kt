@@ -45,7 +45,7 @@ object ArcadeGames {
         ArcadeGame("trivia", "Room Speed Trivia", "🧠", 2, 8, "MAGIN-X asks, first correct answer scores. 5 rounds.", false),
         ArcadeGame("hockey", "Neon Cyber Air Hockey", "🏒", 2, 2, "Split-screen paddles, neon trails. First to 5.", true),
         ArcadeGame("arena", "Thrum Arena Survival", "🌀", 2, 8, "Dodge Sonic Booms + Rattles arrows. Last one standing.", false),
-        ArcadeGame("flappy", "Nyxara Flappy Race", "🐉", 2, 6, "Tap to fly through obsidian towers. Furthest wins.", false),
+        ArcadeGame("flappy", "Flappy Race", "🐉", 2, 6, "Tap to fly through obsidian towers. Furthest wins.", false),
         ArcadeGame("beam", "Beam Clash Tug-of-War", "⚡", 2, 2, "Rapid-tap Void Purple vs Thrum Cyan.", true)
     )
 

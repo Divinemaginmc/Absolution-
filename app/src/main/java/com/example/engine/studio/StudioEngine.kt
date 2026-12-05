@@ -5,7 +5,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.geometry.Rect
 import com.example.core.telemetry.OwnerAccess
 import com.example.ui.chat.ChatFxPrefs
-import com.example.ui.chat.MinecraftSounds
+import com.example.ui.chat.ChatSounds
 import com.example.ui.chat.Sfx
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -113,7 +113,7 @@ object StudioEngine {
             lastCue[id] = now
         }
         val fx = Sfx.entries.firstOrNull { it.name == name } ?: return
-        runCatching { if (ChatFxPrefs.sound(ctx)) MinecraftSounds.play(ctx, fx, 0.8f) }
+        runCatching { if (ChatFxPrefs.sound(ctx)) ChatSounds.play(ctx, fx, 0.8f) }
     }
 
     /** Admin level = owner passphrase unlocked on this phone. */

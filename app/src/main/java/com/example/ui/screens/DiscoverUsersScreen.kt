@@ -394,7 +394,7 @@ fun DiscoverUsersScreen(
                                             }
                                         )
                                         val barXp = if (isSelf) myXp else levelBoard[profile.userId.ifBlank { profile.id }]?.first ?: 0
-                                        com.example.ui.components.MinecraftXpBar(barXp, Modifier.width(150.dp).padding(top = 3.dp), height = 6.dp, showNumbers = false)
+                                        com.example.ui.components.XpBar(barXp, Modifier.width(150.dp).padding(top = 3.dp), height = 6.dp, showNumbers = false)
                                     }
                                 }
 

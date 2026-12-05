@@ -152,11 +152,8 @@ class MainActivity : ComponentActivity() {
         applyImmersiveFullscreen()
 
         runCatching {
-            com.example.ui.chat.MaginCheer.attach(this)
-            com.example.ui.chat.GtaHud.attach(this)
-            // 🎙️ Neural voices (on by default, unlocked by the first tap) + ⚔️ siege director + 🧠 brains.
+            // 🎙️ Neural voices (on by default, unlocked by the first tap).
             com.example.voice.VoiceQueueManager.attach(this)
-            com.example.siege.SiegeEngine.attach(this)
             com.example.auth.YouTubeAuth.consentLauncher = { sender ->
                 youTubeConsent.launch(androidx.activity.result.IntentSenderRequest.Builder(sender).build())
             }
@@ -198,8 +195,6 @@ class MainActivity : ComponentActivity() {
                 com.example.engine.ui.PerfHud()
                 // ⚔️ Battle Arcade: a started match opens full-screen from anywhere in the app.
                 com.example.ui.components.ArcadeHost()
-                // ⚡ World & Emotion Director drawer (chat header + Settings open it).
-                com.example.ui.chat.WorldDirectorHost()
                 // Google OAuth WebView fallback (only when no browser can take the deep link).
                 com.example.auth.YouTubeAuthFallbackHost()
                 // 🎬 ABSOLUTION trailer: auto-plays on first launch, replayable from the Messages header.

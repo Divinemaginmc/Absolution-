@@ -7,7 +7,6 @@ sealed class MaginAction {
     enum class ThemeKind { SCULK, CYBER, DARK, DELUXE }
 
     data class Theme(val kind: ThemeKind) : MaginAction()
-    data object SpawnDragon : MaginAction()
     data class Sound(val on: Boolean) : MaginAction()
     data object ClearChat : MaginAction()
     data class Image(val query: String) : MaginAction()
@@ -29,7 +28,6 @@ sealed class MaginAction {
     /** Human description used in the confirmation prompt. */
     fun describe(): String = when (this) {
         is Theme -> "switch the theme to ${kind.name.lowercase()}"
-        SpawnDragon -> "spawn Nyxara"
         is Sound -> if (on) "turn chat sounds on" else "mute chat sounds"
         ClearChat -> "wipe this whole chat"
         is Image -> "find a picture of $query"
@@ -59,7 +57,6 @@ object MaginActions {
                 "THEME_CYBER" -> MaginAction.Theme(MaginAction.ThemeKind.CYBER)
                 "THEME_DARK" -> MaginAction.Theme(MaginAction.ThemeKind.DARK)
                 "THEME_DELUXE" -> MaginAction.Theme(MaginAction.ThemeKind.DELUXE)
-                "SPAWN_DRAGON" -> MaginAction.SpawnDragon
                 "SOUND_ON" -> MaginAction.Sound(true)
                 "SOUND_OFF" -> MaginAction.Sound(false)
                 "CLEAR_CHAT" -> MaginAction.ClearChat
@@ -114,7 +111,6 @@ object MaginIntentGate {
         MaginAction.Tab.MESSAGES to Regex("\\b(messages?|chats?|inbox|dms?)\\b", RegexOption.IGNORE_CASE)
     )
     private val THEME = Regex("\\b(theme|dark mode|sculk|cyber|colou?rs?|look)\\b", RegexOption.IGNORE_CASE)
-    private val DRAGON = Regex("\\b(dragon|ender)\\b", RegexOption.IGNORE_CASE)
     private val SOUND = Regex("\\b(sound|sounds|mute|unmute|audio|volume|quiet|sfx)\\b", RegexOption.IGNORE_CASE)
     private val MUSIC = Regex("\\b(music|song|track|play|pause|skip|next|previous|prev)\\b", RegexOption.IGNORE_CASE)
     private val HAPTIC = Regex("\\b(vibrat\\w*|haptics?|buzz)\\b", RegexOption.IGNORE_CASE)
@@ -127,7 +123,6 @@ object MaginIntentGate {
         return when (action) {
             is MaginAction.OpenTab -> NAV.containsMatchIn(t) && TAB_WORDS[action.tab]?.containsMatchIn(t) == true
             is MaginAction.Theme -> THEME.containsMatchIn(t)
-            MaginAction.SpawnDragon -> DRAGON.containsMatchIn(t)
             is MaginAction.Sound -> SOUND.containsMatchIn(t)
             is MaginAction.Music -> MUSIC.containsMatchIn(t)
             is MaginAction.Haptics -> HAPTIC.containsMatchIn(t)

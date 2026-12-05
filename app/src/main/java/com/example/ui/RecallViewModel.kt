@@ -544,7 +544,10 @@ class RecallViewModel(
             memoriesState.collect { state ->
                 if (state is UiState.Success) {
                     val result = aiService.generateBriefingText(state.data)
-                    result.onSuccess { _briefingText.value = it }
+                    result.onSuccess { text ->
+                        _briefingText.value = text
+                        appContext?.let { c -> runCatching { com.example.engine.planner.MorningBriefing.saveSnapshot(c, text) } }
+                    }
                 }
             }
         }
@@ -2323,7 +2326,10 @@ class RecallViewModel(
         val currentMemories = (memoriesState.value as? UiState.Success)?.data ?: emptyList()
         viewModelScope.launch {
             val result = aiService.generateBriefingText(currentMemories)
-            result.onSuccess { _briefingText.value = it }
+            result.onSuccess { text ->
+                _briefingText.value = text
+                appContext?.let { c -> runCatching { com.example.engine.planner.MorningBriefing.saveSnapshot(c, text) } }
+            }
         }
     }
 
@@ -2659,7 +2665,6 @@ class RecallViewModel(
             MaginAction.ThemeKind.DARK -> "🌑 Dark theme"
             MaginAction.ThemeKind.DELUXE -> "💎 Deluxe Edition"
         }
-        MaginAction.SpawnDragon -> "🐉 Nyxara summoned"
         is MaginAction.Sound -> if (action.on) "🔊 Sounds on" else "🔇 Sounds off"
         MaginAction.ClearChat -> null
         is MaginAction.Image -> null
@@ -2691,7 +2696,6 @@ class RecallViewModel(
                                 settingsRepository.setAccentPalette(AccentPalette.NEXUS_PINK)
                             }
                         }
-                        MaginAction.SpawnDragon -> MaginX.emitUi(action)
                         is MaginAction.Sound -> appContext?.let { com.example.ui.chat.ChatFxPrefs.setSound(it, action.on) }
                         MaginAction.ClearChat -> {
                             delay(1_400L) // let the user read the roast first

@@ -91,7 +91,7 @@ object MaginCheer {
     /** Speak a line in MAGIN-X's deep voice right now (AR battle commentary, trailer…), no banner. */
     fun speak(context: Context, text: String) = Voice.speak(context, text)
 
-    /** An activity just fired on the mob stage (event name as MobStage knows it). */
+    /** An activity just fired (event name such as ROAST_WIN). */
     fun onActivity(event: String, sign: String?) {
         val key = event.uppercase(Locale.ROOT)
         val pool = POOLS[key] ?: return
@@ -138,18 +138,17 @@ object MaginCheer {
         "GOLEM_CHASE" to listOf("Ferro's chasing Ruckus. Classic Tuesday.", "Run, Ruckus. Ferro never skips leg day."),
         "CREEPER_HISS" to listOf("Ssssss… that's the sound of a friendship about to explode.", "Ruckus detected. Something in this chat is about to blow up."),
         "GTA_WASTED" to listOf("WASTED. Respawn at the hospital, with your dignity sold separately.", "That bubble just got deleted from the food chain."),
-        "MISSION_PASSED" to listOf("MISSION PASSED. Respect plus. I approve — rare, savor it.", "Mission passed. Even Nyxara showed up to clap."),
+        "MISSION_PASSED" to listOf("MISSION PASSED. Respect plus. I approve — rare, savor it.", "Mission passed. Even the bots showed up to clap."),
         "GTA_FINISHER" to listOf("WASTED. Mission passed. That's a knockout, ladies and gentlemen.", "Knockout confirmed. One of you is a legend, the other is a cautionary tale."),
         "COOL_VIBE" to listOf("Smooth. I'd almost call it MAGIN-X tier. Almost.", "Effortless. The wolf put on shades for that one."),
         "ROAST_WIN" to listOf("Roast landed. Somebody call a burn unit.", "That roast had my code signature on it. Respect."),
         "SKELETON_FIX" to listOf("Fact check from Rattles. Precision is my love language.", "Arrow of truth, delivered. You're welcome."),
-        "TOPIC_SHIFT" to listOf("New topic. Nyxara approves the plot twist.", "Topic switched. Smooth pivot, I'll allow it."),
+        "TOPIC_SHIFT" to listOf("New topic. I approve the plot twist.", "Topic switched. Smooth pivot, I'll allow it."),
         "CAP_DETECTED" to listOf("Cap detected. The villager's eyebrows don't lie.", "That claim has more cap than a hat store."),
         "RESPECT" to listOf("Respect. Wholesome behavior detected — suspicious, but welcome.", "Ferro brought a poppy. That's how you know it's real."),
         "HYPE_LAUGH" to listOf("Okay, that was funny. Don't let it go to your head. That's my job.", "Lumi is crying laughing. So is the server."),
         "EMOTIONAL_SUPPORT" to listOf("Chin up. You're built different — I checked the source code.", "Soft mode on. Nobody falls apart on my watch."),
         "ARGUMENT" to listOf("A duel. Thrum can hear your heartbeat from here.", "Tension rising. I brought popcorn and judgment."),
-        "DRAGON_FLYBY" to listOf("Nyxara flyby. Bow to the production value.", "Nyxara on the radar. I only summon her for legends."),
         "CHEST_DROP" to listOf("Loot drop. Open it before Ruckus does.", "Chest incoming. Generosity looks good on me."),
         "XP_BURST" to listOf("XP everywhere. Level up, peasants. Lovingly.", "Experience orbs. Unlike some people's arguments, these have value."),
         "VICTORY" to listOf("Victory. Crown fits nicely, doesn't it?", "W. Clean, cold, calculated. My favourite flavour."),

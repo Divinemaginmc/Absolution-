@@ -80,10 +80,8 @@ import com.example.ai.magin.MaginX
 import com.example.ai.magin.TransformersJsCore
 import com.example.ui.chat.ChatFxPrefs
 import com.example.ui.chat.MaginExclusiveBadge
-import com.example.ui.chat.MinecraftSounds
-import com.example.ui.chat.PixelSprites
+import com.example.ui.chat.ChatSounds
 import com.example.ui.chat.Sfx
-import com.example.ui.chat.drawSprite
 import kotlinx.coroutines.launch
 import kotlin.math.sin
 
@@ -93,7 +91,7 @@ private val MaginViolet = Color(0xFF9B5CFF)
 
 /** Plays a MAGIN sound if the user hasn't muted chat sounds. */
 fun maginSfx(context: Context, sfx: Sfx, volume: Float = 1f) {
-    if (ChatFxPrefs.sound(context)) MinecraftSounds.play(context, sfx, volume)
+    if (ChatFxPrefs.sound(context)) ChatSounds.play(context, sfx, volume)
 }
 
 // ============================================================================ core tag / reply extras
@@ -590,48 +588,3 @@ private fun MaginTextField(value: String, onValueChange: (String) -> Unit, place
     )
 }
 
-// ============================================================================ 🐉 SPAWN_DRAGON host
-
-/** Listens for MAGIN-X `[ACTION:SPAWN_DRAGON]` and flies the pixel Ender Dragon across the screen. */
-@Composable
-fun MaginDragonHost(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val startNs = remember { mutableLongStateOf(0L) }
-    val frame = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        MaginX.uiEvents.collect { action ->
-            if (action == MaginAction.SpawnDragon) {
-                maginSfx(context, Sfx.ENDER_DRAGON, 0.9f)
-                val s = System.nanoTime()
-                startNs.longValue = s
-                val dur = 3_400_000_000L
-                while (System.nanoTime() - s < dur && startNs.longValue == s) {
-                    withFrameNanos { frame.floatValue = ((it - s).toFloat() / dur) }
-                }
-                if (startNs.longValue == s) startNs.longValue = 0L
-            }
-        }
-    }
-    if (startNs.longValue == 0L) return
-    Canvas(modifier = modifier.fillMaxSize()) {
-        val p = frame.floatValue.coerceIn(0f, 1f)
-        val px = 5.dp.toPx()
-        val up = ((System.nanoTime() / 230_000_000L) % 2L) == 0L
-        val img = if (up) PixelSprites.dragonUp else PixelSprites.dragonDown
-        val w = img.width * px
-        val x = -w + (size.width + 2 * w) * p
-        val y = size.height * 0.28f + sin(p * 4f * Math.PI).toFloat() * 14.dp.toPx()
-        drawCircle(
-            Brush.radialGradient(listOf(Color(0x66B04DFF), Color.Transparent), center = Offset(x + w * 0.55f, y + 6 * px), radius = w * 0.7f),
-            radius = w * 0.7f,
-            center = Offset(x + w * 0.55f, y + 6 * px)
-        )
-        // purple particles trail
-        for (k in 1..14) {
-            val tx = x - k * 9.dp.toPx()
-            val ty = y + 7 * px + sin((p * 20f + k).toDouble()).toFloat() * 6.dp.toPx()
-            drawRect(Color(0xFFE45CFF), topLeft = Offset(tx, ty), size = Size(3.dp.toPx(), 3.dp.toPx()), alpha = (1f - k / 14f) * 0.8f)
-        }
-        drawSprite(img, Offset(x, y), px)
-    }
-}

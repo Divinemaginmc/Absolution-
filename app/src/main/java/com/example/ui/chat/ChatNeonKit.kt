@@ -344,23 +344,17 @@ fun TypingDots(color: Color = ChatNeon.Cyan, dotSize: Dp = 7.dp, modifier: Modif
     }
 }
 
-/** Persisted Minecraft theme + sound toggles for chat. */
+/** Persisted sound / haptics / wallpaper toggles for chat. */
 object ChatFxPrefs {
     private const val PREFS = "absolution_chat_fx"
-    fun minecraftMode(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("minecraft", true)
-    fun setMinecraftMode(context: Context, on: Boolean) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("minecraft", on).apply()
     fun sound(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("sound", true)
     fun setSound(context: Context, on: Boolean) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("sound", on).apply()
-    /** Mob haptics: "minimal" (default — a single light tap on hits only) or off. */
+    /** Chat haptics: "minimal" (default — a single light tap on hits only) or off. */
     fun haptics(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("mob_haptics", true)
     fun setHaptics(context: Context, on: Boolean) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("mob_haptics", on).apply()
-    /** "Mob Chaos Level": 0 Chill · 1 Alive (default) · 2 Full GTA Madness. Scales how often mobs act on their own. */
-    fun mobChaos(context: Context): Int = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("mob_chaos", 1).coerceIn(0, 2)
-    fun setMobChaos(context: Context, level: Int) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("mob_chaos", level.coerceIn(0, 2)).apply()
     /** v-2:6: Messages uses the clean white wallpaper by default; off = the app wallpaper shows through. */
     fun whiteWallpaper(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("white_wallpaper", true)
     fun setWhiteWallpaper(context: Context, on: Boolean) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("white_wallpaper", on).apply()
-    fun chaosLabel(level: Int): String = when (level.coerceIn(0, 2)) { 0 -> "Chill"; 1 -> "Alive"; else -> "Full Street Madness" }
 }
 
 /** True when the message is just an image / GIF link (memes) and should render as a picture. */

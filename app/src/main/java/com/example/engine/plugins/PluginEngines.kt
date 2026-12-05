@@ -4,7 +4,6 @@ import android.content.Context
 import com.example.engine.Engine
 import com.example.engine.EngineStat
 import com.example.engine.MaginVersion
-import com.example.ui.cinema.CinemaPrefs
 import com.example.voice.GroqTts
 
 /**
@@ -32,7 +31,7 @@ object VoiceEngine : Engine {
 object CinemaEngine : Engine {
     override val id = "cinema"
     override val name = "Cinema"
-    override val role = "Cutscenes, Siege battles and the film"
+    override val role = "The ABSOLUTION film"
     override val version = MaginVersion(1, 0)
     override val dependsOn = listOf("animation", "voice")
     override val plugin = true
@@ -42,8 +41,7 @@ object CinemaEngine : Engine {
     override suspend fun start(ctx: Context) { app = ctx.applicationContext }
 
     override fun stats(): List<EngineStat> {
-        val c = app ?: return emptyList()
-        val m = CinemaPrefs.mode(c)
-        return listOf(EngineStat("Cutscenes", CinemaPrefs.LABELS.getOrElse(m.ordinal) { m.name }), EngineStat("Scenes", "23"))
+        if (app == null) return emptyList()
+        return listOf(EngineStat("Film", "ABSOLUTION"))
     }
 }

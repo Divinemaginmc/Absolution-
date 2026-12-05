@@ -19,7 +19,6 @@ import com.example.chat.ChatEngine
 import com.example.chat.ChatMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -174,14 +173,6 @@ class MaginRefereeController internal constructor(
         private set
     private var lastCloudAt = 0L
 
-    init {
-        runCatching {
-            scanner.restore(GtaHud.savedWanted(context, conversationId), GtaHud.savedRespect(context, conversationId))
-            GtaHud.attach(context)
-            GtaHud.update(conversationId, scanner.wanted, scanner.respect)
-        }
-    }
-
     fun toggle() {
         enabled = !enabled
         RefereePrefs.setEnabled(context, enabled)
@@ -190,11 +181,6 @@ class MaginRefereeController internal constructor(
     }
 
     internal suspend fun run() = coroutineScope {
-        // ⚔️ Siege: room-synced battle state for this thread (latecomers ask the director for it).
-        runCatching { com.example.siege.SiegeEngine.open(context, conversationId) { c, j -> engine.publishMaginSignal(c, j) } }
-        launch {
-            try { awaitCancellation() } finally { runCatching { com.example.siege.SiegeEngine.close(conversationId) } }
-        }
         launch {
             engine.maginSignals.collect { sig ->
                 if (sig.conversationId == conversationId) handleSignal(sig.json)
@@ -206,9 +192,7 @@ class MaginRefereeController internal constructor(
                 recomputeElection()
                 sweepExpired()
                 delay(15_000L)
-                runCatching { com.example.siege.SiegeEngine.tick(conversationId, isElected) }
-                // ⭐ wanted level cools down slowly while the chat is chill.
-                if (scanner.tick()) pushHud()
+                scanner.tick()
             }
         }
     }
@@ -243,7 +227,6 @@ class MaginRefereeController internal constructor(
             // Old builds broadcast a verdict for every message ("fx"). Those per-message popups are
             // gone: every phone runs the same multi-message scanner, so legacy signals are ignored.
             "fx" -> Unit
-            "siege" -> runCatching { com.example.siege.SiegeEngine.onSignal(conversationId, o, isElected) }
         }
     }
 
@@ -254,7 +237,6 @@ class MaginRefereeController internal constructor(
             knownIds = messages.mapTo(HashSet()) { it.id }
             primed = true
             scanner.prime(messages) // opening a chat never replays old peaks
-            runCatching { com.example.siege.SiegeEngine.onBeat(conversationId, null, messages, false) }
             return
         }
         val fresh = messages.filter { it.id !in knownIds }
@@ -267,17 +249,13 @@ class MaginRefereeController internal constructor(
         humanMsgs.takeLast(3).forEach { runCatching { com.example.ai.magin.MaginEmotion.appraise(it.text, aboutMagin = false) } }
         if (!enabled) {
             scanner.prime(fresh)
-            runCatching { com.example.siege.SiegeEngine.onBeat(conversationId, null, messages, false) }
             return
         }
         val rawBeat = runCatching { scanner.feed(messages) }.getOrNull()
-        // ⚔️ The siege director sees every update (it grades each human message silently).
-        runCatching { com.example.siege.SiegeEngine.onBeat(conversationId, rawBeat, messages, isElected) }
         // 🔥 A savage roast flips the mood pill instantly (no need to wait for a full scanner beat).
         val lastSavage = humanMsgs.maxOf { RoastMeter.score(it.text) }
         if (lastSavage >= 0.45f) mood = ChatMood.MENACE
         val beat = rawBeat ?: return
-        pushHud()
         mood = when {
             lastSavage >= 0.45f || beat.reading.tension >= 0.45f -> ChatMood.MENACE
             beat.reading.humor >= 0.35f -> ChatMood.HYPED
@@ -325,13 +303,6 @@ class MaginRefereeController internal constructor(
         }
     }
 
-    /** Mini-game wins land in [GtaHud] directly; fold them into the scanner before publishing. */
-    private fun pushHud() {
-        val extra = GtaHud.drainPendingAura()
-        if (extra != 0) scanner.addRespect(extra)
-        GtaHud.update(conversationId, scanner.wanted, scanner.respect)
-    }
-
     private fun target(messages: List<ChatMessage>, id: String) = messages.lastOrNull { it.id == id }
 
     private fun peakEvent(k: VibeScanner.PeakKind): RefereeEvent? = when (k) {
@@ -340,8 +311,8 @@ class MaginRefereeController internal constructor(
         VibeScanner.PeakKind.TEAM_UP -> RefereeEvent.RESPECT
         VibeScanner.PeakKind.SUPPORT -> RefereeEvent.EMOTIONAL_SUPPORT
         VibeScanner.PeakKind.TOPIC_SHIFT -> RefereeEvent.TOPIC_SHIFT
-        VibeScanner.PeakKind.BETRAYAL -> null // the Creeper hisses at the snake (GTA director)
-        VibeScanner.PeakKind.KNOCKOUT -> null // GTA finisher handles it
+        VibeScanner.PeakKind.BETRAYAL -> null
+        VibeScanner.PeakKind.KNOCKOUT -> null
     }
 
     private fun peakFeel(k: VibeScanner.PeakKind) = runCatching {
@@ -449,8 +420,8 @@ class MaginRefereeController internal constructor(
         // Instant reflexes are throttled so a burst of messages doesn't strobe the screen.
         val throttled = isInstant && now - lastFxAt < 1_100L
         val ttl = 3 * 60_000L
-        // No per-message badges, banners, arrow notes or 😎 tags any more: the peak plays on the
-        // 3D stage and MAGIN-X comments once in the cheer banner. Only the topic divider stays.
+        // No per-message badges, banners, arrow notes or 😎 tags any more: MAGIN-X comments once in the
+        // cheer banner. Only the topic divider stays.
         when (v.event) {
             RefereeEvent.ARGUMENT -> if (!alreadyPlayed || wardenAwakeUntil < now) wardenAwakeUntil = now + 7_000L
             RefereeEvent.TOPIC_SHIFT -> topicDividers[v.targetMessageId] = now + ttl * 3

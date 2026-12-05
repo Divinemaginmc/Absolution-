@@ -84,7 +84,7 @@ import com.example.social.VoiceRecorder
 import com.example.ui.chat.ChatFxPrefs
 import com.example.ui.chat.ChatImpact
 import com.example.ui.chat.ChatNeon
-import com.example.ui.chat.MinecraftSounds
+import com.example.ui.chat.ChatSounds
 import com.example.ui.chat.Sfx
 import com.example.ui.theme.ChakraPetchFontFamily
 import kotlinx.coroutines.delay
@@ -183,7 +183,7 @@ fun HangoutLoungeBar(modifier: Modifier = Modifier, onToast: (String) -> Unit = 
                                 .border(BorderStroke(1.dp, if (on) ChatNeon.Pink else Color(0x22FFFFFF)), RoundedCornerShape(12.dp))
                                 .clickable {
                                     Lounge.play(context, st.kind, st.src, st.title)
-                                    MinecraftSounds.play(context, Sfx.AMETHYST_CHIME, 0.5f)
+                                    ChatSounds.play(context, Sfx.AMETHYST_CHIME, 0.5f)
                                 }
                                 .padding(8.dp)
                         ) {
@@ -370,7 +370,7 @@ private fun PushToTalk(onToast: (String) -> Unit) {
             val ok = Lounge.sendVoice(context, res.first, res.second, bass)
             res.first.delete()
             if (ok) {
-                MinecraftSounds.play(context, if (bass) Sfx.WARDEN_BOOM else Sfx.AMETHYST_CHIME, if (bass) 0.6f else 0.6f)
+                ChatSounds.play(context, if (bass) Sfx.WARDEN_BOOM else Sfx.AMETHYST_CHIME, if (bass) 0.6f else 0.6f)
                 if (bass && ChatFxPrefs.haptics(context)) ChatImpact.haptic(ChatImpact.Haptic.PULSE)
             } else onToast(Lounge.lastRefusal ?: "Voice note too long or failed")
         }
@@ -427,7 +427,7 @@ private fun PushToTalk(onToast: (String) -> Unit) {
                 .border(BorderStroke(1.dp, if (bass) Color(0xFF2EF2E2) else Color(0x22FFFFFF)), RoundedCornerShape(12.dp))
                 .clickable {
                     bass = !bass
-                    if (bass) MinecraftSounds.play(context, Sfx.WARDEN_HEARTBEAT, 0.5f)
+                    if (bass) ChatSounds.play(context, Sfx.WARDEN_HEARTBEAT, 0.5f)
                 }
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
@@ -562,7 +562,7 @@ private fun YouTubePlaylistsRow() {
                             .border(BorderStroke(1.dp, Color(0x22FFFFFF)), RoundedCornerShape(12.dp))
                             .clickable {
                                 Lounge.play(context, "yt", "list:" + pl.id, pl.title)
-                                MinecraftSounds.play(context, Sfx.AMETHYST_CHIME, 0.5f)
+                                ChatSounds.play(context, Sfx.AMETHYST_CHIME, 0.5f)
                             }
                             .padding(6.dp)
                     ) {

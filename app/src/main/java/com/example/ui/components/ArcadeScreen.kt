@@ -88,7 +88,7 @@ import com.example.social.Identity
 import com.example.ui.chat.ChatFxPrefs
 import com.example.ui.chat.ChatImpact
 import com.example.ui.chat.ChatNeon
-import com.example.ui.chat.MinecraftSounds
+import com.example.ui.chat.ChatSounds
 import com.example.ui.chat.Sfx
 import com.example.ui.theme.ChakraPetchFontFamily
 import kotlinx.coroutines.delay
@@ -372,7 +372,7 @@ fun ArcadeLauncherSheet(conversationId: String, onDismiss: () -> Unit, initialGa
                     items(ArcadeGames.ALL, key = { it.id }) { g ->
                         GameTile(g, selected.id == g.id) {
                             selected = g
-                            MinecraftSounds.play(context, Sfx.TYPE_TICK, 0.5f)
+                            ChatSounds.play(context, Sfx.TYPE_TICK, 0.5f)
                         }
                     }
                 }
@@ -404,7 +404,7 @@ fun ArcadeLauncherSheet(conversationId: String, onDismiss: () -> Unit, initialGa
                     brush = Brush.horizontalGradient(listOf(ChatNeon.Pink, ChatNeon.Violet))
                 ) {
                     ArcadeHub.createLobby(context, conversationId, selected.id, stake)
-                    MinecraftSounds.play(context, Sfx.AMETHYST_CHIME, 0.7f)
+                    ChatSounds.play(context, Sfx.AMETHYST_CHIME, 0.7f)
                     onDismiss()
                 }
                 Spacer(Modifier.height(10.dp))
@@ -599,7 +599,7 @@ fun ArcadeLobbyCard(conversationId: String, card: JSONObject, modifier: Modifier
                 brush = Brush.horizontalGradient(listOf(ChatNeon.Cyan.copy(alpha = 0.9f), ChatNeon.Violet))
             ) {
                 ArcadeHub.join(context, matchId)
-                MinecraftSounds.play(context, Sfx.SCULK_CLICK, 0.7f)
+                ChatSounds.play(context, Sfx.SCULK_CLICK, 0.7f)
             }
         }
     }
@@ -620,7 +620,7 @@ fun ArcadeVictoryBanner(conversationId: String?, onCelebrate: (ArcadeHub.Victory
         ArcadeHub.victories.collect { v ->
             if (conversationId != null && v.conversationId != conversationId) return@collect
             shown = v
-            if (v.iWon) MinecraftSounds.play(context, Sfx.LEVEL_UP, 0.9f) else if (v.iPlayed) MinecraftSounds.play(context, Sfx.VILLAGER_HMMM, 0.7f)
+            if (v.iWon) ChatSounds.play(context, Sfx.LEVEL_UP, 0.9f) else if (v.iPlayed) ChatSounds.play(context, Sfx.VILLAGER_HMMM, 0.7f)
             onCelebrate(v)
             scope.launch {
                 delay(4_200)
