@@ -102,8 +102,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     private val engine = ChatEngine { name -> keyFor(name) }
     /** Chosen voice preset id ("auto" = matches the personality). Default: the Shadow Monarch voice. */
     var voiceChoice by mutableStateOf(store.str("voice_preset", "shadow"))
-    val speaker = Speaker(app) { VoicePresets.resolve(voiceChoice, effectivePersonaId) }
-    val activeVoice: VoicePreset get() = VoicePresets.resolve(voiceChoice, effectivePersonaId)
+    val speaker = Speaker(app) { voiceFor() }
+    val activeVoice: VoicePreset get() = voiceFor()
+
+    /** The voice for the current personality: PSYCHOROAST speaks as the Professor until the user picks a voice themselves. */
+    private fun voiceFor(): VoicePreset =
+        if (store.str("voice_preset", "").isBlank() && effectivePersonaId == "psychoroast") VoicePresets.byId("professor") ?: VoicePresets.resolve(voiceChoice, effectivePersonaId)
+        else VoicePresets.resolve(voiceChoice, effectivePersonaId)
     /** The personality actually answering: Auto resolves to what it last picked. */
     val effectivePersonaId: String get() = currentPersonaId.let { if (it == "auto") lastAutoPersona else it }
 

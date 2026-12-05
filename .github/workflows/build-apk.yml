@@ -486,6 +486,7 @@ jobs:
         run: |
           gradle :maginx:testDebugUnitTest --tests 'com.absolute.maginx.live.*' -q 2>&1 | tail -n 40 || true
           [ -f maginx/build/live-persona-report.md ] && cat maginx/build/live-persona-report.md >> maginx/build/live-agent-report.md
+          [ -f maginx/build/live-research-report.md ] && cat maginx/build/live-research-report.md >> maginx/build/live-agent-report.md
           R=maginx/build/live-agent-report.md
           if [ -f "$R" ]; then
             cat "$R" >> "$GITHUB_STEP_SUMMARY"

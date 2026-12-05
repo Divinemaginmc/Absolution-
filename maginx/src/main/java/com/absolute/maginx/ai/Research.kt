@@ -85,7 +85,8 @@ object Research {
     )
     private val problem = Regex(
         "(?i)(?<![a-z])(nobody|no one|people (are ?n.t|don.t|never|rarely)|is ?n.t working|keeps? (ignoring|happening)|struggl(e|ing)|" +
-            "stuck|rarely|ignor(e|es|ed|ing)|left on read|dead (chat|group)|not interested)(?![a-z])"
+            "stuck|rarely|ignor(e|es|ed|ing)|left on read|dead (chat|group)|((are|is|was|were) ?n.t|not|never) interested|only me (talking|texting|replying|posting)|" +
+            "(don.t|doesn.t|never|won.t|rarely) (reply|replies|respond|text back|answer|talk)|no (one|body) (replies|responds|talks|cares)|keeps? failing|doesn.t work)(?![a-z])"
     )
     private val never = Regex(
         "(?i)(^\\s*(hi|hey|hello|yo|thanks|thank you|ok|okay|lol|good (morning|night))\\W*$|```|(?<![a-z])(write|fix|debug|refactor) (this|my|the) (code|function|bug)|" +
@@ -106,7 +107,7 @@ object Research {
         val words = t.split(Regex("\\s+")).count { it.isNotBlank() }
         if (words < 7) return false
         if (advice.containsMatchIn(t) && t.length >= 35) return true
-        return problem.containsMatchIn(t) && t.length >= 60
+        return problem.containsMatchIn(t) && t.length >= 40
     }
 
     // ------------------------------------------------------------------ the plan
@@ -623,7 +624,14 @@ object Research {
 
     // ------------------------------------------------------------------ display helpers (pure)
 
-    private val refRx = Regex("\\[([VRW])(\\d{1,2})(?:[ ,@]+(\\d{1,2}:\\d{2}(?::\\d{2})?))?\\]")
+    private val refRx = Regex("\\[([VRW])(\\d{1,2})(?:[ ,@]+(?:at\\s+)?(\\d{1,2}:\\d{2}(?::\\d{2})?))?\\]")
+    private val oneRef = "[VRW]\\d{1,2}(?:[ ,@]+(?:at\\s+)?\\d{1,2}:\\d{2}(?::\\d{2})?)?"
+    private val groupRx = Regex("\\[($oneRef(?:\\s*[;,]\\s*$oneRef)+)\\]")
+    private val oneRefRx = Regex(oneRef)
+
+    /** "[V1, R2]" → "[V1] [R2]" so every citation becomes its own chip. Pure. */
+    fun splitRefs(text: String): String =
+        groupRx.replace(text) { m -> oneRefRx.findAll(m.groupValues[1]).joinToString(" ") { "[${it.value.trim()}]" } }
 
     /**
      * Turns citations into tappable links for the chat: [V2 0:41] → [▶ 0:41](video at 41 s), [R1] → [👥 r/sub](thread),
@@ -631,7 +639,7 @@ object Research {
      */
     fun linkRefs(text: String, s: State?): String {
         if (s == null) return text
-        return refRx.replace(text) { m ->
+        return refRx.replace(splitRefs(text)) { m ->
             val kind = m.groupValues[1]
             val n = m.groupValues[2].toInt()
             val time = m.groupValues[3]
@@ -648,7 +656,7 @@ object Research {
     }
 
     /** Citations removed (for reading aloud and copying as plain text). Pure. */
-    fun stripRefs(text: String): String = refRx.replace(text, "").replace(Regex("[ \\t]+([.,;:!?])"), "$1").replace(Regex("[ \\t]{2,}"), " ")
+    fun stripRefs(text: String): String = refRx.replace(splitRefs(text), "").replace(Regex("[ \\t]+([.,;:!?])"), "$1").replace(Regex("[ \\t]{2,}"), " ")
 
     /** Deck text → (verdict / intro, slides). Fewer than 2 slides = not a deck. Pure. */
     fun slides(text: String): Pair<String, List<String>> {
