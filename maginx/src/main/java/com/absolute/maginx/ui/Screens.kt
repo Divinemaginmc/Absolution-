@@ -1067,6 +1067,7 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
     Column(Modifier.fillMaxSize().background(Mx.Bg).verticalScroll(rememberScrollState())) {
         PageBar("Settings", onBack)
         AccountHeader(vm)
+        UpdateRow(vm)
         AccountGroup(vm)
         SectionLabel("Personalization")
         Group {

@@ -3,4 +3,5 @@
   <files-path name="images" path="images/" />
   <files-path name="library" path="library/" />
   <files-path name="photos" path="photos/" />
+  <files-path name="updates" path="updates/" />
 </paths>

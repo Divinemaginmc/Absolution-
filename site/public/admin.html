@@ -307,6 +307,12 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
           <input id="annTitle" maxlength="80" placeholder="New update!">
           <label class="f">Message</label>
           <textarea id="annBody" maxlength="600" rows="4" placeholder="Everyone sees this as a banner in the app"></textarea>
+          <div id="annUpdBox" style="margin-top:12px;padding:12px;border:1px solid var(--line, #2a2a2e);border-radius:12px">
+            <label class="row" style="gap:10px;cursor:pointer"><input type="checkbox" id="annUpdate" style="width:auto"> <b>📦 New MAGIN X version: add an Install button</b></label>
+            <div class="muted tiny" style="margin-top:6px">Phones on an older build get <b>Install update</b>: the app downloads the latest published APK, checks its SHA-256 and opens Android's installer (the user taps Update). Chats and settings stay.</div>
+            <div class="small mid" id="annBuild" style="margin-top:8px">Latest published build: …</div>
+            <div class="row" style="margin-top:8px"><button class="sm" id="annFill">✍️ Fill title &amp; message from the release</button></div>
+          </div>
           <label class="f">Show for</label>
           <select id="annHours"><option value="6">6 hours</option><option value="24" selected>1 day</option><option value="72">3 days</option><option value="168">1 week</option><option value="0">Until I end it</option></select>
           <label class="f">Preview</label>
@@ -759,7 +765,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     try { renderPeople(); } catch (e) { console.error(e); }
     try { renderModeration(); } catch (e) { console.error(e); }
     try { renderCrashes(); } catch (e) { console.error(e); }
-    try { renderAnnouncements(); } catch (e) { console.error(e); }
+    try { renderAnnouncements(); renderAnnBuild(); } catch (e) { console.error(e); }
     try { renderControl(); } catch (e) { console.error(e); }
     try { renderReleases(); } catch (e) { console.error(e); }
     try { renderStudio(); } catch (e) { console.error(e); }
@@ -1020,6 +1026,23 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
   $("annTarget").onclick = (e) => { const b = e.target.closest("button[data-t]"); if (!b) return; annTarget = b.dataset.t; [...$("annTarget").children].forEach(x => x.classList.toggle("on", x === b)); };
   const pv = () => { $("pvT").textContent = $("annTitle").value || "Title"; $("pvB").textContent = $("annBody").value || "Message"; };
   $("annTitle").oninput = pv; $("annBody").oninput = pv;
+  // MAGIN X update announcements: the Install button always ships the latest build in the public site catalog.
+  function latestMx() { const it = catItem("maginx"); return it && it.data && it.data.parts && it.data.parts.length ? it.data : null; }
+  function renderAnnBuild() {
+    const d = latestMx();
+    $("annUpdBox").style.display = annTarget === "abs" ? "none" : "";
+    $("annBuild").innerHTML = d
+      ? `Latest published build: <b>MAGIN X ${esc(d.version || "")}</b> · build ${esc(d.build)} · ${d.size ? (d.size / 1e6).toFixed(1) + " MB" : ""}${d.date ? " · " + esc(d.date) : ""}`
+      : `<span style="color:var(--rose,#ff5a7a)">No published MAGIN X build yet. Run a build first.</span>`;
+  }
+  $("annTarget").addEventListener("click", () => setTimeout(renderAnnBuild));
+  $("annUpdate").onchange = () => { if ($("annUpdate").checked && annTarget === "both") { annTarget = "mx"; [...$("annTarget").children].forEach(x => x.classList.toggle("on", x.dataset.t === "mx")); renderAnnBuild(); } };
+  $("annFill").onclick = () => {
+    const d = latestMx(); if (!d) { toast("No published MAGIN X build yet", true); return; }
+    $("annTitle").value = `MAGIN X ${d.version || ""} is here`.replace(/\s+/g, " ").trim();
+    $("annBody").value = (d.changelog ? String(d.changelog).trim() + "\n\n" : "New features and fixes are ready. ") + "Tap Install update: it downloads in the app and keeps all your chats.";
+    $("annUpdate").checked = true; $("annUpdate").onchange(); pv();
+  };
   function renderAnnouncements() {
     const all = [
       ...(((D.abs && D.abs.announcements) || []).map(a => ({ ...a, app: "abs" }))),
@@ -1037,13 +1060,15 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     $("annErr").textContent = "";
     if (!t || !b) { $("annErr").textContent = "Title and message are required."; return; }
     const label = { both: "both apps", abs: "Absolution", mx: "MAGIN X" }[annTarget];
-    if (!confirm(`Send "${t}" to everyone on ${label}?`)) return;
+    const upd = $("annUpdate").checked && annTarget !== "abs";
+    if (upd && !latestMx()) { $("annErr").textContent = "No published MAGIN X build yet. Run a build first."; return; }
+    if (!confirm(`Send "${t}" to everyone on ${label}?${upd ? `\n\nWith an Install button for MAGIN X ${latestMx().version || ""} (build ${latestMx().build}).` : ""}`)) return;
     $("annSend").disabled = true;
     try {
       const body = { p_title: t, p_body: b, p_hours: h };
       if (annTarget !== "mx") await rpc("admin_announce", body);
-      if (annTarget !== "abs") await rpc("admin_mx_announce", body);
-      $("annTitle").value = ""; $("annBody").value = ""; pv(); toast(`Sent to ${label}`); load();
+      if (annTarget !== "abs") okr(await rpc("admin_mx_announce2", { ...body, p_update: upd }));
+      $("annTitle").value = ""; $("annBody").value = ""; $("annUpdate").checked = false; pv(); toast(upd ? `Update announced: MAGIN X phones get an Install button` : `Sent to ${label}`); load();
     } catch (err) { $("annErr").textContent = err.message; }
     $("annSend").disabled = false;
   };

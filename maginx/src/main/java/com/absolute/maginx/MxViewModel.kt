@@ -1259,6 +1259,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             sessionToken?.let { tok -> if (synchronized(dirty) { dirty.isNotEmpty() }) viewModelScope.launch { pushDirty(tok) } }
             return
         }
+        resumePendingInstall()
         if (sessionToken != null && System.currentTimeMillis() - lastSync > 45_000) syncNow(quiet = true)
         beatJob = viewModelScope.launch {
             while (true) {
@@ -1298,7 +1299,12 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun heartbeatOnce() {
         syncRemote()
-        if (!cloud.configured || !usageStats) return
+        if (!cloud.configured) return
+        if (!usageStats) {
+            // Stats off: nothing is recorded, but announcements and updates still arrive.
+            viewModelScope.launch { onAnnouncement(withContext(Dispatchers.IO) { cloud.announcement() }) }
+            return
+        }
         val msgs = msgsSinceBeat
         msgsSinceBeat = 0
         val fresh = newSession
@@ -1310,8 +1316,64 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     android.os.Build.VERSION.RELEASE ?: "", Locale.getDefault().toLanguageTag(), fresh, msgs, currentPersonaId
                 )
             }
-            if (ann != null && ann.id.toString() != store.str("mx_ann_seen")) announcement = ann
+            onAnnouncement(ann)
         }
+    }
+
+    private fun onAnnouncement(ann: Cloud.Announcement?) {
+        if (ann == null) return
+        val u = ann.update
+        availableUpdate = if (u != null && u.build > BuildConfig.VERSION_CODE) u else null
+        if (ann.id.toString() != store.str("mx_ann_seen")) announcement = ann
+    }
+
+    // ------------------------------------------------------------------ in-app update (Owner Console announcement)
+
+    /** A newer MAGIN X build announced by the owner (null = up to date). */
+    var availableUpdate by mutableStateOf<Cloud.Update?>(null)
+    /** 0..1 while downloading, null otherwise. */
+    var updateProgress by mutableStateOf<Float?>(null)
+    var updateError by mutableStateOf<String?>(null)
+    private var updateJob: kotlinx.coroutines.Job? = null
+    private var pendingApk: File? = null
+
+    /** Download → verify → Android installer. Asks for "Install unknown apps" once on Android 8+. */
+    fun installUpdate() {
+        val u = availableUpdate ?: return
+        if (updateJob?.isActive == true) return
+        updateError = null
+        val ctx = getApplication<Application>()
+        updateJob = viewModelScope.launch {
+            try {
+                updateProgress = 0f
+                val apk = com.absolute.maginx.data.Updater.download(ctx, u) { p -> updateProgress = p }
+                updateProgress = null
+                if (!com.absolute.maginx.data.Updater.canInstall(ctx)) {
+                    pendingApk = apk
+                    toast = "Allow MAGIN X to install apps, then come back. The update starts by itself."
+                    com.absolute.maginx.data.Updater.openInstallPermission(ctx)
+                } else if (!com.absolute.maginx.data.Updater.install(ctx, apk)) {
+                    updateError = "Couldn't open the installer. Download it from the website instead."
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                updateProgress = null
+                throw e
+            } catch (e: Exception) {
+                updateProgress = null
+                updateError = e.message ?: "Update failed. Try again."
+            }
+        }
+    }
+
+    fun cancelUpdate() { updateJob?.cancel(); updateProgress = null }
+
+    /** Back from the "Install unknown apps" screen: continue the install if it was allowed. */
+    private fun resumePendingInstall() {
+        val apk = pendingApk ?: return
+        val ctx = getApplication<Application>()
+        if (!com.absolute.maginx.data.Updater.canInstall(ctx)) return
+        pendingApk = null
+        if (!com.absolute.maginx.data.Updater.install(ctx, apk)) updateError = "Couldn't open the installer. Download it from the website instead."
     }
 
     /** "Report" on a reply (Play policy for AI apps): sends the reply + the prompt to the owner console. */
@@ -1414,10 +1476,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         if (tok != null) viewModelScope.launch(Dispatchers.IO) { cloud.ownerLogout(tok) }
     }
 
-    fun ownerAnnounce(title: String, body: String, hours: Int) {
+    fun ownerAnnounce(title: String, body: String, hours: Int, isUpdate: Boolean = false) {
         val tok = ownerToken ?: return
         viewModelScope.launch {
-            val err = withContext(Dispatchers.IO) { cloud.ownerAnnounce(tok, title.trim(), body.trim(), hours) }
+            val err = withContext(Dispatchers.IO) { cloud.ownerAnnounce(tok, title.trim(), body.trim(), hours, isUpdate) }
             toast = err ?: "Announcement is live for every MAGIN X user"
             ownerRefresh()
         }

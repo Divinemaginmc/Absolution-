@@ -136,7 +136,30 @@ class Cloud(baseUrl: String, private val apiKey: String) {
 
     // ------------------------------------------------------------------ telemetry, announcements, reports
 
-    data class Announcement(val id: Long, val title: String, val body: String)
+    /** A new MAGIN X build attached to an announcement (Owner Console → "This is an update"). */
+    data class Update(
+        val version: String, val build: Int, val size: Long, val sha256: String, val fileName: String,
+        val parts: List<Pair<String, Long>>
+    )
+
+    data class Announcement(val id: Long, val title: String, val body: String, val update: Update? = null)
+
+    private fun parseAnnouncement(o: JSONObject?): Announcement? {
+        val a = o?.optJSONObject("announcement") ?: return null
+        val u = a.optJSONObject("update")?.let { j ->
+            val arr = j.optJSONArray("parts")
+            val parts = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
+                arr?.optJSONObject(i)?.let { p -> p.optString("url").takeIf { it.startsWith("https://") }?.let { it to p.optLong("size") } }
+            }
+            val sha = j.optString("sha256").lowercase()
+            if (parts.isEmpty() || j.optInt("build") <= 0 || !Regex("^[0-9a-f]{64}$").matches(sha)) null
+            else Update(j.optString("version"), j.optInt("build"), j.optLong("size"), sha, j.optString("file_name").ifBlank { "MAGIN-X.apk" }, parts)
+        }
+        return Announcement(a.optLong("id"), a.optString("title"), a.optString("body"), u)
+    }
+
+    /** The live announcement without recording anything (for phones with usage stats off). */
+    fun announcement(): Announcement? = parseAnnouncement(rpc("mx_announcement", JSONObject()))
 
     /** Returns the live owner announcement (if any), or null. */
     fun heartbeat(
@@ -147,8 +170,7 @@ class Cloud(baseUrl: String, private val apiKey: String) {
             .put("p_install", install).put("p_tok", token ?: JSONObject.NULL).put("p_version", version)
             .put("p_device", device).put("p_android", android).put("p_locale", locale)
             .put("p_new_session", newSession).put("p_msgs", msgs).put("p_persona", persona)) ?: return null
-        val a = o.optJSONObject("announcement") ?: return null
-        return Announcement(a.optLong("id"), a.optString("title"), a.optString("body"))
+        return parseAnnouncement(o)
     }
 
     /**
@@ -200,8 +222,8 @@ class Cloud(baseUrl: String, private val apiKey: String) {
     /** The whole console payload, or an object with "error". Null = offline. */
     fun ownerOverview(token: String): JSONObject? = rpc("admin_mx_overview", JSONObject().put("p_key", token))
 
-    fun ownerAnnounce(token: String, title: String, body: String, hours: Int): String? {
-        val o = rpc("admin_mx_announce", JSONObject().put("p_key", token).put("p_title", title).put("p_body", body).put("p_hours", hours))
+    fun ownerAnnounce(token: String, title: String, body: String, hours: Int, isUpdate: Boolean = false): String? {
+        val o = rpc("admin_mx_announce2", JSONObject().put("p_key", token).put("p_title", title).put("p_body", body).put("p_hours", hours).put("p_update", isUpdate))
             ?: return "No connection"
         return if (o.optBoolean("ok")) null else o.optString("error").ifBlank { "Failed" }
     }

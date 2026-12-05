@@ -32,6 +32,8 @@ import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -240,13 +242,68 @@ private fun PasswordDialog(vm: MxViewModel, onClose: () -> Unit) {
 @Composable
 fun AnnouncementDialog(vm: MxViewModel) {
     val a = vm.announcement ?: return
+    val u = vm.availableUpdate?.takeIf { a.update != null }
+    if (u == null) {
+        AlertDialog(
+            onDismissRequest = { vm.dismissAnnouncement() }, containerColor = Mx.Surface2,
+            icon = { Icon(Icons.Outlined.Campaign, null, tint = Mx.Text) },
+            title = { Text(a.title, color = Mx.Text) },
+            text = { Text(a.body, color = Mx.Sub) },
+            confirmButton = { TextButton(onClick = { vm.dismissAnnouncement() }) { Text("Got it") } }
+        )
+        return
+    }
+    UpdateDialog(vm, a.title, a.body, onClose = { vm.dismissAnnouncement() })
+}
+
+/** "New version" announcement: Install downloads the APK, checks it and opens Android's installer. */
+@Composable
+fun UpdateDialog(vm: MxViewModel, title: String, body: String, onClose: () -> Unit) {
+    val u = vm.availableUpdate ?: return
+    val p = vm.updateProgress
     AlertDialog(
-        onDismissRequest = { vm.dismissAnnouncement() }, containerColor = Mx.Surface2,
-        icon = { Icon(Icons.Outlined.Campaign, null, tint = Mx.Text) },
-        title = { Text(a.title, color = Mx.Text) },
-        text = { Text(a.body, color = Mx.Sub) },
-        confirmButton = { TextButton(onClick = { vm.dismissAnnouncement() }) { Text("Got it") } }
+        onDismissRequest = { if (p == null) onClose() }, containerColor = Mx.Surface2,
+        icon = { Icon(Icons.Outlined.SystemUpdate, null, tint = Mx.Text) },
+        title = { Text(title.ifBlank { "MAGIN X ${u.version} is here" }, color = Mx.Text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (body.isNotBlank()) Text(body, color = Mx.Sub)
+                Text(
+                    "${u.version} · build ${u.build} · ${"%.1f".format(u.size / 1e6)} MB · your chats and settings stay",
+                    color = Mx.Faint, fontSize = 12.sp
+                )
+                if (p != null) {
+                    LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth(), color = Mx.Blue, trackColor = Mx.Pill)
+                    Text("Downloading ${(p * 100).toInt()}%", color = Mx.Sub, fontSize = 13.sp)
+                }
+                vm.updateError?.let { Text(it, color = Mx.Danger, fontSize = 13.sp) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = p == null, onClick = { vm.installUpdate() }) {
+                Text(if (p != null) "Downloading…" else if (vm.updateError != null) "Try again" else "Install update")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { if (p != null) vm.cancelUpdate() else onClose() }) { Text(if (p != null) "Cancel" else "Later") }
+        }
     )
+}
+
+/** Settings row while a newer build is announced (also after "Later"). */
+@Composable
+fun UpdateRow(vm: MxViewModel) {
+    val u = vm.availableUpdate ?: return
+    var open by remember { mutableStateOf(false) }
+    SectionLabel("Update")
+    Group {
+        ListRow(
+            Icons.Outlined.SystemUpdate, "Install MAGIN X ${u.version}",
+            vm.updateProgress?.let { "Downloading ${(it * 100).toInt()}%" } ?: "A new version is ready · tap to install",
+            chevron = false
+        ) { open = true }
+    }
+    if (open) UpdateDialog(vm, "MAGIN X ${u.version}", "", onClose = { open = false })
 }
 
 private val reportReasons = listOf("Harmful or unsafe", "Hateful or harassing", "Sexual content", "Wrong or misleading", "Something else")
@@ -492,11 +549,13 @@ private fun OwnerAnnounceCard(vm: MxViewModel, d: JSONObject) {
                 Chip(label, selected = hours == h) { hours = h }
             }
         }
+        var isUpdate by remember { mutableStateOf(false) }
+        ToggleRow(Icons.Outlined.SystemUpdate, "New version announcement", "Adds an Install button with the latest published build", isUpdate) { isUpdate = it }
         Spacer(Modifier.height(8.dp))
         Text(
             "Send to everyone", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(if (title.isNotBlank() && body.isNotBlank()) Color.White else Mx.Pill)
-                .clickable(enabled = title.isNotBlank() && body.isNotBlank()) { vm.ownerAnnounce(title, body, hours); title = ""; body = "" }
+                .clickable(enabled = title.isNotBlank() && body.isNotBlank()) { vm.ownerAnnounce(title, body, hours, isUpdate); title = ""; body = ""; isUpdate = false }
                 .padding(vertical = 12.dp),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
