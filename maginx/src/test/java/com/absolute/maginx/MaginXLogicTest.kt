@@ -46,11 +46,13 @@ class MaginXLogicTest {
     }
 
     @Test
-    fun fallbackOrderStartsWithGeminiThenGrexAndEndsWithPollinations() {
+    fun fallbackOrderStartsWithGrexAndEndsWithPollinations() {
         val ids = Gateways.all.map { it.id }
-        assertEquals("gemini", ids.first())
-        assertEquals("grexlabs", ids[1])
+        assertEquals("grexlabs", ids.first())
         assertEquals("pollinations", ids.last())
+        // Removed after failing the 5 Dec engine test: they must not come back by accident.
+        listOf("gemini", "runcrate", "cloudflare", "huggingface", "llm7", "plugsky").forEach { assertTrue(it, it !in ids) }
+        assertTrue(Gateways.all.any { it.vision.isNotEmpty() && it.keyName == null })
         assertTrue(Gateways.all.filter { it.id == "grexlabs" }.all { g -> g.models.all { it.endsWith(":free") } })
     }
 
@@ -244,10 +246,10 @@ class MaginXLogicTest {
         val engine = ChatEngine { "" }
         val c = engine.candidates("auto", deep = false, vision = false)
         val firstFour = c.take(4).map { it.first.id }
-        assertEquals(listOf("grexlabs", "kilo", "llm7", "kilogw"), firstFour)
+        assertEquals(listOf("grexlabs", "kilo", "kilogw", "pollinations"), firstFour)
         assertEquals("pollinations", c.map { it.first.id }.distinct().last())
         assertEquals(c.size, c.toSet().size)
-        assertTrue(engine.candidates("llm7", false, false).all { it.first.id == "llm7" })
+        assertTrue(engine.candidates("kilo", false, false).all { it.first.id == "kilo" })
     }
 
     @Test

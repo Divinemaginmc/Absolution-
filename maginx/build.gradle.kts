@@ -15,7 +15,7 @@ android {
     targetSdk = 36
     versionCode = System.getenv("VERSION_CODE")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
     versionName = "1.5"
-    buildConfigField("String", "MX_LABEL", "\"MAGIN X v-1:6\"")
+    buildConfigField("String", "MX_LABEL", "\"MAGIN X v-1:7\"")
   }
 
   signingConfigs {
@@ -64,7 +64,9 @@ secrets {
   // Free-tier chat keys only. Paid/premium keys stay owner-side (gateway), never in this APK.
   listOf(
     "JSON2VIDEO_API_KEY", "KIE_API_KEY", "WAVESPEED_API_KEY", "FAL_KEY", "VOICEACT_API_KEY",
-    "KLIPY_API_KEY", "GIPHY_API_KEY", "NVIDIA_API_KEY"
+    "KLIPY_API_KEY", "GIPHY_API_KEY", "NVIDIA_API_KEY",
+    // Engines removed after the 5 Dec 2026 engine test: their keys are no longer used, so they stay out of the APK.
+    "GEMINI_API_KEY", "RUNCRATE_API_KEY", "PLUGSKY_API_KEY", "HF_TOKEN", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"
   ).forEach { ignoreList.add(it) }
 }
 

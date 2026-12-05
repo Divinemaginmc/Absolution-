@@ -143,9 +143,6 @@ sealed class Page {
 
 /** Friendly titles for the key editor dialog. */
 private val KEY_LABELS = mapOf(
-    "HF_TOKEN" to "Hugging Face token",
-    "CLOUDFLARE_API_TOKEN" to "Cloudflare API token",
-    "CLOUDFLARE_ACCOUNT_ID" to "Cloudflare account ID",
     "OPENROUTER_API_KEY" to "OpenRouter key"
 )
 

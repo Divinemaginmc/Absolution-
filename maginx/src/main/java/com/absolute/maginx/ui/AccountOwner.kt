@@ -127,7 +127,7 @@ fun AccountHeader(vm: MxViewModel) {
                 if (emailOpen) EmailSignInDialog(vm) { emailOpen = false }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Save your chats to your account, get them back on any phone, and unlock HD images.",
+                    "Save your chats to your account, and get them back on any phone.",
                     color = Mx.Faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 24.dp)
                 )
             }
@@ -144,8 +144,6 @@ fun AccountGroup(vm: MxViewModel) {
     SectionLabel("Account")
     Group {
         ListRow(Icons.Outlined.CloudSync, if (vm.syncing) "Syncing…" else "Sync chats now", vm.syncLabel.ifBlank { "Chats sync automatically" }, chevron = false) { vm.syncNow() }
-        RowDivider()
-        ToggleRow(Icons.Outlined.AutoAwesome, "HD images", "Sharper, more detailed images · 25 a day", vm.hdImages) { vm.setHdPref(it) }
         RowDivider()
         if (vm.emailAccount) {
             var pwOpen by remember { mutableStateOf(false) }

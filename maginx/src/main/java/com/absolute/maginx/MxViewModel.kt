@@ -1307,8 +1307,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             0.2, "auto", false
         ) { _, _ -> }?.text?.trim()?.take(700)
         if (described.isNullOrBlank()) return null to ""
-        val f = ImageGen.generate("$instruction The subject: $described", aspect, key, store.imagesDir, keyFor("CLOUDFLARE_API_TOKEN") to keyFor("CLOUDFLARE_ACCOUNT_ID"))
-        return f to "Pollinations · flux (styled from a description)"
+        val f = ImageGen.generate("$instruction The subject: $described", aspect, key, store.imagesDir)
+        return f to "${ImageGen.lastEngine} (styled from a description)"
     }
 
     fun editPhoto(photo: String, instruction: String, aspect: ImageGen.Aspect) {
@@ -1826,21 +1826,12 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         return runCatching { f.writeBytes(bytes); f.absolutePath }.getOrNull()
     }
 
-    /** Best image engine available: FLUX HD (signed in) first, then the free Pollinations engines. */
+    /**
+     * Best image engine available (see ImageGen). The signed-in "FLUX HD" cloud engine was removed after it timed
+     * out in the 5 Dec 2026 engine test (its NVIDIA FLUX backend returns 504).
+     */
     private suspend fun makeImage(prompt: String, aspect: ImageGen.Aspect): Pair<File?, String> {
-        val tok = sessionToken
-        if (tok != null && hdImages && cloud.configured) {
-            val shape = when { aspect.w == aspect.h -> "square"; aspect.w < aspect.h -> "portrait"; else -> "landscape" }
-            val hd = withContext(Dispatchers.IO) { cloud.hdImage(tok, prompt, shape) }
-            val drawable = hd is Cloud.Hd.Ok && android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                .also { android.graphics.BitmapFactory.decodeByteArray(hd.bytes, 0, hd.bytes.size, it) }.outWidth > 0
-            if (hd is Cloud.Hd.Ok && drawable) {
-                val f = File(store.imagesDir, "mx_hd_${System.currentTimeMillis()}.jpg")
-                val saved = withContext(Dispatchers.IO) { runCatching { f.writeBytes(hd.bytes); f }.getOrNull() }
-                if (saved != null) return saved to "${hd.model} · HD"
-            }
-        }
-        val f = ImageGen.generate(prompt, aspect, keyFor("POLLINATIONS_API_KEY"), store.imagesDir, keyFor("CLOUDFLARE_API_TOKEN") to keyFor("CLOUDFLARE_ACCOUNT_ID"))
+        val f = ImageGen.generate(prompt, aspect, keyFor("POLLINATIONS_API_KEY"), store.imagesDir)
         return f to ImageGen.lastEngine
     }
 

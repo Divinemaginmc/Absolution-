@@ -46,32 +46,19 @@ data class Gateway(
     val needs: List<String> = emptyList()
 )
 
-/** The free fallback chain, in the owner's order (3 Dec spec): Gemini → GrexLabs → … → Pollinations. */
+/** The free fallback chain: GrexLabs → … → Pollinations (only engines that passed the 5 Dec test). */
 object Gateways {
+    // Tested 5 Dec 2026 (tools/engine_test.py, same calls as the app) and only the engines that answered are kept.
+    // Removed then: Gemini (key rejected), Runcrate (key revoked), Cloudflare AI (free allowance used up, QwQ retired),
+    // Hugging Face (needs paid credits), LLM7 (free allowance reached), Plugsky (no key), G4F proxies (need credits).
     val all: List<Gateway> = listOf(
-        Gateway(
-            id = "gemini", label = "Gemini",
-            url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-            keyName = "GEMINI_API_KEY",
-            // Free-tier models only (Pro / Gemini 4 Argon & Carbon need billing).
-            models = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen"),
-            deepModels = listOf("gemini-4-hydrogen", "gemini-3.8-flash"),
-            vision = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite")
-        ),
         Gateway(
             id = "grexlabs", label = "GrexLabs",
             url = "https://api.grexlabs.in/v1/chat/completions",
             keyName = null, anonymousBearer = "anonymous",
             models = listOf("auto:free"),
-            deepModels = listOf("nvidia/nemotron-3-ultra-550b-a55b:free", "auto:free")
-        ),
-        Gateway(
-            id = "runcrate", label = "Runcrate",
-            url = "https://api.runcrate.ai/v1/chat/completions",
-            keyName = "RUNCRATE_API_KEY",
-            models = listOf("deepseek-ai/DeepSeek-V4.1-Flash", "zai-org/GLM-5.3-Flash"),
-            deepModels = listOf("zai-org/GLM-5.3", "Qwen/Qwen3.8-Flash", "openai/gpt-oss-120b"),
-            vision = listOf("deepseek-ai/DeepSeek-V4.1-Flash", "zai-org/GLM-5.3-Flash")
+            deepModels = listOf("nvidia/nemotron-3-ultra-550b-a55b:free", "auto:free"),
+            vision = listOf("auto:free")
         ),
         Gateway(
             id = "groq", label = "Groq",
@@ -79,32 +66,11 @@ object Gateways {
             keyName = "GROQ_API_KEY",
             models = listOf("openai/gpt-oss-120b", "openai/gpt-oss-20b")
         ),
-        // Cloudflare Workers AI (free daily allowance), OpenAI-compatible endpoint under the owner's account.
-        Gateway(
-            id = "cloudflare", label = "Cloudflare AI",
-            url = "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1/chat/completions",
-            keyName = "CLOUDFLARE_API_TOKEN",
-            needs = listOf("CLOUDFLARE_ACCOUNT_ID"),
-            models = listOf("@cf/openai/gpt-oss-120b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"),
-            deepModels = listOf("@cf/openai/gpt-oss-120b", "@cf/qwen/qwq-32b"),
-            vision = listOf("@cf/meta/llama-4-scout-17b-16e-instruct"),
-            maxTokens = 2048
-        ),
-        // Hugging Face Inference Providers router (free monthly credits), OpenAI-compatible.
-        Gateway(
-            id = "huggingface", label = "Hugging Face",
-            url = "https://router.huggingface.co/v1/chat/completions",
-            keyName = "HF_TOKEN",
-            models = listOf("openai/gpt-oss-120b", "meta-llama/Llama-3.3-70B-Instruct"),
-            deepModels = listOf("openai/gpt-oss-120b", "deepseek-ai/DeepSeek-R1"),
-            vision = listOf("meta-llama/Llama-4-Scout-17B-16E-Instruct"),
-            maxTokens = 2048
-        ),
         Gateway(
             id = "openrouter", label = "OpenRouter",
             url = "https://openrouter.ai/api/v1/chat/completions",
             keyName = "OPENROUTER_API_KEY",
-            models = listOf("google/gemma-4-31b-it:free", "nvidia/nemotron-3-ultra-550b-a55b:free"),
+            models = listOf("nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemma-4-31b-it:free"),
             openRouterStyle = true
         ),
         Gateway(
@@ -117,23 +83,7 @@ object Gateways {
             headers = mapOf("HTTP-Referer" to "https://kilocode.ai", "X-Title" to "Kilo Code"),
             openRouterStyle = true
         ),
-        Gateway(
-            id = "llm7", label = "LLM7",
-            url = "https://api.llm7.io/v1/chat/completions",
-            keyName = null, anonymousBearer = "unused",
-            models = listOf("fast", "default"),
-            vision = listOf("default")
-        ),
-        Gateway(
-            id = "plugsky", label = "Plugsky",
-            url = "https://api.plugsky.com/v1/chat/completions",
-            keyName = "PLUGSKY_API_KEY",
-            models = listOf("plugsky-lite", "plugsky-micro"),
-            vision = listOf("plugsky-lite"),
-            maxTokens = 2000
-        ),
-        // Kilo's newer free-pool gateway (no key, no card). Same free models as above; a second door
-        // in case the OpenRouter-style path above is busy or retired (Pollinations stays the final fallback).
+        // Kilo's newer free-pool gateway (no key, no card): a second door in case the path above is busy.
         Gateway(
             id = "kilogw", label = "Kilo Gateway",
             url = "https://api.kilo.ai/api/gateway/chat/completions",
