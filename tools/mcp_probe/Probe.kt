@@ -19,12 +19,12 @@ fun main(args: Array<String>) {
         val t0 = System.currentTimeMillis()
         try {
             val tools = host.refresh(def.id)
-            println("OK    $id  ${tools.size} tools  ${System.currentTimeMillis() - t0} ms  status='${host.status[def.id]}'")
+            println("::notice title=OK $id::${tools.size} tools in ${System.currentTimeMillis() - t0} ms, status '${host.status[def.id]}'")
         } catch (e: Throwable) {
             bad++
-            println("FAIL  $id  ${e.javaClass.simpleName}: ${e.message}  (${System.currentTimeMillis() - t0} ms)")
-            e.printStackTrace(System.out)
+            val where = e.stackTrace.take(4).joinToString(" < ") { "${it.fileName}:${it.lineNumber}" }
+            println("::error title=FAIL $id::${e.javaClass.simpleName}: ${(e.message ?: "").replace("\n", " ").take(300)} at $where (${System.currentTimeMillis() - t0} ms)")
         }
     }
-    println("done: ${lines.size - bad}/${lines.size} connected")
+    println("::notice title=Probe done::${lines.size - bad}/${lines.size} connected")
 }
