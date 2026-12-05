@@ -43,7 +43,9 @@ data class ChatMsg(
     /** Still being written. If the app was killed mid-reply this stays true and the reply is resumed on the next launch. */
     val pending: Boolean = false,
     /** Time from sending to the first word ("Thought for 2s"). */
-    val thinkMs: Long = 0L
+    val thinkMs: Long = 0L,
+    /** Research mode: the plan card, its steps and the videos / threads / pages found (JSON of Research.State), empty = none. */
+    val research: String = ""
 )
 
 data class ChatThread(

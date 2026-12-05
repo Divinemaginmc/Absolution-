@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import com.absolute.maginx.ai.ChatEngine
 import com.absolute.maginx.ai.PluginAgent
 import com.absolute.maginx.ai.Pace
+import com.absolute.maginx.ai.Research
 import com.absolute.maginx.data.ToolUse
 import com.absolute.maginx.plugins.Catalog
 import com.absolute.maginx.plugins.Manifest
@@ -791,6 +792,110 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     var githubLogin by mutableStateOf("")
     var githubDialog by mutableStateOf(false)
 
+    // ------------------------------------------------------------------ research mode (plan card → gather → cross-check → layout)
+
+    /** + menu → Research: the next message is researched even if it wouldn't be by itself (one-shot, like Image). */
+    var researchMode by mutableStateOf(false)
+    /** The user's choice on a plan card: "go", "quick" (just answer), with an edited plan for "go". */
+    class ResearchChoice(val kind: String, val plan: Research.Plan? = null)
+    private val researchWait = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<ResearchChoice>>()
+    /** Plan card waiting for Edit (shows the editor dialog). */
+    var researchEdit by mutableStateOf<Pair<String, Research.Plan>?>(null)
+
+    /** Plan card buttons. [msgId] = the reply that owns the card. */
+    fun researchAnswer(msgId: String, kind: String, plan: Research.Plan? = null) {
+        researchWait.remove(msgId)?.complete(ResearchChoice(kind, plan))
+        if (researchEdit?.first == msgId) researchEdit = null
+    }
+
+    fun researchEditOpen(msgId: String) {
+        val t = threads.firstOrNull { th -> th.messages.any { it.id == msgId } } ?: return
+        val st = Research.parseState(t.messages.firstOrNull { it.id == msgId }?.research) ?: return
+        researchEdit = msgId to st.plan
+    }
+
+    /** "Research this" under a quick answer: write the last reply again, with research. */
+    fun researchRetry() {
+        researchMode = true
+        regenerate()
+    }
+
+    private fun saveResearch(threadId: String, msgId: String, st: Research.State) {
+        val json = st.toJson()
+        updateMsg(threadId, msgId) { it.copy(research = json) }
+    }
+
+    /** Result of [prepareResearch]: what the answering AI gets, and the card state to finish. */
+    private class Prepared(val state: Research.State, val prompt: String)
+
+    /**
+     * Research mode before the answer: plan (instant heuristic, refined by a quick AI call) → plan card and the user's
+     * one tap → gather in parallel → cross-check. Null = the user chose "Just answer" (or never answered).
+     */
+    private suspend fun prepareResearch(threadId: String, replyId: String, question: String, prev: String, personaId: String, deepTurn: Boolean): Prepared? {
+        val cfg = Research.config
+        val t0 = System.currentTimeMillis()
+        var plan = Research.heuristicPlan(question, cfg, deepTurn)
+        saveResearch(threadId, replyId, Research.State("planning", plan))
+        status = "Planning the research…"
+        val raw = withTimeoutOrNull(9_000L) {
+            runCatching {
+                withContext(Dispatchers.IO) { engine.complete(Research.plannerPrompt(question, prev, personaId), 0.3, "auto", false, hedgeMs = 2_000L) { _, _ -> } }?.text
+            }.getOrNull()
+        }
+        plan = Research.parsePlan(raw, question, cfg, deepTurn)
+        // One tap: Go / Edit / Just answer. Three minutes without a tap = just answer (never stuck).
+        val wait = kotlinx.coroutines.CompletableDeferred<ResearchChoice>()
+        researchWait[replyId] = wait
+        saveResearch(threadId, replyId, Research.State("plan", plan, Research.initialSteps(plan)))
+        status = ""
+        if (!appVisible) ReplyService.ready(getApplication(), "Research plan ready: tap Go to start.")
+        val choice = withTimeoutOrNull(180_000L) { wait.await() } ?: ResearchChoice("quick")
+        researchWait.remove(replyId)
+        if (researchEdit?.first == replyId) researchEdit = null
+        if (choice.kind != "go") {
+            saveResearch(threadId, replyId, Research.State("quick", plan))
+            return null
+        }
+        plan = choice.plan ?: plan
+        var state = Research.State("running", plan, Research.initialSteps(plan))
+        saveResearch(threadId, replyId, state)
+        status = "Researching…"
+        val main = kotlinx.coroutines.Dispatchers.Main.immediate
+        val g = Research.collect(plan, question) { steps ->
+            viewModelScope.launch(main) {
+                state = state.copy(steps = steps)
+                saveResearch(threadId, replyId, state)
+                steps.firstOrNull { it.state == "run" }?.let { s -> status = "${s.icon} ${s.label}…" }
+            }
+        }
+        val (videos, posts, pages) = withContext(Dispatchers.Default) { Research.cards(g, question) }
+        val context = withContext(Dispatchers.Default) { Research.contextBlock(question, g, if (plan.depth == "deep") 16_000 else 12_000) }
+        fun step(id: String, st: String, detail: String) {
+            state = state.copy(steps = state.steps.map { if (it.id == id) it.copy(state = st, detail = detail) else it })
+        }
+        state = state.copy(videos = videos, posts = posts, pages = pages)
+        val found = videos.size + posts.size + pages.size
+        // Cross-check: claims from videos / pages against what real people report (skipped for light questions: the writer does it).
+        var verdict: Triple<List<Research.Verdict>, String, String>? = null
+        if (found > 0 && plan.depth != "light") {
+            step("check", "run", "videos vs real people")
+            saveResearch(threadId, replyId, state)
+            status = "⚖️ Cross-checking…"
+            val vRaw = withTimeoutOrNull(16_000L) {
+                runCatching { withContext(Dispatchers.IO) { engine.complete(Research.verifyPrompt(question, context), 0.2, "auto", false, hedgeMs = 2_500L) { _, _ -> } }?.text }.getOrNull()
+            }
+            verdict = Research.parseVerify(vRaw)
+            step("check", if (verdict != null) "ok" else "skip", verdict?.let { v -> "${v.first.count { it.verdict == "proven" }} proven · ${v.first.count { it.verdict == "backfires" }} backfire" } ?: "done while writing")
+        } else step("check", if (found > 0) "ok" else "skip", if (found > 0) "done while writing" else "nothing found")
+        step("write", "run", "")
+        state = state.copy(stage = "writing", ms = System.currentTimeMillis() - t0)
+        saveResearch(threadId, replyId, state)
+        status = if (plan.layout == "deck") "🧩 Building the slides…" else "🧩 Writing the briefing…"
+        val prompt = listOf(context, Research.verifyBlock(verdict), Research.writerRules(plan)).joinToString("\n\n")
+        return Prepared(state, prompt)
+    }
+
     // ------------------------------------------------------------------ confirm risky tool actions
 
     /** A tool call waiting for the user's OK (send, post, delete, pay, push...). */
@@ -1069,6 +1174,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     private fun runAssistant(thread: ChatThread, user: ChatMsg, memoryNote: String?, forceImage: Boolean) {
         val crisis = PromptBuilder.crisis(user.text)
         val startedAt = System.currentTimeMillis()
+        // + menu → Research is one-shot (like Image).
+        val forceResearch = researchMode
+        researchMode = false
         val reply = ChatMsg(
             id = UUID.randomUUID().toString(), role = "assistant", text = "", time = startedAt,
             memoryNote = memoryNote, crisis = crisis, pending = true
@@ -1154,6 +1262,12 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
 
+                // Research mode: plan card → one tap → YouTube / web / Reddit → cross-check → planned layout.
+                var research: Prepared? = null
+                val prevForResearch = thread.messages.lastOrNull { it.role == "user" && it.id != user.id }?.text.orEmpty()
+                if (user.text.isNotBlank() && user.fileText == null && Research.wants(user.text, persona.id, Research.config, forceResearch)) {
+                    research = prepareResearch(threadId, reply.id, user.text, prevForResearch, persona.id, useDeep)
+                }
                 var sources: List<Source> = emptyList()
                 /** MAGIN X searched or read pages for this reply (skills can switch on for that). */
                 var webUsed = false
@@ -1175,7 +1289,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     sources = LiveTools.run(user.text) { plugOn(it) }
                     if (asks.any { it is LiveTools.Ask.Read || it is LiveTools.Ask.Audit || it is LiveTools.Ask.Repo }) webUsed = true
                 }
-                if (user.text.isNotBlank() && (webToggle || persona.alwaysSearch || PromptBuilder.wantsSearch(user.text))) {
+                if (research != null) webUsed = true
+                if (research == null && user.text.isNotBlank() && (webToggle || persona.alwaysSearch || PromptBuilder.wantsSearch(user.text))) {
                     status = "Searching the web…"
                     sources = (sources + WebSearch.search(user.text)).distinctBy { it.url }.take(9)
                     webUsed = true
@@ -1265,7 +1380,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         if (memoryOn && mindOn) com.absolute.maginx.ai.Mind.promptBlock(mind) else "",
                         brainBlock,
                         Pictures.promptBlock(picTurn, webUsed),
-                        agentNote, skillIndex, roastExtra, repoNote
+                        agentNote, skillIndex, roastExtra, repoNote, research?.prompt.orEmpty()
                     ).filter { it.isNotBlank() }.joinToString("\n\n")
                 )
                 val history = threads.firstOrNull { it.id == threadId }?.messages.orEmpty()
@@ -1276,6 +1391,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     history.forEach { m ->
                         val content = buildString {
                             append(if (m.role == "assistant") Pictures.forHistory(m.text) else m.text)
+                            if (m.role == "assistant" && m.research.isNotEmpty()) append(Research.historyNote(Research.parseState(m.research)))
                             if (m.fileName != null) {
                                 append("\n\n[Attached file: ").append(m.fileName).append("]")
                                 m.fileText?.let { append("\n").append(it) }
@@ -1359,8 +1475,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             via = (if (agent) "🤖 Agent · " else "") + (if (autoMode) "${persona.emoji} ${persona.name} · ${result.via}" else result.via)
                         )
                     }
+                    research?.let { r ->
+                        val st = r.state
+                        saveResearch(threadId, reply.id, st.copy(stage = "done", ms = System.currentTimeMillis() - startedAt,
+                            steps = st.steps.map { if (it.id == "write") it.copy(state = "ok", detail = if (st.plan.layout == "deck") "swipe deck" else "briefing") else it }))
+                    }
                     if (!picTurn.isEmpty) finishPictures(threadId, reply.id, result.text, picTurn, user.text, webUsed)
-                    if (autoSpeak) speaker.speak(Pictures.plain(result.text))
+                    if (autoSpeak) speaker.speak(Pictures.plain(if (research != null) Research.stripRefs(result.text) else result.text))
                     if (!crisis) learnAfterReply(threadId, user.text)
                 }
             } catch (c: kotlinx.coroutines.CancellationException) {
@@ -1376,6 +1497,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(text = "Something went wrong while answering (${t.javaClass.simpleName}). Tap **Retry**, and if it keeps happening, report this reply.", error = true)
                 }
             } finally {
+                researchWait.remove(reply.id)?.cancel()
+                if (researchEdit?.first == reply.id) researchEdit = null
                 typer.stop()
                 streaming = false
                 status = ""
@@ -2114,6 +2237,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         com.absolute.maginx.plugins.Catalog.remote = rc.plugins
         if (o.has("plugins")) remotePluginIds = rc.plugins.map { it.id }.toSet()
         pluginHost?.let { h -> runCatching { h.refreshFrom(rc.plugins); remotePluginIds?.let { h.retireRemote(it) } } }
+        // Owner Console → Research: who gets research mode, how many Shorts, Reddit, time limit (absent = defaults).
+        if (o.has("research") || o.has("plugins")) Research.config = Research.configFrom(o.optJSONObject("research"))
         Gateways.cloud = if (rc.cloud) Gateways.cloudGateway(BuildKeys.get("SUPABASE_URL"), BuildKeys.get("SUPABASE_ANON_KEY"), installId, rc.cloudVision) else null
         skillTick++
         previewTick++
