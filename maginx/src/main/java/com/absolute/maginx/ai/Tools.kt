@@ -115,9 +115,10 @@ object WebSearch {
 }
 
 /**
- * Image generation, best first: Pollinations FLUX (our key, then the public endpoint) -> Pollinations MAI image models
- * (our key) -> Cloudflare Workers AI FLUX schnell (owner's token) -> AI Horde (free, keyless, community GPUs; slower)
- * -> one more FLUX try. Saves a JPEG.
+ * Image generation, best first (compared side by side on 5 Dec 2026 with the same detailed prompt):
+ * Pollinations MAI-image-2.7 (our key; ChatGPT-level, small shared daily allowance) -> AICreate FLUX (free, keyless,
+ * ~2 s) -> FLUX.2 klein / Z-image (our key) -> Cloudflare FLUX schnell (owner's token) -> the free public Pollinations
+ * endpoint (now low quality + watermark) -> AI Horde (slow). [lastEngine] says which one answered.
  */
 object ImageGen {
     data class Aspect(val label: String, val w: Int, val h: Int)
@@ -153,25 +154,47 @@ object ImageGen {
     private fun urls(prompt: String, w: Int, h: Int, seed: Long, key: String): List<Pair<String, String>> {
         val p = enc(prompt.take(900))
         return buildList {
-            if (key.isNotBlank()) add("https://gen.pollinations.ai/image/$p?model=flux&width=$w&height=$h&seed=$seed&nologo=true" to key)
             add("https://image.pollinations.ai/prompt/$p?model=flux&width=$w&height=$h&seed=$seed&nologo=true" to "")
         }
     }
 
+    /** Which engine made the last [generate] picture, for the "via" line. */
+    @Volatile var lastEngine: String = "Pollinations"
+
+    /** Text-to-image models on gen.pollinations.ai (our key), best first. MAI-image-2.7 goes first on its own. */
+    val GEN_MODELS = listOf("black-forest-labs/flux.2-klein-4b", "tongyi-mai/z-image-turbo", "microsoft/mai-image-2.7-flash")
+    const val BEST_MODEL = "microsoft/mai-image-2.7"
+    const val AICREATE_MCP = "https://aicreate.com/api/mcp"
+
     /** [cf] = Cloudflare (api token, account id); blank values skip that step. */
     suspend fun generate(prompt: String, aspect: Aspect, key: String, outDir: File, cf: Pair<String, String> = "" to ""): File? = withContext(Dispatchers.IO) {
         val seed = (System.currentTimeMillis() % 1_000_000L)
+        if (key.isNotBlank()) generateGen(prompt, aspect, key, outDir, listOf(BEST_MODEL))?.let { (f, m) -> lastEngine = m; return@withContext f }
+        aicreate(prompt, aspect, outDir)?.let { lastEngine = "AICreate · FLUX"; return@withContext it }
+        if (key.isNotBlank()) generateGen(prompt, aspect, key, outDir, GEN_MODELS)?.let { (f, m) -> lastEngine = m; return@withContext f }
+        if (cf.first.isNotBlank() && cf.second.isNotBlank()) cloudflare(prompt, cf.first, cf.second, outDir)?.let { lastEngine = "Cloudflare · FLUX schnell"; return@withContext it }
         for ((url, k) in urls(prompt, aspect.w, aspect.h, seed, key)) {
-            fetch(url, k, File(outDir, "mx_${System.currentTimeMillis()}.jpg"))?.let { return@withContext it }
+            fetch(url, k, File(outDir, "mx_${System.currentTimeMillis()}.jpg"))?.let { lastEngine = "Pollinations"; return@withContext it }
         }
-        if (key.isNotBlank()) generateMai(prompt, aspect, key, outDir)?.let { return@withContext it }
-        if (cf.first.isNotBlank() && cf.second.isNotBlank()) cloudflare(prompt, cf.first, cf.second, outDir)?.let { return@withContext it }
-        horde(prompt, aspect, outDir)?.let { return@withContext it }
-        for ((url, k) in urls(prompt, aspect.w, aspect.h, seed + 1, key)) {
-            fetch(url, k, File(outDir, "mx_${System.currentTimeMillis()}.jpg"))?.let { return@withContext it }
-        }
+        horde(prompt, aspect, outDir)?.let { lastEngine = "AI Horde"; return@withContext it }
         null
     }
+
+    /**
+     * AICreate's free MCP server (no key): generate_image runs FLUX on their GPUs and returns a base64 PNG in ~2 s.
+     * Max side 1536; we ask for the chosen shape at up to 1344 px.
+     */
+    private fun aicreate(prompt: String, aspect: Aspect, outDir: File): File? = runCatching {
+        val scale = 1344.0 / maxOf(aspect.w, aspect.h)
+        val w = ((aspect.w * scale).toInt() / 64 * 64).coerceIn(256, 1536)
+        val h = ((aspect.h * scale).toInt() / 64 * 64).coerceIn(256, 1536)
+        com.absolute.maginx.plugins.McpClient(AICREATE_MCP, transport = "streamable-http", timeoutMs = 30_000).use { c ->
+            val r = c.call("generate_image", mapOf("prompt" to prompt.take(2000), "width" to w, "height" to h), 90_000)
+            if (r.isError) { Log.d("MaginX", "aicreate: ${r.text.take(200)}"); return@use null }
+            val img = r.images.firstOrNull { it.data.isNotBlank() } ?: return@use null
+            saveJpeg(Base64.decode(img.data, Base64.DEFAULT), outDir)
+        }
+    }.onFailure { Log.d("MaginX", "aicreate: ${it.message}") }.getOrNull()
 
     private fun saveJpeg(bytes: ByteArray?, outDir: File): File? {
         if (bytes == null || bytes.size < 2_000) return null
@@ -182,9 +205,9 @@ object ImageGen {
         return out
     }
 
-    /** Text-to-image on gen.pollinations.ai with the same non-paid MAI models used for photo edits. */
-    private fun generateMai(prompt: String, aspect: Aspect, key: String, outDir: File): File? {
-        for (model in EDIT_MODELS) {
+    /** Text-to-image on gen.pollinations.ai (OpenAI-style /v1/images/generations). Returns (file, model name). */
+    private fun generateGen(prompt: String, aspect: Aspect, key: String, outDir: File, models: List<String>): Pair<File, String>? {
+        for (model in models) {
             val f = runCatching {
                 val body = JSONObject().put("model", model).put("prompt", prompt.take(3000))
                     .put("size", "${aspect.w}x${aspect.h}").put("response_format", "b64_json").put("n", 1)
@@ -203,7 +226,7 @@ object ImageGen {
                     saveJpeg(bytes, outDir)
                 }
             }.onFailure { Log.d("MaginX", "gen $model: ${it.message}") }.getOrNull()
-            if (f != null) return f
+            if (f != null) return f to model.substringAfter('/')
         }
         return null
     }

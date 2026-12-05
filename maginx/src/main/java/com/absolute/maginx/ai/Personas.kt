@@ -506,7 +506,9 @@ object PromptBuilder {
     }
 
     private val imageRx = Regex(
-        "^(?:/image\\s+|(?:please\\s+)?(?:draw|generate|create|make|paint|design)\\s+(?:me\\s+)?(?:an?\\s+)?(?:image|picture|photo|drawing|illustration|wallpaper|logo|poster)\\s+(?:of\\s+)?)(.+)$",
+        "^(?:/image\\s+|(?:(?:please|pls|can you|could you)\\s+)?(?:draw|generate|create|make|paint|design|render)\\s+(?:me\\s+)?(?:an?\\s+)?(?:(?:cool|cute|funny|epic|realistic|anime|cartoon|hd|4k|nice|simple|new)\\s+)?" +
+            "(?:image|picture|pic|photo|drawing|illustration|wallpaper|logo|poster|sticker|emoji|avatar|icon|artwork|art|portrait|banner|thumbnail)s?\\s+(?:of\\s+|for\\s+|with\\s+)?" +
+            "|(?:please\\s+)?draw\\s+(?:me\\s+)?(?=(?:an?|the|some)\\s))(.+)$",
         RegexOption.IGNORE_CASE
     )
 

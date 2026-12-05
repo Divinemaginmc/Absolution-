@@ -25,6 +25,7 @@ import com.absolute.maginx.ai.Skills
 import com.absolute.maginx.util.AndroidWebProbe
 import com.absolute.maginx.ai.Gateways
 import com.absolute.maginx.ai.ImageGen
+import com.absolute.maginx.ai.ImagePlan
 import com.absolute.maginx.ai.Knowledge
 import com.absolute.maginx.ai.LiveTools
 import com.absolute.maginx.ai.Personas
@@ -55,6 +56,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -662,11 +664,20 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val imgPrompt = if (forceImage && user.text.isNotBlank()) user.text else PromptBuilder.imagePrompt(user.text)
                 if (imgPrompt != null) {
-                    status = "Creating image…"
-                    val (f, imgVia) = makeImage(imgPrompt, ImageGen.aspects[0])
+                    // 1) Plan: a detailed prompt (who looks like what), the right shape and a caption.
+                    status = "Planning the picture…"
+                    val plan = planImage(if (forceImage) imgPrompt else user.text.ifBlank { imgPrompt })
+                    // 2) The best image tool among the installed plugins, 3) else the built-in engines.
+                    val viaPlugin = imageViaPlugin(plan)
+                    val (path, imgVia) = viaPlugin?.let { it.first to it.second } ?: run {
+                        status = "Creating image…"
+                        val (f, v) = makeImage(plan.prompt, plan.aspect)
+                        f?.absolutePath to v
+                    }
+                    val caption = plan.caption.ifBlank { "Here's your image of **$imgPrompt**." }
                     updateMsg(threadId, reply.id, persist = true) {
-                        if (f != null) it.copy(text = "Here's your image of **$imgPrompt**.", images = listOf(f.absolutePath), via = imgVia)
-                        else it.copy(text = "I couldn't create that image right now. Tap Retry in a moment.", error = true)
+                        if (path != null) it.copy(text = caption, images = listOf(path), via = imgVia, tools = viaPlugin?.third?.let { u -> listOf(u) } ?: it.tools)
+                        else it.copy(text = "I couldn't create that image right now. Tap Retry in a moment.", error = true, tools = viaPlugin?.third?.let { u -> listOf(u) } ?: it.tools)
                     }
                     refreshLibrary()
                     return@launch
@@ -1541,7 +1552,45 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         val f = ImageGen.generate(prompt, aspect, keyFor("POLLINATIONS_API_KEY"), store.imagesDir, keyFor("CLOUDFLARE_API_TOKEN") to keyFor("CLOUDFLARE_ACCOUNT_ID"))
-        return f to "Pollinations"
+        return f to ImageGen.lastEngine
+    }
+
+    /** Short request -> detailed prompt + shape + caption, written by the chat AI (20 s cap; falls back to the words). */
+    private suspend fun planImage(request: String): ImagePlan.Plan {
+        val reply = runCatching {
+            withTimeoutOrNull(20_000L) {
+                engine.complete(
+                    listOf(ChatEngine.Msg("system", ImagePlan.SYSTEM), ChatEngine.Msg("user", request)), 0.7, pin, false
+                ) { _, _ -> }
+            }?.text
+        }.getOrNull()
+        return ImagePlan.parse(reply, request)
+    }
+
+    /**
+     * Draws with the best image tool among the installed plugins (e.g. AICreate generate_image / create_sticker).
+     * Returns (file, via, the tool use for the "Used plugins" list) or null when no plugin could do it.
+     */
+    private suspend fun imageViaPlugin(plan: ImagePlan.Plan): Triple<String, String, ToolUse>? {
+        if (!pluginsOn) return null
+        val h = runCatching { host() }.getOrNull() ?: return null
+        val exposed = withContext(Dispatchers.IO) { runCatching { h.exposed() }.getOrDefault(emptyList()) }
+        val t = ImagePlan.pickTool(exposed, plan.sticker) ?: return null
+        status = "Drawing with ${t.plugin.name}…"
+        val started = System.currentTimeMillis()
+        val args = ImagePlan.args(t, plan)
+        val res = withContext(Dispatchers.IO) {
+            withTimeoutOrNull(100_000L) { runCatching { h.call(t.fn, com.absolute.maginx.plugins.PJson.str(args), exposed).second }.getOrNull() }
+        }
+        val path = if (res != null && !res.isError) withContext(Dispatchers.IO) { res.images.firstNotNullOfOrNull { saveToolImage(it) } } else null
+        pluginsTick++
+        // No picture from the plugin: the built-in engines take over.
+        if (path == null) {
+            android.util.Log.d("MAGINX", "image plugin ${t.fn} gave no picture: ${res?.text?.take(200)}")
+            return null
+        }
+        val use = ToolUse(t.plugin.name, t.plugin.icon, t.tool.name, plan.prompt.take(90), "Image created", true, System.currentTimeMillis() - started)
+        return Triple(path, "${t.plugin.name} · ${t.tool.name.replace('_', ' ')}", use)
     }
 
     // ------------------------------------------------------------------ owner console (hidden)
