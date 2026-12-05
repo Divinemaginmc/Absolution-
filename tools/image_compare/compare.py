@@ -109,23 +109,28 @@ def aicreate(tool, args, name):
         fail(name, e)
 
 
-if KEY:
-    st, _, b = http("https://gen.pollinations.ai/image/models", headers={"Authorization": f"Bearer {KEY}"})
-    try:
-        ms = json.loads(b)
-        print("::notice title=pollinations models::" + json.dumps([{k: x.get(k) for k in ("name", "paid_only", "tier", "description", "pricing") if k in x} for x in ms])[:3500])
-    except Exception:
-        print(f"::notice title=pollinations models::{st} {b[:300]!r}")
+NOTICES = []
 
-aicreate("generate_image", {"prompt": RICH}, "aicreate-rich")
-aicreate("generate_image", {"prompt": RAW}, "aicreate-raw")
-poll("pollinations-free-raw", RAW, 1024, 1024)
-time.sleep(47)
-poll("pollinations-free-rich", RICH, 1344, 768)
+
+def blob(name, data, note):  # noqa: F811  (one summary notice at the end: GitHub keeps only 10 per step)
+    st, _, b = http(f"https://api.github.com/repos/{REPO}/git/blobs",
+                    json.dumps({"content": base64.b64encode(data).decode(), "encoding": "base64"}).encode(),
+                    {"Authorization": f"Bearer {TOK}", "Accept": "application/vnd.github+json", "Content-Type": "application/json"})
+    sha = json.loads(b).get("sha") if st == 201 else f"upload-failed-{st}"
+    NOTICES.append(f"{name}={sha} ({len(data)}B {note[:40]})")
+
+
+def fail(name, why):  # noqa: F811
+    NOTICES.append(f"{name}=FAIL {str(why)[:150]}")
+
+
+for path in ("/account/balance", "/account/profile"):
+    st, _, b = http("https://gen.pollinations.ai" + path, headers={"Authorization": f"Bearer {KEY}"})
+    NOTICES.append(f"{path} {st} {b[:160]!r}")
 if KEY:
-    poll("pollinations-key-flux-rich", RICH, 1344, 768, "flux", KEY)
-    for m in ("zimage", "turbo", "kontext", "seedream", "gptimage", "nanobanana"):
-        poll(f"pollinations-key-{m}-rich", RICH, 1344, 768, m, KEY)
-    mai("mai-2.7-flash-rich", "microsoft/mai-image-2.7-flash", RICH, "1344x768")
-    mai("mai-2.7-rich", "microsoft/mai-image-2.7", RICH, "1344x768")
-print(json.dumps(out))
+    for m in ("tongyi-mai/z-image-turbo", "black-forest-labs/flux.2-klein-4b", "black-forest-labs/flux.1-schnell",
+              "microsoft/mai-image-2.7-flash", "microsoft/mai-image-2.7", "microsoft/mai-image-2.6-flash", "black-forest-labs/flux.1.1-pro"):
+        mai(m.split("/")[-1], m, RICH, "1344x768")
+poll("pollinations-free-rich", RICH, 1344, 768)
+for k in range(0, len(NOTICES), 3):
+    print("::notice title=results " + str(k) + "::" + " || ".join(NOTICES[k:k + 3]))
