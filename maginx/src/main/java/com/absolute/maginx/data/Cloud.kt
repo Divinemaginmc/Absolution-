@@ -181,6 +181,16 @@ class Cloud(baseUrl: String, private val apiKey: String) {
     fun remote(install: String, ver: Long): JSONObject? =
         rpc("mx_remote", JSONObject().put("p_install", install).put("p_ver", if (ver > 0) ver else JSONObject.NULL))?.takeIf { it.optBoolean("ok") }
 
+    /**
+     * The AI Brain (people, groups, lore, rules) from the Owner Console. {same: true} when [ver] is current.
+     * Can be large: the slow client is used and OkHttp un-gzips it. Null = offline.
+     */
+    fun brain(install: String, ver: Long): JSONObject? {
+        val (code, text) = post("/rest/v1/rpc/mx_brain", JSONObject().put("p_install", install).put("p_ver", if (ver > 0) ver else JSONObject.NULL), slow) ?: return null
+        if (code !in 200..299) return null
+        return runCatching { JSONObject(text) }.getOrNull()?.takeIf { it.optBoolean("ok") }
+    }
+
     /** A report with the whole chat ([thread]) and debug info, shown in the Owner Console → Reported chats. */
     fun report2(install: String, token: String?, kind: String, body: String, version: String, thread: JSONObject?, debug: JSONObject?): Boolean =
         rpc("mx_report2", JSONObject().put("p_install", install).put("p_tok", token ?: JSONObject.NULL).put("p_kind", kind)

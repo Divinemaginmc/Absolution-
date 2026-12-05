@@ -85,6 +85,15 @@ tr.click{cursor:pointer} tr.click:hover td{background:var(--s2)}
 .skthumbs{display:flex;gap:3px;margin-top:4px}.skthumbs img{width:26px;height:26px;object-fit:cover;border-radius:5px}
 .skmedia{margin-top:14px;padding:12px;border:1px dashed var(--line2);border-radius:12px}
 .skmedia summary{cursor:pointer;font-weight:600}
+.bnlist{display:flex;flex-direction:column;gap:6px;max-height:70vh;overflow:auto;margin-top:10px}
+.bnitem{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;border:1px solid var(--line);border-radius:12px;cursor:pointer;background:var(--s2)}
+.bnitem:hover{border-color:var(--line2)}.bnitem.on{border-color:var(--violet,#8b5cf6);background:var(--s3)}
+.bnitem .em{font-size:22px;line-height:1;width:28px;text-align:center}.bnitem.off{opacity:.55}
+.bnchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.bnchips label{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border:1px solid var(--line);border-radius:999px;font-size:13px;cursor:pointer}
+.bnchips input{width:auto;margin:0}
+.bnbtn{cursor:pointer;padding:6px 12px;border:1px solid var(--line);border-radius:10px;font-size:13px;display:inline-flex;align-items:center}
+#bnMemory{min-height:320px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:1.5}
 .pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;border:1px solid var(--line2);color:var(--mid);white-space:nowrap}
 .pill.pink{color:var(--pink2);border-color:rgba(255,46,154,.45)}
 .pill.cyan{color:var(--cyan);border-color:rgba(43,228,255,.4)}
@@ -213,6 +222,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     <button class="nav" data-v="mxai"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>AI models</button>
     <button class="nav" data-v="mxplug"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></svg>MCP plugins</button>
     <button class="nav" data-v="mxskills"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8l-6.2 4.5 2.4-7.4L2 9.4h7.6z"/></svg>Skills</button>
+    <button class="nav" data-v="mxbrain"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 1 5 3 3 0 0 0 4 3 2 2 0 0 0 1-.3V3.3A2 2 0 0 0 9 3zM15 3a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-1 5 3 3 0 0 1-4 3 2 2 0 0 1-1-.3V3.3A2 2 0 0 1 15 3z"/></svg>AI Brain<span class="cnt hidden" id="cBrain" style="background:var(--s3);color:#fff"></span></button>
     <button class="nav" data-v="mxtpl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg>Image templates</button>
     <button class="nav" data-v="mxrep"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v4M12 14h.01"/></svg>Reported chats<span class="cnt hidden" id="cMxRep"></span></button>
     <button class="nav" data-v="mxacc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/><path d="M19 3l2 2-4 4"/></svg>Accounts &amp; sign-in</button>
@@ -559,6 +569,66 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
         <div class="card"><h3>Published skills <span class="pill" id="skN"></span></h3><div class="muted tiny" style="margin-bottom:6px">Shown under Settings → Plugins → Skills, next to the built-in ones.</div><div id="skList" class="list"></div></div>
       </div>
     </section>
+    <section class="view hidden" id="v-mxbrain">
+      <div class="card" style="margin-bottom:14px">
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+          <div class="grow"><h3 style="margin:0">🧠 MAGIN X's brain</h3><div class="muted small">What MAGIN X remembers about people, groups, stories and topics, how it sees them and how it acts with them. No size limit per memory: phones download the whole brain (compressed) and use only the parts that fit each message. Phones pick up changes within ~10 minutes.</div></div>
+          <div class="row" style="gap:6px;flex-wrap:wrap"><span class="muted small" id="bnStat"></span><button class="sm ghost" id="bnReload">↻ Reload</button><button class="sm ghost" id="bnExport">⬇ Export</button><label class="bnbtn">⬆ Import<input type="file" id="bnImport" accept=".json,application/json" style="display:none"></label></div>
+        </div>
+      </div>
+      <div class="grid g21" id="bnGrid">
+        <div class="card">
+          <div class="seg" id="bnSeg"><button data-k="" class="on">All</button><button data-k="person">👤 People</button><button data-k="group">👥 Groups</button><button data-k="lore">📖 Lore</button><button data-k="rule">⚙️ Rules</button></div>
+          <input id="bnSearch" placeholder="Search names, nicknames, notes…" style="margin-top:10px">
+          <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap"><button class="primary sm" data-bnnew="person">+ Person</button><button class="sm" data-bnnew="group">+ Group</button><button class="sm" data-bnnew="lore">+ Lore / topic</button><button class="sm" data-bnnew="rule">+ Rule</button></div>
+          <div id="bnList" class="bnlist"></div>
+          <div style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px">
+            <label class="f">Test: what would MAGIN X remember for this message?</label>
+            <input id="bnTest" placeholder="who is rolent and what happened with angela?">
+            <div id="bnTestOut" class="muted small" style="margin-top:6px"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div id="bnEmpty" class="empty">Pick an entry on the left, or add a person, group, lore or rule.<br><br>Tip: paste a whole story or chat log into <b>✨ Organize with AI</b> and it fills everything in for you.</div>
+          <div id="bnForm" class="hidden">
+            <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0" id="bnTitle">New person</h3><span class="muted tiny" id="bnMeta"></span></div>
+            <details class="skmedia" id="bnAiBox">
+              <summary>✨ Organize with AI (paste notes, a story or a chat log)</summary>
+              <div class="muted tiny" style="margin:6px 0">AI writes the name, nicknames, role, summary, how MAGIN X sees them and how it acts, and organises all the facts into the memory under headings. Nothing you paste is thrown away: very long texts are kept in full as memory. Check the result, then Save.</div>
+              <textarea id="bnAiText" rows="6" placeholder="Rolent is my friend from the Frag crew, quiet but savage…"></textarea>
+              <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap"><button class="primary sm" id="bnAiGo" type="button">✨ Organize</button><label class="row small" style="gap:6px"><input type="checkbox" id="bnAiAppend" checked style="width:auto"> Keep what's already written (add to it)</label><span class="muted small" id="bnAiStatus"></span></div>
+            </details>
+            <div class="grid g3" style="margin-top:10px">
+              <div><label class="f">Type</label><select id="bnKind"><option value="person">👤 Person</option><option value="group">👥 Group</option><option value="lore">📖 Lore / topic</option><option value="rule">⚙️ Rule (behaviour)</option></select></div>
+              <div><label class="f">Name</label><input id="bnName" maxlength="80" placeholder="Rolent"></div>
+              <div class="grid g2" style="gap:8px"><div><label class="f">Emoji</label><input id="bnEmoji" maxlength="8" placeholder="🗿"></div><div><label class="f">ID</label><input id="bnId" maxlength="64" placeholder="auto"></div></div>
+            </div>
+            <label class="f">Other names &amp; nicknames (comma separated; MAGIN X recognises these in messages)</label><input id="bnAliases" placeholder="Fragstrenght, Frag Strength, Ro">
+            <label class="f" id="bnRoleL">Relationship / role</label><input id="bnRole" maxlength="300" placeholder="Frag Crew · the deadpan opinion shredder">
+            <label class="f" id="bnSummaryL">Who they are (short)</label><textarea id="bnSummary" rows="2" placeholder="Deadpan, contrarian, addicted to doing weird stuff…"></textarea>
+            <div class="grid g2">
+              <div><label class="f" id="bnPerceptionL">How MAGIN X sees them / feels about them</label><textarea id="bnPerception" rows="4" placeholder="Crew. You respect him: calm, honest…"></textarea></div>
+              <div><label class="f" id="bnInteractionL">How MAGIN X acts / talks when they come up</label><textarea id="bnInteraction" rows="4" placeholder="Speak about him with hype, quote his lines…"></textarea></div>
+            </div>
+            <div id="bnLinkBox"><label class="f" id="bnLinkL">Groups</label><div class="bnchips" id="bnLinks"></div></div>
+            <label class="f">Extra trigger words (comma separated; these also bring this entry up)</label><input id="bnKeywords" placeholder="season one, the story">
+            <div class="row" style="margin-top:10px;gap:16px;flex-wrap:wrap">
+              <label class="row small" style="gap:6px"><input type="checkbox" id="bnAlways" style="width:auto"> Always remember (in every chat)</label>
+              <label class="row small" style="gap:6px"><input type="checkbox" id="bnOn" checked style="width:auto"> Active</label>
+              <label class="row small" style="gap:6px">Order <input id="bnSort" type="number" value="100" style="width:80px"></label>
+            </div>
+            <div class="row" style="justify-content:space-between;margin-top:14px;flex-wrap:wrap;gap:6px"><label class="f" style="margin:0">Memory — everything MAGIN X knows (no limit). <code>## Headings</code> split it into parts; the parts that match a message are used.</label><span class="muted tiny" id="bnMemN"></span></div>
+            <textarea id="bnMemory" placeholder="## Timeline&#10;- …&#10;&#10;## Personality&#10;- …&#10;&#10;## Quotes&#10;- &quot;…&quot;"></textarea>
+            <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
+              <input id="bnQuickTitle" placeholder="Heading (optional)" style="max-width:180px"><input id="bnQuick" placeholder="Add a memory… (Enter)" class="grow" style="min-width:160px">
+              <label class="bnbtn">📄 Add file<input type="file" id="bnFile" accept=".txt,.md,text/plain,text/markdown" multiple style="display:none"></label>
+            </div>
+            <div class="err" id="bnErr"></div>
+            <div class="row" style="margin-top:14px;gap:6px;flex-wrap:wrap"><button class="primary" id="bnSave">💾 Save to brain</button><button class="ghost" id="bnDup" type="button">Duplicate</button><button class="danger" id="bnDel" type="button">Delete</button><span class="muted small" id="bnSaveStatus"></span></div>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <!-- IMAGE TEMPLATES -->
     <section class="view hidden" id="v-mxtpl">
@@ -754,6 +824,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
   let tok = localStorage.getItem("mx_hub_tok") || sessionStorage.getItem("mx_hub_tok") || "";
   let exp = Number(localStorage.getItem("mx_hub_exp") || sessionStorage.getItem("mx_hub_exp") || 0);
   const D = { abs: null, mx: null, rep: null, hub: null, cfg: {}, hist: [], cat: null, handles: null };
+  const BN = { list: [], loaded: false, kind: "", cur: null, isNew: false, dirty: false, ver: 0 };
   const ERR = {};
   let view = "overview", people = "abs", annTarget = "both", openCrash = null, timer = null, loading = false;
 
@@ -844,7 +915,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
   // ------------------------------------------------------------ nav
   const TITLES = { overview: "Overview", live: "Live now", people: "Users", moderation: "Reports & safety", crashes: "Crashes",
     broadcast: "Broadcast", control: "Remote switches", releases: "Releases & website", studio: "Studio pack", system: "Storage & health", security: "Security",
-    mxai: "AI models", mxplug: "MCP plugins", mxskills: "Skills", mxtpl: "Image templates", mxrep: "Reported chats", mxacc: "Accounts & sign-in", mxsync: "App sync", site: "Website" };
+    mxai: "AI models", mxplug: "MCP plugins", mxskills: "Skills", mxbrain: "AI Brain", mxtpl: "Image templates", mxrep: "Reported chats", mxacc: "Accounts & sign-in", mxsync: "App sync", site: "Website" };
   function go(v) {
     view = v;
     document.querySelectorAll(".nav[data-v]").forEach(b => b.classList.toggle("on", b.dataset.v === v));
@@ -854,6 +925,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     $("side").classList.remove("on"); $("scrim").classList.remove("on");
     if (v === "moderation" && !D.handles) loadHandles();
     if (v === "mxacc" && !D.acc) loadAccounts();
+    if (v === "mxbrain" && !BN.loaded) loadBrain();
     if (v === "cloud") loadCloudGift();
     if (v === "builds" && !G.rel) loadBuilds();
     if (v === "toolkit" && !G.pinged) runHealth();
@@ -1370,12 +1442,12 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
   };
 
   // ============================================================ MAGIN X CLOUD
-  async function fx(action, body = {}) {
+  async function fx(action, body = {}, fn = "maginx-admin") {
     // Never leave a button stuck on "Loading…": give up after 75 s with a clear message.
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 75000);
     let r;
     try {
-      r = await fetch(`${SB}/functions/v1/maginx-admin`, {
+      r = await fetch(`${SB}/functions/v1/${fn}`, {
         method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" },
         body: JSON.stringify({ key: tok, action, ...body }), signal: ctl.signal
       });
@@ -1882,6 +1954,264 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     if (b.dataset.sktog) { try { await catPut("skill", s.id, s.data, !s.enabled, s.sort); } catch (err) { toast(err.message, true); } }
     if (b.dataset.skdel) { if (!confirm(`Delete the skill ${s.data.name}?`)) return; try { okr(await rpc("admin_mx_catalog_delete", { p_kind: "skill", p_id: s.id })); loadAi(); toast("Deleted"); } catch (err) { toast(err.message, true); } }
   });
+
+  // ------------------------------------------------------------ AI Brain (people, groups, lore, rules)
+  const BN_LABELS = {
+    person: ["Relationship / role", "Who they are (short)", "How MAGIN X sees them / feels about them", "How MAGIN X acts / talks when they come up", "Groups they belong to"],
+    group: ["What the group is to MAGIN X", "What the group is (short)", "How MAGIN X sees this group", "How MAGIN X acts when the group comes up", "Members"],
+    lore: ["Category", "What it is (short)", "MAGIN X's view on it", "How to use it (tell it as a story, quote exactly…)", ""],
+    rule: ["When it applies", "Short description", "Why / background", "The rule: what MAGIN X does", ""]
+  };
+  const BN_ORDER = { rule: 0, person: 1, group: 2, lore: 3 };
+  const BN_ICON = { person: "👤", group: "👥", lore: "📖", rule: "⚙️" };
+  const bnSlug = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
+  const bnSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " B";
+  const bnById = (id) => BN.list.find(e => e.id === id);
+
+  async function loadBrain() {
+    $("bnStat").textContent = "Loading…";
+    try {
+      const r = okr(await rpc("admin_mx_brain_list"));
+      BN.list = r.entries || []; BN.ver = r.ver; BN.loaded = true;
+      renderBrain();
+      if (BN.cur && !BN.dirty) { const e = bnById(BN.cur); if (e) bnFill(e); }
+    } catch (err) { $("bnStat").textContent = ""; $("bnList").innerHTML = empty("Couldn't load the brain: " + esc(err.message)); }
+  }
+
+  function renderBrain() {
+    const q = $("bnSearch").value.trim().toLowerCase();
+    const all = BN.list.slice().sort((a, b) => (BN_ORDER[a.kind] - BN_ORDER[b.kind]) || (a.sort - b.sort) || String(a.data.name).localeCompare(String(b.data.name)));
+    const ls = all.filter(e => (!BN.kind || e.kind === BN.kind) && (!q || JSON.stringify(e.data).toLowerCase().includes(q) || e.id.includes(q)));
+    const total = BN.list.reduce((n, e) => n + (e.size || 0), 0);
+    const cnt = (k) => BN.list.filter(e => e.kind === k).length;
+    $("bnStat").textContent = `${cnt("person")} people · ${cnt("group")} groups · ${cnt("lore")} lore · ${cnt("rule")} rules · ${bnSize(total)}`;
+    $("cBrain").textContent = BN.list.length; $("cBrain").classList.toggle("hidden", !BN.list.length);
+    $("bnList").innerHTML = ls.length ? ls.map(e => `<div class="bnitem${e.id === BN.cur ? " on" : ""}${e.enabled ? "" : " off"}" data-bnid="${esc(e.id)}">
+      <span class="em">${esc(e.data.emoji || BN_ICON[e.kind])}</span>
+      <div class="grow"><b>${esc(e.data.name)}</b> ${e.data.always ? '<span class="pill">always</span>' : ""}${e.enabled ? "" : ' <span class="pill">off</span>'}
+      <div class="muted tiny">${BN_ICON[e.kind]} ${esc((e.data.role || e.data.summary || "").slice(0, 90))}</div>
+      <div class="muted tiny">${(e.data.aliases || []).length ? "aka " + esc(e.data.aliases.slice(0, 3).join(", ")) + " · " : ""}${bnSize(e.size || 0)} · ${rel(e.updated_at)}</div></div></div>`).join("")
+      : empty(BN.list.length ? "Nothing matches." : "The brain is empty. Add a person to start.");
+  }
+
+  function bnLabels(kind) {
+    const L = BN_LABELS[kind] || BN_LABELS.person;
+    $("bnRoleL").textContent = L[0]; $("bnSummaryL").textContent = L[1]; $("bnPerceptionL").textContent = L[2]; $("bnInteractionL").textContent = L[3];
+    $("bnLinkBox").classList.toggle("hidden", !L[4]); $("bnLinkL").textContent = L[4];
+  }
+
+  // Person -> pick groups; group -> pick members. A link counts from either side, like on the phone.
+  function bnLinks(kind, id, data) {
+    let opts = [];
+    if (kind === "person") opts = BN.list.filter(g => g.kind === "group").map(g => ({ id: g.id, name: g.data.name, emoji: g.data.emoji, on: (data.groups || []).includes(g.id) || (id && (g.data.members || []).includes(id)) }));
+    if (kind === "group") opts = BN.list.filter(p => p.kind === "person").map(p => ({ id: p.id, name: p.data.name, emoji: p.data.emoji, on: (data.members || []).includes(p.id) || (id && (p.data.groups || []).includes(id)) }));
+    $("bnLinks").innerHTML = opts.length ? opts.map(o => `<label><input type="checkbox" value="${esc(o.id)}"${o.on ? " checked" : ""}> ${esc(o.emoji || "")} ${esc(o.name)}</label>`).join("")
+      : `<span class="muted tiny">${kind === "person" ? "No groups yet. Add a group, then tick it here." : "No people yet."}</span>`;
+  }
+  const bnChecked = () => [...$("bnLinks").querySelectorAll("input:checked")].map(i => i.value);
+
+  function bnMemCount() {
+    const m = $("bnMemory").value;
+    const parts = (m.match(/^#{2,3} /gm) || []).length;
+    $("bnMemN").textContent = `${m.length.toLocaleString()} characters · ${(m.trim() ? m.trim().split(/\s+/).length : 0).toLocaleString()} words · ${parts} part${parts === 1 ? "" : "s"}`;
+  }
+
+  function bnShow(kind, title) {
+    $("bnEmpty").classList.add("hidden"); $("bnForm").classList.remove("hidden");
+    $("bnTitle").textContent = title; $("bnErr").textContent = ""; $("bnSaveStatus").textContent = "";
+    bnLabels(kind);
+  }
+
+  function bnFill(e) {
+    const d = e.data || {};
+    BN.cur = e.id; BN.isNew = false; BN.dirty = false;
+    $("bnKind").value = e.kind; $("bnName").value = d.name || ""; $("bnEmoji").value = d.emoji || ""; $("bnId").value = e.id;
+    $("bnAliases").value = (d.aliases || []).join(", "); $("bnRole").value = d.role || ""; $("bnSummary").value = d.summary || "";
+    $("bnPerception").value = d.perception || ""; $("bnInteraction").value = d.interaction || ""; $("bnKeywords").value = (d.keywords || []).join(", ");
+    $("bnAlways").checked = !!d.always; $("bnOn").checked = e.enabled !== false; $("bnSort").value = e.sort ?? 100; $("bnMemory").value = d.memory || "";
+    $("bnMeta").textContent = `${e.id} · ${bnSize(e.size || 0)} · saved ${rel(e.updated_at)}`;
+    $("bnDel").classList.remove("hidden"); $("bnDup").classList.remove("hidden");
+    bnShow(e.kind, `${d.emoji || BN_ICON[e.kind]} ${d.name}`);
+    bnLinks(e.kind, e.id, d); bnMemCount(); renderBrain();
+  }
+
+  function bnNew(kind) {
+    BN.cur = null; BN.isNew = true; BN.dirty = false;
+    ["bnName", "bnEmoji", "bnId", "bnAliases", "bnRole", "bnSummary", "bnPerception", "bnInteraction", "bnKeywords", "bnMemory", "bnAiText"].forEach(k => $(k).value = "");
+    $("bnKind").value = kind; $("bnAlways").checked = kind === "rule"; $("bnOn").checked = true; $("bnSort").value = 100;
+    $("bnMeta").textContent = "not saved yet"; $("bnDel").classList.add("hidden"); $("bnDup").classList.add("hidden");
+    bnShow(kind, `New ${({ person: "person", group: "group", lore: "lore / topic", rule: "rule" })[kind]}`);
+    bnLinks(kind, null, {}); bnMemCount(); renderBrain();
+    $("bnAiBox").open = true; $("bnName").focus();
+  }
+
+  function bnCollect() {
+    const kind = $("bnKind").value;
+    const old = (BN.cur && bnById(BN.cur)) || { data: {} };
+    const d = Object.assign({}, old.data, {
+      name: $("bnName").value.trim(), emoji: $("bnEmoji").value.trim(),
+      aliases: csv($("bnAliases").value), role: $("bnRole").value.trim(), summary: $("bnSummary").value.trim(),
+      perception: $("bnPerception").value.trim(), interaction: $("bnInteraction").value.trim(),
+      keywords: csv($("bnKeywords").value).map(k => k.toLowerCase()), always: $("bnAlways").checked,
+      memory: $("bnMemory").value.replace(/\s+$/, "")
+    });
+    delete d.groups; delete d.members;
+    if (kind === "person") d.groups = bnChecked();
+    if (kind === "group") d.members = bnChecked();
+    return { kind, data: d };
+  }
+
+  async function bnPut(id, kind, data, enabled, sort) {
+    return okr(await rpc("admin_mx_brain_put", { p_id: id, p_kind: kind, p_data: data, p_enabled: enabled, p_sort: sort }));
+  }
+
+  async function bnSave() {
+    $("bnErr").textContent = "";
+    const { kind, data } = bnCollect();
+    if (!data.name) { $("bnErr").textContent = "Give it a name."; return; }
+    let id = $("bnId").value.trim().toLowerCase() || bnSlug(data.name) || `${kind}_${Date.now().toString(36)}`;
+    if (id.length < 2) id = `${kind}_${id}`;
+    if (!/^[a-z0-9_-]{2,64}$/.test(id)) { $("bnErr").textContent = "ID: 2-64 lowercase letters, digits, - or _"; return; }
+    if (id !== BN.cur && bnById(id)) { $("bnErr").textContent = `The ID "${id}" is already used by ${bnById(id).data.name}. Change the ID.`; return; }
+    const linked = bnChecked(), oldId = BN.cur;
+    $("bnSave").disabled = true; $("bnSaveStatus").textContent = "Saving…";
+    try {
+      await bnPut(id, kind, data, $("bnOn").checked, Number($("bnSort").value) || 100);
+      if (oldId && oldId !== id) await rpc("admin_mx_brain_delete", { p_id: oldId });
+      // Unticked links that were stored on the other side: remove them there too, so the tick boxes always tell the truth.
+      for (const o of BN.list) {
+        if (kind === "person" && o.kind === "group" && (o.data.members || []).some(m => m === id || m === oldId) && !linked.includes(o.id))
+          await bnPut(o.id, o.kind, Object.assign({}, o.data, { members: o.data.members.filter(m => m !== id && m !== oldId) }), o.enabled, o.sort);
+        if (kind === "group" && o.kind === "person" && (o.data.groups || []).some(g => g === id || g === oldId) && !linked.includes(o.id))
+          await bnPut(o.id, o.kind, Object.assign({}, o.data, { groups: o.data.groups.filter(g => g !== id && g !== oldId) }), o.enabled, o.sort);
+      }
+      BN.cur = id; BN.isNew = false; BN.dirty = false;
+      await loadBrain();
+      const e = bnById(id); if (e) bnFill(e);
+      $("bnSaveStatus").textContent = "Saved ✓ Phones update within ~10 min.";
+      toast("Saved to the brain");
+    } catch (err) { $("bnErr").textContent = err.message; $("bnSaveStatus").textContent = ""; }
+    $("bnSave").disabled = false;
+  }
+
+  function bnAppendMemory(title, text) {
+    const m = $("bnMemory").value.replace(/\s+$/, "");
+    const add = title ? `## ${title}\n${text.trim()}` : text.trim();
+    $("bnMemory").value = (m ? m + "\n\n" : "") + add + "\n";
+    BN.dirty = true; bnMemCount();
+    $("bnMemory").scrollTop = $("bnMemory").scrollHeight;
+  }
+
+  async function bnOrganize() {
+    const text = $("bnAiText").value.trim();
+    if (text.length < 20) { $("bnAiStatus").textContent = "Paste a few lines first."; return; }
+    $("bnAiGo").disabled = true; $("bnAiStatus").textContent = text.length > 14000 ? "Reading the start for the profile; the full text goes into memory…" : "Organizing…";
+    try {
+      const keep = $("bnAiAppend").checked;
+      const r = await fx("organize", { text, kind: BN.isNew && !$("bnName").value ? "" : $("bnKind").value, name: $("bnName").value.trim(), known: BN.list.map(e => e.data.name) }, "maginx-brain");
+      const e = r.entry || {};
+      const setv = (k, v) => { if (v && (!keep || !$(k).value.trim())) $(k).value = v; };
+      if (BN.isNew && !$("bnName").value.trim() && e.kind) { $("bnKind").value = e.kind; bnLabels(e.kind); bnLinks(e.kind, null, {}); }
+      setv("bnName", e.name); setv("bnEmoji", e.emoji); setv("bnRole", e.role); setv("bnSummary", e.summary);
+      setv("bnPerception", e.perception); setv("bnInteraction", e.interaction);
+      const merge = (k, arr) => { $(k).value = [...new Set([...(keep ? csv($(k).value) : []), ...(arr || [])])].join(", "); };
+      merge("bnAliases", e.aliases); merge("bnKeywords", e.keywords);
+      if (e.memory) { if (keep) bnAppendMemory("", e.memory); else { $("bnMemory").value = e.memory; bnMemCount(); } }
+      // Group names from the notes -> tick the matching groups.
+      const want = (e.groups || []).map(s => s.toLowerCase());
+      $("bnLinks").querySelectorAll("input").forEach(i => {
+        const g = bnById(i.value); if (!g) return;
+        const names = [g.data.name, ...(g.data.aliases || [])].map(s => String(s).toLowerCase());
+        if (names.some(n => want.includes(n))) i.checked = true;
+      });
+      BN.dirty = true; $("bnAiText").value = "";
+      $("bnAiStatus").textContent = "Done ✓ Check it, then Save.";
+    } catch (err) { $("bnAiStatus").textContent = err.message; }
+    $("bnAiGo").disabled = false;
+  }
+
+  // Same matching as the phone (whole words, names + nicknames + trigger words, then linked groups/people).
+  function bnTest() {
+    const t = $("bnTest").value.trim().toLowerCase();
+    if (!t) { $("bnTestOut").innerHTML = ""; return; }
+    const on = BN.list.filter(e => e.enabled);
+    const has = (p) => { p = String(p || "").trim().toLowerCase(); if (p.length < 2) return false; try { return new RegExp("(?<![\\p{L}\\p{N}])" + p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\p{L}\\p{N}])", "u").test(t); } catch (_) { return t.includes(p); } };
+    const out = [], seen = new Set();
+    const add = (e, why) => { if (!seen.has(e.id)) { seen.add(e.id); out.push(`${esc(e.data.emoji || BN_ICON[e.kind])} <b>${esc(e.data.name)}</b> <span class="muted tiny">${why}</span>`); } };
+    const direct = on.filter(e => !e.data.always && [e.data.name, ...(e.data.aliases || [])].some(has));
+    direct.forEach(e => add(e, "named"));
+    on.filter(e => !e.data.always && (e.data.keywords || []).some(has)).forEach(e => add(e, "trigger word"));
+    direct.forEach(e => {
+      if (e.kind === "person") on.filter(g => g.kind === "group" && ((e.data.groups || []).includes(g.id) || (g.data.members || []).includes(e.id))).forEach(g => !g.data.always && add(g, "group of " + esc(e.data.name)));
+      if (e.kind === "group") on.filter(p => p.kind === "person" && ((e.data.members || []).includes(p.id) || (p.data.groups || []).includes(e.id))).forEach(p => !p.data.always && add(p, "member of " + esc(e.data.name)));
+    });
+    const always = on.filter(e => e.data.always).map(e => esc(e.data.name));
+    $("bnTestOut").innerHTML = (out.length ? out.join("<br>") : "Nobody / nothing specific. MAGIN X only gets its list of people and groups it knows.") +
+      (always.length ? `<div class="tiny" style="margin-top:4px">Always remembered: ${always.join(", ")}</div>` : "");
+  }
+
+  $("bnSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; BN.kind = b.dataset.k; $("bnSeg").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); renderBrain(); });
+  $("bnSearch").addEventListener("input", renderBrain);
+  $("bnReload").onclick = () => { if (BN.dirty && !confirm("Drop the changes you haven't saved?")) return; BN.dirty = false; loadBrain(); };
+  document.querySelectorAll("[data-bnnew]").forEach(b => b.onclick = () => { if (BN.dirty && !confirm("Drop the changes you haven't saved?")) return; bnNew(b.dataset.bnnew); });
+  $("bnList").addEventListener("click", (e) => {
+    const it = e.target.closest("[data-bnid]"); if (!it) return;
+    if (it.dataset.bnid === BN.cur) return;
+    if (BN.dirty && !confirm("Drop the changes you haven't saved?")) return;
+    const x = bnById(it.dataset.bnid); if (x) { bnFill(x); if (innerWidth < 900) $("bnForm").scrollIntoView({ behavior: "smooth" }); }
+  });
+  $("bnForm").addEventListener("input", (e) => { if (e.target.id !== "bnAiText" && e.target.id !== "bnQuick" && e.target.id !== "bnQuickTitle") BN.dirty = true; if (e.target.id === "bnMemory") bnMemCount(); });
+  $("bnKind").onchange = () => { const k = $("bnKind").value; bnLabels(k); bnLinks(k, BN.cur, (BN.cur && bnById(BN.cur) || { data: {} }).data); };
+  $("bnSave").onclick = bnSave;
+  $("bnAiGo").onclick = bnOrganize;
+  $("bnQuick").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !$("bnQuick").value.trim()) return;
+    e.preventDefault();
+    const v = $("bnQuick").value.trim();
+    bnAppendMemory($("bnQuickTitle").value.trim(), v.startsWith("-") ? v : "- " + v);
+    $("bnQuick").value = ""; $("bnQuickTitle").value = "";
+  });
+  $("bnFile").onchange = async () => {
+    for (const f of $("bnFile").files) {
+      if (f.size > 20 * 1048576) { toast(`${f.name} is over 20 MB`, true); continue; }
+      bnAppendMemory(f.name.replace(/\.[^.]+$/, ""), await f.text());
+    }
+    $("bnFile").value = ""; toast("Added to the memory. Save to keep it.");
+  };
+  $("bnDup").onclick = () => {
+    const nm = $("bnName").value.trim();
+    BN.cur = null; BN.isNew = true; BN.dirty = true;
+    $("bnId").value = ""; $("bnName").value = nm ? nm + " (copy)" : ""; $("bnMeta").textContent = "not saved yet";
+    $("bnTitle").textContent = "Copy of " + nm; $("bnDel").classList.add("hidden"); $("bnDup").classList.add("hidden"); renderBrain();
+  };
+  $("bnDel").onclick = async () => {
+    const e = BN.cur && bnById(BN.cur); if (!e) return;
+    if (!confirm(`Delete ${e.data.name} and everything MAGIN X remembers about them? (${bnSize(e.size || 0)})`)) return;
+    try {
+      okr(await rpc("admin_mx_brain_delete", { p_id: e.id }));
+      BN.cur = null; BN.dirty = false;
+      $("bnForm").classList.add("hidden"); $("bnEmpty").classList.remove("hidden");
+      await loadBrain(); toast("Deleted");
+    } catch (err) { toast(err.message, true); }
+  };
+  $("bnTest").addEventListener("input", bnTest);
+  $("bnExport").onclick = () => {
+    const blob = new Blob([JSON.stringify({ magin_x_brain: 1, exported: new Date().toISOString(), entries: BN.list.map(e => ({ id: e.id, kind: e.kind, data: e.data, enabled: e.enabled, sort: e.sort })) }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `maginx-brain-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  };
+  $("bnImport").onchange = async () => {
+    const f = $("bnImport").files[0]; $("bnImport").value = ""; if (!f) return;
+    let es;
+    try { const j = JSON.parse(await f.text()); es = (Array.isArray(j) ? j : j.entries || []).filter(e => e && e.id && e.kind && e.data && e.data.name); }
+    catch (_) { toast("That isn't a brain export (.json).", true); return; }
+    if (!es.length) { toast("No entries in that file.", true); return; }
+    const clash = es.filter(e => bnById(e.id)).length;
+    if (!confirm(`Import ${es.length} entries?${clash ? ` ${clash} will replace entries with the same ID.` : ""}`)) return;
+    let ok = 0, bad = 0;
+    for (const e of es) { try { await bnPut(e.id, e.kind, e.data, e.enabled !== false, e.sort ?? 100); ok++; } catch (_) { bad++; } $("bnStat").textContent = `Importing ${ok + bad}/${es.length}…`; }
+    await loadBrain(); toast(`Imported ${ok}${bad ? `, ${bad} failed` : ""}`, bad > 0);
+  };
 
   // ------------------------------------------------------------ Image templates
   let tpB64 = "";

@@ -1,7 +1,7 @@
 name: Cloud functions check
 
 # Smoke-tests the deployed MAGIN X edge functions from outside (boot, auth guard, public model list, one real chat).
-# Runs when this file changes on a push. (rev 2)
+# Runs when this file changes on a push. (rev 3: AI Brain)
 on:
   push:
     paths:
@@ -24,5 +24,14 @@ jobs:
             -H 'x-mx-install: 00000000-check-0000-0000-000000000000' \
             -d '{"model":"magin-x","messages":[{"role":"user","content":"Reply with exactly: cloud ok"}],"max_tokens":20}' | head -c 400)
           echo "::notice title=maginx-llm chat::$c"
-          d=$(curl -sS -m 30 https://api.puter.com/puterai/chat/models/details | jq -c '[.models[] | select(.id=="gpt-6-luna" or .id=="gpt-6-luna-pro" or .id=="claude-sonnet-5" or .id=="gemini-3.5-flash-lite" or .id=="gpt-5.4-nano" or .id=="deepseek-v4.1-flash") | {id, tool_call, in: .modalities.input, c: .costs}] | unique_by(.id)' | head -c 900)
-          echo "::notice title=Puter suggested models::$d"
+          d=$(curl -sS -m 30 -w ' [%{http_code}]' -X POST "$F/maginx-brain" -H "apikey: $K" -H 'Content-Type: application/json' -d '{"key":"nope","action":"organize","text":"x"}' | head -c 300)
+          echo "::notice title=maginx-brain no key::$d"
+          R=https://ykutypzblaanhvxzrmar.supabase.co/rest/v1/rpc
+          e=$(curl -sS -m 30 --compressed -D /tmp/h -X POST "$R/mx_brain" -H "apikey: $K" -H 'Content-Type: application/json' -H 'Accept-Encoding: gzip' -d '{"p_install":"00000000-check","p_ver":null}' \
+            | jq -c '{ok, ver, n: (.entries|length), ids: [.entries[] | .id + ":" + .kind], rolent_mem: ([.entries[] | select(.id=="rolent") | .memory | length][0])}')
+          echo "::notice title=mx_brain (phone)::$e enc=$(grep -i '^content-encoding' /tmp/h | tr -d '\r')"
+          v=$(echo "$e" | jq -r .ver)
+          f=$(curl -sS -m 30 -X POST "$R/mx_brain" -H "apikey: $K" -H 'Content-Type: application/json' -d "{\"p_install\":\"00000000-check\",\"p_ver\":$v}" | head -c 200)
+          echo "::notice title=mx_brain same version::$f"
+          g=$(curl -sS -m 30 -w ' [%{http_code}]' "https://ykutypzblaanhvxzrmar.supabase.co/rest/v1/mx_brain?select=id" -H "apikey: $K" | head -c 200)
+          echo "::notice title=mx_brain table direct (must be denied)::$g"

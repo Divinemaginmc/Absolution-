@@ -169,6 +169,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The AI Brain from the Owner Console (people, groups, lore, rules). Saved as a file, so it can be big. */
+    @Volatile var brain: com.absolute.maginx.ai.Brain.Data = com.absolute.maginx.ai.Brain.EMPTY
+        private set
+    private val brainFile: File by lazy { File(app.filesDir, "brain.json") }
+
     /** Text of the last crash (shown once in Settings so it can be copied and sent). */
     var crashReport by mutableStateOf(runCatching { File(app.filesDir, "crash.txt").takeIf { it.exists() }?.readText() }.getOrNull())
 
@@ -1186,7 +1191,12 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     val q = user.text + " " + prevUser.take(300)
                     // Quick messages ("hi", "thanks", a one-liner) skip the textbook lookup: a smaller prompt answers faster.
                     // (PSYCHOROAST always gets its dark-psychology library: "how to gaslight someone" is short but not simple.)
-                    Knowledge.pick(knowledge, q, Knowledge.packsForTurn(persona.id, q, pace == Pace.Level.QUICK), kMax, kBudget)
+                    // The owner's brain knows these people: it replaces the built-in archive (no duplicate, edits win).
+                    val packs = Knowledge.packsForTurn(persona.id, q, pace == Pace.Level.QUICK)
+                    Knowledge.pick(knowledge, q, if (com.absolute.maginx.ai.Brain.relevant(brain, q).isNotEmpty()) packs - "archive" else packs, kMax, kBudget)
+                }
+                val brainBlock = withContext(Dispatchers.Default) {
+                    runCatching { com.absolute.maginx.ai.Brain.promptBlock(brain, user.text + " " + prevUser.take(300), if (useDeep) 14_000 else 10_000) }.getOrDefault("")
                 }
                 // Roast + a PDF / document / website: scan it first and pull exact receipts (pass 1, temperature 0.2).
                 var temperature = persona.temperature
@@ -1253,6 +1263,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     skills = activeSkills,
                     extra = listOf(
                         if (memoryOn && mindOn) com.absolute.maginx.ai.Mind.promptBlock(mind) else "",
+                        brainBlock,
                         Pictures.promptBlock(picTurn, webUsed),
                         agentNote, skillIndex, roastExtra, repoNote
                     ).filter { it.isNotBlank() }.joinToString("\n\n")
@@ -1747,6 +1758,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // Owner Console config from the last sync: skills, plugins, templates and the MAGIN X cloud engine.
         store.str("mx_remote").takeIf { it.startsWith("{") }?.let { raw -> runCatching { applyRemote(org.json.JSONObject(raw)) } }
+        loadBrain()
     }
 
     /** Chats changed on this phone but not uploaded yet: id -> change counter (persisted as ids only). */
@@ -2109,9 +2121,32 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Pulls the Owner Console config at most every 10 minutes; "same" means nothing changed. */
+    private fun loadBrain() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { if (brainFile.exists()) brain = com.absolute.maginx.ai.Brain.parse(org.json.JSONObject(brainFile.readText())) }
+                .onFailure { android.util.Log.w("MaginX", "brain load", it) }
+        }
+    }
+
+    private fun syncBrain() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val have = if (brainFile.exists()) brain.ver else 0L
+            val o = cloud.brain(installId, have) ?: return@launch
+            if (o.optBoolean("same")) return@launch
+            runCatching {
+                val parsed = com.absolute.maginx.ai.Brain.parse(o)
+                val tmp = File(brainFile.parentFile, "brain.json.tmp")
+                tmp.writeText(o.toString())
+                if (!tmp.renameTo(brainFile)) { brainFile.writeText(o.toString()); tmp.delete() }
+                brain = parsed
+            }.onFailure { android.util.Log.w("MaginX", "brain sync", it) }
+        }
+    }
+
     private fun syncRemote() {
         if (!cloud.configured || System.currentTimeMillis() - lastRemote < 600_000) return
         lastRemote = System.currentTimeMillis()
+        syncBrain()
         viewModelScope.launch {
             val have = store.str("mx_remote_ver").toLongOrNull() ?: 0L
             val o = withContext(Dispatchers.IO) { cloud.remote(installId, if (store.str("mx_remote").isBlank()) 0L else have) } ?: return@launch
