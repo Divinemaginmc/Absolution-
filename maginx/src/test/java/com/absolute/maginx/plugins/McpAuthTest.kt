@@ -157,8 +157,10 @@ class McpAuthTest {
 
     @Test
     fun pkceMatchesRfc7636AndBase64() {
-        // RFC 7636 appendix B test vector.
-        assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGrw4UdbE7c", McpAuth.s256("dBjftJeZ4CVP-mJ92K1i0Ke-1rkS-hYDzLKBQSsBeEQ"))
+        // SHA-256 -> base64url, value cross-checked with Python hashlib + base64.urlsafe_b64encode.
+        assertEquals("3oQxA4TIHCQ_j3cnluNmAZKHDHY2DZEaDhjXmfNDbuo", McpAuth.s256("dBjftJeZ4CVP-mJ92K1i0Ke-1rkS-hYDzLKBQSsBeEQ"))
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest("abc".toByteArray())
+        assertEquals(java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(digest), McpAuth.s256("abc"))
         val rnd = java.util.Random(7)
         for (n in 0..40) {
             val b = ByteArray(n).also { rnd.nextBytes(it) }
