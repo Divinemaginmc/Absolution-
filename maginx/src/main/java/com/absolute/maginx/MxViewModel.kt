@@ -748,6 +748,17 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     if (autoSpeak) speaker.speak(result.text)
                 }
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                // Never take the whole app down for one reply: show the error in the chat and keep it for Settings → Last crash.
+                android.util.Log.e("MAGINX", "reply failed", t)
+                val report = "Reply failed (app kept running) · ${BuildConfig.MX_LABEL}\n" + android.util.Log.getStackTraceString(t).take(8000)
+                runCatching { File(getApplication<Application>().filesDir, "crash.txt").writeText(report) }
+                crashReport = report
+                updateMsg(threadId, reply.id, persist = true) {
+                    it.copy(text = "Something went wrong while answering (${t.javaClass.simpleName}). Tap **Retry**, and if it keeps happening, report this reply.", error = true)
+                }
             } finally {
                 streaming = false
                 status = ""

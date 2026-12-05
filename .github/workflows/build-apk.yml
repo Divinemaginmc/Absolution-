@@ -310,6 +310,12 @@ jobs:
           echo "BUILD_DATE=$(date -u +%Y-%m-%d)" >> "$GITHUB_ENV"
           echo "ABS_LABEL=Absolution v-$MAJOR:$MINOR · $(date -u '+%-d %b %Y')" >> "$GITHUB_ENV"
 
+      - name: Regexes compile on Android (ICU)
+        # The JVM unit tests accept patterns that crash on a phone (e.g. an unescaped "}"); ICU is what Android uses.
+        run: |
+          python3 -m pip install --quiet pyicu-wheels
+          python3 tools/check_android_regex.py app/src/main/java maginx/src/main/java
+
       - name: Run unit tests and build APK
         env:
           # versionCode stays the run number: it only ever goes up, so every build installs over the last.

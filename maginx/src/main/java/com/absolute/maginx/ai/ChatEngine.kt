@@ -265,7 +265,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
 
     /** Model ids with {NAME} placeholders filled from settings (the router's model is the user's choice). */
     private fun resolve(models: List<String>): List<String> = models.map { m ->
-        Regex("""\{([A-Z0-9_]+)}""").replace(m) { r -> keyOf(r.groupValues[1]).trim() }
+        Regex("""\{([A-Z0-9_]+)\}""").replace(m) { r -> keyOf(r.groupValues[1]).trim() }
     }.filter { it.isNotBlank() && !it.contains('{') }
 
     /** The (gateway, model) pairs to try, first model of every gateway before any second model. */

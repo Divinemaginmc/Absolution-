@@ -309,7 +309,7 @@ object Manifest {
         remote.list("headers").mapNotNull { it.asObj() }.forEach { h ->
             val hn = h.str("name") ?: return@forEach
             val value = h.str("value")
-            val varName = value?.let { Regex("\\{([^}]+)}").find(it)?.groupValues?.get(1) }
+            val varName = value?.let { Regex("\\{([^}]+)\\}").find(it)?.groupValues?.get(1) }
             val key = varName ?: slug(hn, 30).replace('-', '_')
             headers[hn] = value ?: "{$key}"
             settings += Setting(key, h.str("description")?.take(80) ?: hn, secret = h.bool("isSecret") ?: true, required = h.bool("isRequired") ?: false)
@@ -433,7 +433,7 @@ object Manifest {
         headers.forEach { (k, v) ->
             if (v.contains('{')) {
                 h[k] = v
-                Regex("\\{([^}]+)}").findAll(v).forEach { m -> settings += Setting(m.groupValues[1], m.groupValues[1], secret = true) }
+                Regex("\\{([^}]+)\\}").findAll(v).forEach { m -> settings += Setting(m.groupValues[1], m.groupValues[1], secret = true) }
             } else {
                 val key = slug(k, 30).replace('-', '_')
                 h[k] = "{$key}"

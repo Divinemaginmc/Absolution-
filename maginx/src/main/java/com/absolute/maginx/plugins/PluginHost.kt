@@ -219,7 +219,7 @@ class PluginHost(private val dir: File, val workspace: File) {
 
     fun resolveHeaders(p: PluginDef): Map<String, String> = p.headers.mapNotNull { (k, v) ->
         var empty = false
-        val value = Regex("\\{([^}]+)}").replace(v) { m -> setting(p.id, m.groupValues[1]).also { if (it.isBlank()) empty = true } }
+        val value = Regex("\\{([^}]+)\\}").replace(v) { m -> setting(p.id, m.groupValues[1]).also { if (it.isBlank()) empty = true } }
         if (empty) null else k to value
     }.toMap()
 
@@ -285,11 +285,11 @@ class PluginHost(private val dir: File, val workspace: File) {
     private fun callHttp(p: PluginDef, tool: ToolDef, args: Map<String, Any?>): ToolResult {
         val h = tool.http ?: return ToolResult("This tool has no HTTP definition.", true)
         fun value(name: String): String? = args[name]?.let { if (it is String) it else PJson.str(it) } ?: setting(p.id, name).takeIf { it.isNotEmpty() }
-        val url = Regex("\\{([^}]+)}").replace(h.url) { m -> value(m.groupValues[1])?.let { Net.enc(it) } ?: "" }
+        val url = Regex("\\{([^}]+)\\}").replace(h.url) { m -> value(m.groupValues[1])?.let { Net.enc(it) } ?: "" }
             .replace(Regex("[?&][\\w.-]+=(?=&|$)"), "").replace("?&", "?").trimEnd('?', '&')
-        val headers = resolveHeaders(p) + h.headers.mapValues { (_, v) -> Regex("\\{([^}]+)}").replace(v) { m -> value(m.groupValues[1]).orEmpty() } }
+        val headers = resolveHeaders(p) + h.headers.mapValues { (_, v) -> Regex("\\{([^}]+)\\}").replace(v) { m -> value(m.groupValues[1]).orEmpty() } }
         val body = h.body?.let { tpl ->
-            Regex("\"\\{([^}]+)}\"|\\{([^}]+)}").replace(tpl) { m ->
+            Regex("\"\\{([^}]+)\\}\"|\\{([^}]+)\\}").replace(tpl) { m ->
                 val quoted = m.groupValues[1].isNotEmpty()
                 val name = if (quoted) m.groupValues[1] else m.groupValues[2]
                 val v = args[name] ?: setting(p.id, name).takeIf { it.isNotEmpty() }
