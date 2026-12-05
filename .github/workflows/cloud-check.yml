@@ -1,7 +1,7 @@
 name: Cloud functions check
 
 # Smoke-tests the deployed MAGIN X edge functions from outside (boot, auth guard, public model list, one real chat).
-# Runs when this file changes on a push.
+# Runs when this file changes on a push. (rev 2)
 on:
   push:
     paths:
