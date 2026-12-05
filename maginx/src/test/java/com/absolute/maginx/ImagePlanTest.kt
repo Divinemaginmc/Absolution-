@@ -46,8 +46,22 @@ class ImagePlanTest {
         val sticker = ImagePlan.parse(null, "make an emoji of goku with sunglasses")
         assertTrue(sticker.sticker)
         assertEquals("1:1", sticker.aspect.label)
-        assertEquals("make an emoji of goku with sunglasses", sticker.prompt)
+        assertTrue(sticker.prompt.startsWith("make an emoji of goku with sunglasses"))
+        assertTrue(sticker.prompt.contains("spiky black hair"))
         assertEquals(setOf("prompt"), ImagePlan.args(tools[3], sticker).keys)
+    }
+
+    @Test
+    fun famousCharactersAreDrawnByTheirLooks() {
+        // 5 Dec 2026: "saitama" alone gave a random blond fighter. Now the looks always go in.
+        val bare = ImagePlan.parse(null, "saitama")
+        assertTrue(bare.prompt, bare.prompt.contains("completely bald") && bare.prompt.contains("yellow") && bare.prompt.contains("red gloves"))
+        val vague = ImagePlan.parse("""{"prompt": "A powerful anime hero standing in a ruined city at sunset, dramatic lighting", "aspect": "9:16"}""", "saitama")
+        assertTrue(vague.prompt, vague.prompt.contains("completely bald"))
+        assertTrue(com.absolute.maginx.ai.Characters.describe("Goku vs Vegeta").let { it.contains("orange gi") && it.contains("Vegeta") })
+        assertEquals("", com.absolute.maginx.ai.Characters.describe("a red fox in the snow"))
+        assertEquals("", com.absolute.maginx.ai.Characters.describe("a hulking robot"))
+        assertEquals("a red fox", com.absolute.maginx.ai.Characters.enrich("a red fox"))
     }
 
     @Test

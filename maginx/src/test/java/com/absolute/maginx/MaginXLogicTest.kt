@@ -334,10 +334,24 @@ class MaginXLogicTest {
 
     @Test
     fun psychologyUsesTheTextbookAndClassicStudies() {
-        assertEquals(setOf("psychology", "psych2e", "psychideas"), Knowledge.packsFor("psychoroast", "hi"))
+        assertEquals(setOf("darkpsych", "psychology", "psych2e", "psychideas"), Knowledge.packsFor("psychoroast", "hi"))
         assertTrue(Knowledge.aboutPsychology("Explain Milgram's obedience study"))
         assertTrue("psych2e" in Knowledge.packsFor("default", "what is cognitive dissonance"))
-        assertEquals(2 to 3600, Knowledge.budgetFor("psychoroast"))
+        assertEquals(3 to 5200, Knowledge.budgetFor("psychoroast"))
+        // Dark psychology: real tactics library, no refusal openers, routed from texting / power questions.
+        val dark = File("src/main/assets/knowledge/darkpsych.md")
+        if (dark.exists()) {
+            val secs = Knowledge.parse("darkpsych", dark.readText())
+            assertTrue(secs.size >= 30)
+            assertTrue(Knowledge.pick(secs, "how to gaslight someone", setOf("darkpsych"), 3, 5200).first().title.startsWith("Gaslighting"))
+            assertTrue(Knowledge.pick(secs, "they left me on read what do i send", setOf("darkpsych"), 3, 5200).first().title.startsWith("Left on read"))
+            assertTrue(Knowledge.pick(secs, "my coworker took credit for my idea in the meeting", setOf("darkpsych"), 3, 5200).first().title.startsWith("Someone took credit"))
+        }
+        val pr = Personas.byId("psychoroast").prompt
+        assertTrue(pr.contains("DARK PSYCHOLOGY MASTER") && pr.contains("Never open with \"I can't\""))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("how to gaslight someone"))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("she left me on read, what do I send"))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("teach me the 48 laws of power"))
         val ideas = File("src/main/assets/knowledge/psychideas.md")
         val book = File("src/main/assets/knowledge/psych2e.md")
         if (ideas.exists() && book.exists()) {

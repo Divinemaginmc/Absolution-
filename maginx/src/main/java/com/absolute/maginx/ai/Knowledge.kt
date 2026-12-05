@@ -126,7 +126,7 @@ object Knowledge {
     /** Which packs a personality may draw from for this message. */
     fun packsFor(personaId: String, text: String): Set<String> = when (personaId) {
         // PSYCHOROAST: real psychology notes for accuracy; no canned roast lines (its roasts must be original).
-        "psychoroast" -> setOf("psychology", "psych2e", "psychideas")
+        "psychoroast" -> setOf("darkpsych", "psychology", "psych2e", "psychideas")
         "mentor" -> buildSet {
             add("roast")
             if (soundsEmotional(text)) add("psychology")
@@ -134,17 +134,19 @@ object Knowledge {
         }
         else -> buildSet {
             if (soundsEmotional(text)) add("psychology")
-            if (aboutPsychology(text)) { add("psychideas"); add("psych2e") }
+            if (aboutPsychology(text)) { add("psychideas"); add("psych2e"); add("darkpsych") }
         }
     }
 
     /** How much knowledge a personality may pull in: (sections, characters). Psychology gets the most. */
     fun budgetFor(personaId: String): Pair<Int, Int> = when (personaId) {
-        "psychoroast" -> 2 to 3600
+        "psychoroast" -> 3 to 5200
         else -> 2 to 3200
     }
 
     private val psychWords = listOf(
+        "manipulat", "gaslight", "narcissis", "dark psychology", "persuasion", "influence", "love bomb", "dark triad",
+        "mentalis", "cold reading", "frame control", "48 laws", "power move", "guilt trip", "coercive", "intermittent",
         "psycholog", "freud", "jung", "pavlov", "skinner", "milgram", "zimbardo", "maslow", "piaget", "bandura",
         "cognitive", "conditioning", "dissonance", "bias", "personality", "subconscious", "unconscious", "behavio",
         "neuro", "dopamine", "serotonin", "attachment", "conformity", "obedience", "heuristic", "body language",

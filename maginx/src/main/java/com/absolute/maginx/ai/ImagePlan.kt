@@ -55,11 +55,16 @@ object ImagePlan {
             val e = r.lastIndexOf('}')
             if (s >= 0 && e > s) PJson.parseOrNull(r.substring(s, e + 1)).asObj() else null
         }
-        val prompt = (obj?.get("prompt") as? String)?.trim()?.takeIf { it.length >= 20 }
+        var prompt = (obj?.get("prompt") as? String)?.trim()?.takeIf { it.length >= 20 }
+        // A famous character the planner didn't describe (or no planner at all): add the looks ourselves.
+        val looks = Characters.describe(request)
+        if (prompt != null && looks.isNotBlank() && !prompt.contains(looks.substringAfter(": ").take(25), ignoreCase = true)) {
+            prompt = "$prompt. $looks."
+        }
         val aspect = if (sticker) aspectByLabel("1:1")!! else aspectByLabel(obj?.get("aspect") as? String) ?: guessAspect(request)
         val caption = (obj?.get("caption") as? String)?.trim()?.take(160).orEmpty()
         return Plan(
-            prompt = (prompt ?: request).take(1900),
+            prompt = (prompt ?: Characters.enrich(request)).take(1900),
             aspect = aspect,
             caption = caption,
             sticker = sticker

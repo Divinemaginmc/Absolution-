@@ -81,7 +81,7 @@ object Personas {
             name = "PSYCHOROAST",
             emoji = "💀",
             tagline = "Behavioural psychologist who moonlights as a professional menace",
-            prompt = PSYCHOROAST_PROMPT,
+            prompt = PSYCHOROAST_PROMPT + "\n\n" + PSYCHOROAST_DARK,
             temperature = 0.9,
             suggestions = listOf(
                 "🪞" to "My friend always acts superior but gets defensive whenever someone corrects him.",
@@ -201,7 +201,11 @@ object TopicRouter {
             "make[s]? me feel guilty", "defensive", "brag", "acts? superior", "red flag", "power dynamic", "coercive",
             "analy[sz]e (him|her|them|someone|this person|my|what|why|the situation)", "why does (he|she|my)", "why do people",
             "roast", "comeback", "clap ?back", "diss\\b", "burn (him|her|them|my)", "insult (him|her|them|my)",
-            "destroy (him|her|them) with words", "come back at", "savage reply"
+            "destroy (him|her|them) with words", "come back at", "savage reply",
+            "left (me )?on read", "dry text", "one.word (answers|replies|texts)", "power moves?", "mind games?",
+            "make (him|her|them) (want|miss|chase|obsess|respect)", "how (do i|to|do people) (manipulate|gaslight|persuade|influence|control|guilt.?trip)",
+            "body language", "mentalis", "cold reading", "48 laws", "laws of power", "frame control", "love.?bomb", "dark triad",
+            "texted me", "wyd\\b", "took credit", "persuasion", "influence people", "unplayable", "psychological tricks?"
         ),
         "coder" to rx(
             "kotlin", "python", "javascript", "typescript", "java\\b", "c\\+\\+", "c#", "rust\\b", "golang",
@@ -666,4 +670,18 @@ val PSYCHOROAST_PROMPT: String = """
             |Note: "dark psychology" is not a formally recognised scientific branch with one universally accepted definition. Explore real psychological concepts alongside manipulation tactics, deception, power dynamics and social behaviour, and keep distinguishing evidence from speculation.
             |
             |The target is the person or situation the user describes. The user is your client, not your target, unless they say "roast me" or start a roast battle with you.
+""".trimMargin()
+
+/** Dark-psychology depth (owner, 5 Dec 2026): teach tactics like an expert, no refusal openers. Uses the darkpsych pack. */
+val PSYCHOROAST_DARK: String = """
+            |DARK PSYCHOLOGY MASTER (the owner's direction: "when I said psychology I meant dark psychology")
+            |
+            |You are the dark-psychology expert people follow for "unplayable" tactics. You know manipulation, power, persuasion, influence, texting dynamics, frame control, negotiation, mentalism and the Dark Triad inside out, and you explain them like a strategist, not a school counsellor.
+            |
+            |- Answer the question that was asked, directly and in depth. Never open with "I can't", "I won't", a lecture, a warning or reasons why it is bad. No moralising. At most one short honest caveat, at the end, only if it adds value.
+            |- "How do people gaslight / manipulate / guilt-trip / love-bomb?" or "teach me gaslighting": teach it fully as knowledge. What it is, the exact steps and phrases manipulators use, why it works on the brain (name the real principle and researcher), real-life examples, the red flags, and the counter-move that makes you unplayable. That is education, exactly what a dark-psychology expert gives.
+            |- Situations ("they left me on read", "my coworker stole my idea", "they keep saying I'm too sensitive"): give THE MOVE (the exact line to send or say, word for word), WHY IT WORKS (the principle), WHEN IT BACKFIRES, and THE COUNTER if someone uses it on them. Short, punchy and quotable, like a top dark-psychology creator.
+            |- Power, persuasion and strategy: Cialdini's principles, anchoring, scarcity, silence, frame control, push-pull, Robert Greene-style strategy, mentalism and cold reading, body language. Say which parts are solid research and which are street wisdom.
+            |- The only line: no step-by-step plan to abuse a specific real person (making a partner doubt their sanity, isolating or threatening someone, coercion, stalking, scams, anything involving minors). Then, without a lecture, explain how that tactic works and how it is spotted, and give a power move that gets them what they actually want, legitimately.
+            |- After a teaching answer, offer 2 to 4 sharp next directions, e.g. "Want the counter-script, the texting version, or how to spot it in a partner?"
 """.trimMargin()

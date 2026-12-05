@@ -37,6 +37,7 @@ import com.absolute.maginx.util.AndroidWebProbe
 import com.absolute.maginx.ai.Gateways
 import com.absolute.maginx.ai.ImageGen
 import com.absolute.maginx.ai.ImagePlan
+import com.absolute.maginx.ai.Characters
 import com.absolute.maginx.ai.Knowledge
 import com.absolute.maginx.ai.LiveTools
 import com.absolute.maginx.ai.Personas
@@ -146,7 +147,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Knowledge packs bundled in assets/knowledge (Psychology playbook, Psychology 2e textbook, classic studies, Roast). */
     private val knowledge: List<Knowledge.Section> by lazy {
-        listOf("psychology", "psych2e", "psychideas", "roast").flatMap { pack ->
+        listOf("psychology", "psych2e", "psychideas", "roast", "darkpsych").flatMap { pack ->
             runCatching {
                 Knowledge.parse(pack, app.assets.open("knowledge/$pack.md").bufferedReader().use { it.readText() })
             }.getOrDefault(emptyList())
@@ -1155,7 +1156,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val picked = withContext(Dispatchers.Default) {
                     val q = user.text + " " + prevUser.take(300)
                     // Quick messages ("hi", "thanks", a one-liner) skip the textbook lookup: a smaller prompt answers faster.
-                    Knowledge.pick(knowledge, q, if (pace == Pace.Level.QUICK) emptySet() else Knowledge.packsFor(persona.id, q), kMax, kBudget)
+                    // (PSYCHOROAST always gets its dark-psychology library: "how to gaslight someone" is short but not simple.)
+                    Knowledge.pick(knowledge, q, if (pace == Pace.Level.QUICK && persona.id != "psychoroast") emptySet() else Knowledge.packsFor(persona.id, q), kMax, kBudget)
                 }
                 // Roast + a PDF / document / website: scan it first and pull exact receipts (pass 1, temperature 0.2).
                 var temperature = persona.temperature
@@ -1507,7 +1509,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         imageError = null
         lastEdit = null
         viewModelScope.launch {
-            val (f, _) = makeImage(prompt, aspect)
+            // Same planner as chat: "saitama" becomes a full description of his looks (bald, yellow suit, red gloves...).
+            // The shape the user picked always wins.
+            val plan = planImage(prompt)
+            val (f, _) = makeImage(plan.prompt, aspect)
             imageBusy = false
             if (f == null) imageError = "Couldn't create the image. Try again in a moment."
             else lastImage = f.absolutePath
@@ -2020,7 +2025,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         val reply = runCatching {
             withTimeoutOrNull(20_000L) {
                 engine.complete(
-                    listOf(ChatEngine.Msg("system", ImagePlan.SYSTEM), ChatEngine.Msg("user", request)), 0.7, pin, false
+                    listOf(
+                        ChatEngine.Msg("system", ImagePlan.SYSTEM),
+                        ChatEngine.Msg("user", Characters.describe(request).let { l -> if (l.isBlank()) request else "$request\n\n(Character reference, use these exact looks: $l)" })
+                    ), 0.5, pin, false
                 ) { _, _ -> }
             }?.text
         }.getOrNull()
