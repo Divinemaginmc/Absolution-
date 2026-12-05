@@ -441,6 +441,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
             <div class="grid g2"><div><label class="f">Author</label><input id="plAuthor"></div><div><label class="f">Homepage</label><input id="plHome" placeholder="https://"></div></div>
             <label class="f">Headers the app sends (use <span class="mono">{token}</span> to ask each user for their own key; never paste your own key here)</label>
             <textarea id="plAppHeaders" rows="2" class="mono" placeholder="Authorization: Bearer {token}"></textarea>
+            <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="plKeyOpt" style="width:auto"> Keys are optional: the server works without one (free tier), so the app sends the header only if the user typed a key</label>
             <label class="f">Image URL (optional)</label><input id="plImage" class="mono">
             <div class="small" style="margin-top:10px"><b>Tools</b> <span class="muted" id="plToolN"></span></div>
             <div id="plTools" class="list small" style="max-height:220px;overflow:auto"></div>
@@ -1253,6 +1254,10 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     lines(s).forEach(l => { const i = l.indexOf(":"); if (i > 0) h[l.slice(0, i).trim()] = l.slice(i + 1).trim(); });
     return h;
   }
+  // Docs often write keys as <API_KEY>, YOUR_API_KEY or {{API_KEY}}: treat those as the {placeholder} the app asks each user for.
+  const PH_RX = /<\s*([A-Za-z_][A-Za-z0-9_]*)\s*>|\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}|\b(YOUR_[A-Z0-9_]*(?:KEY|TOKEN)[A-Z0-9_]*)\b/g;
+  const normPh = (v) => String(v).replace(PH_RX, (m, a, b, c) => `{${a || b || c}}`);
+  const hasPh = (v) => /\{[A-Za-z_][A-Za-z0-9_]*\}/.test(normPh(v));
   const headersText = (h) => Object.entries(h || {}).map(([k, v]) => `${k}: ${v}`).join("\n");
   function busy(btn, on, label) { if (!btn) return; if (on) { btn.dataset.l = btn.innerHTML; btn.disabled = true; btn.innerHTML = label || "Working…"; } else { btn.disabled = false; if (btn.dataset.l) btn.innerHTML = btn.dataset.l; } }
   function downscale(file, max = 1280) {
@@ -1378,6 +1383,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     $("plId").value = id || d.id || ""; $("plIcon").value = d.icon || "🧩"; $("plName").value = d.name || ""; $("plDesc").value = d.description || "";
     $("plAuthor").value = d.author || ""; $("plHome").value = d.homepage || ""; $("plImage").value = d.image || ""; $("plAppHeaders").value = headersText(d.headers);
     $("plArt").innerHTML = d.image ? `<img src="${esc(d.image)}" alt="">` : esc(d.icon || "🧩");
+    $("plKeyOpt").checked = (d.settings || []).length > 0 && (d.settings || []).every(x => x.required === false);
     plTools = d.tools || [];
     $("plToolN").textContent = `(${plTools.length})`;
     $("plTools").innerHTML = plTools.map(t => `<div><b class="mono">${esc(t.name)}</b><div class="muted tiny">${esc((t.description || "").slice(0, 200))}</div></div>`).join("") || empty("No tools reported.");
@@ -1393,7 +1399,13 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
       if (!url && first.command) throw new Error("That's a local (command) server. Phones need a remote https URL; run it behind supergateway or pick its hosted version.");
       Object.assign(headers, first.headers || {});
     }
-    return { url, headers };
+    // Placeholder values are not real keys: keep them for the app template but don't send them in the test.
+    const tmpl = {}, test = {};
+    Object.entries(headers).forEach(([k, v]) => {
+      if (hasPh(v)) tmpl[k] = normPh(v);
+      else { test[k] = v; tmpl[k] = /authorization/i.test(k) ? "Bearer {token}" : (/key|token|secret/i.test(k) ? "{token}" : v); }
+    });
+    return { url, headers: test, tmpl };
   }
   $("plTest").onclick = async (e) => {
     $("plErr").textContent = ""; $("plStatus").textContent = "";
@@ -1404,9 +1416,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
       const r = await fx("mcp_test", { url: q.url, headers: q.headers });
       $("plServer").textContent = `${r.server && r.server.name || "MCP server"} ${r.server && r.server.version ? "v" + r.server.version : ""}`;
       $("plMeta").textContent = `${r.transport} · ${r.tools.length} tools · ${r.ms} ms${r.suggestion_error ? " · listing written without AI (" + r.suggestion_error + ")" : ""}`;
-      const tmpl = {};
-      Object.keys(q.headers).forEach(k => tmpl[k] = /authorization/i.test(k) ? "Bearer {token}" : "{token}");
-      plFill({ ...r.suggestion, url: q.url, transport: r.transport, headers: tmpl, tools: r.tools.map(t => ({ name: t.name, description: t.description })) });
+      plFill({ ...r.suggestion, url: q.url, transport: r.transport, headers: q.tmpl, tools: r.tools.map(t => ({ name: t.name, description: t.description })) });
       $("plResult").dataset.url = q.url; $("plResult").dataset.transport = r.transport;
       $("plStatus").innerHTML = '<span class="ok">✓ Server works</span>';
     } catch (err) { $("plErr").textContent = err.message; }
@@ -1419,13 +1429,14 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
   };
   $("plSave").onclick = async () => {
     const headers = parseHeaders($("plAppHeaders").value);
+    Object.keys(headers).forEach(k => headers[k] = normPh(headers[k]));
     const ph = new Set(); Object.values(headers).forEach(v => (v.match(/\{([a-z_][a-z0-9_]*)\}/gi) || []).forEach(x => ph.add(x.slice(1, -1))));
     const risky = Object.values(headers).some(v => !/\{[a-z_]/i.test(v) && v.length > 12);
     if (risky && !confirm("A header has a fixed value. It will be sent from EVERY phone and is visible inside the app. Continue?")) return;
     const data = {
       name: $("plName").value.trim(), description: $("plDesc").value.trim(), icon: $("plIcon").value.trim() || "🧩", image: $("plImage").value.trim(),
       url: $("plResult").dataset.url, transport: $("plResult").dataset.transport || "auto", author: $("plAuthor").value.trim(), homepage: $("plHome").value.trim(),
-      headers, settings: [...ph].map(k => ({ key: k, label: k === "token" ? `${$("plName").value.trim() || "Server"} key` : k, secret: true, required: true })), tools: plTools.slice(0, 80)
+      headers, settings: [...ph].map(k => ({ key: k, label: k === "token" ? `${$("plName").value.trim() || "Server"} key` : k, secret: true, required: !$("plKeyOpt").checked, hint: $("plKeyOpt").checked ? "Optional: leave empty to use the free tier." : "" })), tools: plTools.slice(0, 80)
     };
     try { await catPut("plugin", $("plId").value.trim(), data); toast("Published: phones get it at the next sync"); $("plResult").classList.add("hidden"); $("plPaste").value = ""; $("plHeaders").value = ""; } catch (err) { $("plErr").textContent = err.message; }
   };
