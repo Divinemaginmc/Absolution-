@@ -155,6 +155,8 @@ Deno.serve(async (req) => {
       delete payload.tool_choice;
       delete payload.parallel_tool_calls;
     }
+    // GPT-6 family (e.g. gpt-6-luna on Puter): Chat Completions only does tool calls with reasoning_effort "none".
+    if (payload.tools && /(^|\/)gpt-6/i.test(m.model) && payload.reasoning_effort == null) payload.reasoning_effort = "none";
     if (stream) payload.stream_options = { include_usage: false, ...(body.stream_options ?? {}) };
     const headers: Record<string, string> = { "Content-Type": "application/json", Accept: stream ? "text/event-stream" : "application/json" };
     if (m.key) headers.Authorization = `Bearer ${m.key}`;

@@ -255,6 +255,24 @@ async function upload(bytes: Uint8Array, mime: string, folder: string): Promise<
 
 // ------------------------------------------------------------------ actions
 
+/** Hosts the cloud can never reach (and must not probe): loopback, LAN, link-local, CGNAT/tailnet. */
+function privateHost(u: string): boolean {
+  let h = "";
+  try { h = new URL(u).hostname.toLowerCase().replace(/^\[|\]$/g, ""); } catch (_) { return true; }
+  if (h === "localhost" || h.endsWith(".local") || h.endsWith(".internal") || h === "0.0.0.0" || h === "::1" || (h.includes(":") && /^(f[cd]|fe80)/.test(h))) return true;
+  const m = h.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
+  if (!m) return false;
+  const a = +m[1], b2 = +m[2];
+  return a === 0 || a === 127 || a === 10 || (a === 192 && b2 === 168) || (a === 172 && b2 >= 16 && b2 <= 31) || (a === 169 && b2 === 254) || (a === 100 && b2 >= 64 && b2 <= 127);
+}
+const LOCAL_ERR = "That address only exists on your own device or network, so the cloud can't reach it. Use a public https address.";
+/** GPT-6 family: Chat Completions only does tool calls with reasoning_effort "none" (and short test replies need it too). */
+function tuneBody(model: string, body: any): any {
+  if (/(^|\/)gpt-6/i.test(model) && body.reasoning_effort == null) body.reasoning_effort = "none";
+  return body;
+}
+const isPuter = (u: string) => { try { return new URL(u).hostname === "api.puter.com"; } catch (_) { return false; } };
+
 const SKILL_CATEGORIES = ["Coding", "Android", "Visuals", "Planning", "Roast", "Writing", "Study", "Life", "Business"];
 const PERSONAS = ["default", "mentor", "roast", "psychology", "learning", "search", "coder", "story", "creative"];
 
@@ -306,6 +324,22 @@ async function act(b: any) {
     case "model_list": {
       const base = String(b.base_url ?? "").trim().replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
       if (!/^https:\/\//.test(base)) return { ok: false, error: "The base URL must start with https://" };
+      if (privateHost(base)) return { ok: false, error: LOCAL_ERR };
+      if (isPuter(base)) {
+        // Puter's public catalogue carries tool/vision flags; /models needs a signed-in session.
+        const r = await fetch("https://api.puter.com/puterai/chat/models/details", { signal: AbortSignal.timeout(20000) });
+        if (!r.ok) return { ok: false, error: `Puter model list: HTTP ${r.status}` };
+        const j = await r.json();
+        const meta: Record<string, { tools: boolean; vision: boolean; in?: number; out?: number }> = {};
+        for (const m of (Array.isArray(j?.models) ? j.models : [])) {
+          const id = String(m?.id ?? "");
+          if (!id || meta[id] || !(m?.modalities?.output ?? ["text"]).includes("text")) continue;
+          const c = m?.costs ?? {};
+          meta[id] = { tools: !!m?.tool_call, vision: (m?.modalities?.input ?? []).includes("image"),
+            in: typeof c.prompt_tokens === "number" ? c.prompt_tokens / 100 : undefined, out: typeof c.completion_tokens === "number" ? c.completion_tokens / 100 : undefined };
+        }
+        return { ok: true, models: Object.keys(meta).sort(), meta };
+      }
       const h: Record<string, string> = {};
       if (b.api_key) h.Authorization = `Bearer ${b.api_key}`;
       const r = await fetch(`${base}/models`, { headers: h, signal: AbortSignal.timeout(15000) });
@@ -324,11 +358,12 @@ async function act(b: any) {
         m = { base_url: String(b.base_url ?? "").trim().replace(/\/+$/, "").replace(/\/chat\/completions$/, ""), model: String(b.model ?? "").trim(), key: String(b.api_key ?? ""), vision: !!b.vision };
         if (!/^https:\/\//.test(m.base_url) || !m.model) return { ok: false, error: "Fill in the base URL (https://) and the model id." };
       }
+      if (privateHost(m.base_url)) return { ok: false, error: LOCAL_ERR };
       const h: Record<string, string> = { "Content-Type": "application/json" };
       if (m.key) h.Authorization = `Bearer ${m.key}`;
       const call = async (body: unknown) => {
         const t0 = Date.now();
-        const r = await fetch(`${m.base_url}/chat/completions`, { method: "POST", headers: h, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
+        const r = await fetch(`${m.base_url}/chat/completions`, { method: "POST", headers: h, body: JSON.stringify(tuneBody(m.model, body as any)), signal: AbortSignal.timeout(60000) });
         const text = await r.text();
         let j: any = null;
         try { j = JSON.parse(text); } catch (_) { /* not json */ }

@@ -436,6 +436,21 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
         <div class="row" style="margin-top:12px"><button class="sm" id="nrTest">Test first model</button><button class="primary sm" id="nrSave">Add to cloud engines</button></div>
         <div class="err" id="nrErr"></div>
       </div>
+      <!-- Puter (developer.puter.com) as a cloud engine: one token, 500+ models, billed to the owner's Puter account -->
+      <div class="card" id="puCard" style="margin-top:16px">
+        <h3>Puter</h3>
+        <div class="small mid"><a href="https://developer.puter.com" target="_blank" rel="noopener">Puter</a> gives GPT-6, Claude, Gemini, DeepSeek and 500+ other models through one OpenAI-style address. Every phone's chats on these engines are <b>paid from your Puter account</b> (its free allowance first, then your credits), so keep an eye on usage at puter.com/dashboard.
+          <br>Token: <a href="https://puter.com/dashboard#account" target="_blank" rel="noopener">puter.com/dashboard</a> → Account → API token → <b>Create token</b>. It's stored encrypted with the engine and never sent to phones.</div>
+        <div class="grid g2" style="margin-top:8px">
+          <div><label class="f">Puter API token</label><input id="puKey" type="password" autocomplete="off" placeholder="eyJ…"></div>
+          <div><label class="f">Search models</label><input id="puFilter" placeholder="e.g. claude, gemini, deepseek"></div>
+        </div>
+        <div class="row" style="margin-top:10px"><button class="sm" id="puFind">Load all models</button><span class="muted tiny">Tap models in the order you want them tried. Number 1 answers first; the rest are back-ups. Prices are $ per 1M tokens in / out.</span></div>
+        <div id="puModels" class="row" style="flex-wrap:wrap;gap:6px;margin-top:10px"></div>
+        <div class="grid g2"><div><label class="f">Priority of the first model (1 = before every other engine)</label><input id="puPrio" type="number" value="1"></div><div><label class="f">Flags for model 1 (others use Puter's own info)</label><div class="row small" style="gap:14px;margin-top:8px"><label class="row"><input type="checkbox" id="puTools" checked style="width:auto"> Tool calling</label><label class="row"><input type="checkbox" id="puVision" checked style="width:auto"> Reads images</label></div></div></div>
+        <div class="row" style="margin-top:12px"><button class="sm" id="puTest">Test first model</button><button class="primary sm" id="puSave">Add to cloud engines</button></div>
+        <div class="err" id="puErr"></div>
+      </div>
     </section>
 
     <!-- MCP PLUGINS -->
@@ -1480,6 +1495,84 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     } catch (err) { $("nrErr").textContent = err.message; }
     busy(e.currentTarget, false);
   };
+
+  // ---- Puter card
+  const PUTER_BASE = "https://api.puter.com/puterai/openai/v1";
+  const PU_SUGGEST = ["gpt-6-luna", "gpt-6-luna-pro", "gpt-5.4-nano", "deepseek-v4.1-flash", "claude-sonnet-5", "gemini-3.5-flash-lite"];
+  let puPicked = ["gpt-6-luna"], puAll = PU_SUGGEST.slice(), puMeta = {}, puLoaded = false;
+  function puRender() {
+    const q = $("puFilter").value.trim().toLowerCase();
+    const list = q ? puAll.filter(m => m.toLowerCase().includes(q)) : (puLoaded ? puAll.filter(m => PU_SUGGEST.includes(m)) : puAll);
+    const show = [...puPicked, ...list.filter(m => !puPicked.includes(m))].slice(0, 80);
+    $("puModels").innerHTML = show.map(m => {
+      const i = puPicked.indexOf(m), x = puMeta[m], price = x && x.in != null ? ` · $${+x.in.toFixed(3)}/${+(x.out ?? 0).toFixed(3)}` : "";
+      const tags = x ? `${x.tools ? " 🛠" : ""}${x.vision ? " 👁" : ""}` : "";
+      return `<button class="sm ${i >= 0 ? "primary" : "ghost"}" data-pum="${esc(m)}" title="${x ? (x.tools ? "tool calling, " : "no tools, ") + (x.vision ? "reads images" : "text only") : ""}">${i >= 0 ? (i + 1) + ". " : ""}${esc(m)}<span class="tiny">${esc(tags + price)}</span></button>`;
+    }).join("") + (q && !list.length ? `<span class="muted tiny">No model matches "${esc(q)}"${puLoaded ? "" : ". Tap Load all models first"}.</span>` : "")
+      + (!q && puLoaded ? `<span class="muted tiny">${puAll.length} models loaded. Type in Search to find more.</span>` : "");
+  }
+  function puFlagsFromMeta() {
+    const x = puMeta[puPicked[0]]; if (!x) return;
+    $("puTools").checked = !!x.tools; $("puVision").checked = !!x.vision;
+  }
+  $("puModels").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-pum]"); if (!b) return;
+    const m = b.dataset.pum, i = puPicked.indexOf(m);
+    if (i >= 0) puPicked.splice(i, 1); else puPicked.push(m);
+    puFlagsFromMeta(); puRender();
+  });
+  $("puFilter").addEventListener("input", () => puRender());
+  async function puLoad(btn) {
+    if (btn) busy(btn, true, "Loading…");
+    try {
+      const r = await fx("model_list", { base_url: PUTER_BASE });
+      puAll = r.models || []; puMeta = r.meta || {}; puLoaded = true;
+      const gone = puPicked.filter(m => !puAll.includes(m));
+      if (gone.length) $("puErr").textContent = `Puter doesn't list: ${gone.join(", ")}. Untap ${gone.length > 1 ? "them" : "it"} or pick another model.`;
+      puFlagsFromMeta(); puRender();
+      if (btn) toast(`${puAll.length} Puter models`);
+    } catch (err) { $("puErr").textContent = err.message; }
+    if (btn) busy(btn, false);
+  }
+  $("puFind").onclick = (e) => { $("puErr").textContent = ""; puLoad(e.currentTarget); };
+  function puInput() {
+    const key = $("puKey").value.trim();
+    if (!key) throw new Error("Paste your Puter API token (puter.com/dashboard → Account → API token → Create token).");
+    if (!puPicked.length) throw new Error("Tap at least one model.");
+    return key;
+  }
+  $("puTest").onclick = async (e) => {
+    $("puErr").textContent = "";
+    let key; try { key = puInput(); } catch (err) { $("puErr").textContent = err.message; return; }
+    busy(e.currentTarget, true, "Testing…");
+    try {
+      const r = await fx("model_test", { base_url: PUTER_BASE, model: puPicked[0], api_key: key, vision: $("puVision").checked });
+      if (r.ok) { $("puTools").checked = !!r.tools_ok; if ("vision_ok" in r) $("puVision").checked = !!r.vision_ok; toast(`${puPicked[0]} works · ${r.ms} ms${r.tools_ok ? " · tools ✓" : " · no tools"}${"vision_ok" in r ? (r.vision_ok ? " · images ✓" : " · no images") : ""}`); }
+      else $("puErr").textContent = (r.error || "Test failed") + (/401|403|auth|token/i.test(r.error || "") ? " (check the token, or create a new one)" : /402|credit|fund|balance/i.test(r.error || "") ? " (your Puter account is out of credit)" : "");
+    } catch (err) { $("puErr").textContent = err.message; }
+    busy(e.currentTarget, false);
+  };
+  $("puSave").onclick = async (e) => {
+    $("puErr").textContent = "";
+    let key; try { key = puInput(); } catch (err) { $("puErr").textContent = err.message; return; }
+    const start = Number($("puPrio").value) || 1;
+    busy(e.currentTarget, true, "Saving…");
+    try {
+      for (let i = 0; i < puPicked.length; i++) {
+        const model = puPicked[i], x = puMeta[model];
+        okr(await rpc("admin_mx_model_put", {
+          p_id: i === 0 ? "puter" : `puter-${i + 1}`, p_label: `Puter · ${model}`, p_base_url: PUTER_BASE, p_model: model,
+          p_enabled: true, p_priority: start + i,
+          p_vision: i === 0 || !x ? $("puVision").checked : !!x.vision, p_tools: i === 0 || !x ? $("puTools").checked : !!x.tools,
+          p_deep: /-pro\b|pro-|thinking|reason|r1|opus/i.test(model), p_notes: "Added from the Puter card (billed to the owner's Puter account)", p_api_key: key
+        }));
+      }
+      toast(`Puter added: ${puPicked.length} model${puPicked.length > 1 ? "s" : ""}. Phones use it right away`);
+      $("puKey").value = ""; await loadAi();
+    } catch (err) { $("puErr").textContent = err.message; }
+    busy(e.currentTarget, false);
+  };
+  puRender();
 
   // ------------------------------------------------------------ MCP plugins
   let plTools = [];
