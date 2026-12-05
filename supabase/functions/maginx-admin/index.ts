@@ -10,7 +10,7 @@
 //   model_list      { base_url, api_key? }            -> { ok, models[] }
 //   skill_write     { idea }                          -> { ok, skill{ id,name,category,icon,description,instruction,triggers[],personas[],default_on } }
 //   template_image  { b64, mime }                     -> { ok, image, template{ id,name,emoji,cat,prompt,edit? } }
-//   plugin_art      { name, description }             -> { ok, image }   (FLUX on NVIDIA; optional)
+//   plugin_art      { name, description }             -> { ok, image }   (FLUX on NVIDIA, else Pollinations; optional)
 //   upload          { b64, mime, folder }             -> { ok, url }     (images up to 6 MB, into absolution-media/mx/<folder>/)
 //
 // Deploy with verify_jwt = false.
@@ -53,15 +53,21 @@ async function llm(messages: Msg[], opts: { vision?: boolean; maxTokens?: number
     for (const m of e?.models ?? []) if (!opts.vision || m.vision) tries.push({ base: m.base_url, model: m.model, key: m.key });
   } catch (_) { /* fall back below */ }
   if (NV) {
+    // NVIDIA retired the Llama 3.x/4 endpoints (HTTP 410); these are the current ones on build.nvidia.com.
     if (opts.vision) {
-      tries.push({ base: "https://integrate.api.nvidia.com/v1", model: "meta/llama-4-maverick-17b-128e-instruct", key: NV });
-      tries.push({ base: "https://integrate.api.nvidia.com/v1", model: "meta/llama-3.2-90b-vision-instruct", key: NV });
+      tries.push({ base: "https://integrate.api.nvidia.com/v1", model: "nvidia/nemotron-3.5-super-vl-120b-a12b", key: NV });
+      tries.push({ base: "https://integrate.api.nvidia.com/v1", model: "google/gemma-3-12b-it", key: NV });
     } else {
-      tries.push({ base: "https://integrate.api.nvidia.com/v1", model: "meta/llama-3.3-70b-instruct", key: NV });
+      tries.push({ base: "https://integrate.api.nvidia.com/v1", model: "nvidia/nemotron-3.5-lightning-30b-a3b", key: NV });
     }
   }
+  if (!opts.vision) {
+    // Free, keyless engines (the same ones the app falls back to), so listings and skills work without any key.
+    tries.push({ base: "https://api.grexlabs.in/v1", model: "auto:free", key: "anonymous" });
+    tries.push({ base: "https://text.pollinations.ai/openai", model: "openai-fast", key: "" });
+  }
   let last = "No AI engine is available (add one in AI models, or set NVIDIA_API_KEY).";
-  for (const t of tries.slice(0, 5)) {
+  for (const t of tries.slice(0, 7)) {
     try {
       const h: Record<string, string> = { "Content-Type": "application/json" };
       if (t.key) h.Authorization = `Bearer ${t.key}`;
@@ -72,7 +78,8 @@ async function llm(messages: Msg[], opts: { vision?: boolean; maxTokens?: number
         signal: AbortSignal.timeout(60000),
       });
       if (!r.ok) {
-        last = `${t.model}: HTTP ${r.status} ${(await r.text()).slice(0, 160)}`;
+        const why = r.status === 401 || r.status === 403 ? "key rejected" : r.status === 410 ? "model retired" : (await r.text()).slice(0, 160);
+        last = `${t.model}: HTTP ${r.status} ${why}`;
         continue;
       }
       const j = await r.json();
@@ -422,27 +429,62 @@ async function act(b: any) {
     }
 
     case "plugin_art": {
-      if (!NV) return { ok: false, error: "NVIDIA_API_KEY is not set." };
       const prompt = `App store icon art for "${String(b.name ?? "").slice(0, 40)}": ${String(b.description ?? "").slice(0, 200)}. ` +
         "Minimal glossy 3D emblem centred on a dark gradient background, soft rim light, no text, no letters.";
-      const auth = { Authorization: `Bearer ${NV}`, Accept: "application/json", "NVCF-POLL-SECONDS": "5" };
-      const deadline = Date.now() + 50000;
-      let r = await fetch("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell", {
-        method: "POST", headers: { ...auth, "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, width: 768, height: 768, steps: 4 }), signal: AbortSignal.timeout(50000),
-      });
-      while (r.status === 202 && Date.now() < deadline) {
-        const rid = r.headers.get("nvcf-reqid") ?? "";
-        await r.body?.cancel();
-        if (!rid) break;
-        await new Promise((ok) => setTimeout(ok, 1500));
-        r = await fetch(`https://api.nvcf.nvidia.com/v2/nvcf/pexec/status/${rid}`, { headers: auth, signal: AbortSignal.timeout(20000) });
+      const tried: string[] = [];
+      // 1) FLUX on NVIDIA (needs a working NVIDIA_API_KEY).
+      if (NV) {
+        try {
+          const auth = { Authorization: `Bearer ${NV}`, Accept: "application/json", "NVCF-POLL-SECONDS": "5" };
+          const deadline = Date.now() + 40000;
+          let r = await fetch("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell", {
+            method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+            body: JSON.stringify({ prompt, width: 768, height: 768, steps: 4 }), signal: AbortSignal.timeout(40000),
+          });
+          while (r.status === 202 && Date.now() < deadline) {
+            const rid = r.headers.get("nvcf-reqid") ?? "";
+            await r.body?.cancel();
+            if (!rid) break;
+            await new Promise((ok) => setTimeout(ok, 1500));
+            r = await fetch(`https://api.nvcf.nvidia.com/v2/nvcf/pexec/status/${rid}`, { headers: auth, signal: AbortSignal.timeout(20000) });
+          }
+          if (r.ok && r.status !== 202) {
+            const j = await r.json();
+            const b64 = j?.artifacts?.[0]?.base64 ?? j?.image ?? "";
+            if (b64) return { ok: true, image: await upload(b64ToBytes(b64), "image/jpeg", "plugins"), engine: "flux" };
+            tried.push("NVIDIA FLUX: empty reply");
+          } else {
+            await r.body?.cancel();
+            tried.push(`NVIDIA FLUX: ${r.status === 401 || r.status === 403 ? "the NVIDIA key was rejected (renew it at build.nvidia.com)" : "HTTP " + r.status}`);
+          }
+        } catch (e) { tried.push(`NVIDIA FLUX: ${String((e as Error)?.message ?? e).slice(0, 80)}`); }
+      } else tried.push("NVIDIA FLUX: no NVIDIA_API_KEY");
+      // 2) Pollinations FLUX (free, keyless). Its free tier allows one image every ~45 s per IP and the edge IPs are
+      //    shared, so on a FREE_LIMIT / busy answer wait out the window once and try again (well inside the 150 s limit).
+      const seed = Math.floor(Math.random() * 1e6);
+      const purl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&nologo=true&model=flux&seed=${seed}`;
+      for (let i = 0; i < 2; i++) {
+        let wait = 0;
+        try {
+          const r = await fetch(purl, { headers: { "User-Agent": "MAGIN-X-Console/1.5" }, signal: AbortSignal.timeout(40000) });
+          const ct = r.headers.get("content-type") ?? "";
+          if (r.ok && ct.startsWith("image/")) {
+            const bytes = new Uint8Array(await r.arrayBuffer());
+            if (bytes.length > 2000) return { ok: true, image: await upload(bytes, ct.includes("png") ? "image/png" : "image/jpeg", "plugins"), engine: "pollinations" };
+            tried.push("Pollinations: empty image");
+          } else {
+            const t = (await r.text()).slice(0, 400);
+            if (r.status === 402 || r.status === 429 || r.status === 503) {
+              const m = /retry after (\d+)\s*s/i.exec(t);
+              wait = Math.min(48, Math.max(5, m ? Number(m[1]) + 2 : 47));
+            }
+            if (i === 1 || !wait) tried.push(`Pollinations: HTTP ${r.status}${r.status === 402 ? " (free limit, 1 image per 45 s)" : r.status === 503 ? " (busy)" : ""}`);
+          }
+        } catch (e) { tried.push(`Pollinations: ${String((e as Error)?.message ?? e).slice(0, 80)}`); }
+        if (!wait || i === 1) break;
+        await new Promise((ok) => setTimeout(ok, wait * 1000));
       }
-      if (!r.ok || r.status === 202) return { ok: false, error: `Image engine busy (HTTP ${r.status}). Keep the emoji or try again.` };
-      const j = await r.json();
-      const b64 = j?.artifacts?.[0]?.base64 ?? j?.image ?? "";
-      if (!b64) return { ok: false, error: "The image engine returned nothing." };
-      return { ok: true, image: await upload(b64ToBytes(b64), "image/jpeg", "plugins") };
+      return { ok: false, error: `No image engine could draw it right now. ${tried.join(" · ")}. Keep the emoji, upload your own image, or try again in a minute.` };
     }
 
     case "upload": {
