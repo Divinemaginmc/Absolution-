@@ -146,6 +146,14 @@ class Store(context: Context) {
         put("error", m.error)
         put("memoryNote", m.memoryNote ?: "")
         put("crisis", m.crisis)
+        if (m.tools.isNotEmpty()) put("tools", JSONArray().apply {
+            m.tools.forEach { t ->
+                put(
+                    JSONObject().put("plugin", t.plugin).put("icon", t.icon).put("tool", t.tool).put("args", t.args)
+                        .put("result", t.result).put("ok", t.ok).put("ms", t.ms)
+                )
+            }
+        })
     }
 
     private fun msgFrom(o: JSONObject): ChatMsg {
@@ -169,7 +177,16 @@ class Store(context: Context) {
             rating = o.optInt("rating"),
             error = o.optBoolean("error"),
             memoryNote = o.optString("memoryNote").takeIf { it.isNotBlank() },
-            crisis = o.optBoolean("crisis", false)
+            crisis = o.optBoolean("crisis", false),
+            tools = (o.optJSONArray("tools") ?: JSONArray()).let { a ->
+                (0 until a.length()).mapNotNull { i ->
+                    val t = a.optJSONObject(i) ?: return@mapNotNull null
+                    ToolUse(
+                        t.optString("plugin"), t.optString("icon"), t.optString("tool"), t.optString("args"),
+                        t.optString("result"), t.optBoolean("ok", true), t.optLong("ms")
+                    )
+                }
+            }
         )
     }
 }

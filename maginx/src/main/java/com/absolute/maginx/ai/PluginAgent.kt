@@ -1,0 +1,118 @@
+package com.absolute.maginx.ai
+
+import com.absolute.maginx.data.ToolUse
+import com.absolute.maginx.plugins.ExposedTool
+import com.absolute.maginx.plugins.PJson
+import com.absolute.maginx.plugins.PluginHost
+import com.absolute.maginx.plugins.ToolResult
+import com.absolute.maginx.plugins.ToolText
+import com.absolute.maginx.plugins.asObj
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * The tool-calling loop: ask the model (with the installed plugins' tools), run whatever tools it calls, give it the
+ * results, repeat until it answers in words. The last round goes out without tools so it always ends with an answer.
+ */
+class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) {
+
+    data class Outcome(val result: ChatEngine.Result?, val tools: List<ToolUse>, val thoughts: String)
+
+    suspend fun run(
+        base: List<ChatEngine.Msg>,
+        temperature: Double,
+        pinned: String,
+        deep: Boolean,
+        exposed: List<ExposedTool>,
+        onText: (text: String, thinking: String) -> Unit,
+        onStatus: (String) -> Unit,
+        onTools: (List<ToolUse>) -> Unit
+    ): Outcome {
+        val specs = host.openAiTools(exposed)
+        val fallback = ToolText.fallback(exposed)
+        val convo = base.toMutableList()
+        val uses = ArrayList<ToolUse>()
+        val thoughts = StringBuilder()
+        var prefer: Pair<String, String>? = null
+        var calls = 0
+        for (round in 0 until MAX_ROUNDS) {
+            val withTools = specs.isNotEmpty() && round < MAX_ROUNDS - 1 && calls < MAX_CALLS
+            val r = engine.complete(
+                convo, temperature, pinned, deep,
+                tools = if (withTools) specs else emptyList(),
+                toolPrompt = if (withTools) fallback else "",
+                prefer = prefer
+            ) { text, thinking ->
+                val th = listOf(thoughts.toString().trim(), thinking).filter { it.isNotBlank() }.joinToString("\n\n")
+                onText(text, th)
+            } ?: return Outcome(null, uses, thoughts.toString().trim())
+            if (r.toolCalls.isEmpty() || !withTools) {
+                val th = listOf(thoughts.toString().trim(), r.reasoning).filter { it.isNotBlank() }.joinToString("\n\n")
+                return Outcome(r.copy(reasoning = th), uses, thoughts.toString().trim())
+            }
+            prefer = r.gatewayId to r.model
+            convo += ChatEngine.Msg("assistant", r.text, toolCalls = r.toolCalls, gatewayId = r.gatewayId)
+            for (call in r.toolCalls) {
+                calls++
+                val t = exposed.firstOrNull { it.fn == call.name } ?: exposed.firstOrNull { it.tool.name == call.name }
+                val label = t?.plugin?.name ?: call.name
+                onStatus(statusFor(t, call.arguments))
+                val running = ToolUse(label, t?.plugin?.icon ?: "🧩", t?.tool?.name ?: call.name, argSummary(call.arguments), "", true, -1L)
+                onTools(uses + running)
+                val started = System.currentTimeMillis()
+                val res = withContext(Dispatchers.IO) {
+                    withTimeoutOrNull(TOOL_TIMEOUT_MS) { host.call(call.name, call.arguments, exposed).second }
+                } ?: ToolResult("$label didn't answer within ${TOOL_TIMEOUT_MS / 1000} seconds.", true)
+                if (t?.tool?.name == "sequentialthinking") {
+                    val a = PluginHost.parseArgs(call.arguments).orEmpty()
+                    val n = a["thoughtNumber"]?.toString()?.substringBefore('.') ?: "?"
+                    val total = a["totalThoughts"]?.toString()?.substringBefore('.') ?: "?"
+                    thoughts.append("💭 ").append(n).append('/').append(total).append("  ").append(a["thought"]?.toString().orEmpty()).append("\n\n")
+                    onText("", thoughts.toString().trim())
+                }
+                uses += running.copy(result = res.text.take(600), ok = !res.isError, ms = System.currentTimeMillis() - started)
+                onTools(uses.toList())
+                convo += ChatEngine.Msg("tool", res.text, toolCallId = call.id, toolName = call.name)
+            }
+            onStatus("Thinking…")
+        }
+        return Outcome(null, uses, thoughts.toString().trim())
+    }
+
+    companion object {
+        const val MAX_ROUNDS = 8
+        const val MAX_CALLS = 16
+        const val TOOL_TIMEOUT_MS = 100_000L
+
+        fun statusFor(t: ExposedTool?, args: String): String {
+            val a = PluginHost.parseArgs(args).orEmpty()
+            val p = t?.plugin?.name ?: "plugin"
+            return when (t?.tool?.name) {
+                "fetch" -> "Reading ${a["url"]?.toString()?.substringAfter("://")?.substringBefore('/') ?: "the page"}…"
+                "sequentialthinking" -> "Thinking step by step…"
+                "search_nodes", "read_graph", "open_nodes" -> "Checking memory…"
+                "create_entities", "add_observations", "create_relations" -> "Saving to memory…"
+                "write_file", "edit_file" -> "Writing ${a["path"] ?: "the file"}…"
+                "read_text_file", "read_multiple_files", "list_directory", "search_files", "directory_tree" -> "Looking through your files…"
+                null -> "Using $p…"
+                else -> "Using $p · ${t.tool.name.replace('_', ' ')}…"
+            }
+        }
+
+        /** "url: github.com/x" style one-liner for the "Used plugins" list. */
+        fun argSummary(args: String): String {
+            val a = PluginHost.parseArgs(args) ?: return args.take(80)
+            if (a.isEmpty()) return ""
+            val main = listOf("url", "query", "path", "name", "names", "thought", "owner", "title", "entities").firstOrNull { a.containsKey(it) }
+            val v = a[main ?: a.keys.first()]
+            val text = when (v) {
+                is String -> v
+                is List<*> -> v.joinToString { x -> x.asObj()?.get("name")?.toString() ?: x.toString() }
+                null -> ""
+                else -> PJson.str(v)
+            }
+            return (if (main == "owner") "${a["owner"]}/${a["repo"] ?: ""}" else text).replace(Regex("\\s+"), " ").take(90)
+        }
+    }
+}

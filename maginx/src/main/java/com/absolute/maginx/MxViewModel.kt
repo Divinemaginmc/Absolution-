@@ -12,6 +12,17 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.absolute.maginx.ai.ChatEngine
+import com.absolute.maginx.ai.PluginAgent
+import com.absolute.maginx.data.ToolUse
+import com.absolute.maginx.plugins.Catalog
+import com.absolute.maginx.plugins.Manifest
+import com.absolute.maginx.plugins.PluginDef
+import com.absolute.maginx.plugins.PluginHost
+import com.absolute.maginx.plugins.ToolText
+import com.absolute.maginx.plugins.FetchServer
+import com.absolute.maginx.ai.Skill
+import com.absolute.maginx.ai.Skills
+import com.absolute.maginx.util.AndroidWebProbe
 import com.absolute.maginx.ai.Gateways
 import com.absolute.maginx.ai.ImageGen
 import com.absolute.maginx.ai.Knowledge
@@ -102,7 +113,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     var aboutMore by mutableStateOf(store.str("about_more"))
     var style by mutableStateOf(store.str("style"))
     var welcomeDone by mutableStateOf(store.bool("welcome_done", false))
-    var heat by mutableStateOf(store.str("heat", "Spicy").ifBlank { "Spicy" })
+    var heat by mutableStateOf(store.str("heat", "Savage").ifBlank { "Savage" })
 
     /** Engine Status screen: gateway id -> "✅ 1.2 s" / "❌" / "…". */
     val engineStatus = mutableStateMapOf<String, String>()
@@ -268,9 +279,197 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ plugins
 
+    // Codex = the keyword tools (weather, crypto, ...) that run before the AI answers.
     var plugTick by mutableIntStateOf(0)
     fun plugOn(id: String): Boolean = store.bool("plug_$id", true)
     fun setPlug(id: String, on: Boolean) { store.putBool("plug_$id", on); plugTick++ }
+
+    // ------------------------------------------------------------------ real plugins (MCP tools the AI calls)
+
+    @Volatile private var pluginHost: PluginHost? = null
+    private val hostLock = Any()
+    /** Bumped whenever installed plugins, their settings or their status change (the store screen reads it). */
+    var pluginsTick by mutableIntStateOf(0)
+    var pluginsOn by mutableStateOf(store.bool("plugins_on", true))
+
+    /** Opens plugins/ on first use (reads files, so never on the main thread). */
+    private suspend fun host(): PluginHost = pluginHost ?: withContext(Dispatchers.IO) {
+        synchronized(hostLock) {
+            pluginHost ?: PluginHost(File(getApplication<Application>().filesDir, "plugins"), File(getApplication<Application>().filesDir, "workspace"))
+                .also { h -> h.ensureStarter(); h.probe = AndroidWebProbe(getApplication()); pluginHost = h }
+        }
+    }
+
+    init {
+        // Declared after the fields above so they exist before the background load starts.
+        viewModelScope.launch { runCatching { host() }; pluginsTick++ }
+    }
+
+    fun setPluginsOnPref(on: Boolean) { pluginsOn = on; store.putBool("plugins_on", on) }
+
+    /** Snapshot for the UI; reading [pluginsTick] makes Compose refresh when anything changes. */
+    fun installedPlugins(): List<Pair<PluginDef, Boolean>> {
+        pluginsTick
+        val h = pluginHost ?: return emptyList()
+        return h.installed().map { it to h.isEnabled(it.id) }
+    }
+
+    fun isPluginInstalled(p: PluginDef): Boolean {
+        pluginsTick
+        val h = pluginHost ?: return false
+        return h.installed().any { it.id == p.id || (p.url != null && it.url?.trimEnd('/') == p.url.trimEnd('/')) }
+    }
+
+    fun pluginStatus(id: String): String {
+        pluginsTick
+        val h = pluginHost ?: return ""
+        val p = h.get(id) ?: return ""
+        h.missingSettings(p).firstOrNull()?.let { return "Needs ${it.label}" }
+        return h.status[id] ?: if (p.kind == "mcp" && p.tools.isEmpty()) "Not connected yet" else "${p.tools.size} tools"
+    }
+
+    fun pluginSetting(id: String, key: String): String = pluginHost?.setting(id, key).orEmpty()
+    fun exposedToolCount(): Int { pluginsTick; return if (pluginsOn) pluginHost?.exposed()?.size ?: 0 else 0 }
+
+    fun setPluginEnabled(id: String, on: Boolean) {
+        viewModelScope.launch { val h = host(); withContext(Dispatchers.IO) { h.setEnabled(id, on) }; pluginsTick++ }
+    }
+
+    fun setPluginSetting(id: String, key: String, value: String) {
+        viewModelScope.launch {
+            val h = host()
+            withContext(Dispatchers.IO) { h.setSetting(id, key, value) }
+            pluginsTick++
+            if (h.get(id)?.kind == "mcp" && value.isNotBlank()) refreshPlugin(id)
+        }
+    }
+
+    fun uninstallPlugin(id: String) {
+        viewModelScope.launch { val h = host(); withContext(Dispatchers.IO) { h.uninstall(id) }; pluginsTick++ }
+    }
+
+    /** Connects to a remote MCP server and reloads its tools. [onDone] gets null or an error to show. */
+    fun refreshPlugin(id: String, onDone: (String?) -> Unit = {}) {
+        viewModelScope.launch {
+            val h = host()
+            pluginsTick++
+            val err = withContext(Dispatchers.IO) { runCatching { h.refresh(id) }.exceptionOrNull() }
+            pluginsTick++
+            onDone(err?.let { e -> e.message ?: e.javaClass.simpleName })
+        }
+    }
+
+    /** Installs, then (remote servers) connects right away so the tools are ready. [onDone] = null or a problem. */
+    fun installPlugin(p: PluginDef, settings: Map<String, String> = emptyMap(), onDone: (String?) -> Unit = {}) {
+        viewModelScope.launch {
+            val h = host()
+            val def = withContext(Dispatchers.IO) { h.install(p, settings) }
+            pluginsTick++
+            if (def.kind == "mcp" && h.missingSettings(def).isEmpty()) refreshPlugin(def.id) { e -> onDone(e?.let { "Installed, but connecting failed: $it" }) }
+            else onDone(null)
+        }
+    }
+
+    /** Add tab: understands URLs, MCP JSON, GitHub repos, manifests and npx commands. Downloads if needed. */
+    suspend fun previewImport(text: String): Manifest.Import = withContext(Dispatchers.IO) {
+        when (val r = Manifest.import(text)) {
+            is Manifest.Import.Fetch -> Catalog.download(r)
+            else -> r
+        }
+    }
+
+    suspend fun searchRegistry(query: String): Result<List<PluginDef>> = withContext(Dispatchers.IO) {
+        runCatching { Catalog.searchRegistry(query, 40) }
+    }
+
+    /** Files the Filesystem plugin has written (for the plugin's detail sheet). */
+    fun workspaceFiles(): List<String> {
+        pluginsTick
+        val root = pluginHost?.workspace ?: return emptyList()
+        return root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).path }.take(200).toList()
+    }
+
+    fun clearPluginMemory() {
+        viewModelScope.launch {
+            val h = host()
+            withContext(Dispatchers.IO) { runCatching { h.memoryFile.delete() } }
+            h.restart("memory") // drops the cached graph
+            pluginsTick++
+        }
+    }
+
+    /** One tap: installs every Code-pack plugin that isn't installed yet. */
+    fun installCodePack(onDone: (Int) -> Unit = {}) {
+        viewModelScope.launch {
+            val h = host()
+            val missing = Catalog.code.filter { c -> h.installed().none { it.id == c.id || (it.kind == "native" && it.native == c.native) } }
+            withContext(Dispatchers.IO) { missing.forEach { h.install(it, emptyMap()) } }
+            pluginsTick++
+            onDone(missing.size)
+        }
+    }
+
+    // ------------------------------------------------------------------ skills
+
+    var skillTick by mutableIntStateOf(0)
+    fun skillOn(s: Skill): Boolean { skillTick; return store.bool("skill_${s.id}", s.defaultOn) }
+    fun setSkill(s: Skill, on: Boolean) { store.putBool("skill_${s.id}", on); skillTick++ }
+    fun activeSkillCount(): Int { skillTick; return Skills.all.count { store.bool("skill_${it.id}", it.defaultOn) } }
+
+    // ------------------------------------------------------------------ "+ Attach Repo" (GitMCP magic bar)
+
+    /** owner/repo attached to the chat composer; its GitMCP server is installed and connected. */
+    var attachedRepo by mutableStateOf<Pair<String, String>?>(null)
+    /** "", "connecting", "connected" or an error message. */
+    var repoState by mutableStateOf("")
+    var repoBranch by mutableStateOf("")
+    /** Shows the "+ Attach Repo" dialog (opened from the slash chips or the + sheet). */
+    var attachRepoDialog by mutableStateOf(false)
+
+    /** Accepts a pasted github.com link (or owner/repo). Returns false if it isn't one. */
+    fun attachRepo(text: String): Boolean {
+        val pr = Catalog.parseRepo(text) ?: Regex("""^\s*([A-Za-z0-9][\w.-]*)/([\w.-]+)\s*$""").find(text)?.let { it.groupValues[1] to it.groupValues[2] } ?: return false
+        attachedRepo = pr
+        repoState = "connecting"
+        repoBranch = Regex("""/tree/([^/\s]+)""").find(text)?.groupValues?.get(1).orEmpty()
+        viewModelScope.launch {
+            val h = host()
+            // Default branch from the public GitHub API (best effort, keyless).
+            if (repoBranch.isBlank()) repoBranch = withContext(Dispatchers.IO) {
+                runCatching {
+                    com.absolute.maginx.plugins.PJson.obj(com.absolute.maginx.plugins.Net.request("https://api.github.com/repos/${pr.first}/${pr.second}", headers = mapOf("Accept" to "application/vnd.github+json"), timeoutMs = 12_000).body)
+                        ?.get("default_branch")?.toString()
+                }.getOrNull().orEmpty()
+            }.ifBlank { "main" }
+            val def = Catalog.gitMcpFor(pr.first, pr.second)
+            val existing = h.installed().firstOrNull { it.url?.trimEnd('/') == def.url?.trimEnd('/') }
+            val id = existing?.id ?: withContext(Dispatchers.IO) { h.install(def, emptyMap()) }.id
+            withContext(Dispatchers.IO) { h.setEnabled(id, true) }
+            pluginsTick++
+            val err = withContext(Dispatchers.IO) { runCatching { h.refresh(id) }.exceptionOrNull() }
+            pluginsTick++
+            if (attachedRepo == pr) repoState = if (err == null) "connected" else (err.message ?: "Couldn't connect")
+        }
+        return true
+    }
+
+    fun detachRepo() {
+        val pr = attachedRepo ?: return
+        attachedRepo = null
+        repoState = ""
+        viewModelScope.launch {
+            val h = host()
+            val url = Catalog.gitMcpFor(pr.first, pr.second).url?.trimEnd('/')
+            h.installed().firstOrNull { it.url?.trimEnd('/') == url }?.let { withContext(Dispatchers.IO) { h.setEnabled(it.id, false) } }
+            pluginsTick++
+        }
+    }
+
+    fun memoryEntityCount(): Int {
+        pluginsTick
+        val f = pluginHost?.memoryFile ?: return 0
+        return runCatching { f.readLines().count { it.contains("\"type\":\"entity\"") } }.getOrDefault(0)
+    }
 
     fun moveToProject(id: String, projectId: String?) {
         threads.firstOrNull { it.id == id }?.let { replace(it.copy(projectId = projectId)) }
@@ -436,6 +635,41 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val picked = withContext(Dispatchers.Default) {
                     Knowledge.pick(knowledge, user.text + " " + prevUser.take(300), Knowledge.packsFor(persona.id, user.text + " " + prevUser.take(300)), kMax, kBudget)
                 }
+                // Roast + a PDF / document / website: scan it first and pull exact receipts (pass 1, temperature 0.2).
+                var temperature = persona.temperature
+                var roastExtra = ""
+                if (persona.id == "roast") {
+                    val link = Skills.roastLink(user.text)
+                    var docName: String? = user.fileName?.takeIf { user.fileText != null }
+                    var docText: String? = user.fileText
+                    if (docText == null && link != null) {
+                        status = if (Skills.isPdfLink(link)) "Scanning the PDF…" else "Reading the website…"
+                        val fetched = withContext(Dispatchers.IO) {
+                            runCatching { FetchServer().call("fetch", mapOf("url" to link, "max_length" to 14_000L)) }.getOrNull()
+                        }
+                        if (fetched != null && !fetched.isError) { docText = fetched.text; docName = link }
+                    }
+                    if (!docText.isNullOrBlank() && docText.length > 80) {
+                        status = "Collecting receipts…"
+                        val receipts = withContext(Dispatchers.IO) {
+                            runCatching {
+                                engine.complete(
+                                    listOf(ChatEngine.Msg("system", "You extract exact quotes. Output only the list."), ChatEngine.Msg("user", Skills.receiptsPrompt(docName ?: "document", docText))),
+                                    0.2, gateway, false
+                                ) { _, _ -> }?.text
+                            }.getOrNull()
+                        }
+                        if (!receipts.isNullOrBlank()) {
+                            roastExtra = Skills.standUpRule(receipts, heat)
+                            temperature = 0.92
+                        }
+                        status = "Writing the roast…"
+                    }
+                }
+                val repoNote = attachedRepo?.takeIf { repoState == "connected" }?.let { (o, r) ->
+                    "ATTACHED REPO: The user attached github.com/$o/$r (branch ${repoBranch.ifBlank { "main" }}). It is connected through its GitMCP " +
+                        "tools: read its docs and code with them before answering questions about it, and quote exact file paths."
+                }.orEmpty()
                 val system = PromptBuilder.system(
                     persona = persona,
                     name = aboutName,
@@ -448,7 +682,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     vibe = threads.firstOrNull { it.id == threadId }?.vibe ?: thread.vibe,
                     knowledge = picked,
                     crisis = crisis,
-                    heat = heat
+                    heat = heat,
+                    skills = Skills.active({ skillOn(it) }, persona.id, user.text + " " + (user.fileName ?: "")),
+                    extra = listOf(roastExtra, repoNote).filter { it.isNotBlank() }.joinToString("\n\n")
                 )
                 val history = threads.firstOrNull { it.id == threadId }?.messages.orEmpty()
                     .filter { it.id != reply.id && !it.error }
@@ -467,7 +703,26 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         add(ChatEngine.Msg(m.role, content, imgs))
                     }
                 }
-                val result = engine.complete(msgs, persona.temperature, gateway, deep) { text, thinking ->
+                // Real plugins: the AI may call tools (fetch, memory, GitHub, MCP servers...) before it answers.
+                val h = if (pluginsOn) runCatching { host() }.getOrNull() else null
+                val exposed = h?.let { withContext(Dispatchers.IO) { it.exposed() } }.orEmpty()
+                var used: List<ToolUse> = emptyList()
+                val result = if (h != null && exposed.isNotEmpty()) {
+                    h.resetThinking()
+                    val withRules = listOf(ChatEngine.Msg("system", system + "\n\n" + ToolText.rules(exposed))) + msgs.drop(1)
+                    val out = PluginAgent(engine, h).run(
+                        withRules, temperature, gateway, deep, exposed,
+                        onText = { text, thinking ->
+                            if (text.isNotEmpty()) status = ""
+                            updateMsg(threadId, reply.id) { it.copy(text = text, reasoning = thinking) }
+                        },
+                        onStatus = { s -> status = s },
+                        onTools = { list -> used = list; updateMsg(threadId, reply.id) { it.copy(tools = list) } }
+                    )
+                    used = out.tools
+                    pluginsTick++
+                    out.result
+                } else engine.complete(msgs, temperature, gateway, deep) { text, thinking ->
                     if (text.isNotEmpty()) status = ""
                     updateMsg(threadId, reply.id) { it.copy(text = text, reasoning = thinking) }
                 }
@@ -476,13 +731,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         it.copy(
                             text = "All free AI engines are busy or unreachable right now. Check your internet, then tap " +
                                 "**Retry**. Settings → Customize → Connect → Test all engines shows which ones work.",
-                            error = true
+                            error = true, tools = used
                         )
                     }
                 } else {
                     updateMsg(threadId, reply.id, persist = true) {
                         it.copy(
-                            text = result.text, reasoning = result.reasoning, ms = result.ms, sources = sources,
+                            text = result.text, reasoning = result.reasoning, ms = result.ms, sources = sources, tools = used,
                             via = if (autoMode) "${persona.emoji} ${persona.name} · ${result.via}" else result.via
                         )
                     }
@@ -1075,6 +1330,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         speaker.shutdown()
+        pluginHost?.let { h -> Thread { runCatching { h.closeAll() } }.start() }
         super.onCleared()
     }
 }

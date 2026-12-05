@@ -342,22 +342,17 @@ object PromptBuilder {
         vibe: String? = null,
         knowledge: List<Knowledge.Section> = emptyList(),
         crisis: Boolean = false,
-        heat: String = "Spicy"
+        heat: String = "Spicy",
+        skills: List<Skill> = emptyList(),
+        extra: String = ""
     ): String = buildString {
         if (crisis) append(CoreIdentity.safetyOverride).append("\n\n")
         append(CoreIdentity.block(persona.id))
         append("\n\n# ACTIVE PERSONALITY\n")
         append(persona.prompt)
-        if (persona.id == "roast") {
-            append("\nHeat level: ").append(heat).append(". ")
-            append(
-                when (heat) {
-                    "Mild" -> "Teasing older sibling: playful exaggeration only, zero bite, safe for family chats."
-                    "Savage" -> "Comedy-roast level: brutal wit, wordplay and ruthless callbacks, but never cruel about who someone is."
-                    else -> "Group-chat roast: sharp, clever burns about choices, habits, style and skills."
-                }
-            )
-        }
+        if (persona.id == "roast") append("\n").append(Skills.heatRule(heat))
+        if (skills.isNotEmpty()) append("\n\n").append(Skills.block(skills))
+        if (extra.isNotBlank()) append("\n\n").append(extra.trim())
         if (!vibe.isNullOrBlank()) {
             append("\n\n# ACTIVE VIBE\nThe user asked you to be/talk like: ").append(vibe.trim())
             append(". Stay fully in this vibe in every reply until they ask you to stop.")

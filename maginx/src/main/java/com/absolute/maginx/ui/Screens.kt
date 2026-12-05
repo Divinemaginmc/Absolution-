@@ -577,8 +577,12 @@ private data class StoreItem(
     val emoji: String? = null, val icon: ImageVector? = null, val example: String? = null, val builtInKey: String? = null
 )
 
+/**
+ * Codex: the keyword tools (weather, crypto, dictionary...) and built-in features. They run by themselves when a message
+ * matches, before the AI answers. Real plugins (tools the AI calls) live in the other tabs of the plugin store.
+ */
 @Composable
-fun PluginsScreen(vm: MxViewModel, onBack: () -> Unit, onTry: (String) -> Unit = {}) {
+internal fun CodexTab(vm: MxViewModel, onTry: (String) -> Unit, modifier: Modifier = Modifier) {
     var webAuto by remember { mutableStateOf(vm.store.bool("web_auto", false)) }
     var query by rememberSaveable { mutableStateOf("") }
     val tick = vm.plugTick
@@ -598,15 +602,14 @@ fun PluginsScreen(vm: MxViewModel, onBack: () -> Unit, onTry: (String) -> Unit =
     }
     val installed = items.count { it.builtInKey == null && isOn(it) }
 
-    Column(Modifier.fillMaxSize().background(Mx.Bg)) {
-        PageBar("Plugins", onBack)
+    Column(modifier) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f).navigationBarsPadding()) {
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF1B2A4A), Color(0xFF3A1F4F)))).padding(20.dp)) {
-                    Text("Plugin store", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text("Give MAGIN X new powers. All free, no sign-up.", color = Color(0xFFCFD8FF), fontSize = 14.sp)
+                    Text("Codex", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("Instant skills: live data and built-in features. All free, no sign-up.", color = Color(0xFFCFD8FF), fontSize = 14.sp)
                     Spacer(Modifier.height(8.dp))
-                    Text("$installed live plugins on · they switch on by themselves when your message needs them", color = Color(0xFFB8C4F0), fontSize = 12.sp)
+                    Text("$installed codex skills on · they switch on by themselves when your message needs them", color = Color(0xFFB8C4F0), fontSize = 12.sp)
                 }
             }
             item {
@@ -617,7 +620,7 @@ fun PluginsScreen(vm: MxViewModel, onBack: () -> Unit, onTry: (String) -> Unit =
                     Icon(Icons.Outlined.Search, null, tint = Mx.Sub, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
                     Box(Modifier.weight(1f)) {
-                        if (query.isEmpty()) Text("Search plugins", color = Mx.Sub, fontSize = 16.sp)
+                        if (query.isEmpty()) Text("Search the codex", color = Mx.Sub, fontSize = 16.sp)
                         BasicTextField(
                             query, { query = it }, singleLine = true,
                             textStyle = TextStyle(color = Mx.Text, fontSize = 16.sp), cursorBrush = SolidColor(Mx.Blue),
@@ -627,7 +630,7 @@ fun PluginsScreen(vm: MxViewModel, onBack: () -> Unit, onTry: (String) -> Unit =
                 }
             }
             if (shown.isEmpty()) {
-                item { Text("No plugins match \"$query\".", color = Mx.Sub, modifier = Modifier.padding(8.dp)) }
+                item { Text("Nothing in the codex matches \"$query\".", color = Mx.Sub, modifier = Modifier.padding(8.dp)) }
             }
             shown.groupBy { it.section }.forEach { (section, list) ->
                 item(key = "h_$section") { Text(section, color = Mx.Sub, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 8.dp)) }

@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.border
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -195,17 +196,18 @@ fun mdInline(text: String, onLink: Boolean = true): AnnotatedString = buildAnnot
 }
 
 @Composable
-fun Markdown(text: String, modifier: Modifier = Modifier) {
+fun Markdown(text: String, modifier: Modifier = Modifier, previous: Map<String, String> = emptyMap()) {
     val blocks = MdParser.parse(text)
+    val artifacts = remember(text) { com.absolute.maginx.ai.Artifacts.extract(text) }
     SelectionContainer {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            blocks.forEach { b -> MdBlockView(b) }
+            blocks.forEach { b -> MdBlockView(b, artifacts, previous) }
         }
     }
 }
 
 @Composable
-private fun MdBlockView(b: MdBlock) {
+private fun MdBlockView(b: MdBlock, artifacts: List<com.absolute.maginx.ai.Artifacts.Artifact> = emptyList(), previous: Map<String, String> = emptyMap()) {
     when (b) {
         is MdBlock.Heading -> Text(
             mdInline(b.text),
@@ -224,7 +226,7 @@ private fun MdBlockView(b: MdBlock) {
             Spacer(Modifier.width(10.dp))
             Text(mdInline(b.text), color = Mx.Sub, fontSize = 16.sp, fontStyle = FontStyle.Italic)
         }
-        is MdBlock.Code -> CodeBlock(b.lang, b.code)
+        is MdBlock.Code -> CodeBlock(b.lang, b.code, artifacts, previous)
         is MdBlock.Table -> TableBlock(b.rows)
         is MdBlock.Stats -> StatsBlock(b.items)
         is MdBlock.Image -> ConceptImage(b.prompt, b.ready)
@@ -234,17 +236,36 @@ private fun MdBlockView(b: MdBlock) {
 }
 
 @Composable
-private fun CodeBlock(lang: String, code: String) {
+private fun CodeBlock(lang: String, code: String, artifacts: List<com.absolute.maginx.ai.Artifacts.Artifact> = emptyList(), previous: Map<String, String> = emptyMap()) {
     val clip = LocalClipboardManager.current
     val runnable = isRunnableHtml(lang, code)
     val preview = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val sheet = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (preview.value) HtmlPreviewDialog(code) { preview.value = false }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF0D0D0D))) {
+    val trimmed = code.trimEnd('\n')
+    val found = artifacts.indexOfFirst { it.code == trimmed }
+    val items = if (found >= 0) artifacts else listOf(com.absolute.maginx.ai.Artifacts.Artifact("snippet.${lang.ifBlank { "txt" }}", lang.lowercase(), trimmed))
+    val me = items[maxOf(found, 0)]
+    if (sheet.value) ArtifactSheet(items, maxOf(found, 0), previous) { sheet.value = false }
+    val changed = previous[me.name]?.let { it != me.code } == true
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Pro.Glass).border(1.dp, Pro.GlassLine, RoundedCornerShape(12.dp))) {
         Row(
-            Modifier.fillMaxWidth().background(Mx.Surface2).padding(horizontal = 12.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(lang.ifBlank { "code" }, color = Mx.Sub, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(
+                if (me.name.startsWith("snippet")) lang.ifBlank { "code" } else me.name, color = Pro.Dim, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+            )
+            if (changed) {
+                Text("● changed", color = Pro.Amber, fontSize = 11.sp)
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(
+                "⤢ Open", color = Pro.Green, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { sheet.value = true }.padding(horizontal = 8.dp, vertical = 2.dp)
+            )
+            Spacer(Modifier.width(6.dp))
             if (runnable) {
                 Text(
                     "▶ Preview", color = Mx.Blue, fontSize = 12.sp, fontWeight = FontWeight.Medium,
@@ -257,9 +278,10 @@ private fun CodeBlock(lang: String, code: String) {
                 Text("Copy", color = Mx.Sub, fontSize = 12.sp)
             }
         }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Pro.GlassLine))
         Text(
-            code,
-            color = Color(0xFFE6E6E6),
+            highlight(code.trimEnd('\n')),
+            color = Pro.Ink,
             fontFamily = FontFamily.Monospace,
             fontSize = 13.sp,
             lineHeight = 19.sp,

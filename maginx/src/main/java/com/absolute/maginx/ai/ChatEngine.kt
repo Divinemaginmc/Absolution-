@@ -1,6 +1,9 @@
 package com.absolute.maginx.ai
 
 import android.util.Log
+import com.absolute.maginx.plugins.PJson
+import com.absolute.maginx.plugins.ToolCall
+import com.absolute.maginx.plugins.ToolText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -179,8 +182,37 @@ object Gateways {
 
 class ChatEngine(private val keyOf: (String) -> String) {
 
-    data class Msg(val role: String, val content: String, val imagesB64: List<String> = emptyList())
-    data class Result(val text: String, val reasoning: String, val via: String, val ms: Long)
+    /**
+     * One chat message. Plugin tool calling adds: [toolCalls] on an assistant turn, and role "tool" messages that carry
+     * [toolCallId] / [toolName]. [gatewayId] = which engine wrote an assistant turn (provider extras such as Gemini's
+     * thought signatures are only sent back to that same engine).
+     */
+    data class Msg(
+        val role: String,
+        val content: String,
+        val imagesB64: List<String> = emptyList(),
+        val toolCalls: List<ToolCall> = emptyList(),
+        val toolCallId: String? = null,
+        val toolName: String? = null,
+        val gatewayId: String? = null
+    )
+
+    data class Result(
+        val text: String,
+        val reasoning: String,
+        val via: String,
+        val ms: Long,
+        /** Non-empty = the model wants these plugin tools run before it answers. */
+        val toolCalls: List<ToolCall> = emptyList(),
+        val gatewayId: String = "",
+        val model: String = ""
+    )
+
+    /** What one streamed attempt produced. */
+    private data class Out(val text: String, val thinking: String, val calls: List<ToolCall>)
+
+    /** Engines that answered "400" to a request with native tools: they get the <tool_call> text protocol instead. */
+    private val noNativeTools: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     private val json = "application/json; charset=utf-8".toMediaType()
     private val client = OkHttpClient.Builder()
@@ -204,9 +236,10 @@ class ChatEngine(private val keyOf: (String) -> String) {
     }.filter { it.isNotBlank() && !it.contains('{') }
 
     /** The (gateway, model) pairs to try, first model of every gateway before any second model. */
-    fun candidates(pinned: String, deep: Boolean, vision: Boolean): List<Pair<Gateway, String>> {
+    fun candidates(pinned: String, deep: Boolean, vision: Boolean, prefer: Pair<String, String>? = null): List<Pair<Gateway, String>> {
+        // [prefer] = (gateway, model) that started a tool-calling turn: keep the follow-up rounds on it.
         val ready = Gateways.all.filter { ready(it) && (pinned == "auto" || it.id == pinned) }
-            .sortedBy { if (it.id == Gateways.OWN_ROUTER) 0 else 1 }
+            .sortedBy { if (it.id == prefer?.first) 0 else if (it.id == Gateways.OWN_ROUTER) 1 else 2 }
         val now = System.currentTimeMillis()
         val fresh = ready.filter { (benchedUntil[it.id] ?: 0L) < now }
         val order = fresh + ready.filter { it !in fresh }
@@ -217,7 +250,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
                     deep -> g.deepModels.ifEmpty { g.models }
                     else -> g.models
                 }
-            )
+            ).let { ms -> if (prefer != null && g.id == prefer.first && prefer.second in ms) listOf(prefer.second) + (ms - prefer.second) else ms }
         }.filter { it.second.isNotEmpty() }
         val out = mutableListOf<Pair<Gateway, String>>()
         val depth = lists.maxOfOrNull { it.second.size } ?: 0
@@ -235,12 +268,17 @@ class ChatEngine(private val keyOf: (String) -> String) {
         temperature: Double,
         pinned: String,
         deep: Boolean,
+        /** OpenAI "tools" entries from the installed plugins (empty = plain chat). */
+        tools: List<Map<String, Any?>> = emptyList(),
+        /** Tool list + <tool_call> format, added to the system prompt only for engines without native tool calling. */
+        toolPrompt: String = "",
+        prefer: Pair<String, String>? = null,
         onDelta: (String, String) -> Unit
     ): Result? {
         val vision = messages.any { it.imagesB64.isNotEmpty() }
-        val cands = candidates(pinned, deep, vision).take(14)
+        val cands = candidates(pinned, deep, vision, prefer).take(14)
         if (cands.isEmpty()) return null
-        return withTimeoutOrNull(TOTAL_MS) { race(cands, messages, temperature, deep, onDelta) }
+        return withTimeoutOrNull(TOTAL_MS) { race(cands, messages, temperature, deep, tools, toolPrompt, onDelta) }
     }
 
     private suspend fun race(
@@ -248,6 +286,8 @@ class ChatEngine(private val keyOf: (String) -> String) {
         messages: List<Msg>,
         temperature: Double,
         deep: Boolean,
+        tools: List<Map<String, Any?>>,
+        toolPrompt: String,
         onDelta: (String, String) -> Unit
     ): Result? = coroutineScope {
         val winner = AtomicInteger(-1)
@@ -264,8 +304,8 @@ class ChatEngine(private val keyOf: (String) -> String) {
                     val signal = CompletableDeferred<Unit>()
                     val work = async {
                         try {
-                            stream(g, model, messages, temperature, deep) { a, t ->
-                                if (a.isNotEmpty() || t.isNotEmpty()) {
+                            stream(g, model, messages, temperature, deep, tools, toolPrompt) { a, t, calling ->
+                                if (a.isNotEmpty() || t.isNotEmpty() || calling) {
                                     winner.compareAndSet(-1, i)
                                     signal.complete(Unit)
                                 }
@@ -285,8 +325,8 @@ class ChatEngine(private val keyOf: (String) -> String) {
                     val inTime = withTimeoutOrNull(firstTokenMs) { signal.await(); true } ?: false
                     if (!inTime) work.cancel()
                     val out = if (inTime) work.await() else null
-                    if (out != null && out.first.isNotBlank() && winner.get() == i) {
-                        outcome.complete(Result(out.first, out.second, "${g.label} · $model", System.currentTimeMillis() - started))
+                    if (out != null && (out.text.isNotBlank() || out.calls.isNotEmpty()) && winner.get() == i) {
+                        outcome.complete(Result(out.text, out.thinking, "${g.label} · $model", System.currentTimeMillis() - started, out.calls, g.id, model))
                     } else {
                         winner.compareAndSet(i, -1)
                         benchedUntil[g.id] = System.currentTimeMillis() + 45_000L
@@ -310,10 +350,10 @@ class ChatEngine(private val keyOf: (String) -> String) {
         val started = System.currentTimeMillis()
         val out = withTimeoutOrNull(25_000L) {
             runCatching {
-                stream(g, model, listOf(Msg("system", "Reply with the single word OK."), Msg("user", "ping")), 0.0, false) { _, _ -> }
+                stream(g, model, listOf(Msg("system", "Reply with the single word OK."), Msg("user", "ping")), 0.0, false, emptyList(), "") { _, _, _ -> }
             }.getOrNull()
         }
-        val ok = out != null && (out.first.isNotBlank() || out.second.isNotBlank())
+        val ok = out != null && (out.text.isNotBlank() || out.thinking.isNotBlank())
         return ok to (System.currentTimeMillis() - started)
     }
 
@@ -345,10 +385,80 @@ class ChatEngine(private val keyOf: (String) -> String) {
         }
     }
 
-    private fun payload(model: String, messages: List<Msg>, temperature: Double, g: Gateway, deep: Boolean): String =
+    /**
+     * Native mode: tool calls go out as `tool_calls` + role "tool" messages. Plain mode (engine can't do tools, or the
+     * calls came from the <tool_call> text protocol): the same turns are written as text so any model can follow them.
+     */
+    private fun wireMessages(messages: List<Msg>, g: Gateway, plain: Boolean, toolPrompt: String): List<JSONObject> {
+        val out = ArrayList<JSONObject>()
+        val pendingResults = StringBuilder()
+        fun flushResults() {
+            if (pendingResults.isNotEmpty()) {
+                out += JSONObject().put("role", "user").put("content", pendingResults.toString().trim() + "\n\nUse these results to continue.")
+                pendingResults.setLength(0)
+            }
+        }
+        val textCallIds = messages.flatMap { m -> m.toolCalls.filter { !it.native || plain }.map { it.id } }.toSet()
+        for (m in messages) {
+            if (m.role == "tool") {
+                if (plain || m.toolCallId in textCallIds) {
+                    pendingResults.append("<tool_result name=\"").append(m.toolName.orEmpty()).append("\">\n").append(m.content).append("\n</tool_result>\n")
+                } else {
+                    out += JSONObject().put("role", "tool").put("tool_call_id", m.toolCallId.orEmpty()).put("content", m.content)
+                }
+                continue
+            }
+            flushResults()
+            if (m.role == "assistant" && m.toolCalls.isNotEmpty()) {
+                val asText = plain || m.toolCalls.any { !it.native }
+                if (asText) {
+                    val blocks = m.toolCalls.joinToString("\n") { c ->
+                        "<tool_call>" + PJson.str(mapOf("name" to c.name, "arguments" to (PJson.parseOrNull(c.arguments) ?: emptyMap<String, Any?>()))) + "</tool_call>"
+                    }
+                    out += JSONObject().put("role", "assistant").put("content", (m.content.trim() + "\n" + blocks).trim())
+                } else {
+                    out += JSONObject().put("role", "assistant").put("content", m.content).put("tool_calls", JSONArray().apply {
+                        m.toolCalls.forEach { c ->
+                            val o = JSONObject().put("id", c.id).put("type", "function")
+                                .put("function", JSONObject().put("name", c.name).put("arguments", c.arguments.ifBlank { "{}" }))
+                            if (c.extra != null && m.gatewayId == g.id) runCatching { o.put("extra_content", JSONObject(c.extra)) }
+                            put(o)
+                        }
+                    })
+                }
+                continue
+            }
+            val o = JSONObject().put("role", m.role)
+            val text = if (m.role == "system" && plain && toolPrompt.isNotBlank()) m.content + "\n\n" + toolPrompt else m.content
+            if (m.imagesB64.isEmpty()) {
+                o.put("content", text)
+            } else {
+                o.put("content", JSONArray().apply {
+                    put(JSONObject().put("type", "text").put("text", text))
+                    m.imagesB64.forEach { b64 ->
+                        put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$b64")))
+                    }
+                })
+            }
+            out += o
+        }
+        flushResults()
+        return out
+    }
+
+    private fun payload(
+        model: String, messages: List<Msg>, temperature: Double, g: Gateway, deep: Boolean,
+        tools: List<Map<String, Any?>> = emptyList(), plain: Boolean = false, toolPrompt: String = ""
+    ): String =
         JSONObject().apply {
             put("model", model)
-            put("messages", JSONArray().apply {
+            if (tools.isNotEmpty() || plain || messages.any { it.toolCalls.isNotEmpty() || it.role == "tool" }) {
+                put("messages", JSONArray().apply { wireMessages(messages, g, plain, toolPrompt).forEach { put(it) } })
+                if (tools.isNotEmpty() && !plain) {
+                    put("tools", JSONArray(PJson.str(tools)))
+                    put("tool_choice", "auto")
+                }
+            } else put("messages", JSONArray().apply {
                 messages.forEach { m ->
                     val o = JSONObject().put("role", m.role)
                     if (m.imagesB64.isEmpty()) {
@@ -379,75 +489,133 @@ class ChatEngine(private val keyOf: (String) -> String) {
         messages: List<Msg>,
         temperature: Double,
         deep: Boolean,
-        onDelta: (String, String) -> Unit
-    ): Pair<String, String>? = withContext(Dispatchers.IO) {
-        val body = payload(model, messages, temperature, g, deep)
-        val key = g.keyName?.let { keyOf(it) }.orEmpty()
-        val rb = Request.Builder()
-            .url(urlOf(g))
-            .header("User-Agent", "MAGIN-X/1.0 (Android)")
-            .header("Accept", "text/event-stream, application/json")
-            .post(body.toRequestBody(json))
-        g.headers.forEach { (k, v) -> rb.header(k, v) }
-        when {
-            key.isNotBlank() -> rb.header("Authorization", "Bearer $key")
-            g.anonymousBearer != null -> rb.header("Authorization", "Bearer ${g.anonymousBearer}")
-        }
-        val call = client.newCall(rb.build())
-        val handle = currentCoroutineContext().job.invokeOnCompletion { runCatching { call.cancel() } }
-        try {
-            call.execute().use { r ->
-                if (!r.isSuccessful) {
-                    Log.d(TAG, "${g.id}/$model HTTP ${r.code}")
-                    return@withContext null
-                }
-                val source = r.body?.source() ?: return@withContext null
-                val type = r.header("Content-Type").orEmpty()
-                if (!type.contains("event-stream")) {
-                    val raw = source.readUtf8()
-                    val msg = runCatching {
-                        JSONObject(raw).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
-                    }.getOrNull()
-                    val content = msg?.optString("content")?.takeIf { it != "null" }.orEmpty()
-                    val reasoning = msg?.optString("reasoning_content")?.takeIf { it != "null" }.orEmpty()
-                    val split = PromptBuilder.splitThink(content)
-                    val thinking = listOf(reasoning, split.second).filter { it.isNotBlank() }.joinToString("\n")
-                    withContext(Dispatchers.Main) { onDelta(split.first, thinking) }
-                    return@withContext split.first to thinking
-                }
-                val answer = StringBuilder()
-                val thinking = StringBuilder()
-                var lastEmit = 0L
-                while (true) {
-                    val line = source.readUtf8Line() ?: break
-                    val t = line.trim()
-                    if (!t.startsWith("data:")) continue
-                    val data = t.removePrefix("data:").trim()
-                    if (data == "[DONE]") break
-                    if (data.isEmpty()) continue
-                    val delta = runCatching {
-                        JSONObject(data).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")
-                    }.getOrNull() ?: continue
-                    delta.optString("content").takeIf { it.isNotEmpty() && it != "null" }?.let { answer.append(it) }
-                    (delta.optString("reasoning_content").takeIf { it.isNotEmpty() && it != "null" }
-                        ?: delta.optString("reasoning").takeIf { it.isNotEmpty() && it != "null" })
-                        ?.let { thinking.append(it) }
-                    val now = System.currentTimeMillis()
-                    if (now - lastEmit > 45) {
-                        lastEmit = now
-                        val split = PromptBuilder.splitThink(answer.toString())
-                        val th = (thinking.toString() + split.second).trim()
-                        withContext(Dispatchers.Main) { onDelta(split.first, th) }
-                    }
-                }
-                val split = PromptBuilder.splitThink(answer.toString())
-                val th = (thinking.toString() + split.second).trim()
-                withContext(Dispatchers.Main) { onDelta(split.first, th) }
-                split.first to th
+        tools: List<Map<String, Any?>>,
+        toolPrompt: String,
+        onDelta: (String, String, Boolean) -> Unit
+    ): Out? = withContext(Dispatchers.IO) {
+        val known = tools.mapNotNull { (it["function"] as? Map<*, *>)?.get("name") as? String }.toSet()
+        // A tool-calling attempt that the engine rejects (HTTP 400/422) is retried once with the text protocol.
+        for (attempt in 0..1) {
+            val native = tools.isNotEmpty() && g.id !in noNativeTools
+            val plain = tools.isNotEmpty() && !native
+            val body = payload(model, messages, temperature, g, deep, if (native) tools else emptyList(), plain, toolPrompt)
+            val key = g.keyName?.let { keyOf(it) }.orEmpty()
+            val rb = Request.Builder()
+                .url(urlOf(g))
+                .header("User-Agent", "MAGIN-X/1.0 (Android)")
+                .header("Accept", "text/event-stream, application/json")
+                .post(body.toRequestBody(json))
+            g.headers.forEach { (k, v) -> rb.header(k, v) }
+            when {
+                key.isNotBlank() -> rb.header("Authorization", "Bearer $key")
+                g.anonymousBearer != null -> rb.header("Authorization", "Bearer ${g.anonymousBearer}")
             }
-        } finally {
-            handle.dispose()
+            val call = client.newCall(rb.build())
+            val handle = currentCoroutineContext().job.invokeOnCompletion { runCatching { call.cancel() } }
+            try {
+                call.execute().use { r ->
+                    if (!r.isSuccessful) {
+                        Log.d(TAG, "${g.id}/$model HTTP ${r.code}")
+                        if (native && attempt == 0 && r.code in setOf(400, 422)) {
+                            noNativeTools += g.id
+                            return@use null
+                        }
+                        return@withContext null
+                    }
+                    val source = r.body?.source() ?: return@withContext null
+                    val type = r.header("Content-Type").orEmpty()
+                    if (!type.contains("event-stream")) {
+                        val raw = source.readUtf8()
+                        val msg = runCatching {
+                            JSONObject(raw).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
+                        }.getOrNull()
+                        val content = msg?.optString("content")?.takeIf { it != "null" }.orEmpty()
+                        val reasoning = msg?.optString("reasoning_content")?.takeIf { it != "null" }.orEmpty()
+                        val calls = ArrayList<ToolCall>()
+                        msg?.optJSONArray("tool_calls")?.let { arr ->
+                            for (i in 0 until arr.length()) {
+                                val c = arr.optJSONObject(i) ?: continue
+                                val f = c.optJSONObject("function") ?: continue
+                                val name = f.optString("name").takeIf { it.isNotBlank() } ?: continue
+                                calls += ToolCall(
+                                    c.optString("id").takeIf { it.isNotBlank() && it != "null" } ?: "call_${i + 1}_${System.nanoTime() % 100000}",
+                                    name, f.optString("arguments").takeIf { it != "null" }.orEmpty(), c.optJSONObject("extra_content")?.toString()
+                                )
+                            }
+                        }
+                        return@withContext finish(content, reasoning, calls, known, onDelta)
+                    }
+                    val answer = StringBuilder()
+                    val thinking = StringBuilder()
+                    // Streamed tool calls arrive in pieces, keyed by index: id + name first, then argument fragments.
+                    val ids = HashMap<Int, String>()
+                    val names = HashMap<Int, String>()
+                    val argsOf = HashMap<Int, StringBuilder>()
+                    val extras = HashMap<Int, String>()
+                    var lastEmit = 0L
+                    while (true) {
+                        val line = source.readUtf8Line() ?: break
+                        val t = line.trim()
+                        if (!t.startsWith("data:")) continue
+                        val data = t.removePrefix("data:").trim()
+                        if (data == "[DONE]") break
+                        if (data.isEmpty()) continue
+                        val delta = runCatching {
+                            JSONObject(data).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")
+                        }.getOrNull() ?: continue
+                        delta.optString("content").takeIf { it.isNotEmpty() && it != "null" }?.let { answer.append(it) }
+                        (delta.optString("reasoning_content").takeIf { it.isNotEmpty() && it != "null" }
+                            ?: delta.optString("reasoning").takeIf { it.isNotEmpty() && it != "null" })
+                            ?.let { thinking.append(it) }
+                        var newCall = false
+                        delta.optJSONArray("tool_calls")?.let { arr ->
+                            for (k in 0 until arr.length()) {
+                                val c = arr.optJSONObject(k) ?: continue
+                                val idx = if (c.has("index")) c.optInt("index", k) else names.size + k
+                                c.optString("id").takeIf { it.isNotBlank() && it != "null" }?.let { ids[idx] = it }
+                                c.optJSONObject("extra_content")?.let { extras[idx] = it.toString() }
+                                val f = c.optJSONObject("function") ?: continue
+                                f.optString("name").takeIf { it.isNotBlank() && it != "null" }?.let { if (names.put(idx, it) == null) newCall = true }
+                                f.optString("arguments").takeIf { it.isNotEmpty() && it != "null" }?.let { argsOf.getOrPut(idx) { StringBuilder() }.append(it) }
+                            }
+                        }
+                        val now = System.currentTimeMillis()
+                        if (newCall || now - lastEmit > 45) {
+                            lastEmit = now
+                            val split = PromptBuilder.splitThink(answer.toString())
+                            val th = (thinking.toString() + split.second).trim()
+                            withContext(Dispatchers.Main) { onDelta(visible(split.first), th, names.isNotEmpty()) }
+                        }
+                    }
+                    val calls = names.keys.sorted().map { idx ->
+                        ToolCall(ids[idx] ?: "call_${idx + 1}_${System.nanoTime() % 100000}", names[idx]!!, argsOf[idx]?.toString().orEmpty(), extras[idx])
+                    }
+                    val split = PromptBuilder.splitThink(answer.toString())
+                    val th = (thinking.toString() + split.second).trim()
+                    finish(split.first, th, calls, known, onDelta)
+                }?.let { return@withContext it }
+            } finally {
+                handle.dispose()
+            }
         }
+        null
+    }
+
+    /** Hides a <tool_call> block while it streams in (it's for the app, not the user). */
+    private fun visible(text: String): String = text.substringBefore("<tool_call>").substringBefore("```tool_call")
+
+    /** Final emit; also picks up <tool_call> text-protocol calls when the engine didn't make native ones. */
+    private suspend fun finish(
+        text: String, thinking: String, calls: List<ToolCall>, known: Set<String>, onDelta: (String, String, Boolean) -> Unit
+    ): Out {
+        var answer = text
+        var all = calls
+        if (all.isEmpty() && known.isNotEmpty() && (text.contains("<tool_call>") || text.contains("```tool_call"))) {
+            val (clean, parsed) = ToolText.parse(text, known)
+            if (parsed.isNotEmpty()) { answer = clean; all = parsed }
+        }
+        withContext(Dispatchers.Main) { onDelta(visible(answer), thinking, all.isNotEmpty()) }
+        return Out(answer, thinking, all)
     }
 
     private companion object {

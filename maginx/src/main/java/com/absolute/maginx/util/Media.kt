@@ -61,13 +61,28 @@ object Media {
         f
     }.getOrNull()
 
-    private val textExt = listOf("txt", "md", "csv", "json", "kt", "java", "js", "ts", "py", "html", "css", "xml", "log", "yaml", "yml")
+    private val textExt = listOf(
+        "txt", "md", "csv", "json", "kt", "kts", "java", "js", "jsx", "ts", "tsx", "py", "html", "htm", "css", "xml", "log", "yaml", "yml",
+        "gradle", "toml", "sql", "sh", "go", "rs", "c", "h", "cpp", "swift", "dart", "php", "rb", "properties", "ini", "env", "srt", "vtt"
+    )
 
-    /** Text content of a text-like file (capped), or null for binaries. */
+    /** Text content of a text-like file or a PDF (capped), or null for binaries / scanned PDFs. */
     fun readText(file: File, cap: Int = 24_000): String? {
-        if (file.extension.lowercase() !in textExt) return null
+        val ext = file.extension.lowercase()
+        if (ext == "pdf" || (ext !in textExt && isPdf(file))) {
+            return runCatching {
+                if (file.length() > 40_000_000) return null
+                com.absolute.maginx.plugins.PdfText.extract(file.readBytes(), cap).takeIf { it.isNotBlank() }
+                    ?.let { "[PDF text]\n$it" } ?: "[This PDF has no selectable text: it is probably scanned images.]"
+            }.getOrNull()
+        }
+        if (ext !in textExt) return null
         return runCatching { file.readText().take(cap) }.getOrNull()
     }
+
+    fun isPdf(file: File): Boolean = runCatching {
+        file.inputStream().use { val b = ByteArray(5); it.read(b) == 5 && String(b, Charsets.ISO_8859_1) == "%PDF-" }
+    }.getOrDefault(false)
 
     fun isImage(path: String): Boolean = path.lowercase().let { it.endsWith(".jpg") || it.endsWith(".jpeg") || it.endsWith(".png") || it.endsWith(".webp") }
 
@@ -82,6 +97,26 @@ object Media {
         val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
         ctx.contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
         true
+    }.getOrDefault(false)
+
+    /** Saves text (an artifact from a reply) into Downloads/MAGIN X. Android 9 and older: shares it instead. */
+    fun saveTextToDownloads(ctx: Context, name: String, text: String): Boolean = runCatching {
+        val safe = name.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._ -]"), "_").ifBlank { "artifact.txt" }
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, safe)
+                put(MediaStore.Downloads.MIME_TYPE, if (safe.endsWith(".html")) "text/html" else "text/plain")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/MAGIN X")
+            }
+            val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } ?: return false
+            true
+        } else {
+            val f = File(File(ctx.filesDir, "library").apply { mkdirs() }, safe)
+            f.writeText(text)
+            share(ctx, f, "text/plain")
+            true
+        }
     }.getOrDefault(false)
 
     fun share(ctx: Context, file: File, mime: String) {

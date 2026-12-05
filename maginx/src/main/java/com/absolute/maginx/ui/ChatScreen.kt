@@ -68,6 +68,7 @@ import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Photo
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
@@ -288,7 +289,14 @@ private fun MessageList(vm: MxViewModel, messages: List<ChatMsg>, onImage: (Stri
     ) {
         items(messages, key = { it.id }) { m ->
             if (m.role == "user") UserBubble(vm, m, onImage)
-            else AssistantMessage(vm, m, isLast = m.id == lastAssistantId, onImage = onImage)
+            else {
+                // Earlier versions of the same files (for the artifact Diff tab).
+                val previous = remember(m.id, messages.size) {
+                    val idx = messages.indexOfFirst { it.id == m.id }
+                    com.absolute.maginx.ai.Artifacts.previousVersions(messages.take(maxOf(idx, 0)).filter { it.role == "assistant" && it.text.contains("```") }.map { it.text })
+                }
+                AssistantMessage(vm, m, isLast = m.id == lastAssistantId, onImage = onImage, previous = previous)
+            }
         }
     }
 }
@@ -388,7 +396,7 @@ private fun FileChip(name: String, onRemove: (() -> Unit)? = null) {
 }
 
 @Composable
-private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onImage: (String) -> Unit) {
+private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onImage: (String) -> Unit, previous: Map<String, String> = emptyMap()) {
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
     val uri = LocalUriHandler.current
@@ -432,7 +440,7 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
                 }
             }
         } else {
-            Markdown(m.text)
+            Markdown(m.text, previous = previous)
         }
         if (m.crisis && !live) {
             Spacer(Modifier.height(12.dp))
@@ -460,6 +468,10 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
                     }
                 }
             }
+        }
+        if (m.tools.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            AgentDrawer(m.tools)
         }
         if (m.error && isLast && !vm.streaming) {
             Spacer(Modifier.height(10.dp))
@@ -592,7 +604,32 @@ private fun Composer(
     onVoice: () -> Unit
 ) {
     val hasContent = text.isNotBlank() || vm.pendingPhotos.isNotEmpty() || vm.pendingFile != null
+    if (vm.attachRepoDialog) AttachRepoDialog(com.absolute.maginx.plugins.Catalog.parseRepo(text)?.let { "https://github.com/${it.first}/${it.second}" } ?: "", onClose = { vm.attachRepoDialog = false }) { vm.attachRepo(it) }
+    val pastedRepo = remember(text) { com.absolute.maginx.plugins.Catalog.parseRepo(text) }
+    val roastOn = persona.id == "roast" || (persona.id == "auto" && vm.lastAutoPersona == "roast")
+    val slashOn = (text.startsWith("/") && !text.contains('\n')) || (text.isEmpty() && (persona.id == "coder" || (persona.id == "auto" && vm.lastAutoPersona == "coder")))
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp)) {
+        // GitHub magic bar: attached repo badge, or a one-tap suggestion when a repo link is in the message
+        val repo = vm.attachedRepo
+        if (repo != null) {
+            Row(Modifier.padding(start = 52.dp, bottom = 8.dp)) {
+                RepoBadge(repo.first, repo.second, vm.repoBranch, vm.repoState) { vm.detachRepo() }
+            }
+        } else if (pastedRepo != null) {
+            Row(Modifier.padding(start = 52.dp, bottom = 8.dp)) {
+                GlassChip("🐙 Attach ${pastedRepo.first}/${pastedRepo.second} via GitMCP", Pro.Green) { vm.attachRepo(text) }
+            }
+        }
+        if (roastOn) {
+            HeatBar(vm.heat, { vm.setHeatPref(it) }, Modifier.padding(start = 52.dp, bottom = 8.dp).horizontalScroll(rememberScrollState()))
+        }
+        if (slashOn) {
+            SlashChips(
+                onPick = { insert -> onText(insert + if (text.startsWith("/")) text.substringAfter(' ', "") else text) },
+                onAttachRepo = { vm.attachRepoDialog = true },
+                modifier = Modifier.padding(start = 52.dp, bottom = 8.dp)
+            )
+        }
         // attachments
         if (vm.pendingPhotos.isNotEmpty() || vm.pendingFile != null) {
             Row(
@@ -687,6 +724,7 @@ private fun PlusSheet(
         PlusRow(Icons.Outlined.Language, "Web search", "Look it up and cite sources", vm.webToggle) { vm.webToggle = !vm.webToggle; onDone() }
         PlusRow(Icons.Outlined.Lightbulb, "Think longer", "Deeper reasoning, slower", vm.deep) { vm.setDeepPref(!vm.deep); onDone() }
         PlusRow(Icons.Outlined.Psychology, "Personality", Personas.byId(vm.currentPersonaId).name, false, onPersona)
+        PlusRow(Icons.Outlined.Code, "Attach GitHub repo", vm.attachedRepo?.let { "${it.first}/${it.second} · ${vm.repoState.ifBlank { "ready" }}" } ?: "Paste a link · MAGIN X reads the real code via GitMCP", vm.attachedRepo != null) { onDone(); vm.attachRepoDialog = true }
     }
 }
 
@@ -746,11 +784,7 @@ fun PersonaSheet(selected: String, heat: String = "", onHeat: (String) -> Unit =
                 if (on) Icon(Icons.Outlined.Check, null, tint = Mx.Blue, modifier = Modifier.size(22.dp))
             }
             if (p.id == "roast" && on && heat.isNotBlank()) {
-                Row(Modifier.padding(start = 78.dp, top = 2.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Mild" to "🌶", "Spicy" to "🌶🌶", "Savage" to "🌶🌶🌶").forEach { (level, chilli) ->
-                        ModeChip("$chilli $level", heat == level) { onHeat(level) }
-                    }
-                }
+                HeatBar(heat, onHeat, Modifier.padding(start = 78.dp, top = 2.dp, bottom = 6.dp).horizontalScroll(rememberScrollState()))
             }
         }
     }
@@ -769,3 +803,4 @@ val QUICK_ACTIONS: List<Pair<String, String>> = listOf(
         "or better options, then give the corrected final verdict. Be honest even if the answer was mostly right.",
     "🎫 Split into tasks" to "Split your last answer into small, clear tasks (like tickets): title, what done looks like, and priority. Use a table."
 )
+

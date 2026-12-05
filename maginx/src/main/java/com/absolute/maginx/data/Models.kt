@@ -3,6 +3,19 @@ package com.absolute.maginx.data
 /** A web source used to ground an answer (shown as chips under the reply). */
 data class Source(val title: String, val url: String, val snippet: String)
 
+/** One plugin tool call made while answering (shown as "Used Fetch · fetch" under the reply). */
+data class ToolUse(
+    val plugin: String,
+    val icon: String,
+    val tool: String,
+    /** Short, human summary of the arguments (a URL, a query...). */
+    val args: String,
+    /** First few hundred characters of what the tool returned. */
+    val result: String,
+    val ok: Boolean,
+    val ms: Long
+)
+
 data class ChatMsg(
     val id: String,
     /** "user" or "assistant". */
@@ -24,7 +37,9 @@ data class ChatMsg(
     val error: Boolean = false,
     val memoryNote: String? = null,
     /** The user's message looked like a crisis: show the help card under this reply. */
-    val crisis: Boolean = false
+    val crisis: Boolean = false,
+    /** Plugin tools the AI called for this reply, in order. */
+    val tools: List<ToolUse> = emptyList()
 )
 
 data class ChatThread(
