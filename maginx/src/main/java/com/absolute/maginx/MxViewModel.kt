@@ -1509,6 +1509,15 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 researchWait.remove(reply.id)?.cancel()
                 if (researchEdit?.first == reply.id) researchEdit = null
+                // Stopped or failed mid-research: the card stops spinning (unfinished steps show as skipped).
+                threads.firstOrNull { it.id == threadId }?.messages?.firstOrNull { it.id == reply.id }?.research?.let { raw ->
+                    Research.parseState(raw)?.takeIf { it.stage in setOf("planning", "plan", "running", "writing") }?.let { st ->
+                        saveResearch(threadId, reply.id, st.copy(
+                            stage = if (st.stage == "planning" || st.stage == "plan") "quick" else "done",
+                            steps = st.steps.map { if (it.state == "run" || it.state == "wait") it.copy(state = "skip") else it }
+                        ))
+                    }
+                }
                 typer.stop()
                 streaming = false
                 status = ""
