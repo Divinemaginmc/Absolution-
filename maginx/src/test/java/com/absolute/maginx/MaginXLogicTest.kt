@@ -295,7 +295,8 @@ class MaginXLogicTest {
             assertTrue(Regex("[+-]\\d+Hz").matches(it.pitch))
             assertTrue(it.sample.isNotBlank())
         }
-        assertEquals("shadow", VoicePresets.resolve("auto", "psychoroast").id)
+        assertEquals("professor", VoicePresets.resolve("auto", "psychoroast").id)
+        assertEquals("shadow", VoicePresets.resolve("auto", "mentor").id)
         assertEquals("calm", VoicePresets.resolve("calm", "psychoroast").id)
         assertEquals("magin", VoicePresets.resolve("nonexistent", "default").id)
     }

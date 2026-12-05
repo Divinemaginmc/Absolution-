@@ -46,6 +46,9 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -215,7 +218,23 @@ object MdParser {
     }
 }
 
-private val inlineRx = Regex("(\\*\\*[^*]+\\*\\*|`[^`]+`|\\[[^\\]]+]\\([^)]+\\)|\\*[^*\\s][^*]*\\*|\\[\\d+])")
+private val inlineRx = Regex("(\\*\\*[^*]+\\*\\*|`[^`]+`|\\[[^\\]]+\\]\\([^)]+\\)|https?://[^\\s<>\"'`\\[\\]{}|\\\\^]+|\\*[^*\\s][^*]*\\*|\\[\\d+\\])")
+
+private val chipStyle = SpanStyle(color = Color(0xFF9EC3FF), background = Color(0xFF16263F), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+
+/** A tappable link: research citations and bare links become small chips with short labels ([Links.short]). */
+private fun AnnotatedString.Builder.appendLink(label: String, rawUrl: String, clickable: Boolean) {
+    val url = rawUrl.trim().substringBefore(' ')
+    val shown = Links.label(label, url)
+    val chip = Links.isChip(shown)
+    val style = if (chip) chipStyle else SpanStyle(color = Mx.Blue, textDecoration = TextDecoration.Underline)
+    val text = if (chip) "\u2009$shown\u2009" else shown
+    if (!clickable || !(url.startsWith("https://") || url.startsWith("http://"))) {
+        withStyle(style) { append(text) }
+        return
+    }
+    withLink(LinkAnnotation.Url(url, TextLinkStyles(style = style, pressedStyle = SpanStyle(background = Color(0xFF24426E))))) { append(text) }
+}
 
 fun mdInline(text: String, onLink: Boolean = true): AnnotatedString = buildAnnotatedString {
     var last = 0
@@ -229,7 +248,13 @@ fun mdInline(text: String, onLink: Boolean = true): AnnotatedString = buildAnnot
             }
             s.startsWith("[") && s.contains("](") -> {
                 val label = s.substring(1, s.indexOf("]("))
-                withStyle(SpanStyle(color = Mx.Blue, textDecoration = if (onLink) TextDecoration.Underline else null)) { append(label) }
+                appendLink(label, s.substring(s.indexOf("](") + 2, s.length - 1), onLink)
+            }
+            s.startsWith("http") -> {
+                // A bare link glued into the text: short tappable chip; sentence punctuation stays text.
+                val url = Links.trimUrl(s)
+                appendLink("", url, onLink)
+                append(s.substring(url.length))
             }
             s.startsWith("[") -> withStyle(SpanStyle(color = Mx.Sub, fontSize = 12.sp)) { append(s) }
             else -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(s.removeSurrounding("*")) }
@@ -249,9 +274,11 @@ val LocalOpenImage = androidx.compose.runtime.compositionLocalOf<((String) -> Un
 fun Markdown(text: String, modifier: Modifier = Modifier, previous: Map<String, String> = emptyMap()) {
     val blocks = androidx.compose.runtime.remember(text) { MdParser.parse(text) }
     val artifacts = remember(text) { com.absolute.maginx.ai.Artifacts.extract(text) }
-    SelectionContainer {
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            blocks.forEach { b -> MdBlockView(b, artifacts, previous) }
+    InAppLinks {
+        SelectionContainer {
+            Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                blocks.forEach { b -> MdBlockView(b, artifacts, previous) }
+            }
         }
     }
 }

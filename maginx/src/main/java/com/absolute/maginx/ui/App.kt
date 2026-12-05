@@ -168,6 +168,7 @@ private fun Shell(vm: MxViewModel) {
         scrimColor = Color(0x99000000),
         drawerContent = { DrawerContent(vm, go = { go(it) }, close = { home() }) }
     ) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalOpenLink provides { url: String -> vm.openLink(url) }) {
         AnimatedContent(targetState = page, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) }, label = "page") { p ->
             when (p) {
                 Page.Home -> ChatScreen(vm, onMenu = { scope.launch { drawer.open() } }, onVoice = { go(Page.Voice) }, onImage = { viewer = it })
@@ -188,8 +189,11 @@ private fun Shell(vm: MxViewModel) {
                 Page.Owner -> OwnerScreen(vm, onBack = { back() })
             }
         }
+        }
     }
     viewer?.let { path -> ImageViewer(vm, path) { viewer = null } }
+    vm.browserUrl?.let { u -> androidx.compose.runtime.key(u) { InAppBrowser(u) { vm.browserUrl = null } } }
+    ResearchEditDialog(vm)
     if (page == Page.Home) AnnouncementDialog(vm)
     GitHubDialog(vm)
     ToolConfirmDialog(vm)

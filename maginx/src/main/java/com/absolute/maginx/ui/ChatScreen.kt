@@ -17,6 +17,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.automirrored.outlined.CallSplit
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.AlertDialog
@@ -417,8 +418,16 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
     var more by remember { mutableStateOf(false) }
     var reporting by remember { mutableStateOf(false) }
     var quick by remember { mutableStateOf(false) }
+    // Research mode: the plan card / progress above the answer, citations as tappable chips, results below.
+    val research = remember(m.research) { com.absolute.maginx.ai.Research.parseState(m.research) }
+    val shown = remember(m.text, research) { if (research != null) com.absolute.maginx.ai.Research.linkRefs(m.text, research) else m.text }
+    val openLink = LocalOpenLink.current
 
     Column(Modifier.fillMaxWidth()) {
+        if (research != null) {
+            ResearchCard(vm, m, research, live, isLast)
+            Spacer(Modifier.height(10.dp))
+        }
         if (m.reasoning.isBlank() && !live && !m.error && m.thinkMs > 0) {
             Text(com.absolute.maginx.ai.Pace.label(m.thinkMs), color = Mx.Faint, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))
         }
@@ -446,7 +455,9 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
                 Text(m.memoryNote, color = Mx.Sub, fontSize = 13.sp)
             }
         }
-        if (m.text.isEmpty() && live) {
+        if (m.text.isEmpty() && live && research != null && research.stage in setOf("planning", "plan", "running")) {
+            // The research card shows what's happening; nothing else to draw yet.
+        } else if (m.text.isEmpty() && live) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PulseDot()
                 if (vm.status.isNotBlank()) {
@@ -459,8 +470,12 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
                 LocalPicsBusy provides (live || m.id in vm.picsBusy),
                 LocalOpenImage provides onImage
             ) {
-                Markdown(m.text, previous = previous)
+                if (research?.plan?.layout == "deck" && !live) ResearchDeck(shown, previous) else Markdown(shown, previous = previous)
             }
+        }
+        if (research != null && research.stage == "done" && !live) {
+            Spacer(Modifier.height(12.dp))
+            ResearchResults(research)
         }
         if (m.crisis && !live) {
             Spacer(Modifier.height(12.dp))
@@ -488,7 +503,7 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 m.sources.forEachIndexed { i, s ->
                     Row(
-                        Modifier.clip(RoundedCornerShape(50)).background(Mx.Surface2).clickable { runCatching { uri.openUri(s.url) } }
+                        Modifier.clip(RoundedCornerShape(50)).background(Mx.Surface2).clickable { if (openLink != null && !Links.external(s.url)) openLink(s.url) else runCatching { uri.openUri(s.url) } }
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -517,8 +532,9 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
         if (!live && m.text.isNotBlank() && !m.error) {
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SmallAction(Icons.Outlined.ContentCopy, "Copy") { clip.setText(AnnotatedString(m.text)) }
-                SmallAction(Icons.AutoMirrored.Outlined.VolumeUp, "Read aloud") { if (vm.speaker.isSpeaking()) vm.speaker.stop() else vm.speaker.speak(m.text) }
+                val plain = if (research != null) com.absolute.maginx.ai.Research.stripRefs(m.text) else m.text
+                SmallAction(Icons.Outlined.ContentCopy, "Copy") { clip.setText(AnnotatedString(plain)) }
+                SmallAction(Icons.AutoMirrored.Outlined.VolumeUp, "Read aloud") { if (vm.speaker.isSpeaking()) vm.speaker.stop() else vm.speaker.speak(plain) }
                 SmallAction(if (m.rating == 1) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Good") { vm.rate(m.id, 1) }
                 SmallAction(if (m.rating == -1) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown, "Bad") { vm.rate(m.id, -1) }
                 if (isLast) SmallAction(Icons.Outlined.Refresh, "Regenerate") { vm.regenerate() }
@@ -700,6 +716,7 @@ private fun Composer(
             val vibe = vm.current?.vibe.orEmpty()
             if (vibe.isNotBlank()) ModeChip("🎭 ${vibe.take(22)} ✕", true) { vm.clearVibe() }
             if (vm.webToggle) ModeChip("🌐 Search", true) { vm.webToggle = false }
+            if (vm.researchMode) ModeChip("🔬 Research", true) { vm.researchMode = false }
             if (vm.imageMode) ModeChip("🎨 Image", true) { vm.imageMode = false }
             if (vm.deep) ModeChip("💡 Think longer", true) { vm.setDeepPref(false) }
         }
@@ -765,6 +782,7 @@ private fun PlusSheet(
         PlusRow(Icons.Outlined.SmartToy, "Agent mode", if (vm.agentMode) "On · works step by step until the job is done" else "Plans, uses and installs tools, finishes the job", vm.agentMode) { vm.setAgentModePref(!vm.agentMode); onDone() }
         PlusRow(Icons.Outlined.Image, "Create image", "Turn words into pictures", vm.imageMode) { vm.imageMode = !vm.imageMode; onDone() }
         PlusRow(Icons.Outlined.Language, "Web search", "Look it up and cite sources", vm.webToggle) { vm.webToggle = !vm.webToggle; onDone() }
+        PlusRow(Icons.Outlined.Science, "Research", "YouTube Shorts, the web and real people, cross-checked", vm.researchMode) { vm.researchMode = !vm.researchMode; onDone() }
         PlusRow(Icons.Outlined.Lightbulb, "Think longer", "Deeper reasoning, slower", vm.deep) { vm.setDeepPref(!vm.deep); onDone() }
         PlusRow(Icons.Outlined.Psychology, "Personality", Personas.byId(vm.currentPersonaId).name, false, onPersona)
         PlusRow(Icons.Outlined.Code, "Attach GitHub repo", vm.attachedRepo?.let { "${it.first}/${it.second} · ${vm.repoState.ifBlank { "ready" }}" } ?: "Paste a link · MAGIN X reads the real code via GitMCP", vm.attachedRepo != null) { onDone(); vm.attachRepoDialog = true }

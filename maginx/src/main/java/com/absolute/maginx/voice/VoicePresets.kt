@@ -87,6 +87,11 @@ object VoicePresets {
             "Long ago, in a city of neon and rain, one voice changed everything."
         ),
         VoicePreset(
+            "professor", "Professor", "🎓", "Low, measured lecture voice (dark psychology)",
+            "en-US-ChristopherNeural", "-8%", "-6Hz", "Matthew", 0.84f, 0.9f,
+            "Every conversation is a negotiation. The question is simply whether you know you're in one."
+        ),
+        VoicePreset(
             "villain", "Dark Villain", "😈", "Cold, slow, menacing",
             "en-GB-ThomasNeural", "-12%", "-16Hz", "Brian", 0.65f, 0.85f,
             "You came all this way. How adorable. Now listen very carefully."
@@ -99,7 +104,7 @@ object VoicePresets {
     fun forPersona(personaId: String): VoicePreset = byId(
         when (personaId) {
             "mentor" -> "shadow"
-            "psychoroast", "roast", "psychology" -> "shadow"
+            "psychoroast", "roast", "psychology" -> "professor"
             "learning" -> "bestie"
             "story" -> "story"
             else -> "magin"

@@ -794,6 +794,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ research mode (plan card → gather → cross-check → layout)
 
+    /** The in-app browser's address (null = closed). Links in chat, videos and sources open here, not in Chrome. */
+    var browserUrl by mutableStateOf<String?>(null)
+
+    fun openLink(url: String) { browserUrl = url }
+
     /** + menu → Research: the next message is researched even if it wouldn't be by itself (one-shot, like Image). */
     var researchMode by mutableStateOf(false)
     /** The user's choice on a plan card: "go", "quick" (just answer), with an edited plan for "go". */

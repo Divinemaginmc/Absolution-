@@ -223,6 +223,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     <button class="nav" data-v="mxplug"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></svg>MCP plugins</button>
     <button class="nav" data-v="mxskills"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8l-6.2 4.5 2.4-7.4L2 9.4h7.6z"/></svg>Skills</button>
     <button class="nav" data-v="mxbrain"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 1 5 3 3 0 0 0 4 3 2 2 0 0 0 1-.3V3.3A2 2 0 0 0 9 3zM15 3a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-1 5 3 3 0 0 1-4 3 2 2 0 0 1-1-.3V3.3A2 2 0 0 1 15 3z"/></svg>AI Brain<span class="cnt hidden" id="cBrain" style="background:var(--s3);color:#fff"></span></button>
+    <button class="nav" data-v="mxresearch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6M11 8v6"/></svg>Research</button>
     <button class="nav" data-v="mxtpl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg>Image templates</button>
     <button class="nav" data-v="mxrep"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v4M12 14h.01"/></svg>Reported chats<span class="cnt hidden" id="cMxRep"></span></button>
     <button class="nav" data-v="mxacc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/><path d="M19 3l2 2-4 4"/></svg>Accounts &amp; sign-in</button>
@@ -631,6 +632,34 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     </section>
 
     <!-- IMAGE TEMPLATES -->
+    <section class="view hidden" id="v-mxresearch">
+      <div class="card" style="margin-bottom:14px">
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+          <div class="grow"><h3 style="margin:0">🔬 Research mode</h3><div class="muted small">For advice questions MAGIN X shows a plan card (Go / Edit / Just answer). On Go it watches YouTube Shorts (real transcripts), reads web pages and checks what real people say on Reddit, cross-checks what actually works, then answers as a briefing or a swipe deck with videos, quotes and sources that open inside the app. Phones do the fetching themselves and pick up changes here within ~10 minutes.</div></div>
+          <div class="row" style="gap:6px"><span class="muted small" id="rsStat"></span><button class="sm ghost" id="rsReload">↻ Reload</button></div>
+        </div>
+      </div>
+      <div class="grid g21">
+        <div class="card">
+          <h3>Switches</h3>
+          <div class="swrow"><div class="grow"><b>Research mode on</b><div class="muted small">Off = no plan cards anywhere, and the + menu Research switch does nothing.</div></div><label class="sw"><input type="checkbox" id="rsOn"><span></span></label></div>
+          <div class="swrow"><div class="grow"><b>Offer it automatically</b><div class="muted small">Advice and "what works" questions get a plan card by themselves. Off = only when the user turns on + → Research or says "research…".</div></div><label class="sw"><input type="checkbox" id="rsAuto"><span></span></label></div>
+          <div class="swrow"><div class="grow"><b>Read Reddit</b><div class="muted small">What real people say worked (or backfired). If Reddit blocks the phone, threads are found through web search instead.</div></div><label class="sw"><input type="checkbox" id="rsReddit"><span></span></label></div>
+          <div class="swrow"><div class="grow"><b>Full videos when Shorts aren't enough</b><div class="muted small">Adds 1–2 normal videos (only the relevant parts of the transcript are read).</div></div><label class="sw"><input type="checkbox" id="rsFull"><span></span></label></div>
+          <div class="grid" style="grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px">
+            <div><label class="f">Shorts / videos (1–8)</label><input type="number" id="rsShorts" min="1" max="8"></div>
+            <div><label class="f">Web pages read (0–5)</label><input type="number" id="rsPages" min="0" max="5"></div>
+            <div><label class="f">Time limit, s (15–120)</label><input type="number" id="rsSeconds" min="15" max="120"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Who gets research</h3>
+          <div class="muted small" style="margin-bottom:8px">Per personality. In Auto mode the personality MAGIN X picks for the message decides.</div>
+          <div id="rsPersonas"></div>
+          <div class="row" style="margin-top:14px;gap:8px"><button class="primary sm" id="rsSave">Save &amp; publish</button><span class="err" id="rsErr"></span></div>
+        </div>
+      </div>
+    </section>
     <section class="view hidden" id="v-mxtpl">
       <div class="grid g21">
         <div class="card">
@@ -825,6 +854,10 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
   let exp = Number(localStorage.getItem("mx_hub_exp") || sessionStorage.getItem("mx_hub_exp") || 0);
   const D = { abs: null, mx: null, rep: null, hub: null, cfg: {}, hist: [], cat: null, handles: null };
   const BN = { list: [], loaded: false, kind: "", cur: null, isNew: false, dirty: false, ver: 0 };
+  const RS = { cfg: null, loaded: false };
+  const RS_PERSONAS = [["auto", "✨ Auto"], ["default", "💬 Default"], ["mentor", "🧭 Mentor"], ["psychoroast", "🧠 PSYCHOROAST"], ["learning", "📚 Learning"],
+    ["search", "🔎 Search"], ["coder", "💻 Coder"], ["story", "📖 Story"], ["creative", "🎨 Creative"]];
+  const RS_OFF = ["coder", "story", "creative"];
   const ERR = {};
   let view = "overview", people = "abs", annTarget = "both", openCrash = null, timer = null, loading = false;
 
@@ -915,7 +948,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
   // ------------------------------------------------------------ nav
   const TITLES = { overview: "Overview", live: "Live now", people: "Users", moderation: "Reports & safety", crashes: "Crashes",
     broadcast: "Broadcast", control: "Remote switches", releases: "Releases & website", studio: "Studio pack", system: "Storage & health", security: "Security",
-    mxai: "AI models", mxplug: "MCP plugins", mxskills: "Skills", mxbrain: "AI Brain", mxtpl: "Image templates", mxrep: "Reported chats", mxacc: "Accounts & sign-in", mxsync: "App sync", site: "Website" };
+    mxai: "AI models", mxplug: "MCP plugins", mxskills: "Skills", mxbrain: "AI Brain", mxresearch: "Research", mxtpl: "Image templates", mxrep: "Reported chats", mxacc: "Accounts & sign-in", mxsync: "App sync", site: "Website" };
   function go(v) {
     view = v;
     document.querySelectorAll(".nav[data-v]").forEach(b => b.classList.toggle("on", b.dataset.v === v));
@@ -926,6 +959,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     if (v === "moderation" && !D.handles) loadHandles();
     if (v === "mxacc" && !D.acc) loadAccounts();
     if (v === "mxbrain" && !BN.loaded) loadBrain();
+    if (v === "mxresearch" && !RS.loaded) loadResearch();
     if (v === "cloud") loadCloudGift();
     if (v === "builds" && !G.rel) loadBuilds();
     if (v === "toolkit" && !G.pinged) runHealth();
@@ -1967,6 +2001,42 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
   const bnSlug = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
   const bnSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " B";
   const bnById = (id) => BN.list.find(e => e.id === id);
+
+  // ------------------------------------------------------------ MAGIN X research mode
+  async function loadResearch() {
+    $("rsStat").textContent = "Loading…"; $("rsErr").textContent = "";
+    try {
+      const r = okr(await rpc("admin_mx_research_get"));
+      RS.cfg = r.config || {}; RS.loaded = true;
+      fillResearch();
+      $("rsStat").textContent = Object.keys(RS.cfg).length ? "Published" : "Defaults (never saved)";
+    } catch (err) { $("rsStat").textContent = ""; $("rsErr").textContent = "Couldn't load: " + err.message; }
+  }
+  function fillResearch() {
+    const c = RS.cfg || {}, b = (k, d) => (typeof c[k] === "boolean" ? c[k] : d);
+    $("rsOn").checked = b("on", true); $("rsAuto").checked = b("auto", true); $("rsReddit").checked = b("reddit", true); $("rsFull").checked = b("full_videos", true);
+    $("rsShorts").value = c.shorts || 4; $("rsPages").value = (c.pages ?? 3); $("rsSeconds").value = c.seconds || 45;
+    const p = c.personas || {};
+    $("rsPersonas").innerHTML = RS_PERSONAS.map(([id, name]) => {
+      const on = typeof p[id] === "boolean" ? p[id] : !RS_OFF.includes(id);
+      return `<div class="swrow"><div class="grow"><b>${esc(name)}</b></div><label class="sw"><input type="checkbox" data-rsp="${esc(id)}"${on ? " checked" : ""}><span></span></label></div>`;
+    }).join("");
+  }
+  function rsNum(id, lo, hi, d) { const n = parseInt($(id).value, 10); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; }
+  $("rsReload").onclick = () => loadResearch();
+  $("rsSave").onclick = async () => {
+    $("rsErr").textContent = "";
+    const personas = {};
+    document.querySelectorAll("[data-rsp]").forEach(i => { personas[i.dataset.rsp] = i.checked; });
+    const cfg = { on: $("rsOn").checked, auto: $("rsAuto").checked, reddit: $("rsReddit").checked, full_videos: $("rsFull").checked,
+      shorts: rsNum("rsShorts", 1, 8, 4), pages: rsNum("rsPages", 0, 5, 3), seconds: rsNum("rsSeconds", 15, 120, 45), personas };
+    try {
+      const r = okr(await rpc("admin_mx_research_put", { p_config: cfg }));
+      RS.cfg = r.config || cfg; fillResearch();
+      $("rsStat").textContent = "Published";
+      toast("Research settings published · phones update within ~10 min");
+    } catch (err) { $("rsErr").textContent = err.message; toast(err.message, true); }
+  };
 
   async function loadBrain() {
     $("bnStat").textContent = "Loading…";
