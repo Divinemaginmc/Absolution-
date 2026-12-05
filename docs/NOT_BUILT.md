@@ -1,9 +1,16 @@
-# Everything planned but NOT built yet (audit after v-2:3 / build #152, updated for v-2:6)
+# Everything planned but NOT built yet (audit after v-2:3 / build #152, updated for v-2:7)
 
 Checked against the code, not just the docs. ✗ = not built at all. ◐ = partly there (what's missing is written).
 When something here ships, move it to the release checklist and delete it from this file.
 
-## ✅ Shipped in v-2:6 (removed from the lists below)
+## ✅ Shipped in v-2:7 (5 Dec 2026, the last update before the break)
+- **Minecraft mode removed completely:** 3D mobs, Siege, AR mob battle, cutscenes + line banks, cheat codes, the 12 Brains, World Director, mob voices in Settings, GTA HUD. Chat effects (impacts, sounds, haptics), the referee, MAGIN-X's voice and the trailer stay. CameraX left the APK with the AR battle.
+- **A10 Morning briefing at 7:30, on by default:** daily notification with today's reminders + the vault summary; switch in Settings → Alarms; "Stop daily briefing" button on the notification; survives reboots.
+- **A11 Home-screen widget:** "Absolution · Today" shows the next 3 reminders; tap opens the app.
+- **A29 (part) Admin app:** new **Absolution Admin** APK (`Admin-build-N.apk` in every release), a connector to the owner console web page: stays signed in, pull to refresh, file pickers, CSV export saved to the phone, clipboard, offline screen. Not published on the public site.
+- Obsolete with Minecraft mode (deleted from the lists below): A23 mob cutscenes, A24 lip-sync for mobs, World (signed Siege moves, Twin, Siege phase 4/5), Cinema cutscenes in the Director.
+
+## ✅ Shipped in v-2:6
 - **A2 Messages redesign:** white default wallpaper (switch in chat ⋯), story rings, borderless rows, compact chat-ID chip, slim header with a ⋯ menu, folding referee strip, gradient / white-glass bubbles with one time per group, full-width MAGIN-X answers in its DM, ＋ / glass box / mic⇄send composer. Still open (small): row swipes (pin/mute/archive), pull-down search, MAGIN-X threads inside the DM, shared-element open animation, ＋ photo/camera/files/memories.
 
 ## ✅ Shipped in v-2:5
@@ -20,10 +27,8 @@ When something here ships, move it to the release checklist and delete it from t
 |---|---|---|---|
 | A5 | MAGIN-X default mood **"Mentor giving strange advice"** (absurd sensei) | ✗ | MAGINX_ENGINE §4b |
 | A6 | MAGIN-X **long-term memory on by default, saved in detail** | ✗ (memory exists, not the detailed always-on version) | MAGINX_ENGINE §5 |
-| A7 | MAGIN-X **auto-reads answers** in a calm sensei voice; **🤫 Shhh** tap = silence, hold = mute auto-read | ✗ (only a hidden "shush" cheat code) | VOICE_ENGINE |
+| A7 | MAGIN-X **auto-reads answers** in a calm sensei voice; **🤫 Shhh** tap = silence, hold = mute auto-read | ✗ | VOICE_ENGINE |
 | A8 | **Director: switch to and edit other tabs** while editing (hiding to a small icon is done) | ✗ | DIRECTOR_HIDE_PLAN |
-| A10 | **Morning briefing at 7:30, on by default** | ◐ briefing text exists, no 7:30 schedule | PLANNER_ENGINE §7 |
-| A11 | **Home-screen widget** | ✗ | PLANNER_ENGINE §9 |
 | A12 | **Music keeps playing in background + lock-screen controls** | ✗ (no MediaSession) | SOUND_ENGINE §4 |
 | A13 | **Auto mood music + phonk for aura moments** | ✗ (phonk only exists as a Lounge radio station) | SOUND_ENGINE §4b |
 | A14 | **Storage Pool**, Telegram Mode B (bot behind a Worker), 2 copies of important files, lossless compression | ✗ | STORAGE_ENGINE |
@@ -35,18 +40,16 @@ When something here ships, move it to the release checklist and delete it from t
 | A20 | **Recap Reels** with watermark + end card | ✗ | CINEMA_ENGINE §6 |
 | A21 | **Barto's shop** (earned Gems only, never real money), ranks, seasons | ✗ | ARCADE_SOCIAL_ENGINE §6 |
 | A22 | **Voice notes up to 5 min** in DMs/groups | ✗ | VOICE_ENGINE §3 |
-| A23 | **Real-time 3D cutscenes: many mob cutscenes + reframed weak shots** | ◐ cutscenes run; shot library / reframes not done | CUTSCENE_PLAN, CINEMA_ENGINE §2 |
-| A24 | **Lip-sync ("Lipstick")** tuned | ◐ lip-sync v2 exists in `cutscene.js`; not tuned, not in Experimental | VOICE_ENGINE §4 |
 | A25 | **Launcher icon refresh + live (animated) logo** | ✗ | ABSOLUTEMAGIN_PLAN phase 8 |
 | A26 | **Architecture: no code outside the 16 engines; AbsoluteMagin holds all UI; UI changes in one place** | ◐ engines exist; most screens still raw (≈1,023 raw colours) | ABSOLUTEMAGIN_UI_ENGINE, ENGINES |
 | A27 | **Director edits the intro (welcome) screen**, **changes element shapes**, and **replaces elements with entirely new ones** (3 Dec) | ✗ | plan to write: DIRECTOR_PLUS_PLAN |
 | A28 | **Transition Studio out of Settings** (3 Dec: "why is it there") | ✗ | goes into the Director (owner) |
-| A29 | **More admin features** (3 Dec) | ◐ Owner Console → Handles added in v-2:4; rest to plan | plan to write: ADMIN_PLAN |
+| A29 | **More admin features** (3 Dec) | ◐ Owner Console → Handles (v-2:4), web admin console, Absolution Admin app (v-2:7); rest to plan | plan to write: ADMIN_PLAN |
 | A30 | **Watch tab** (SnapTube-like): YouTube + TikTok by default, Instagram after sign-in, AI picks from all of them (3 Dec, "plan it") | ✗ plan only until approved | plan to write: WATCH_TAB_PLAN |
 
 ### MAGIN X side app (v-1:0 shipped 3 Dec; still missing)
 - Remote (control PC) and Scheduled tasks: drawer rows show "Soon".
-- Real Google sign-in and cloud sync of chats (currently on-device only).
+- Real Google sign-in (GitHub sign-in and cloud sync of chats shipped in builds #198 and earlier).
 - Compare/Arena mode, Openverse media + Sound & Voice tabs, premium studio (owner-only gateway).
 - Voice waveform / Gemini Live voice; share-chat links; shared `:magin-core` with Absolution.
 
@@ -63,8 +66,7 @@ When something here ships, move it to the release checklist and delete it from t
 - **Planner:** timers that survive closing; repeating reminders + natural-language entry; timeline & goals rebuild, streak freeze, weekly review; quiet hours.
 - **Sound:** one mixer with buses + volume sliders; royalty-free effect pack; haptic patterns; crossfades, new ambience scenes, sleep timer.
 - **Voice:** read aloud + spoken briefing.
-- **World:** seeded harness (fix `test.js` random failures); one shared stage + lazy modules; **signed Siege moves**; aura cues; Twin customiser (only a mention exists); Siege phase 4 FX, phase 5.
-- **Cinema:** look pass (grades, rim light, impact frames); cutscenes in the Director timeline.
+- **Cinema:** look pass for the trailer (grades, rim light, impact frames).
 - **Arcade & Social:** progress on your account (`player_progress`, `award()`); signed results; Arcade search / favourites / recent; new games (Glitch Dash, Bone Toss, Gem Match, `/wyr`, `/emoji`, `/duel`); Lounge signed messages.
 - **AbsoluteMagin:** Tokens + 30-part Kit; screens moved onto it; Experimental items (AGSL shaders, cube / page-curl, engine debug panel).
 - **Performance pass (phase 7):** baseline profile, R8, WebView pausing, image cache.

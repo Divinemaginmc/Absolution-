@@ -1,5 +1,7 @@
 # 🎬 SIEGE CINEMA: plan (local only, nothing pushed)
 
+> **REMOVED in v-2:7 (5 Dec 2026).** Minecraft mode (3D mobs, Siege, AR battle, cutscenes, cheat codes, World Director) was taken out of Absolution completely. This plan is kept only as history; nothing in it is built or planned any more.
+
 Your ask: during a battle the chat disappears and a full 3D 9:16 cutscene plays. Examples:
 Entity 303 hunts down and kills the Skeleton; a villain beats up your Player Twin when your HP drops.
 The mobs actually talk, using Groq voices up to the free limit. Much better lip-sync.

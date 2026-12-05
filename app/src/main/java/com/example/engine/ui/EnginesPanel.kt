@@ -196,7 +196,7 @@ private fun AnimationControls() {
         Text(
             "Auto picks the highest rate your screen supports and steps quality down by itself if frames run late" +
                 (if (AnimationEngine.stepDowns > 0) " (stepped down ${AnimationEngine.stepDowns}× this session)" else "") +
-                ". The 3D mobs and cutscenes follow the quality level.",
+                ". Animations, the trailer and chat effects follow the quality level.",
             style = TextStyle(fontFamily = AbsFonts.Body, fontSize = 11.sp, color = p.inkDim),
         )
     }

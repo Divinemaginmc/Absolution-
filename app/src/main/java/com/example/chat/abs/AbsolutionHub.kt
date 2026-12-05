@@ -440,7 +440,7 @@ object AbsolutionHub {
             AbsCategory("hang", "Hangout", "💬", listOf(
                 Chamber("general", "general", "💬", "Hang out with everyone in Absolution 👋", ChamberKind.TEXT, "general"),
                 Chamber("anime", "anime", "🌸", "Anime talk, recs & hot takes", ChamberKind.TEXT, "anime"),
-                Chamber("gaming", "gaming", "🎮", "Squad up · Minecraft, Fortnite & more", ChamberKind.TEXT, "gaming"),
+                Chamber("gaming", "gaming", "🎮", "Squad up · Fortnite, FIFA & more", ChamberKind.TEXT, "gaming"),
                 Chamber("memes", "memes", "😂", "Post your best memes", ChamberKind.TEXT, "memes")
             )),
             AbsCategory("bugs", "Bug Reports", "🐛", listOf(

@@ -1,5 +1,7 @@
 # World engine: the 3D stage, mobs, Player Twin, Siege, AR, aura (draft)
 
+> **REMOVED in v-2:7 (5 Dec 2026).** Minecraft mode (3D mobs, Siege, AR battle, cutscenes, cheat codes, World Director) was taken out of Absolution completely. This plan is kept only as history; nothing in it is built or planned any more.
+
 **Status: mostly a plan. Built so far: the cast rename (v-2:4, table below; old names still work as `/summon` aliases).** The rest is not built yet.
 World is engine 14 of 16 (`docs/ENGINES.md`). Today it is 19 Kotlin files and about 5,500 lines:
 - `siege/*` and the mob, HUD and AR parts of `ui/chat/*`;

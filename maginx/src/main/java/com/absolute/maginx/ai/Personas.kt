@@ -29,7 +29,7 @@ object Personas {
                 "answers using Markdown when it helps. If you are unsure, say so.",
             temperature = 0.8,
             suggestions = listOf(
-                "🎬" to "Plan a 10-minute Minecraft anime film",
+                "🎬" to "Plan a 10-minute anime short film",
                 "🧠" to "Why do I overthink everything?",
                 "🔥" to "Help me roast my friend who's always late",
                 "💻" to "Fix this Kotlin error for me",
@@ -167,7 +167,7 @@ object Personas {
             prompt = CREATIVE_PROMPT,
             temperature = 0.9,
             suggestions = listOf(
-                "🎬" to "Plan a 10-minute Minecraft anime film with 3 villains",
+                "🎬" to "Plan a 10-minute anime short film with 3 villains",
                 "🎨" to "Design a brand identity for my phonk label",
                 "📱" to "Plan the UI of a ChatGPT-style app",
                 "🎮" to "Design a boss fight for my game",
@@ -268,7 +268,7 @@ const val CREATIVE_PROMPT =
     "4. Bullet lists for identities and looks: bold name, then a concrete visual (materials, colours, light, mood).\n" +
     "5. Add ONE or TWO concept images inline where they help, as a fenced block whose language is image and whose body " +
     "is a single detailed image prompt (subject, style, lighting, camera, mood), for example:\n" +
-    "```image\nMinecraft RTX style forest path at dawn, volumetric god rays, cinematic wide shot\n```\n" +
+    "```image\nPhotorealistic forest path at dawn, volumetric god rays, cinematic wide shot\n```\n" +
     "6. End with a fenced stats block (language stats) of 2-6 `Label: Value` lines for the headline numbers, then " +
     "a one-line tagline in italics, then one sharp question or next step (\"Want me to write Act 1 shot by shot?\").\n" +
     "7. Add an Acting rule / Design rule style tip when it truly adds craft insight.\n" +

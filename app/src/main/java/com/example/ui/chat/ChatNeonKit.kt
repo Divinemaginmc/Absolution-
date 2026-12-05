@@ -82,7 +82,7 @@ object ChatNeon {
     val XpGreen = Color(0xFF7DFF3A)
     val Danger = Color(0xFFFF4D6D)
 
-    // Minecraft-mode block colours
+    // Block-texture colours (pixel bubble textures)
     val SculkDeep = Color(0xFF07161C)
     val Sculk = Color(0xFF0D2F38)
     val SculkGlow = Color(0xFF2EF2E2)
@@ -93,7 +93,7 @@ object ChatNeon {
         get() = Brush.verticalGradient(listOf(Color(0xFF1C0A26), PlumDeep, Obsidian))
 }
 
-/** Rectangle with stepped "pixel" corners (Minecraft block look). */
+/** Rectangle with stepped "pixel" corners (retro block look). */
 class PixelCornerShape(private val step: Dp = 4.dp) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val s = with(density) { step.toPx() }.coerceAtMost(minOf(size.width, size.height) / 4f)

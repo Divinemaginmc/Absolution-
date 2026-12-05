@@ -103,7 +103,7 @@ section{scroll-margin-top:80px}
 .sort select{background:none;border:0;color:inherit;font:inherit;outline:none;cursor:pointer;-webkit-appearance:none;appearance:none;padding-right:2px}
 .sort select option{background:#111}
 
-/* ---------- app cards (Minecraft "Discover our games") ---------- */
+/* ---------- app cards ("Discover our apps") ---------- */
 .apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px}
 .card{background:var(--s1);border:1px solid #1c1c1f;border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column;transition:border-color .3s,transform .4s var(--ease)}
 .card:hover{border-color:var(--line2);transform:translateY(-4px)}
@@ -281,7 +281,7 @@ footer a:hover{color:#fff}
         <div class="tr-copy">
           <div class="k" id="trKicker">THE FILM</div>
           <h2>ABSOLUTION</h2>
-          <p id="trText">The story behind the app, in full motion. Watch it here, then live it inside Absolution with real-time cutscenes at up to 120 fps.</p>
+          <p id="trText">The story behind the app, in full motion. Watch it here, then live it inside Absolution.</p>
           <span class="play"><span class="pb"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15l13-7.5z"/></svg></span>Watch trailer <small id="trDur"></small></span>
         </div>
         <div class="phone"><div class="scr" id="phoneScr"><div class="ph-fallback" id="phFallback"><svg viewBox="0 0 100 100"><use href="#shuriken"/></svg></div></div></div>
@@ -311,8 +311,8 @@ footer a:hover{color:#fff}
       </div>
       <div class="bokeh pink rv" id="bk2">
         <div class="glass"><span class="tab">FREE</span><div class="gi" id="absGlassIcon"><svg viewBox="0 0 100 100"><use href="#shuriken"/></svg></div><div><h3>Absolution</h3><div class="price">$0 / month</div></div></div>
-        <ul class="bullets" id="absBul"><li style="--c:#ff2e9a">Chat and rooms</li><li style="--c:#ff8fc8">Siege battles</li><li style="--c:#ffd6ea">Cinema and arcade</li></ul>
-        <p class="blurb" id="absBlurb">Chat with friends, end-to-end encrypted. Fight real-time Siege battles, watch cinematic cutscenes, hang out in the Lounge and play hundreds of free games without downloads.</p>
+        <ul class="bullets" id="absBul"><li style="--c:#ff2e9a">Chat and rooms</li><li style="--c:#ff8fc8">MAGIN-X AI</li><li style="--c:#ffd6ea">Cinema and arcade</li></ul>
+        <p class="blurb" id="absBlurb">Chat with friends, end-to-end encrypted. Ask MAGIN-X anything, keep your memories and reminders, hang out in the Lounge and play hundreds of free games without downloads.</p>
         <a class="swipe" href="#app-absolution" data-hl="absolution">DOWNLOAD <span aria-hidden="true">→</span></a>
       </div>
     </div>
@@ -381,7 +381,7 @@ footer a:hover{color:#fff}
   // ---------------------------------------------------------------- catalog
   const APPS = [
     { slug: "absolution", name: "Absolution", tags: ["social", "games"], order: 1,
-      genre: "Chat, Siege battles, cinema and a free arcade", kind: "Single-player + Multiplayer", badge: "FREE" },
+      genre: "Chat, MAGIN-X AI, memories and a free arcade", kind: "Single-player + Multiplayer", badge: "FREE" },
     { slug: "maginx", name: "MAGIN X", tags: ["ai"], order: 2,
       genre: "AI assistant, Roast Master, plugins, skills, HD images", kind: "Personal AI · MAGIN X or Google sync", badge: "NEW" },
     { slug: "arcade", name: "Absolution Arcade", tags: ["games"], order: 3, inside: "absolution",

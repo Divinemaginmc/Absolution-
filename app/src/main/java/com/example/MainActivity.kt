@@ -132,8 +132,11 @@ class MainActivity : ComponentActivity() {
             com.example.social.Skins.init(this)
             com.example.social.VaultStore.init(this)
             com.example.ui.chat.ChatImpact.attach(this)
+            com.example.ui.chat.MaginCheer.attach(this)
             com.example.social.ArcadeHub.start(this)
         }
+        // Planner: arm the 7:30 morning briefing (inexact daily alarm, on by default).
+        runCatching { com.example.engine.planner.MorningBriefing.schedule(this) }
         // Gun.js mesh: account-bound sync of chats, profile, Aura, XP, Vault + MAGIN-X memory.
         runCatching { com.example.mesh.MeshSync.start(this) }
         runCatching { com.example.ai.magin.MaginMemoryCloud.start(this) }

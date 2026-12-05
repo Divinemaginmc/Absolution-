@@ -49,7 +49,7 @@ object ChatProtocol {
     val BUILT_IN_ROOMS = listOf(
         PublicRoom("general", "general", "Hang out with everyone in Absolution 👋", "system", 0L, builtIn = true),
         PublicRoom("anime", "anime", "Anime talk, recs & hot takes 🌸", "system", 0L, builtIn = true),
-        PublicRoom("gaming", "gaming", "Squad up · Minecraft, Fortnite & more 🎮", "system", 0L, builtIn = true),
+        PublicRoom("gaming", "gaming", "Squad up · Fortnite, FIFA & more 🎮", "system", 0L, builtIn = true),
         PublicRoom("memes", "memes", "Post your best memes 😂", "system", 0L, builtIn = true)
     )
 

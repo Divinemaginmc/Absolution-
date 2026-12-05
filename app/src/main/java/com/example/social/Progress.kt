@@ -15,7 +15,7 @@ import kotlin.math.floor
 import kotlin.math.pow
 
 /**
- * Minecraft-style XP: levels 1–100. XP comes from chatting (anti-spam: one award per 8 s and a
+ * XP: levels 1–100. XP comes from chatting (anti-spam: one award per 8 s and a
  * daily chat cap), winning roasts / roast battles / trivia / arcade matches, and earning Aura.
  */
 object XpLedger {

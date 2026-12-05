@@ -17,7 +17,7 @@ object Experimental {
     val ENGINE_DEBUG = Flag("engine_debug", "Engine debug", "Show each engine's start time and errors on the Engines page.", "v-2:0", true)
     val SHADER_OLD_GPU = Flag("shader_old_gpu", "Shader transitions on older GPUs", "Force AGSL shader transitions below Android 13.", "v-2:x", false)
     val CUBE_CURL = Flag("cube_curl", "Cube & page-turn transitions", "Heavier 3D transitions in the Transition Studio (Settings → Transition Studio).", "v-2:0", true)
-    val LIPSYNC_V2 = Flag("lipsync_v2", "New lip-sync", "Mouth shapes driven by the speech audio, for mobs and cutscenes.", "v-2:x", false)
+    val LIPSYNC_V2 = Flag("lipsync_v2", "New lip-sync", "Mouth shapes driven by the speech audio, for the trailer and animated avatars.", "v-2:x", false)
 
     val ALL = listOf(PERF_HUD, ENGINE_DEBUG, SHADER_OLD_GPU, CUBE_CURL, LIPSYNC_V2)
 

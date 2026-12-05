@@ -7,7 +7,7 @@ import org.json.JSONObject
  * 🏰 Absolutions: Discord-style servers inside Absolution chat.
  *
  * An Absolution has a banner, an icon, categories of chambers (each chamber is an ordinary
- * room conversation, so MAGIN-X, the 3D mobs, SIEGE and voices all work inside it), a Feed,
+ * room conversation, so MAGIN-X, chat effects and voices all work inside it), a Feed,
  * Events with RSVPs, Rules, and roles (Owner / Mod / Member). It syncs over the chat MQTT
  * broker as retained JSON, so every member sees edits instantly.
  */
@@ -181,7 +181,7 @@ object AbsTemplates {
         ), listOf("Be kind, no hate.", "No spam or self-promo.", "Keep it fun for everyone.")),
         T("gaming", "Gaming squad", "🎮", listOf(
             startHere,
-            Triple("🎮", "Gaming", listOf(Triple("🎮", "lfg", text), Triple("⛏️", "minecraft", text), Triple("🏆", "clips", text), Triple("🛠️", "builds", text))),
+            Triple("🎮", "Gaming", listOf(Triple("🎮", "lfg", text), Triple("🤝", "co-op", text), Triple("🏆", "clips", text), Triple("🛠️", "builds", text))),
             Triple("🐛", "Bug Reports", listOf(Triple("🤖", "android-bugs", text), Triple("🍎", "ios-bugs", text)))
         ), listOf("Respect every player.", "No cheating talk.", "Clips must be your own.")),
         T("anime", "Anime club", "🌸", listOf(

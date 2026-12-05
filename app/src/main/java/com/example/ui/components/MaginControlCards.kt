@@ -193,7 +193,7 @@ fun NeuralVoiceCard() {
     var voices by remember { mutableStateOf(com.example.voice.NeuralVoice.enabled(context)) }
     val pack by com.example.voice.KokoroVoiceCore.state.collectAsState()
     LaunchedEffect(Unit) { com.example.voice.KokoroVoiceCore.init(context) }
-    NeonCard("settings_siege_voice") {
+    NeonCard("settings_neural_voice") {
         Text("🎙️ NEURAL VOICES", color = CardCyan, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
         Text("MAGIN-X has a studio-mastered voice. It wakes up on your first tap.", color = CardLow, fontSize = 12.sp, lineHeight = 16.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

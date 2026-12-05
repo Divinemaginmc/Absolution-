@@ -54,7 +54,7 @@ object MaginInstinct {
             "Lie detector just filed for overtime.",
             "Source: trust me bro™.",
             "Barto's squinting. So am I.",
-            "That story has more holes than a Minecraft cave.",
+            "That story has more holes than Swiss cheese.",
             "Hmm. Hmmmm. Hmmmmmm."
         ),
         RefereeEvent.EMOTIONAL_SUPPORT to listOf(
@@ -198,7 +198,7 @@ object MaginInstinct {
         "question_yes_no" to listOf(
             "Obviously. Was that even a question? 😏", "Absolutely not 💀", "Depends… what's in it for me?", "Yes but don't tell anyone",
             "Ask me again after you buy me food", "100%. Next question.", "Hmm let me consult my lawyer 🤔", "Short answer: yes. Long answer: YESSS",
-            "Not even in Minecraft hardcore", "Only if you go first 😤", "Let me sleep on it… ok yes", "Bro you already know 😭"
+            "Not even on hard mode", "Only if you go first 😤", "Let me sleep on it… ok yes", "Bro you already know 😭"
         ),
         "question_open" to listOf(
             "Great question. Terrible timing 😂", "Honestly? No idea, but I'll fake confidence", "Let me cook on that 🍳", "Why do you wanna know 👀",

@@ -12,20 +12,16 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 class GroqVoiceTest {
 
     private val orpheusVoices = setOf("autumn", "diana", "hannah", "austin", "daniel", "troy")
 
     @Test
-    fun `every mob has a valid Orpheus voice, sane speed and a stage filter that exists in voice js`() {
-        val js = listOf(File("src/main/assets/mobs3d/voice.js"), File("app/src/main/assets/mobs3d/voice.js")).first { it.exists() }.readText()
+    fun `every voice has a valid Orpheus voice and sane speed`() {
         VoiceCharacter.entries.forEach { ch ->
             assertTrue("${ch.id} voice", ch.groqVoice in orpheusVoices)
             assertTrue("${ch.id} rate (gentle: big playbackRate = slur / chipmunk)", ch.groqRate in 0.9f..1.08f)
-            assertTrue("${ch.id} fx ${ch.groqFx} missing in voice.js", Regex("\\b${ch.groqFx}: \\{").containsMatchIn(js))
-            assertTrue("${ch.id} edge fx ${ch.fx} missing in voice.js", Regex("\\b${ch.fx}: \\{").containsMatchIn(js))
             assertTrue(ch.groqTag.isEmpty() || Regex("^\\[[a-z ]+] $").matches(ch.groqTag))
         }
         assertEquals("daniel", VoiceCharacter.WARDEN.groqVoice)
@@ -36,16 +32,12 @@ class GroqVoiceTest {
     }
 
     @Test
-    fun `player twin stays female in every engine and no voice uses the robot layers`() {
+    fun `player twin stays female in every engine`() {
         val t = VoiceCharacter.TWIN
         assertEquals("autumn", t.groqVoice)
         assertTrue(t.edgeVoice in setOf("en-US-AvaNeural", "en-US-AriaNeural", "en-US-JennyNeural", "en-US-EmmaNeural"))
         assertTrue("kokoro female pack", t.kokoroVoice.startsWith("af_") || t.kokoroVoice.startsWith("bf_"))
         assertTrue(t.pollyVoice in setOf("Joanna", "Salli", "Kendra", "Kimberly", "Ivy", "Amy", "Emma"))
-        val js = listOf(File("src/main/assets/mobs3d/voice.js"), File("app/src/main/assets/mobs3d/voice.js")).first { it.exists() }.readText()
-        val table = js.substringAfter("var FX = {").substringBefore("};")
-        assertTrue("no granular octave layers", !Regex("\\b(sub|shimmer|stutter): (?!\\{)").containsMatchIn(table))
-        assertTrue("no harsh 2.6 kHz boost", !js.contains("biquad('peaking', 2600"))
     }
 
     @Test
