@@ -191,6 +191,7 @@ private fun Shell(vm: MxViewModel) {
     }
     viewer?.let { path -> ImageViewer(vm, path) { viewer = null } }
     if (page == Page.Home) AnnouncementDialog(vm)
+    GitHubDialog(vm)
     val ctx = LocalContext.current
     LaunchedEffect(vm.toast) {
         vm.toast?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show(); vm.toast = null }

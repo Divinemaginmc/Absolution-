@@ -632,6 +632,12 @@ private fun Composer(
                 GlassChip("🐙 Attach ${pastedRepo.first}/${pastedRepo.second} via GitMCP", Pro.Green) { vm.attachRepo(text) }
             }
         }
+        // GitHub's free limit was hit (or a repo is attached while signed out): one tap to sign in.
+        if (vm.githubLogin.isBlank() && (vm.githubNudge || vm.attachedRepo != null)) {
+            Row(Modifier.padding(start = 52.dp, bottom = 8.dp)) {
+                GlassChip(if (vm.githubNudge) "🔑 GitHub limit reached · Sign in for 5,000/hour" else "🔑 Sign in to GitHub · 5,000 requests/hour", Pro.Green) { vm.githubDialog = true }
+            }
+        }
         if (roastOn) {
             HeatBar(vm.heat, { vm.setHeatPref(it) }, Modifier.padding(start = 52.dp, bottom = 8.dp).horizontalScroll(rememberScrollState()))
         }

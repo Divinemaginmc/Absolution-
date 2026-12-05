@@ -763,6 +763,114 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         append("Finish with a short report: what you did, the result (files, links, answers), and anything left for the user.")
     }
 
+    // ------------------------------------------------------------------ GitHub sign-in (5,000 requests an hour instead of 60)
+
+    /** Signed-in GitHub username ("" = not signed in). The token itself lives only in [store] and [GitHubAccess]. */
+    var githubLogin by mutableStateOf("")
+    var githubDialog by mutableStateOf(false)
+    /** Device-flow sign-in in progress: the code the user types at github.com/login/device. */
+    var githubDevice by mutableStateOf<com.absolute.maginx.plugins.GitHubAccess.Device?>(null)
+    var githubBusy by mutableStateOf(false)
+    var githubMsg by mutableStateOf("")
+    /** A GitHub step just hit the free hourly limit: the chat offers "Sign in to GitHub". */
+    var githubNudge by mutableStateOf(false)
+    /** "1,234 / 5,000 requests left this hour". */
+    var githubQuota by mutableStateOf("")
+    private var githubPoll: kotlinx.coroutines.Job? = null
+
+    /** The app's GitHub OAuth app (device flow). Blank = only the "paste a token" way is offered. */
+    val githubClientId: String get() = BuildKeys.get("MX_GITHUB_CLIENT_ID")
+
+    init {
+        com.absolute.maginx.plugins.GitHubAccess.token = store.str("gh_token")
+        com.absolute.maginx.plugins.GitHubAccess.login = store.str("gh_login")
+        githubLogin = if (com.absolute.maginx.plugins.GitHubAccess.signedIn) store.str("gh_login").ifBlank { "GitHub" } else ""
+    }
+
+    private fun githubSignedIn(token: String, login: String) {
+        store.putStr("gh_token", token)
+        store.putStr("gh_login", login)
+        com.absolute.maginx.plugins.GitHubAccess.token = token
+        com.absolute.maginx.plugins.GitHubAccess.login = login
+        githubLogin = login
+        githubNudge = false
+        githubDevice = null
+        githubMsg = ""
+        toast = "Signed in to GitHub as @$login ✓"
+        refreshGithubQuota()
+    }
+
+    /** Checks a pasted token with GitHub before saving it. */
+    fun saveGithubToken(token: String) {
+        val t = token.trim().removePrefix("Bearer ").trim()
+        if (t.isEmpty()) return
+        githubBusy = true
+        githubMsg = "Checking with GitHub…"
+        viewModelScope.launch {
+            val (login, err) = withContext(Dispatchers.IO) { com.absolute.maginx.plugins.GitHubAccess.whoAmI(t) }
+            githubBusy = false
+            if (login != null) githubSignedIn(t, login) else githubMsg = err ?: "GitHub didn't accept that token."
+        }
+    }
+
+    /** "Sign in with GitHub": shows a short code, opens github.com/login/device, then waits for the user to approve. */
+    fun startGithubDevice(open: (String) -> Unit) {
+        val id = githubClientId
+        if (id.isBlank() || githubBusy) return
+        githubBusy = true
+        githubMsg = ""
+        githubPoll?.cancel()
+        githubPoll = viewModelScope.launch {
+            val dev = withContext(Dispatchers.IO) { runCatching { com.absolute.maginx.plugins.GitHubAccess.startDevice(id) } }
+                .getOrElse { githubBusy = false; githubMsg = "Couldn't reach GitHub: ${it.message}"; return@launch }
+            githubDevice = dev
+            open(dev.verifyUrl)
+            var wait = dev.intervalSec.coerceAtLeast(5) * 1000L
+            val until = System.currentTimeMillis() + dev.expiresInSec * 1000L
+            while (System.currentTimeMillis() < until) {
+                kotlinx.coroutines.delay(wait)
+                when (val p = withContext(Dispatchers.IO) { com.absolute.maginx.plugins.GitHubAccess.pollDevice(id, dev.deviceCode) }) {
+                    is com.absolute.maginx.plugins.GitHubAccess.Poll.Token -> {
+                        val login = withContext(Dispatchers.IO) { com.absolute.maginx.plugins.GitHubAccess.whoAmI(p.token) }.first ?: "GitHub"
+                        githubBusy = false
+                        githubSignedIn(p.token, login)
+                        return@launch
+                    }
+                    is com.absolute.maginx.plugins.GitHubAccess.Poll.SlowDown -> wait += 5000L
+                    is com.absolute.maginx.plugins.GitHubAccess.Poll.Failed -> { githubBusy = false; githubDevice = null; githubMsg = p.message; return@launch }
+                    else -> Unit
+                }
+            }
+            githubBusy = false
+            githubDevice = null
+            githubMsg = "The code expired. Tap Sign in with GitHub to get a new one."
+        }
+    }
+
+    fun cancelGithubDevice() {
+        githubPoll?.cancel()
+        githubDevice = null
+        githubBusy = false
+    }
+
+    fun signOutGithub() {
+        cancelGithubDevice()
+        store.putStr("gh_token", "")
+        store.putStr("gh_login", "")
+        com.absolute.maginx.plugins.GitHubAccess.token = ""
+        com.absolute.maginx.plugins.GitHubAccess.login = ""
+        githubLogin = ""
+        githubMsg = ""
+        refreshGithubQuota()
+    }
+
+    fun refreshGithubQuota() {
+        viewModelScope.launch {
+            val q = withContext(Dispatchers.IO) { com.absolute.maginx.plugins.GitHubAccess.remaining() }
+            githubQuota = q?.let { (left, limit) -> "%,d / %,d requests left this hour".format(java.util.Locale.US, left, limit) }.orEmpty()
+        }
+    }
+
     // ------------------------------------------------------------------ "+ Attach Repo" (GitMCP magic bar)
 
     /** owner/repo attached to the chat composer; its GitMCP server is installed and connected. */
@@ -1084,7 +1192,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             updateMsg(threadId, reply.id) { it.copy(text = text, reasoning = thinking) }
                         },
                         onStatus = { s -> status = s },
-                        onTools = { list -> used = list; updateMsg(threadId, reply.id) { it.copy(tools = list) } },
+                        onTools = { list ->
+                            used = list
+                            updateMsg(threadId, reply.id) { it.copy(tools = list) }
+                            if (githubLogin.isBlank() && list.any { !it.ok && it.result.contains("Sign in with GitHub") }) githubNudge = true
+                        },
                         saveImage = { img -> saveToolImage(img) },
                         onImages = { list -> toolPics = list; updateMsg(threadId, reply.id) { it.copy(images = list) } },
                         local = localRun,

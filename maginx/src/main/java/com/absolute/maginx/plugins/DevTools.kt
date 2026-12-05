@@ -422,14 +422,20 @@ class RepoDigestServer(private val token: () -> String) : NativeRuntime {
         val urlPath = m.groupValues[4].trim('/')
         val h = linkedMapOf("Accept" to "application/vnd.github+json")
         token().trim().takeIf { it.isNotEmpty() }?.let { h["Authorization"] = "Bearer $it" }
-        val meta = getJson("https://api.github.com/repos/$owner/$repo", h).asObj()
-        val branch = m.groupValues[3].ifBlank { meta.str("default_branch") ?: "main" }
-        val tree = getJson("https://api.github.com/repos/$owner/$repo/git/trees/$branch?recursive=1", h, maxBytes = 15_000_000).asObj()
+        // GitHub API first (details + exact tree); if it refuses (hourly limit) the keyless file list keeps this working.
+        val api = runCatching {
+            val meta = getJson("https://api.github.com/repos/$owner/$repo", h).asObj()
+            val b = m.groupValues[3].ifBlank { meta.str("default_branch") ?: "main" }
+            val tree = getJson("https://api.github.com/repos/$owner/$repo/git/trees/$b?recursive=1", h, maxBytes = 15_000_000).asObj()
+            Triple(meta, b, tree.list("tree").mapNotNull { it.asObj() }.filter { it.str("type") == "blob" }
+                .map { it.str("path").orEmpty() to (it.str("size")?.toLongOrNull() ?: 0L) })
+        }.getOrNull()
+        val meta = api?.first
+        val branch = api?.second ?: m.groupValues[3].ifBlank { "HEAD" }
+        val allFiles = api?.third ?: GitHubAccess.snapshot(owner, repo, m.groupValues[3]).files
         val folder = (args.str("path")?.trim('/')?.takeIf { it.isNotBlank() } ?: urlPath).let { if (it.isBlank()) "" else "$it/" }
         val include = args.str("include")?.split(',')?.map { it.trim().lowercase() }?.filter { it.isNotBlank() }.orEmpty()
-        val files = tree.list("tree").mapNotNull { it.asObj() }
-            .filter { it.str("type") == "blob" }
-            .map { it.str("path").orEmpty() to (it.str("size")?.toLongOrNull() ?: 0L) }
+        val files = allFiles
             .filter { (p, _) -> p.startsWith(folder) && skipDirs.none { d -> p.startsWith(d) || p.contains("/$d") } }
         val max = (args.int("max_chars") ?: 14_000).coerceIn(2000, 15_000)
         val treeText = files.take(400).joinToString("\n") { "  " + it.first.removePrefix(folder) } + if (files.size > 400) "\n  … ${files.size - 400} more" else ""
@@ -440,19 +446,16 @@ class RepoDigestServer(private val token: () -> String) : NativeRuntime {
         }.sortedWith(compareBy({ (p, _) -> keyFiles.indexOf(p.substringAfterLast('/').lowercase()).let { if (it < 0) 99 else it } }, { (p, _) -> p.count { it == '/' } }, { it.second }))
         val out = StringBuilder()
         out.append("Repository: $owner/$repo (branch $branch)").append(if (folder.isNotEmpty()) " · folder $folder" else "").append('\n')
-        out.append("${oneLine(meta.str("description"))}\n★ ${meta.str("stargazers_count")} · ${meta.str("language") ?: "?"} · ${files.size} files\n\n")
+        if (meta != null) out.append("${oneLine(meta.str("description"))}\n★ ${meta.str("stargazers_count")} · ${meta.str("language") ?: "?"} · ${files.size} files\n\n")
+        else out.append("${files.size} files (read without the GitHub API: its hourly limit is used up)\n\n")
         out.append("Directory structure:\n").append(clip(treeText, max / 3)).append("\n\n")
         var used = 0
         for ((p, _) in candidates) {
             if (out.length > max - 400) break
-            val enc = p.split('/').joinToString("/") { Net.enc(it) }
-            val r = runCatching { Net.request("https://raw.githubusercontent.com/$owner/$repo/$branch/$enc", timeoutMs = 15_000) }.getOrNull()?.takeIf { it.ok }
-                ?: runCatching { Net.request("https://api.github.com/repos/$owner/$repo/contents/$enc?ref=${Net.enc(branch)}", headers = h + ("Accept" to "application/vnd.github.raw"), timeoutMs = 15_000) }.getOrNull()
-                ?: continue
-            if (!r.ok) continue
+            val body = GitHubAccess.readFile(owner, repo, branch, p) ?: continue
             val room = max - out.length - 120
             if (room < 300) break
-            out.append("================ FILE: $p ================\n").append(clip(r.body, room)).append("\n\n")
+            out.append("================ FILE: $p ================\n").append(clip(body, room)).append("\n\n")
             used++
         }
         out.append("[Digest: $used of ${candidates.size} text files included. Ask for a folder or include filter to see others.]")

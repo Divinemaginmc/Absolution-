@@ -9,6 +9,7 @@ import com.absolute.maginx.plugins.ToolResult
 import com.absolute.maginx.plugins.ToolText
 import com.absolute.maginx.plugins.asObj
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -50,6 +51,8 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
         var prefer: Pair<String, String>? = null
         var calls = 0
         val pics = ArrayList<String>()
+        // Calls that already failed (tool + arguments -> error): the model is never allowed to loop on them.
+        val failed = HashMap<String, String>()
         for (round in 0 until maxRounds) {
             val withTools = specs.isNotEmpty() && round < maxRounds - 1 && calls < maxCalls
             val r = engine.complete(
@@ -62,8 +65,16 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
                 onText(text, th)
             } ?: return Outcome(null, uses, thoughts.toString().trim(), pics.toList())
             if (r.toolCalls.isEmpty() || !withTools) {
-                val th = listOf(thoughts.toString().trim(), r.reasoning).filter { it.isNotBlank() }.joinToString("\n\n")
-                return Outcome(r.copy(reasoning = th), uses, thoughts.toString().trim(), pics.toList())
+                var fin: ChatEngine.Result = r
+                if (fin.text.isBlank() && uses.isNotEmpty()) {
+                    // Tools ran but no words came back: ask once more, without tools, so the user always gets an answer.
+                    onStatus("Writing the answer…")
+                    engine.complete(convo + ChatEngine.Msg("system", FINAL_NUDGE), temperature, pinned, deep) { text, thinking ->
+                        onText(text, listOf(thoughts.toString().trim(), thinking).filter { it.isNotBlank() }.joinToString("\n\n"))
+                    }?.takeIf { it.text.isNotBlank() }?.let { fin = it }
+                }
+                val th = listOf(thoughts.toString().trim(), fin.reasoning).filter { it.isNotBlank() }.joinToString("\n\n")
+                return Outcome(fin.copy(reasoning = th), uses, thoughts.toString().trim(), pics.toList())
             }
             prefer = r.gatewayId to r.model
             convo += ChatEngine.Msg("assistant", r.text, toolCalls = r.toolCalls, gatewayId = r.gatewayId)
@@ -77,7 +88,11 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
                 onTools(uses + running)
                 val started = System.currentTimeMillis()
                 val mine = local[call.name] ?: t?.takeIf { it.plugin.kind == "local" }?.let { local[it.fn] }
-                val res = if (mine != null) {
+                val sig = call.name + "|" + (PluginHost.parseArgs(call.arguments)?.let { PJson.str(it.toSortedMap()) } ?: call.arguments.trim())
+                val earlier = failed[sig]
+                var res = if (earlier != null) {
+                    ToolResult("This exact call already failed earlier in this task: ${earlier.take(300)}\nDon't repeat it. Use a different tool or different arguments, or continue with what you have.", true)
+                } else if (mine != null) {
                     changed = true
                     val args = PluginHost.parseArgs(call.arguments)
                     if (args == null) ToolResult("The arguments were not valid JSON: ${call.arguments.take(200)}", true)
@@ -86,6 +101,16 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
                 } else withContext(Dispatchers.IO) {
                     withTimeoutOrNull(TOOL_TIMEOUT_MS) { host.call(call.name, call.arguments, exposed).second }
                 } ?: ToolResult("$label didn't answer within ${TOOL_TIMEOUT_MS / 1000} seconds.", true)
+                // Brief network hiccups (timeouts, resets, 502/503/504) are retried automatically for tools that only read.
+                var retry = 0
+                while (earlier == null && mine == null && res.isError && retry < RETRY_DELAYS_MS.size && safeToRetry(t, call.name) && transient(res.text)) {
+                    onStatus("Retrying $label…")
+                    delay(RETRY_DELAYS_MS[retry++])
+                    res = withContext(Dispatchers.IO) {
+                        withTimeoutOrNull(TOOL_TIMEOUT_MS / 2) { host.call(call.name, call.arguments, exposed).second }
+                    } ?: ToolResult("$label didn't answer within ${TOOL_TIMEOUT_MS / 2000} seconds.", true)
+                }
+                if (res.isError && earlier == null) failed[sig] = res.text
                 if (t?.tool?.name == "sequentialthinking") {
                     val a = PluginHost.parseArgs(call.arguments).orEmpty()
                     val n = a["thoughtNumber"]?.toString()?.substringBefore('.') ?: "?"
@@ -94,6 +119,7 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
                     onText("", thoughts.toString().trim())
                 }
                 var forModel = res.text
+                if (res.isError) forModel += FAIL_NUDGE
                 if (res.images.isNotEmpty()) {
                     onStatus("Loading the image…")
                     val saved = withContext(Dispatchers.IO) { res.images.mapNotNull { img -> runCatching { saveImage(img) }.getOrNull() } }
@@ -131,6 +157,29 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
                 ". MAGIN X has no widgets: don't mention a widget, \"above\", or a download button. Just say briefly what you made; " +
                 "the user can tap the picture to open, save or share it.]"
         }
+
+        /** Added to every failed tool result so the model works around it instead of stopping or looping. */
+        const val FAIL_NUDGE = "\n\n[MAGIN X: this step failed. Don't stop and don't repeat the same call. Try another tool or other " +
+            "arguments, or carry on with what you already have. Only tell the user if nothing else works, and then say exactly what to do.]"
+        const val FINAL_NUDGE = "Using the tool results above, answer the user now in words. If some steps failed, say briefly what failed " +
+            "and still give your best, most useful answer."
+        val RETRY_DELAYS_MS = longArrayOf(1_500L, 4_000L)
+
+        private val transientRx = Regex(
+            "(?i)timed? ?out|timeout|connection (?:reset|refused|closed|abort)|unexpected end of stream|unable to resolve host|" +
+                "failed to connect|network is unreachable|connection abort|broken pipe|stream was reset|HTTP 50[0234]|\\b50[234]\\b|" +
+                "temporarily unavailable|service unavailable|bad gateway|overloaded|SSLException|EOFException|SocketException"
+        )
+
+        /** Worth retrying: a network/server hiccup, not a real answer (not found, bad arguments, limits, our own long timeout). */
+        fun transient(text: String): Boolean =
+            transientRx.containsMatchIn(text) && !text.contains("didn't answer within") && !text.contains("limit", ignoreCase = true)
+
+        private val readName = Regex("^(?:get|list|search|read|fetch|find|query|lookup|browse|describe|digest|view|show)[_-]?", RegexOption.IGNORE_CASE)
+
+        /** Only tools that read (no side effects) are retried, so nothing is ever posted, bought or sent twice. */
+        fun safeToRetry(t: ExposedTool?, fn: String): Boolean =
+            t?.tool?.readOnly == true || readName.containsMatchIn(t?.tool?.name ?: fn.substringAfter("__"))
 
         const val MAX_ROUNDS = 8
         const val MAX_CALLS = 16

@@ -597,7 +597,7 @@ object LiveTools {
     }
 
     private fun repo(owner: String, name: String): Source? {
-        val h = mapOf("Accept" to "application/vnd.github+json")
+        val h = mapOf("Accept" to "application/vnd.github+json") + com.absolute.maginx.plugins.GitHubAccess.authHeader()
         val base = "https://api.github.com/repos/$owner/$name"
         val r = JSONObject(ok(base, h) ?: return null)
         val branch = r.optString("default_branch").ifBlank { "main" }

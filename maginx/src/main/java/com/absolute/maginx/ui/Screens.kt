@@ -39,6 +39,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -1077,6 +1078,11 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
         SectionLabel("Chat")
         Group {
             ListRow(Icons.Outlined.Hub, "AI engine", Gateways.publicLabel(vm.gateway)) { go(Page.Connect) }
+            RowDivider()
+            ListRow(
+                Icons.Outlined.Code, "GitHub",
+                if (vm.githubLogin.isNotBlank()) "Signed in as @${vm.githubLogin} · 5,000 requests an hour" else "Sign in so repo tools stop hitting GitHub's free limit"
+            ) { vm.githubDialog = true }
             RowDivider()
             ToggleRow(Icons.Outlined.Lightbulb, "Think longer by default", "Deeper reasoning, slower", vm.deep) { vm.setDeepPref(it) }
             RowDivider()

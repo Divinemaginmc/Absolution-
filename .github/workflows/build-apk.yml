@@ -176,6 +176,8 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          # GitHub OAuth app client id for "Sign in with GitHub" (public, not a secret): repository variable or secret.
+          MX_GITHUB_CLIENT_ID: ${{ vars.MX_GITHUB_CLIENT_ID || secrets.MX_GITHUB_CLIENT_ID }}
         run: |
           # The repository is public: .env.example only holds *_DEFAULT_VALUE placeholders. Real keys come
           # from GitHub Actions secrets (same names) and are written to .env, which is git-ignored.
@@ -192,6 +194,7 @@ jobs:
               MISSING="$MISSING $K"
             fi
           done
+          if [ -n "$MX_GITHUB_CLIENT_ID" ]; then printf 'MX_GITHUB_CLIENT_ID=%s\n' "$MX_GITHUB_CLIENT_ID" >> .env; echo "::notice::MAGIN X Sign in with GitHub: on"; else echo "::notice::MAGIN X Sign in with GitHub: off (no MX_GITHUB_CLIENT_ID) - token sign-in still works"; fi
           echo "::notice::Set from repository secrets:$SET"
           # One line for all missing keys (GitHub shows at most 10 annotations per step).
           [ -n "$MISSING" ] && echo "::warning::No repository secret (provider skipped):$MISSING"

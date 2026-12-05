@@ -66,6 +66,43 @@ object Net {
         maxBytes: Int = 3_000_000,
         publicOnly: Boolean = false
     ): Resp {
+        if (!url.startsWith("https://api.github.com/") || method != "GET" || body != null) {
+            return send(url, method, headers, body, timeoutMs, maxBytes, publicOnly)
+        }
+        // GitHub API reads: add the user's GitHub sign-in (5,000 requests an hour instead of 60), answer repeats from a
+        // short cache, revalidate with ETags, and when the limit is hit, fall back to the last good answer.
+        val hs = if (headers.keys.any { it.equals("Authorization", true) }) headers else headers + GitHubAccess.authHeader()
+        val key = url + "|" + (hs.entries.firstOrNull { it.key.equals("Authorization", true) }?.value?.hashCode() ?: 0) + "|" + hs["Accept"].orEmpty()
+        val hit = synchronized(ghCache) { ghCache[key] }
+        if (hit != null && System.currentTimeMillis() - hit.second < GH_FRESH_MS) return hit.third
+        val etag = hit?.first
+        val r = send(url, method, if (etag != null) hs + ("If-None-Match" to etag) else hs, null, timeoutMs, maxBytes, publicOnly)
+        if (hit != null && (r.code == 304 || GitHubAccess.limited(r) || r.code >= 500)) {
+            synchronized(ghCache) { ghCache[key] = Triple(hit.first, System.currentTimeMillis(), hit.third) }
+            return hit.third
+        }
+        if (r.ok && r.raw.size < 1_500_000) {
+            r.headers["etag"]?.let { e -> synchronized(ghCache) { ghCache[key] = Triple(e, System.currentTimeMillis(), r) } }
+        }
+        return r
+    }
+
+    private const val GH_FRESH_MS = 3 * 60_000L
+
+    /** GitHub API GET cache: key -> (ETag, saved at, response). Small LRU, in memory only. */
+    private val ghCache = object : LinkedHashMap<String, Triple<String, Long, Resp>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Triple<String, Long, Resp>>?) = size > 120
+    }
+
+    private fun send(
+        url: String,
+        method: String,
+        headers: Map<String, String>,
+        body: String?,
+        timeoutMs: Int,
+        maxBytes: Int,
+        publicOnly: Boolean
+    ): Resp {
         var current = url
         var verb = method
         var payload = body

@@ -623,7 +623,7 @@ class GitHubServer(private val token: () -> String) : NativeRuntime {
             obj(*ownerRepo, "sha" to s("Branch or commit (optional)"), "perPage" to n("Max 30"), required = listOf("owner", "repo")), readOnly = true),
         ToolDef("get_latest_release", "Get the latest release of a repository with its notes and download assets.",
             obj(*ownerRepo, required = listOf("owner", "repo")), readOnly = true),
-        ToolDef("search_code", "Search code across GitHub (needs a GitHub token in the plugin settings).",
+        ToolDef("search_code", "Search code. Signed in: across GitHub. Not signed in: inside one repo only, so put repo:owner/name in the query.",
             obj("query" to s("Code search query, e.g. 'fun main repo:owner/name'"), "perPage" to n("Max 30"), required = listOf("query")), readOnly = true),
         ToolDef("get_me", "Get the signed-in GitHub user (needs a token).", obj(), readOnly = true),
         ToolDef("create_issue", "Create an issue in a repository (needs a token with repo access). Only do this when the user asked for it.",
@@ -637,17 +637,62 @@ class GitHubServer(private val token: () -> String) : NativeRuntime {
         val t = token().trim()
         if (t.isNotEmpty()) h["Authorization"] = "Bearer $t"
         val r = Net.request("https://api.github.com$path", method, h, body?.let { PJson.str(it) }, timeoutMs = 20_000)
-        if (r.code == 403 && r.headers["x-ratelimit-remaining"] == "0" || r.code == 429) {
-            throw IllegalStateException("GitHub rate limit reached (60 requests an hour without a token). Add a GitHub token in Plugins → GitHub → Settings.")
-        }
-        if (r.code == 401) throw IllegalStateException("GitHub rejected the token (401). Check it in Plugins → GitHub → Settings.")
+        if (GitHubAccess.limited(r)) throw RateLimited()
+        if (r.code == 401) throw IllegalStateException("GitHub rejected the sign-in (401). Sign in again in Settings → GitHub.")
         if (r.code == 404) throw IllegalStateException("Not found on GitHub: $path")
         if (!r.ok) throw IllegalStateException("GitHub HTTP ${r.code}: " + (PJson.obj(r.body).str("message") ?: r.body.take(160)))
         return PJson.parseOrNull(r.body)
     }
 
     private fun needToken(): ToolResult? =
-        if (token().isBlank()) ToolResult("This needs a GitHub token. Add one in Plugins → GitHub → Settings (github.com/settings/tokens).", true) else null
+        if (token().isBlank()) ToolResult("This needs the user to sign in with GitHub (Settings → GitHub). Tell them; meanwhile use the read tools.", true) else null
+
+    private class RateLimited : IllegalStateException(GitHubAccess.limitMessage())
+
+    /**
+     * Reading public repos keeps working when GitHub's API limit is used up: files and folders come from jsDelivr /
+     * raw.githubusercontent.com (or the repo zip), and code search runs over the zip. null = no keyless way for [tool].
+     */
+    private fun keyless(tool: String, a: Map<String, Any?>): ToolResult? {
+        val note = "\n\n[Read without the GitHub API (${if (token().isBlank()) "free limit used up or not signed in" else "limit used up"}).]"
+        return when (tool) {
+            "get_file_contents" -> {
+                val o = a.str("owner") ?: return null
+                val r = a.str("repo") ?: return null
+                val ref = a.str("ref").orEmpty()
+                val path = a.str("path").orEmpty().trim('/')
+                val snap = runCatching { GitHubAccess.snapshot(o, r, ref) }.getOrNull()
+                if (path.isEmpty() || snap?.dirs?.contains(path) == true) {
+                    val list = snap?.let { GitHubAccess.listDir(it, path) }.orEmpty()
+                    if (list.isEmpty()) null else ToolResult(list + note)
+                } else {
+                    val text = GitHubAccess.readFile(o, r, ref, path) ?: return ToolResult("Not found: $path in $o/$r", true)
+                    ToolResult((if (text.length > 60_000) text.take(60_000) + "\n\n[truncated: file is ${text.length} characters]" else text) + note)
+                }
+            }
+            "get_repository" -> {
+                val o = a.str("owner") ?: return null
+                val r = a.str("repo") ?: return null
+                val snap = GitHubAccess.snapshot(o, r, "")
+                val readme = snap.files.map { it.first }.firstOrNull { it.equals("README.md", true) || it.equals("readme", true) }
+                    ?.let { GitHubAccess.readFile(o, r, "", it) }.orEmpty()
+                ToolResult(
+                    "$o/$r · ${snap.files.size} files (stars and other details need the GitHub API, unavailable right now)\n" +
+                        "Top level:\n${GitHubAccess.listDir(snap, "")}\n\n" + (if (readme.isNotBlank()) "README:\n${readme.take(4000)}" else "") + note
+                )
+            }
+            "search_code" -> {
+                val (o, r, q) = GitHubAccess.repoInQuery(a.req("query")) ?: return null
+                val snap = GitHubAccess.snapshot(o, r, "", needText = true)
+                val hits = GitHubAccess.grep(snap, q, per(a, 30) * 2)
+                ToolResult(
+                    (if (hits.isEmpty()) "No matches for \"$q\" in $o/$r." else "${hits.size} matches for \"$q\" in $o/$r:\n" + hits.joinToString("\n")) +
+                        (if (snap.truncated) "\n[Only the first part of this very large repo was searched.]" else "") + note
+                )
+            }
+            else -> null
+        }
+    }
 
     private fun per(a: Map<String, Any?>, def: Int = 10) = (a.int("perPage") ?: def).coerceIn(1, 30)
 
@@ -660,7 +705,11 @@ class GitHubServer(private val token: () -> String) : NativeRuntime {
             (if (i.obj("pull_request") != null) " · PR" else "") + " (${i.str("html_url")})"
 
     override fun call(tool: String, args: Map<String, Any?>): ToolResult = try {
-        run(tool, args)
+        if (tool == "search_code" && token().isBlank()) keyless(tool, args) ?: run(tool, args) else run(tool, args)
+    } catch (e: RateLimited) {
+        runCatching { keyless(tool, args) }.getOrNull() ?: ToolResult(
+            e.message + " Don't call GitHub API tools again this hour; for reading code use get_file_contents (it works without the API) or digest_repo.", true
+        )
     } catch (e: IllegalStateException) {
         ToolResult(e.message ?: "GitHub error", true)
     } catch (e: IllegalArgumentException) {
