@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 rootProject.name = "Absolution"
 
 include(":app")
+include(":maginx")
