@@ -1,4 +1,4 @@
-name: Build & Release Absolute Magin APK
+name: Build & Release MAGIN X APK
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Test, Build & Publish APK
+    name: Test, Build & Publish MAGIN X APK
     runs-on: ubuntu-latest
 
     steps:
@@ -123,93 +123,82 @@ jobs:
             echo "Decoding app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret"
             echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
           else
-            echo "::warning::app/google-services.json not found. Build will still succeed, but Firebase features require GOOGLE_SERVICES_JSON secret or app/google-services.json."
+            echo "::notice::No google-services.json found; MAGIN X will still build, and Google Sign-In can use MX_GOOGLE_WEB_CLIENT_ID secret if set."
           fi
 
-          if [ -f app/google-services.json ]; then
-            python3 - <<'PY'
-          import copy, json, pathlib, re
-
-          gradle_text = pathlib.Path("app/build.gradle.kts").read_text(encoding="utf-8")
-          m = re.search(r'applicationId\s*=\s*"([^"]+)"', gradle_text)
-          if not m:
-              raise SystemExit(0)
-          app_id = m.group(1).strip()
-
-          gs_path = pathlib.Path("app/google-services.json")
-          data = json.loads(gs_path.read_text(encoding="utf-8"))
-          clients = data.get("client") or []
-          has_match = any(
-              (c.get("client_info") or {}).get("android_client_info", {}).get("package_name") == app_id
-              for c in clients
-          )
-          if not has_match and clients:
-              print(f"::warning::app/google-services.json missing client for {app_id}; aliasing from existing project client so CI builds succeed.")
-              cloned = copy.deepcopy(clients[0])
-              cloned.setdefault("client_info", {}).setdefault("android_client_info", {})["package_name"] = app_id
-              for oc in cloned.get("oauth_client") or []:
-                  if isinstance(oc, dict) and "android_info" in oc and isinstance(oc["android_info"], dict):
-                      oc["android_info"]["package_name"] = app_id
-              data["client"] = [cloned] + clients
-              gs_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-          else:
-              print(f"Verified Firebase client exists for {app_id}")
-          PY
-          fi
-
-      - name: Prepare AI keys (.env)
+      - name: Prepare MAGIN X environment (.env)
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          MX_GOOGLE_WEB_CLIENT_ID: ${{ secrets.MX_GOOGLE_WEB_CLIENT_ID }}
         run: |
-          # The secrets-gradle-plugin reads .env (falls back to .env.example). Only the presence of the
-          # key is reported, never its value.
+          # The secrets-gradle-plugin reads .env (falls back to .env.example). Only presence is logged, never secret values.
           cp .env.example .env
-          if grep -q '^NVIDIA_API_KEY=nvapi-' .env; then
-            echo "::notice::NVIDIA key provided in .env.example - MAGIN-X verifies a working NVIDIA model before using it."
-          elif [ -n "$NVIDIA_API_KEY" ]; then
-            python3 - <<'PY'
-          import os, pathlib
-          p = pathlib.Path(".env")
-          lines = [l for l in p.read_text().splitlines() if not l.startswith("NVIDIA_API_KEY=")]
-          lines.append("NVIDIA_API_KEY=" + os.environ["NVIDIA_API_KEY"].strip())
-          p.write_text("\n".join(lines) + "\n")
+          python3 - <<'PY'
+          import json, os, pathlib
+
+          env_path = pathlib.Path(".env")
+          lines = env_path.read_text(encoding="utf-8").splitlines()
+
+          def upsert(key: str, val: str):
+              nonlocal lines
+              lines = [l for l in lines if not l.startswith(f"{key}=")]
+              lines.append(f"{key}={val}")
+
+          for key in ("NVIDIA_API_KEY", "SUPABASE_URL", "SUPABASE_ANON_KEY"):
+              secret_val = os.environ.get(key, "").strip()
+              if secret_val:
+                  upsert(key, secret_val)
+                  print(f"::notice::{key} overridden from GitHub Secret.")
+
+          web_client_id = os.environ.get("MX_GOOGLE_WEB_CLIENT_ID", "").strip()
+          if not web_client_id:
+              gs_path = pathlib.Path("app/google-services.json")
+              if gs_path.is_file():
+                  data = json.loads(gs_path.read_text(encoding="utf-8"))
+                  clients = data.get("client") or []
+                  ordered = sorted(
+                      clients,
+                      key=lambda c: 0 if (c.get("client_info") or {}).get("android_client_info", {}).get("package_name") == "com.absolute.maginx" else 1,
+                  )
+                  for client in ordered:
+                      for oc in client.get("oauth_client") or []:
+                          if isinstance(oc, dict) and oc.get("client_type") == 3 and oc.get("client_id"):
+                              web_client_id = str(oc["client_id"]).strip()
+                              break
+                      if web_client_id:
+                          break
+                      other = ((client.get("services") or {}).get("appinvite_service") or {}).get("other_platform_oauth_client") or []
+                      for oc in other:
+                          if isinstance(oc, dict) and oc.get("client_type") == 3 and oc.get("client_id"):
+                              web_client_id = str(oc["client_id"]).strip()
+                              break
+                      if web_client_id:
+                          break
+
+          if web_client_id:
+              upsert("MX_GOOGLE_WEB_CLIENT_ID", web_client_id)
+              print("::notice::MX_GOOGLE_WEB_CLIENT_ID configured for MAGIN X Google Sign-In.")
+          else:
+              print("::warning::MX_GOOGLE_WEB_CLIENT_ID not found in secrets or google-services.json; Google Sign-In will be disabled in this APK.")
+
+          env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
           PY
-            echo "::notice::Pro AI (NVIDIA_API_KEY) secret found - complex questions will use NVIDIA NIM."
-          else
-            echo "::notice::No NVIDIA_API_KEY secret - the APK uses the normal AI only (users can paste a key in Settings > AI)."
-          fi
 
-      - name: Clean obsolete legacy files (if synced over an older branch)
-        run: |
-          rm -f \
-            app/src/main/java/com/example/ai/BazaarlinkApiService.kt \
-            app/src/main/java/com/example/ChronoInkActivity.kt \
-            app/src/main/java/com/example/ui/components/AccountProfileSheet.kt \
-            app/src/main/java/com/example/ui/components/DailyConsistencyCard.kt \
-            app/src/main/java/com/example/ui/components/NextUpCard.kt \
-            app/src/main/java/com/example/ui/components/ProactiveBriefingCard.kt \
-            app/src/main/java/com/example/ui/components/QuickCaptureBar.kt \
-            app/src/main/java/com/example/ui/screens/AccountScreen.kt \
-            app/src/main/java/com/example/ui/screens/InsightsScreen.kt \
-            app/src/main/java/com/example/ui/screens/RemindersTimelineScreen.kt \
-            app/src/main/java/com/example/ui/screens/SearchScreen.kt \
-            app/src/main/java/com/example/ui/screens/SettingsScreen.kt \
-            app/src/main/java/com/example/ui/screens/SpacesScreen.kt
-
-      - name: Run unit tests and build APK
+      - name: Run unit tests and build MAGIN X APK
         env:
           VERSION_CODE: ${{ github.run_number }}
-          VERSION_NAME: "1.0.${{ github.run_number }}"
         run: |
           set -o pipefail
-          gradle :app:testDebugUnitTest :app:assembleOptimized 2>&1 | tee gradle-build.log
+          gradle :maginx:testDebugUnitTest :maginx:assembleOptimized 2>&1 | tee gradle-build.log
 
       - name: Surface build/test errors as annotations
         if: failure()
         run: |
           {
             grep -E '^e: |error:|What went wrong|FAILED' gradle-build.log | head -n 60 || true
-            for f in app/build/test-results/testDebugUnitTest/*.xml; do
+            for f in maginx/build/test-results/testDebugUnitTest/*.xml; do
               [ -f "$f" ] || continue
               python3 - "$f" <<'PY' || true
           import sys, xml.etree.ElementTree as ET
@@ -229,7 +218,7 @@ jobs:
           body=$(head -c 6000 failure-summary.txt | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
           echo "::error title=Build failure summary::${body}"
 
-      - name: Align (16KB) and sign APK (v2 + v3)
+      - name: Align (16KB) and sign MAGIN X APK (v2 + v3)
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
@@ -240,10 +229,10 @@ jobs:
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
           AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
 
-          RAW_APK="app/build/outputs/apk/optimized/app-optimized.apk"
-          UNSIGNED_APK="app/build/outputs/apk/optimized/app-optimized-unsigned.apk"
-          ALIGNED_APK="app/build/outputs/apk/optimized/app-optimized-aligned.apk"
-          SIGNED_APK="Absolution-build-${{ github.run_number }}.apk"
+          RAW_APK="maginx/build/outputs/apk/optimized/maginx-optimized.apk"
+          UNSIGNED_APK="maginx/build/outputs/apk/optimized/maginx-optimized-unsigned.apk"
+          ALIGNED_APK="maginx/build/outputs/apk/optimized/maginx-optimized-aligned.apk"
+          SIGNED_APK="MAGIN-X-build-${{ github.run_number }}.apk"
 
           python3 - "$RAW_APK" "$UNSIGNED_APK" <<'PY'
           import sys, zipfile
@@ -320,13 +309,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="apk-build-${{ github.run_number }}"
-          APK_NAME="Absolution-build-${{ github.run_number }}.apk"
+          TAG="maginx-build-${{ github.run_number }}"
+          APK_NAME="MAGIN-X-build-${{ github.run_number }}.apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK_NAME" --clobber
           else
             gh release create "$TAG" "$APK_NAME" \
-              --title "Absolution APK (Build #${{ github.run_number }})" \
-              --notes "Direct installable signed APK (16KB-aligned, v2+v3 signed) built from commit ${{ github.sha }}." \
+              --title "MAGIN X APK (Build #${{ github.run_number }})" \
+              --notes "Direct installable MAGIN X signed APK (16KB-aligned, v2+v3 signed) built from commit ${{ github.sha }}." \
               --latest
           fi

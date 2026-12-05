@@ -1,4 +1,4 @@
-// MAGIN X — standalone AI chat side-app (separate APK, own appId). Absolution CI builds only :app.
+// MAGIN X — standalone AI chat app (separate APK, own appId). GitHub CI builds and releases :maginx.
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
