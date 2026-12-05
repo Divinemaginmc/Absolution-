@@ -74,14 +74,17 @@ data class RemoteConfig(
         private fun skill(o: JSONObject): Skill? {
             val id = o.optString("id")
             val name = o.optString("name").trim()
-            val instruction = o.optString("instruction").trim()
+            val media = runCatching { com.absolute.maginx.ai.Pictures.mediaFromJson(o) }.getOrNull()
+            // A pictures-only skill may come with a short instruction: give it a default one.
+            val instruction = o.optString("instruction").trim().let { if (it.length < 20 && media != null) "Use this skill's pictures and picture rules whenever it is active." else it }
             if (!ID.matches(id) || name.isEmpty() || instruction.length < 20) return null
             return Skill(
                 id = "cx_$id", name = name.take(40), category = o.optString("category").ifBlank { "Planning" }.take(20),
                 icon = o.optString("icon").ifBlank { "✨" }.take(8), description = o.optString("description").take(200),
                 instruction = instruction.take(2000), defaultOn = o.optBoolean("default_on", true),
                 personas = strings(o.optJSONArray("personas")).toSet(),
-                trigger = Skills.triggerOf(strings(o.optJSONArray("triggers")))
+                trigger = Skills.triggerOf(strings(o.optJSONArray("triggers"))),
+                media = media
             )
         }
 

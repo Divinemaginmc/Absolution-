@@ -18,10 +18,14 @@ data class Skill(
     /** Message patterns that make it apply in any persona; null = only via [personas]. */
     val trigger: Regex? = null,
     /** Installed by the user (Add tab or "install …" in chat): where it came from, e.g. "obra/superpowers". "" = built in. */
-    val source: String = ""
+    val source: String = "",
+    /** Owner Console "Pictures & media" (pictures with rules, drawing, web photos, chat cards, extra switches). */
+    val media: Pictures.Media? = null
 ) {
     val installed: Boolean get() = source.isNotEmpty()
-    fun applies(persona: String, text: String): Boolean = persona in personas || (trigger?.containsMatchIn(text) == true)
+    /** [web] = MAGIN X searched or read pages for this reply (skills set to "whenever the web is used"). */
+    fun applies(persona: String, text: String, web: Boolean = false): Boolean =
+        persona in personas || (trigger?.containsMatchIn(text) == true) || media?.always == true || (web && media?.onWeb == true)
 }
 
 object Skills {
@@ -189,8 +193,8 @@ object Skills {
     val categories: List<String> get() = every().map { it.category }.distinct()
 
     /** The instructions to add for this turn. [enabled] says whether each skill id is switched on. */
-    fun active(enabled: (Skill) -> Boolean, persona: String, text: String): List<Skill> =
-        every().filter { enabled(it) && it.applies(persona, text) }
+    fun active(enabled: (Skill) -> Boolean, persona: String, text: String, web: Boolean = false): List<Skill> =
+        every().filter { enabled(it) && it.applies(persona, text, web) }
 
     /** Trigger words from the console -> a safe, literal, case-insensitive word match. */
     fun triggerOf(words: List<String>): Regex? {

@@ -48,6 +48,8 @@ import com.absolute.maginx.ai.Template
 import com.absolute.maginx.ai.Templates
 import com.absolute.maginx.ai.TopicRouter
 import com.absolute.maginx.ai.WebSearch
+import com.absolute.maginx.ai.Pictures
+import com.absolute.maginx.ai.WebImages
 import android.net.Uri
 import com.absolute.maginx.data.Backup
 import com.absolute.maginx.data.ChatMsg
@@ -67,6 +69,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -1122,7 +1125,14 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 if (imgPrompt != null) {
                     // 1) Plan: a detailed prompt (who looks like what), the right shape and a caption.
                     status = "Planning the picture…"
-                    val plan = planImage(if (forceImage) imgPrompt else user.text.ifBlank { imgPrompt })
+                    // Owner Console skills switched on for images: their image instruction guides the plan, their style is added.
+                    val (imgRules, imgStyle) = Pictures.imageRules(
+                        (Skills.active({ skillOn(it) }, persona.id, user.text) + Skills.every().filter { skillOn(it) && it.media?.onImage == true })
+                            .distinctBy { it.id }.mapNotNull { it.media }
+                    )
+                    val asked = if (forceImage) imgPrompt else user.text.ifBlank { imgPrompt }
+                    val planned = planImage(if (imgRules.isBlank()) asked else "$asked\n\n(Rules for this picture: $imgRules)")
+                    val plan = planned.copy(prompt = Pictures.styled(planned.prompt, imgStyle))
                     // 2) The best image tool among the installed plugins, 3) else the built-in engines.
                     val viaPlugin = imageViaPlugin(plan)
                     val (path, imgVia) = viaPlugin?.let { it.first to it.second } ?: run {
@@ -1140,6 +1150,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 }
 
                 var sources: List<Source> = emptyList()
+                /** MAGIN X searched or read pages for this reply (skills can switch on for that). */
+                var webUsed = false
                 if (user.text.isNotBlank() && LiveTools.detect(user.text).any { plugOn(it.plug) }) {
                     val asks = LiveTools.detect(user.text).filter { plugOn(it.plug) }
                     status = when {
@@ -1156,10 +1168,12 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         else -> "Checking live data…"
                     }
                     sources = LiveTools.run(user.text) { plugOn(it) }
+                    if (asks.any { it is LiveTools.Ask.Read || it is LiveTools.Ask.Audit || it is LiveTools.Ask.Repo }) webUsed = true
                 }
                 if (user.text.isNotBlank() && (webToggle || persona.alwaysSearch || PromptBuilder.wantsSearch(user.text))) {
                     status = "Searching the web…"
                     sources = (sources + WebSearch.search(user.text)).distinctBy { it.url }.take(9)
+                    webUsed = true
                 }
                 status = if (agentMode) "Agent is planning…" else if (useDeep) "Thinking it through…" else "Thinking…"
 
@@ -1220,6 +1234,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val exposed = pluginTools + localList
                 val skillIndex = Skills.index(userSkills.filter { skillOn(it) }, canLoad = localRun.keys.any { it.endsWith("load_skill") })
                 val agentNote = if (agent) agentRules(wantInstaller) else ""
+                val activeSkills = Skills.active({ skillOn(it) }, persona.id, user.text + " " + (user.fileName ?: ""), webUsed)
+                // Owner Console skills → Pictures & media: pictures by rule, random picks, drawing, web photos, chat cards.
+                val picTurn = Pictures.turn(activeSkills.mapNotNull { sk -> sk.media?.let { sk.name to it } })
                 val system = PromptBuilder.system(
                     persona = persona,
                     name = aboutName,
@@ -1233,9 +1250,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     knowledge = picked,
                     crisis = crisis,
                     heat = heat,
-                    skills = Skills.active({ skillOn(it) }, persona.id, user.text + " " + (user.fileName ?: "")),
+                    skills = activeSkills,
                     extra = listOf(
                         if (memoryOn && mindOn) com.absolute.maginx.ai.Mind.promptBlock(mind) else "",
+                        Pictures.promptBlock(picTurn, webUsed),
                         agentNote, skillIndex, roastExtra, repoNote
                     ).filter { it.isNotBlank() }.joinToString("\n\n")
                 )
@@ -1246,7 +1264,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     add(ChatEngine.Msg("system", system))
                     history.forEach { m ->
                         val content = buildString {
-                            append(m.text)
+                            append(if (m.role == "assistant") Pictures.forHistory(m.text) else m.text)
                             if (m.fileName != null) {
                                 append("\n\n[Attached file: ").append(m.fileName).append("]")
                                 m.fileText?.let { append("\n").append(it) }
@@ -1330,7 +1348,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             via = (if (agent) "🤖 Agent · " else "") + (if (autoMode) "${persona.emoji} ${persona.name} · ${result.via}" else result.via)
                         )
                     }
-                    if (autoSpeak) speaker.speak(result.text)
+                    if (!picTurn.isEmpty) finishPictures(threadId, reply.id, result.text, picTurn, user.text, webUsed)
+                    if (autoSpeak) speaker.speak(Pictures.plain(result.text))
                     if (!crisis) learnAfterReply(threadId, user.text)
                 }
             } catch (c: kotlinx.coroutines.CancellationException) {
@@ -2243,6 +2262,60 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         }
         val f = File(store.imagesDir, "mx_plugin_${System.currentTimeMillis()}_${(1000..9999).random()}.$ext")
         return runCatching { f.writeBytes(bytes); f.absolutePath }.getOrNull()
+    }
+
+    /** Replies whose pictures are still being found: the chat shows placeholders instead of codes meanwhile. */
+    val picsBusy = mutableStateListOf<String>()
+
+    /**
+     * Swaps the picture codes of a finished reply for real pictures (Owner Console → Skills → Pictures & media):
+     * the skill's pictures placed by rule, web photos, drawings in the skill's style, random picks and an automatic
+     * web photo after a search. The reply text is only replaced if it hasn't changed meanwhile.
+     */
+    private fun finishPictures(threadId: String, replyId: String, text: String, turn: Pictures.Turn, userText: String, usedWeb: Boolean) {
+        val needs = Pictures.extract(text, turn.max)
+        val remove = Pictures.extra(text, turn.max).toMutableList()
+        val work = needs.filter { n ->
+            when (n) {
+                is Pictures.Need.Board -> if (turn.pics.containsKey(n.id)) true else { remove += n.raw; false }
+                is Pictures.Need.Web -> if (turn.web) true else { remove += n.raw; false }
+                is Pictures.Need.Draw -> turn.draw
+            }
+        }
+        val placed = work.mapNotNull { n -> (n as? Pictures.Need.Board)?.let { turn.pics[it.id]?.url } }.toSet()
+        val randoms = Pictures.randomPicks(turn, text.length, placed)
+        val autoWeb = turn.webAuto && usedWeb && work.none { it is Pictures.Need.Web }
+        if (work.isEmpty() && remove.isEmpty() && randoms.isEmpty() && !autoWeb) return
+        picsBusy += replyId
+        viewModelScope.launch {
+            try {
+                val done = coroutineScope { work.map { n -> async { n.raw to runCatching { resolvePicture(n, turn) }.getOrNull() } }.awaitAll() }.toMap()
+                var out = Pictures.apply(text, done, remove)
+                val extra = randoms.map { Pictures.mdImage(it.label, it.url) }.toMutableList()
+                if (autoWeb) {
+                    val q = Pictures.autoQuery(userText)
+                    if (q.length >= 3) runCatching { WebImages.best(q) }.getOrNull()?.let { f -> extra.add(0, Pictures.mdImage(f.title.ifBlank { q }, f.url, f.source)) }
+                }
+                out = Pictures.sprinkle(out, extra)
+                if (out != text) updateMsg(threadId, replyId, persist = true) { m -> if (m.text == text) m.copy(text = out) else m }
+                if (work.any { it is Pictures.Need.Draw }) refreshLibrary()
+            } finally {
+                picsBusy.remove(replyId)
+            }
+        }
+    }
+
+    /** One picture code -> its markdown line; null = nothing found (the code is removed). */
+    private suspend fun resolvePicture(n: Pictures.Need, turn: Pictures.Turn): String? = when (n) {
+        is Pictures.Need.Board -> turn.pics[n.id]?.let { p -> Pictures.mdImage(p.label, p.url) }
+        is Pictures.Need.Web -> WebImages.best(n.query)?.let { f -> Pictures.mdImage(n.query, f.url, f.source) }
+        is Pictures.Need.Draw -> {
+            val f = withTimeoutOrNull(150_000L) {
+                ImageGen.generate(Pictures.styled(n.prompt, turn.style), ImageGen.aspects[2], keyFor("POLLINATIONS_API_KEY"), store.imagesDir)
+            }
+            // Not drawn: keep the ```image block, so the free concept-art fallback still shows something.
+            if (f != null) Pictures.mdImage(Pictures.shortAlt(n.prompt), "file://" + f.absolutePath) else n.raw
+        }
     }
 
     /**

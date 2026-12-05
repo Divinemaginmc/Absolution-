@@ -455,7 +455,12 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
                 }
             }
         } else {
-            Markdown(m.text, previous = previous)
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalPicsBusy provides (live || m.id in vm.picsBusy),
+                LocalOpenImage provides onImage
+            ) {
+                Markdown(m.text, previous = previous)
+            }
         }
         if (m.crisis && !live) {
             Spacer(Modifier.height(12.dp))

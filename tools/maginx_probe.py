@@ -649,15 +649,82 @@ def images():
 
     with ThreadPoolExecutor(6) as ex:
         res = list(ex.map(one, tests))
+    res.sort(key=lambda r: not r[1])
     out = [f"{n} {'ok' if ok else 'FAIL'} {m}" for n, ok, m in res]
     good = sum(1 for _, ok, _ in res if ok)
     return good > 0, f"{good}/{len(res)} engines drew: " + " | ".join(out)
 
 
+def web_photos():
+    """The keyless photo engines behind [[web: …]] codes (ai/WebImages.kt), called the way the app calls them."""
+    q = "eiffel tower at night"
+    browser = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
+
+    def fetch_img(url):
+        req = urllib.request.Request(url, headers={"User-Agent": browser, "Accept": "image/*"})
+        with urllib.request.urlopen(req, timeout=12) as r:
+            b = r.read(8_000_000)
+        if not _is_image(b):
+            raise RuntimeError(f"not an image ({len(b)} bytes)")
+        return len(b)
+
+    def ddg_img():
+        html = get("https://duckduckgo.com/?q=" + urllib.parse.quote(q) + "&iax=images&ia=images", ua=browser)
+        m = re.search(r"vqd=[\"']?([0-9]+-[0-9A-Za-z_-]+)", html)
+        if not m:
+            raise RuntimeError("no vqd token")
+        req = urllib.request.Request("https://duckduckgo.com/i.js?l=wt-wt&o=json&q=" + urllib.parse.quote(q) + "&vqd=" + urllib.parse.quote(m.group(1)) + "&f=,,,,,&p=1",
+                                     headers={"User-Agent": browser, "Referer": "https://duckduckgo.com/", "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=12) as r:
+            res = json.loads(r.read().decode()).get("results") or []
+        for o in res[:5]:
+            for u in (o.get("image"), o.get("thumbnail")):
+                try:
+                    return fetch_img(u.replace("http://", "https://"))
+                except Exception:  # noqa: BLE001
+                    continue
+        raise RuntimeError(f"{len(res)} results, none loaded")
+
+    def openverse():
+        res = json.loads(get("https://api.openverse.org/v1/images/?q=" + urllib.parse.quote(q) + "&page_size=6&mature=false")).get("results") or []
+        for o in res[:4]:
+            for u in (o.get("url"), o.get("thumbnail")):
+                try:
+                    return fetch_img(u)
+                except Exception:  # noqa: BLE001
+                    continue
+        raise RuntimeError(f"{len(res)} results, none loaded")
+
+    def commons():
+        url = ("https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=6&gsrsearch="
+               + urllib.parse.quote(q + " filetype:bitmap") + "&prop=imageinfo&iiprop=url&iiurlwidth=1024")
+        pages = (json.loads(get(url, ua="MAGIN-X/1.5 (Android; https://absolution-app.vercel.app)")).get("query") or {}).get("pages") or {}
+        for p in pages.values():
+            info = (p.get("imageinfo") or [{}])[0]
+            try:
+                return fetch_img(info.get("thumburl") or info.get("url"))
+            except Exception:  # noqa: BLE001
+                continue
+        raise RuntimeError(f"{len(pages)} results, none loaded")
+
+    res = []
+    for name, fn in (("duckduckgo", ddg_img), ("openverse", openverse), ("commons", commons)):
+        t = time.time()
+        try:
+            res.append((name, True, f"{fn() // 1024} KB {time.time() - t:.1f}s"))
+        except urllib.error.HTTPError as e:
+            res.append((name, False, f"HTTP {e.code}"))
+        except Exception as e:  # noqa: BLE001
+            res.append((name, False, f"{type(e).__name__}: {str(e)[:60]}"))
+    good = sum(1 for _, ok, _ in res if ok)
+    res.sort(key=lambda r: not r[1])
+    return good > 0, f"{good}/3 photo engines: " + " | ".join(f"{n} {'ok' if ok else 'FAIL'} {m}" for n, ok, m in res)
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])  # e.g. "FLUX HD" to run one probe
     # Wave-2 and app plugins first: GitHub keeps only the first ~10 annotations of a step.
-    for title, fn in (("images", images), ("more plugins", more_plugins), ("app plugins", app_plugins), ("web search", ddg), ("weather", weather), ("currency", currency), ("crypto", crypto),
+    for title, fn in (("images", images), ("web photos", web_photos), ("more plugins", more_plugins), ("app plugins", app_plugins), ("web search", ddg), ("weather", weather), ("currency", currency), ("crypto", crypto),
                       ("dictionary", dictionary), ("anime", anime), ("books", books), ("photo edit", photo_edit), ("FLUX HD", flux_hd),
                       ("cloud", cloud), ("providers", providers), ("keyed", keyed),
                       ):

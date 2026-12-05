@@ -61,19 +61,57 @@ sealed class MdBlock {
     data class Stats(val items: List<Pair<String, String>>) : MdBlock()
     /** ```image block: a concept-art prompt drawn inline. [ready] = the fence is closed (never draw half a prompt). */
     data class Image(val prompt: String, val ready: Boolean) : MdBlock()
-    /** A real image link written as ![alt](https://...): memes, QR codes, charts, avatars, cover art from the plugins. */
-    data class Picture(val alt: String, val url: String) : MdBlock()
+    /** A real image link written as ![alt](https://...): memes, QR codes, charts, avatars, cover art from the plugins.
+     *  [title] (from ![alt](url "title")) is shown as a small source badge, like "pinterest". */
+    data class Picture(val alt: String, val url: String, val title: String = "") : MdBlock()
+    /** A picture code ([[pic:p1]] / [[web: words]]) still being swapped for its picture (see ai/Pictures). */
+    data class Pending(val kind: String, val label: String) : MdBlock()
+    /** ```chat block: texts / DMs drawn as a phone chat card. */
+    data class Chat(val lines: List<ChatLine>) : MdBlock()
     object Rule : MdBlock()
 }
+
+/** One line of a ```chat card: a message ([name] + optional [time]) or a small caption between messages. */
+data class ChatLine(val name: String, val time: String, val text: String, val caption: Boolean = false)
 
 object MdParser {
     private val ordered = Regex("^(\\s*)(\\d+)[.)]\\s+(.*)$")
     private val bullet = Regex("^(\\s*)[-*•]\\s+(.*)$")
     /** An image alone on its line. The link may contain spaces (chart configs), so take everything up to the last ')'. */
-    private val imgLine = Regex("""^!\[([^\]]*)]\((https?://.+)\)$""")
-    private val imgInline = Regex("""!\[([^\]]*)]\((https?://[^\s)]+)\)""")
+    private val imgLine = Regex("""^!\[([^\]]*)]\(((?:https?|file)://.+)\)$""")
+    private val imgInline = Regex("""!\[([^\]]*)]\(((?:https?|file)://[^\s)]+)(?:\s+"([^"]*)")?\)""")
+    /** A trailing  "title"  inside the link: the source badge. */
+    private val titled = Regex("""^(\S+)\s+"([^"]{0,60})"$""")
+    private val chatMsg = Regex("""^\**([^:*()\[\]]{1,40}?)\**\s*(?:\(([^)]{1,24})\))?\s*:\s*(.+)$""")
 
-    private fun picture(alt: String, url: String): MdBlock.Picture = MdBlock.Picture(alt.trim(), url.trim().replace(" ", "%20"))
+    private fun picture(alt: String, url: String, title: String = ""): MdBlock.Picture {
+        val u = url.trim()
+        val m = if (title.isEmpty()) titled.find(u) else null
+        return if (m != null) MdBlock.Picture(alt.trim(), m.groupValues[1], m.groupValues[2].trim())
+        else MdBlock.Picture(alt.trim(), u.replace(" ", "%20"), title.trim())
+    }
+
+    /** ```chat body -> lines. "Name (11:47 PM): text" or "Name: text"; "~ The next morning" is a caption. */
+    fun parseChat(body: String): List<ChatLine> {
+        val out = mutableListOf<ChatLine>()
+        body.lines().forEach { raw ->
+            val t = raw.trim()
+            if (t.isEmpty()) return@forEach
+            if (t.startsWith("~") || t == "---" || (t.startsWith("--") && t.endsWith("--"))) {
+                val c = t.trim('~', '-', ' ', '*', '_')
+                if (c.isNotEmpty()) out += ChatLine("", "", c, caption = true)
+                return@forEach
+            }
+            val m = chatMsg.find(t)
+            if (m != null && m.groupValues[1].isNotBlank()) {
+                out += ChatLine(m.groupValues[1].trim(), m.groupValues[2].trim(), m.groupValues[3].trim())
+            } else if (out.isNotEmpty() && !out.last().caption) {
+                val last = out.removeAt(out.size - 1)
+                out += last.copy(text = last.text + "\n" + t)
+            } else out += ChatLine("", "", t, caption = true)
+        }
+        return out.take(80)
+    }
 
     fun parse(src: String): List<MdBlock> {
         val out = mutableListOf<MdBlock>()
@@ -108,6 +146,7 @@ object MdParser {
                             }.take(8)
                         )
                         "image" -> MdBlock.Image(code.toString().trim().replace('\n', ' '), closed && code.isNotBlank())
+                        "chat" -> MdBlock.Chat(parseChat(code.toString()))
                         else -> MdBlock.Code(lang, code.toString())
                     }
                 }
@@ -122,6 +161,11 @@ object MdParser {
                     flush()
                     val m = imgLine.find(t)!!
                     out += picture(m.groupValues[1], m.groupValues[2])
+                }
+                com.absolute.maginx.ai.Pictures.tokenLine.matches(t) -> {
+                    flush()
+                    val m = com.absolute.maginx.ai.Pictures.tokenLine.find(t)!!
+                    out += MdBlock.Pending(if (m.groupValues[1].equals("web", true)) "web" else "pic", m.groupValues[2].trim())
                 }
                 t.startsWith(">") -> { flush(); out += MdBlock.Quote(t.removePrefix(">").trim()) }
                 t.startsWith("|") && t.endsWith("|") -> {
@@ -153,7 +197,7 @@ object MdParser {
                         val before = line.substring(last, m.range.first).trim()
                         if (before.isNotEmpty()) { if (para.isNotEmpty()) para.append('\n'); para.append(before) }
                         flush()
-                        out += picture(m.groupValues[1], m.groupValues[2])
+                        out += picture(m.groupValues[1], m.groupValues[2], m.groupValues[3])
                         last = m.range.last + 1
                     }
                     val rest = line.substring(last).trim()
@@ -195,6 +239,12 @@ fun mdInline(text: String, onLink: Boolean = true): AnnotatedString = buildAnnot
     append(text.substring(last))
 }
 
+/** True while the reply is still streaming or its pictures are still being found (placeholders instead of codes). */
+val LocalPicsBusy = androidx.compose.runtime.compositionLocalOf { false }
+
+/** Opens a picture saved on the phone (drawn pictures) in the app's viewer. */
+val LocalOpenImage = androidx.compose.runtime.compositionLocalOf<((String) -> Unit)?> { null }
+
 @Composable
 fun Markdown(text: String, modifier: Modifier = Modifier, previous: Map<String, String> = emptyMap()) {
     val blocks = androidx.compose.runtime.remember(text) { MdParser.parse(text) }
@@ -230,7 +280,9 @@ private fun MdBlockView(b: MdBlock, artifacts: List<com.absolute.maginx.ai.Artif
         is MdBlock.Table -> TableBlock(b.rows)
         is MdBlock.Stats -> StatsBlock(b.items)
         is MdBlock.Image -> ConceptImage(b.prompt, b.ready)
-        is MdBlock.Picture -> LinkedImage(b.alt, b.url)
+        is MdBlock.Picture -> LinkedImage(b.alt, b.url, b.title)
+        is MdBlock.Pending -> PendingPicture(b.kind, b.label)
+        is MdBlock.Chat -> ChatCard(b.lines)
         MdBlock.Rule -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Mx.Line).padding(top = 1.dp))
     }
 }
@@ -344,8 +396,9 @@ private fun StatsBlock(items: List<Pair<String, String>>) {
 private fun ConceptImage(prompt: String, ready: Boolean) {
     val shape = RoundedCornerShape(16.dp)
     val box = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(shape).background(Mx.Surface)
-    if (!ready || prompt.isBlank()) {
-        Box(box, contentAlignment = Alignment.Center) { Text("Sketching concept art…", color = Mx.Sub, fontSize = 13.sp) }
+    if (!ready || prompt.isBlank() || LocalPicsBusy.current) {
+        // While the reply streams (or MAGIN X is drawing it with the best engine), never start a second drawing.
+        Box(box, contentAlignment = Alignment.Center) { Text(if (ready) "Drawing the picture…" else "Sketching concept art…", color = Mx.Sub, fontSize = 13.sp) }
         return
     }
     val url = remember(prompt) {
@@ -363,24 +416,85 @@ private fun ConceptImage(prompt: String, ready: Boolean) {
     }
 }
 
-/** An image the answer links to (meme, QR code, chart, avatar, cover art). Tap to open the full image. */
+/** An image the answer links to (meme, QR code, chart, avatar, cover art, a skill's picture, a web photo, a drawing).
+ *  Tap to open it. [title] is the small source badge (bottom-left, like ChatGPT's "pinterest"). */
 @Composable
-private fun LinkedImage(alt: String, url: String) {
+private fun LinkedImage(alt: String, url: String, title: String = "") {
     val uri = LocalUriHandler.current
+    val open = LocalOpenImage.current
     val shape = RoundedCornerShape(14.dp)
-    SubcomposeAsyncImage(
-        model = url, contentDescription = alt.ifBlank { "image" }, contentScale = ContentScale.Fit,
-        modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth().heightIn(max = 520.dp).clip(shape)
-            .clickable { runCatching { uri.openUri(url) } },
-        loading = {
-            Box(Modifier.fillMaxWidth().height(180.dp).background(Mx.Surface), contentAlignment = Alignment.Center) {
-                Text(if (alt.isBlank()) "Loading image…" else "Loading $alt…", color = Mx.Sub, fontSize = 13.sp)
+    val local = url.startsWith("file://")
+    val path = if (local) runCatching { java.net.URI(url).path }.getOrNull() ?: url.removePrefix("file://") else ""
+    Box(Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
+        SubcomposeAsyncImage(
+            model = if (local) java.io.File(path) else url, contentDescription = alt.ifBlank { "image" }, contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(shape)
+                .clickable { if (local) open?.invoke(path) else runCatching { uri.openUri(url) } },
+            loading = {
+                Box(Modifier.fillMaxWidth().height(180.dp).background(Mx.Surface), contentAlignment = Alignment.Center) {
+                    Text(if (alt.isBlank()) "Loading image…" else "Loading $alt…", color = Mx.Sub, fontSize = 13.sp)
+                }
+            },
+            error = {
+                Box(Modifier.fillMaxWidth().height(64.dp).background(Mx.Surface), contentAlignment = Alignment.Center) {
+                    Text(if (local) "This picture is on another phone" else "Image unavailable — tap to open the link", color = Mx.Faint, fontSize = 13.sp)
+                }
             }
-        },
-        error = {
-            Box(Modifier.fillMaxWidth().height(64.dp).background(Mx.Surface), contentAlignment = Alignment.Center) {
-                Text("Image unavailable — tap to open the link", color = Mx.Faint, fontSize = 13.sp)
+        )
+        if (title.isNotBlank()) {
+            Text(
+                title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.BottomStart).padding(10.dp).clip(RoundedCornerShape(50))
+                    .background(Color(0x99000000)).padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+/** A picture code waiting for its picture. Once the reply is done and nothing was found, it disappears. */
+@Composable
+private fun PendingPicture(kind: String, label: String) {
+    if (!LocalPicsBusy.current) return
+    Box(
+        Modifier.widthIn(max = 460.dp).fillMaxWidth().height(160.dp).clip(RoundedCornerShape(14.dp)).background(Mx.Surface),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(if (kind == "web") "Finding a photo of $label…" else "Adding a picture…", color = Mx.Sub, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+    }
+}
+
+private val chatTints = listOf(Color(0xFFE9D5FF), Color(0xFFBFDBFE), Color(0xFFBBF7D0), Color(0xFFFDE68A), Color(0xFFFECACA), Color(0xFFC7D2FE))
+
+/** Texts / DMs as a phone chat card: avatar, name, time, message; captions like "The next morning" between them. */
+@Composable
+private fun ChatCard(lines: List<ChatLine>) {
+    if (lines.isEmpty()) return
+    val names = remember(lines) { lines.filter { !it.caption }.map { it.name }.distinct() }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(1.dp, Mx.Line, RoundedCornerShape(16.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        lines.forEachIndexed { i, l ->
+            if (l.caption) {
+                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Mx.Line))
+                Text(l.text, color = Mx.Sub, fontSize = 13.sp)
+            } else {
+                Row(verticalAlignment = Alignment.Top) {
+                    val tint = chatTints[(names.indexOf(l.name).coerceAtLeast(0)) % chatTints.size]
+                    Box(Modifier.size(34.dp).clip(RoundedCornerShape(50)).background(tint), contentAlignment = Alignment.Center) {
+                        Text(l.name.take(1).uppercase(), color = Color(0xFF3B0764), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(l.name, color = Mx.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            if (l.time.isNotBlank()) Text(l.time, color = Mx.Faint, fontSize = 12.sp)
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Text(mdInline(l.text), color = Mx.Text, fontSize = 15.sp, lineHeight = 22.sp)
+                    }
+                }
             }
         }
-    )
+    }
 }
