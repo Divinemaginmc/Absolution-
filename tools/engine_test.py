@@ -417,7 +417,7 @@ def emit(title, lines):
         s.write(f"### {title}\n" + "\n".join(f"- {l}" for l in lines) + "\n")
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and "r2" not in sys.argv:
     only = set(sys.argv[1:])
     with ThreadPoolExecutor(16) as ex:
         gw = ex.map(test_gateway, GATEWAYS) if not only or "text" in only else []
@@ -452,3 +452,50 @@ if __name__ == "__main__":
         for title, fs in (("IMAGE", img_f), ("SEARCH", s_f), ("CAND", c_f)):
             if fs:
                 emit(title, [f"{n} {'OK' if ok else 'FAIL'} {m}" for n, ok, m in (f.result() for f in fs)])
+
+
+# ---- round 2 (python3 tools/engine_test.py r2): retests + replacements for dead vision engines --------------------
+def r2():
+    out = []
+    def vis(name, url, model, h, ex=None):
+        msgs = [{"role": "user", "content": [{"type": "text", "text": "What single colour fills this image? Answer with one word."},
+                                              {"type": "image_url", "image_url": {"url": RED}}]}]
+        ok, msg, dt, text = try_twice(lambda: chat(url, model, h, msgs, None, ex or {}))
+        return f"vision {name} {model} {'OK' if ok and 'red' in text.lower() else 'FAIL'} {msg} {dt:.1f}s"
+    jobs = [
+        lambda: vis("groq", "https://api.groq.com/openai/v1/chat/completions", "meta-llama/llama-4-scout-17b-16e-instruct", headers_for("GROQ_API_KEY", None, {})),
+        lambda: vis("openrouter", "https://openrouter.ai/api/v1/chat/completions", "google/gemma-4-31b-it:free", headers_for("OPENROUTER_API_KEY", None, {}), {"reasoning": {"enabled": False}}),
+        lambda: vis("pollinations", "https://text.pollinations.ai/openai/chat/completions", "openai-fast", {}),
+        lambda: vis("pollinations", "https://text.pollinations.ai/openai/chat/completions", "openai", {}),
+        lambda: vis("grexlabs", "https://api.grexlabs.in/v1/chat/completions", "auto:free", {"Authorization": "Bearer anonymous"}),
+        lambda: vis("kilogw", "https://api.kilo.ai/api/gateway/chat/completions", "kilo-auto/free", KILO_H, {"reasoning": {"enabled": False}}),
+        lambda: "llm7 retest " + " ".join(str(x) for x in try_twice(lambda: chat("https://api.llm7.io/v1/chat/completions", "fast", {"Authorization": "Bearer unused"}, ASK))[:2]),
+        lambda: "tavily sample " + short(http("https://api.tavily.com/search", {"query": "latest Kenya news", "max_results": 2, "include_answer": True}, {"X-Tavily-Access-Mode": "keyless"}, 30)[2], 600),
+        lambda: "context.dev sample " + short(http("https://api.context.dev/v1/web/search", {"query": "latest Kenya news"}, {}, 30)[2], 600),
+        lambda: "hf space sample " + run("flux", gradio_space("black-forest-labs-flux-1-schnell", "infer", ["a cat astronaut, photo", 0, True, 1024, 1024, 4]))[2],
+    ]
+    key = env("POLLINATIONS_API_KEY")
+    png = red_png(256)
+    for model in ("microsoft/mai-image-2.7-flash", "microsoft/mai-image-2.6-flash", "microsoft/mai-image-2.7"):
+        def edit(model=model):
+            bnd = "----mx" + str(int(time.time()))
+            parts = []
+            for k, v in (("model", model), ("prompt", "make it blue"), ("size", "1024x1024"), ("response_format", "b64_json")):
+                parts.append(f"--{bnd}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode())
+            parts.append(f"--{bnd}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\n".encode() + png + b"\r\n")
+            parts.append(f"--{bnd}--\r\n".encode())
+            st, _, raw, _ = http("https://gen.pollinations.ai/v1/images/edits", b"".join(parts),
+                                 {"Authorization": "Bearer " + key, "Content-Type": f"multipart/form-data; boundary={bnd}"}, 120)
+            return f"edit {model} {'OK' if st == 200 and b'b64_json' in raw else 'FAIL'} HTTP {st} {short(raw, 80) if st != 200 else ''}"
+        jobs.append(edit)
+    with ThreadPoolExecutor(12) as ex:
+        for f in [ex.submit(j) for j in jobs]:
+            try:
+                out.append(f.result())
+            except Exception as e:  # noqa: BLE001
+                out.append(f"{type(e).__name__} {e}")
+    emit("R2", out)
+
+
+if __name__ == "__main__" and "r2" in sys.argv:
+    r2()

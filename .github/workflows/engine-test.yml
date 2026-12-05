@@ -1,7 +1,7 @@
 name: AI engine test
 
 # Tests every AI engine MAGIN X uses (same calls as the app) plus keyless candidates. Results = check annotations
-# titled "ENGINE ...". Runs when this file or tools/engine_test.py changes on a push. (rev 1)
+# titled "ENGINE ...". Runs when this file or tools/engine_test.py changes on a push. (rev 2)
 on:
   push:
     paths:
@@ -25,4 +25,4 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: python3 tools/engine_test.py
+        run: python3 tools/engine_test.py r2
