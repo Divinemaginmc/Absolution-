@@ -99,8 +99,7 @@ object VoicePresets {
     fun forPersona(personaId: String): VoicePreset = byId(
         when (personaId) {
             "mentor" -> "shadow"
-            "roast" -> "hype"
-            "psychology" -> "calm"
+            "psychoroast", "roast", "psychology" -> "shadow"
             "learning" -> "bestie"
             "story" -> "story"
             else -> "magin"

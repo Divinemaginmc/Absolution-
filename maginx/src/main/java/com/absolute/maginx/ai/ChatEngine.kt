@@ -256,12 +256,14 @@ class ChatEngine(private val keyOf: (String) -> String) {
         /** Tool list + <tool_call> format, added to the system prompt only for engines without native tool calling. */
         toolPrompt: String = "",
         prefer: Pair<String, String>? = null,
+        /** Pace: start the next engine after this long without a first word (Pace.hedgeMs). */
+        hedgeMs: Long = HEDGE_MS,
         onDelta: (String, String) -> Unit
     ): Result? {
         val vision = messages.any { it.imagesB64.isNotEmpty() }
         val cands = candidates(pinned, deep, vision, prefer).take(14)
         if (cands.isEmpty()) return null
-        return withTimeoutOrNull(TOTAL_MS) { race(cands, messages, temperature, deep, tools, toolPrompt, onDelta) }
+        return withTimeoutOrNull(TOTAL_MS) { race(cands, messages, temperature, deep, tools, toolPrompt, hedgeMs, onDelta) }
     }
 
     private suspend fun race(
@@ -271,6 +273,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
         deep: Boolean,
         tools: List<Map<String, Any?>>,
         toolPrompt: String,
+        hedgeMs: Long,
         onDelta: (String, String) -> Unit
     ): Result? = coroutineScope {
         val winner = AtomicInteger(-1)
@@ -316,7 +319,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
                         events.trySend(i)
                     }
                 }
-                withTimeoutOrNull(HEDGE_MS) { events.receive() }
+                withTimeoutOrNull(hedgeMs) { events.receive() }
             }
             attempts.joinAll()
             outcome.complete(null)
@@ -603,7 +606,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
 
     private companion object {
         const val TAG = "MaginX"
-        const val HEDGE_MS = 6_000L
+        const val HEDGE_MS = 3_000L
         const val FIRST_TOKEN_MS = 25_000L
         const val FIRST_TOKEN_DEEP_MS = 60_000L
         const val TOTAL_MS = 150_000L

@@ -222,8 +222,7 @@ private fun greetingFor(personaId: String, name: String): String {
     val n = name.trim().substringBefore(' ')
     val hey = if (n.isNotBlank()) "Hey $n" else "Hey"
     val options = when (personaId) {
-        "psychology" -> listOf("What would you like to understand about the mind today?", "Ask me anything about psychology.", "$hey. Which part of human behaviour are we exploring?")
-        "roast" -> listOf("Who are we roasting today? 🔥", "$hey. Name the target. 😏", "Give me a name and one detail. I'll cook. 🔥")
+        "psychoroast" -> listOf("Tell me what happened. I'll analyse it, then destroy it. 💀", "$hey. Who's behaving suspiciously today?", "Give me the situation. Psychology first, violence second. 💀")
         "learning" -> listOf("What do you want to learn today? 🎓", "$hey! Pick a topic, I'll make it click.")
         "coder" -> listOf("What are we building? 💻", "$hey. Paste the bug, let's squash it.")
         "story" -> listOf("Once upon a time… you tell me. 📖", "What world are we creating today?")
@@ -251,10 +250,10 @@ private fun EmptyState(persona: Persona, name: String, chatKey: String?, onPick:
                 Spacer(Modifier.height(6.dp))
                 Text("${persona.emoji}  ${persona.name} · ${persona.tagline}", color = Mx.Sub, fontSize = 14.sp, textAlign = TextAlign.Center)
             }
-            if (persona.id == "psychology") {
+            if (persona.id == "psychoroast") {
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "Not a therapist. In a crisis, call your local emergency number.",
+                    "Analysis and humour, not therapy or a diagnosis. In a crisis, call your local emergency number.",
                     color = Mx.Faint, fontSize = 12.sp, textAlign = TextAlign.Center
                 )
             }
@@ -408,6 +407,9 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
     var quick by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth()) {
+        if (m.reasoning.isBlank() && !live && !m.error && m.thinkMs > 0) {
+            Text(com.absolute.maginx.ai.Pace.label(m.thinkMs), color = Mx.Faint, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))
+        }
         if (m.reasoning.isNotBlank()) {
             Row(
                 Modifier.clip(RoundedCornerShape(10.dp)).clickable { showThink = !showThink }.padding(vertical = 4.dp),
@@ -415,7 +417,7 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
             ) {
                 Icon(Icons.Outlined.Lightbulb, null, tint = Mx.Sub, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.size(6.dp))
-                Text(if (live && m.text.isEmpty()) "Thinking…" else "Reasoned", color = Mx.Sub, fontSize = 14.sp)
+                Text(if (live && m.text.isEmpty()) "Thinking…" else if (m.thinkMs > 0) com.absolute.maginx.ai.Pace.label(m.thinkMs) else "Reasoned", color = Mx.Sub, fontSize = 14.sp)
                 Icon(if (showThink) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = Mx.Sub, modifier = Modifier.size(18.dp))
             }
             if (showThink) {
@@ -618,7 +620,7 @@ private fun Composer(
     val hasContent = text.isNotBlank() || vm.pendingPhotos.isNotEmpty() || vm.pendingFile != null
     if (vm.attachRepoDialog) AttachRepoDialog(com.absolute.maginx.plugins.Catalog.parseRepo(text)?.let { "https://github.com/${it.first}/${it.second}" } ?: "", onClose = { vm.attachRepoDialog = false }) { vm.attachRepo(it) }
     val pastedRepo = remember(text) { com.absolute.maginx.plugins.Catalog.parseRepo(text) }
-    val roastOn = persona.id == "roast" || (persona.id == "auto" && vm.lastAutoPersona == "roast")
+    val roastOn = persona.id == "psychoroast" || (persona.id == "auto" && vm.lastAutoPersona == "psychoroast")
     val slashOn = (text.startsWith("/") && !text.contains('\n')) || (text.isEmpty() && (persona.id == "coder" || (persona.id == "auto" && vm.lastAutoPersona == "coder")))
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp)) {
         // GitHub magic bar: attached repo badge, or a one-tap suggestion when a repo link is in the message
@@ -802,12 +804,12 @@ fun PersonaSheet(selected: String, heat: String = "", onHeat: (String) -> Unit =
                 Column(Modifier.weight(1f)) {
                     Text(p.name, color = Mx.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                     Text(p.tagline, color = Mx.Sub, fontSize = 13.sp)
-                    if (p.id == "psychology") Text("Supportive chat, not therapy or medical advice.", color = Mx.Faint, fontSize = 12.sp)
-                    if (p.id == "auto") Text("Recommended · Psychology, Roast, Creative, Code, Study and more, on their own", color = Mx.Faint, fontSize = 12.sp)
+                    if (p.id == "psychoroast") Text("Psychology + dark psychology + roasts · intensity 1-5", color = Mx.Faint, fontSize = 12.sp)
+                    if (p.id == "auto") Text("Recommended · PSYCHOROAST, Creative, Code, Study and more, on their own", color = Mx.Faint, fontSize = 12.sp)
                 }
                 if (on) Icon(Icons.Outlined.Check, null, tint = Mx.Blue, modifier = Modifier.size(22.dp))
             }
-            if (p.id == "roast" && on && heat.isNotBlank()) {
+            if (p.id == "psychoroast" && on && heat.isNotBlank()) {
                 HeatBar(heat, onHeat, Modifier.padding(start = 78.dp, top = 2.dp, bottom = 6.dp).horizontalScroll(rememberScrollState()))
             }
         }

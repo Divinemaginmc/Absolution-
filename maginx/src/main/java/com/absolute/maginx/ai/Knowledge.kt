@@ -125,8 +125,8 @@ object Knowledge {
 
     /** Which packs a personality may draw from for this message. */
     fun packsFor(personaId: String, text: String): Set<String> = when (personaId) {
-        "psychology" -> setOf("psychology", "psych2e", "psychideas")
-        "roast" -> if (soundsEmotional(text)) setOf("roast", "psychology") else setOf("roast")
+        // PSYCHOROAST: real psychology notes for accuracy; no canned roast lines (its roasts must be original).
+        "psychoroast" -> setOf("psychology", "psych2e", "psychideas")
         "mentor" -> buildSet {
             add("roast")
             if (soundsEmotional(text)) add("psychology")
@@ -140,8 +140,7 @@ object Knowledge {
 
     /** How much knowledge a personality may pull in: (sections, characters). Psychology gets the most. */
     fun budgetFor(personaId: String): Pair<Int, Int> = when (personaId) {
-        "psychology" -> 3 to 5600
-        "roast" -> 3 to 4800
+        "psychoroast" -> 2 to 3600
         else -> 2 to 3200
     }
 

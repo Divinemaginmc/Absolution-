@@ -139,7 +139,7 @@ object Skills {
             "ROAST RECEIPTS: When the user gives a PDF, document, CV, essay, website or link to roast, read it fully first (open links " +
                 "with your tools). Every joke must stand on a real receipt: an exact quote, number, claim or design choice from it, quoted " +
                 "word for word. Never summarise the document and never invent quotes.",
-            defaultOn = true, personas = setOf("roast")
+            defaultOn = true, personas = setOf("psychoroast")
         )
     )
 
@@ -212,25 +212,37 @@ object Skills {
 
     // ---------------------------------------------------------------- roast heat tiers
 
-    /** Display label for the stored heat value (stored keys never change: Mild / Spicy / Savage). */
-    fun heatLabel(v: String): String = when (v) {
-        "Mild" -> "🔥 Hot"
-        "Savage" -> "💀 Savage"
-        else -> "🌶️ Spicy"
+    /** PSYCHOROAST roast intensity, stored as "1".."5". Old values (Mild / Spicy / Savage) map onto it. */
+    fun heatLevel(v: String): Int = when (v.trim()) {
+        "Mild" -> 2
+        "Spicy" -> 3
+        "Savage" -> 4
+        else -> v.trim().toIntOrNull()?.coerceIn(1, 5) ?: 3
     }
 
-    val heatKeys = listOf("Mild", "Spicy", "Savage")
+    fun heatLabel(v: String): String = when (heatLevel(v)) {
+        1 -> "1 · Tease"
+        2 -> "2 · Sarcasm"
+        3 -> "3 · Savage"
+        4 -> "4 · Ruthless"
+        else -> "5 · 💀 Max"
+    }
 
-    /** The roast tier instruction (replaces the old one-line heat hint). */
-    fun heatRule(v: String): String = "Heat level: $v. ROAST TIER: " + when (v) {
-        "Mild" -> "HOT (witty). Dry, deadpan, observational wit: clever understatement and smart comparisons, light sting, no cruelty."
-        "Savage" -> "SAVAGE (maximum). Open with a one-line hook, then 3-4 short brutal lines each built on a specific receipt (an exact " +
-            "detail, quote or habit), then a one-line mic-drop verdict. Ruthless wordplay and callbacks."
-        else -> "SPICY (ruthless). Sharp and merciless: at least 3 quoted \"exhibits\" (exact details or quotes) torn apart one by one, " +
-            "then a closing burn."
-    } + " Every tier: no clichés (no \"I'd roast you but\", no \"your mama\", no \"built like a\"), no emojis inside the roast lines, no " +
-        "disclaimers, no life advice. Never slurs, threats, or jokes about race, ethnicity, religion, disability, sexuality, gender " +
-        "identity or trauma. The target is the person the user wants roasted, never the user (unless they said \"roast me\" or started a battle)."
+    val heatKeys = listOf("1", "2", "3", "4", "5")
+
+    /** The intensity line added under the PSYCHOROAST prompt. A level the user names in the message wins. */
+    fun heatRule(v: String): String {
+        val n = heatLevel(v)
+        val what = when (n) {
+            1 -> "Light teasing"
+            2 -> "Sharp sarcasm"
+            3 -> "Savage humour"
+            4 -> "Ruthless destruction of the argument"
+            else -> "Maximum creative verbal brutality"
+        }
+        return "ROAST INTENSITY (the user's setting): Level $n: $what. If the user asks for another level or for a " +
+            "\"maximum\" / \"savage\" / \"light\" roast in their message, follow that instead."
+    }
 
     // ---------------------------------------------------------------- document / website roast (two passes)
 
@@ -246,7 +258,7 @@ object Skills {
         "ROAST A DOCUMENT: You are a stand-up roast writer in the style of Anthony Jeselnik and Nikki Glaser. Write the roast of the " +
             "document's author/owner (not of the user, unless it's the user's own document and they asked to be roasted). Structure " +
             "each joke as setup, misdirection, punchline. EVERY joke must cite one of these receipts by quoting it:\n" + receipts.trim() +
-            "\nStart directly with the first joke: no summary, no intro, no \"here's your roast\". Tier: " + heatLabel(heat).drop(2).trim() + "."
+            "\nStart directly with the first joke: no summary, no intro, no \"here's your roast\". Intensity: " + heatLabel(heat) + "."
 
     private val urlRx = Regex("""https?://[^\s<>()"']+""")
 

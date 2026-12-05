@@ -737,7 +737,7 @@ private fun SkillsTab(vm: MxViewModel, modifier: Modifier) {
                     Spacer(Modifier.height(10.dp))
                     HeatBar(vm.heat, { vm.setHeatPref(it) })
                     Spacer(Modifier.height(8.dp))
-                    Text("Send a PDF, CV or website link in Roast mode: MAGIN X scans it, pulls exact quotes, then writes the roast around them.", color = Mx.Faint, fontSize = 12.sp)
+                    Text("Send a PDF, CV or website link in PSYCHOROAST mode: MAGIN X scans it, pulls exact quotes, then writes the roast around them.", color = Mx.Faint, fontSize = 12.sp)
                 }
             }
         }

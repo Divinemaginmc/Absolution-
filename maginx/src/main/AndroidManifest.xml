@@ -5,6 +5,11 @@
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <!-- In-app updates: hand a verified MAGIN X APK to Android's installer (the user always confirms). -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <!-- Replies keep streaming while the app is minimised (ReplyService), with a "Reply ready" notification. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
   <queries>
     <intent>
@@ -48,6 +53,11 @@
         <data android:scheme="com.absolute.maginx" />
       </intent-filter>
     </activity>
+
+    <service
+        android:name=".ReplyService"
+        android:exported="false"
+        android:foregroundServiceType="dataSync" />
 
     <provider
         android:name="androidx.core.content.FileProvider"

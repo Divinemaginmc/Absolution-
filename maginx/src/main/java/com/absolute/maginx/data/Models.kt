@@ -39,7 +39,11 @@ data class ChatMsg(
     /** The user's message looked like a crisis: show the help card under this reply. */
     val crisis: Boolean = false,
     /** Plugin tools the AI called for this reply, in order. */
-    val tools: List<ToolUse> = emptyList()
+    val tools: List<ToolUse> = emptyList(),
+    /** Still being written. If the app was killed mid-reply this stays true and the reply is resumed on the next launch. */
+    val pending: Boolean = false,
+    /** Time from sending to the first word ("Thought for 2s"). */
+    val thinkMs: Long = 0L
 )
 
 data class ChatThread(

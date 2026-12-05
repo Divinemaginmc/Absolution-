@@ -13,6 +13,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.absolute.maginx.ai.ChatEngine
 import com.absolute.maginx.ai.PluginAgent
+import com.absolute.maginx.ai.Pace
 import com.absolute.maginx.data.ToolUse
 import com.absolute.maginx.plugins.Catalog
 import com.absolute.maginx.plugins.Manifest
@@ -130,7 +131,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     var aboutMore by mutableStateOf(store.str("about_more"))
     var style by mutableStateOf(store.str("style"))
     var welcomeDone by mutableStateOf(store.bool("welcome_done", false))
-    var heat by mutableStateOf(store.str("heat", "Savage").ifBlank { "Savage" })
+    var heat by mutableStateOf(Skills.heatLevel(store.str("heat", "3")).toString())
 
     /** Engine Status screen: gateway id -> "✅ 1.2 s" / "❌" / "…". */
     val engineStatus = mutableStateMapOf<String, String>()
@@ -944,6 +945,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stop() {
+        stopRequested = true
         job?.cancel()
         job = null
         if (streaming) {
@@ -1017,12 +1019,37 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun runAssistant(thread: ChatThread, user: ChatMsg, memoryNote: String?, forceImage: Boolean) {
         val crisis = PromptBuilder.crisis(user.text)
+        val startedAt = System.currentTimeMillis()
         val reply = ChatMsg(
-            id = UUID.randomUUID().toString(), role = "assistant", text = "", time = System.currentTimeMillis(),
-            memoryNote = memoryNote, crisis = crisis
+            id = UUID.randomUUID().toString(), role = "assistant", text = "", time = startedAt,
+            memoryNote = memoryNote, crisis = crisis, pending = true
         )
-        replace(thread.copy(messages = thread.messages + reply), persist = false)
+        val withReply = thread.copy(messages = thread.messages + reply)
+        replace(withReply, persist = false)
+        // Saved locally (not synced) as "pending": if Android kills the app mid-reply, the next launch picks it up again.
+        store.saveThread(withReply)
         val threadId = thread.id
+        streamingThreadId = threadId
+        stopRequested = false
+        var cancelled = false
+        var lastSave = startedAt
+        var thinkMs = 0L
+        // Human pace: quick messages get a fast race and no textbook lookup; decisions and hard jobs think deeper.
+        val pace = Pace.of(user.text, user.fileText != null, user.images.isNotEmpty(), deep)
+        val useDeep = pace == Pace.Level.DEEP
+        /** Live text: shows it, remembers when the first word came, and saves the partial reply every few seconds. */
+        val onLive: (String, String) -> Unit = { text, thinking ->
+            val now = System.currentTimeMillis()
+            if (text.isNotEmpty()) {
+                status = ""
+                if (thinkMs == 0L) thinkMs = now - startedAt
+            }
+            updateMsg(threadId, reply.id) { it.copy(text = text, reasoning = thinking, thinkMs = thinkMs) }
+            if (now - lastSave > 2_500L) {
+                lastSave = now
+                threads.firstOrNull { it.id == threadId }?.let { store.saveThread(it) }
+            }
+        }
         // Auto mode: route this message to the best personality; a chosen personality stays locked.
         val autoMode = thread.persona == "auto"
         val persona = if (autoMode) {
@@ -1031,6 +1058,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         } else Personas.byId(thread.persona)
         if (autoMode) lastAutoPersona = persona.id
         streaming = true
+        ReplyService.start(getApplication(), "${persona.emoji} ${persona.name} · ${user.text.ifBlank { user.fileName ?: "your message" }.take(80)}")
         job = viewModelScope.launch {
             try {
                 // Photo attached + "Image" chip on, or "turn this into…": edit the user's own photo.
@@ -1089,7 +1117,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     status = "Searching the web…"
                     sources = (sources + WebSearch.search(user.text)).distinctBy { it.url }.take(9)
                 }
-                status = if (agentMode) "Agent is planning…" else if (deep) "Thinking longer…" else "Thinking…"
+                status = if (agentMode) "Agent is planning…" else if (useDeep) "Thinking it through…" else "Thinking…"
 
                 val project = projects.firstOrNull { it.id == thread.projectId }
                 // Retrieval query = this message + the previous user message, so follow-ups ("explain more") still
@@ -1097,12 +1125,14 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val prevUser = thread.messages.lastOrNull { it.role == "user" && it.id != user.id }?.text.orEmpty()
                 val (kMax, kBudget) = Knowledge.budgetFor(persona.id)
                 val picked = withContext(Dispatchers.Default) {
-                    Knowledge.pick(knowledge, user.text + " " + prevUser.take(300), Knowledge.packsFor(persona.id, user.text + " " + prevUser.take(300)), kMax, kBudget)
+                    val q = user.text + " " + prevUser.take(300)
+                    // Quick messages ("hi", "thanks", a one-liner) skip the textbook lookup: a smaller prompt answers faster.
+                    Knowledge.pick(knowledge, q, if (pace == Pace.Level.QUICK) emptySet() else Knowledge.packsFor(persona.id, q), kMax, kBudget)
                 }
                 // Roast + a PDF / document / website: scan it first and pull exact receipts (pass 1, temperature 0.2).
                 var temperature = persona.temperature
                 var roastExtra = ""
-                if (persona.id == "roast") {
+                if (persona.id == "psychoroast" && (user.fileText != null || Skills.roastLink(user.text) != null)) {
                     val link = Skills.roastLink(user.text)
                     var docName: String? = user.fileName?.takeIf { user.fileText != null }
                     var docText: String? = user.fileText
@@ -1186,11 +1216,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     h.resetThinking()
                     val withRules = listOf(ChatEngine.Msg("system", system + "\n\n" + ToolText.rules(exposed))) + msgs.drop(1)
                     val out = PluginAgent(engine, h).run(
-                        withRules, temperature, pin, deep, exposed,
-                        onText = { text, thinking ->
-                            if (text.isNotEmpty()) status = ""
-                            updateMsg(threadId, reply.id) { it.copy(text = text, reasoning = thinking) }
-                        },
+                        withRules, temperature, pin, useDeep, exposed,
+                        onText = onLive,
                         onStatus = { s -> status = s },
                         onTools = { list ->
                             used = list
@@ -1209,10 +1236,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     if (toolPics.isNotEmpty()) refreshLibrary()
                     pluginsTick++
                     out.result
-                } else engine.complete(msgs, temperature, pin, deep) { text, thinking ->
-                    if (text.isNotEmpty()) status = ""
-                    updateMsg(threadId, reply.id) { it.copy(text = text, reasoning = thinking) }
-                }
+                } else engine.complete(msgs, temperature, pin, useDeep, hedgeMs = Pace.hedgeMs(pace), onDelta = onLive)
                 if (result == null) {
                     updateMsg(threadId, reply.id, persist = true) {
                         it.copy(
@@ -1226,12 +1250,14 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     updateMsg(threadId, reply.id, persist = true) {
                         it.copy(
                             text = result.text, reasoning = result.reasoning, ms = result.ms, sources = sources, tools = used, images = toolPics,
+                            thinkMs = if (thinkMs > 0) thinkMs else System.currentTimeMillis() - startedAt,
                             via = (if (agent) "🤖 Agent · " else "") + (if (autoMode) "${persona.emoji} ${persona.name} · ${result.via}" else result.via)
                         )
                     }
                     if (autoSpeak) speaker.speak(result.text)
                 }
             } catch (c: kotlinx.coroutines.CancellationException) {
+                cancelled = true
                 throw c
             } catch (t: Throwable) {
                 // Never take the whole app down for one reply: show the error in the chat and keep it for Settings → Last crash.
@@ -1245,7 +1271,16 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 streaming = false
                 status = ""
-                threads.firstOrNull { it.id == threadId }?.let { store.saveThread(it); markDirty(it.id) }
+                streamingThreadId = null
+                val app = getApplication<Application>()
+                ReplyService.stop(app)
+                // Cancelled by the system (not the Stop button): keep it "pending" so the next launch resumes it.
+                val resumeLater = cancelled && !stopRequested
+                if (!resumeLater) updateMsg(threadId, reply.id) { it.copy(pending = false) }
+                threads.firstOrNull { it.id == threadId }?.let { store.saveThread(it); if (!resumeLater) markDirty(it.id) }
+                if (!cancelled && !appVisible) {
+                    threads.firstOrNull { it.id == threadId }?.messages?.firstOrNull { it.id == reply.id }?.let { ReplyService.ready(app, it.text) }
+                }
             }
         }
     }
@@ -1576,7 +1611,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         while (pages++ < 40) {
             val batch = withContext(Dispatchers.IO) { cloud.pull(tok, since) } ?: return false
             if (batch.isEmpty()) break
-            val busy = synchronized(dirty) { dirty.keys.toHashSet() }.apply { if (streaming) currentId?.let { add(it) } }
+            val busy = synchronized(dirty) { dirty.keys.toHashSet() }.apply { if (streaming) (streamingThreadId ?: currentId)?.let { add(it) } }
             SyncMerge.plan(batch, threads.map { it.id }.toSet(), busy).forEach { a ->
                 when (a) {
                     is SyncMerge.Action.Upsert -> store.threadFromBlob(a.blob)?.let { t ->
@@ -1752,7 +1787,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     /** Called by MainActivity on start/stop: heartbeat every 2 min while open, sync when coming back. */
     fun onForeground(visible: Boolean) {
         beatJob?.cancel()
+        appVisible = visible
         if (!visible) {
+            // Chat restoration: reopen this chat if the app comes back soon (even after Android closed it).
+            store.putStr("open_thread", currentId.orEmpty())
+            store.putStr("open_at", System.currentTimeMillis().toString())
             sessionToken?.let { tok -> if (synchronized(dirty) { dirty.isNotEmpty() }) viewModelScope.launch { pushDirty(tok) } }
             return
         }
@@ -2051,6 +2090,51 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     fun ownerReportDone(id: Long) {
         val tok = ownerToken ?: return
         viewModelScope.launch { withContext(Dispatchers.IO) { cloud.ownerReportDone(tok, id) }; ownerRefresh() }
+    }
+
+    // ------------------------------------------------------------------ background replies & chat restoration
+
+    private var appVisible = true
+    private var stopRequested = false
+    private var streamingThreadId: String? = null
+
+    init {
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(800)
+            restoreAfterLaunch()
+        }
+    }
+
+    /**
+     * After a launch: a reply that was cut off (Android closed the app mid-answer) is written again from the start
+     * in its chat; older cut-off replies get a Retry; otherwise the chat that was open a moment ago is reopened.
+     */
+    private fun restoreAfterLaunch() {
+        if (streaming) return
+        val now = System.currentTimeMillis()
+        val cut = threads.filter { t -> t.messages.any { it.pending } }
+        val fresh = cut.filter { t -> !t.locked && t.messages.lastOrNull()?.let { it.role == "assistant" && it.pending } == true && now - t.updated < 20 * 60_000L }
+            .maxByOrNull { it.updated }
+        cut.filter { it.id != fresh?.id }.forEach { t ->
+            replace(t.copy(messages = t.messages.map { m ->
+                if (!m.pending) m
+                else m.copy(
+                    pending = false, error = true,
+                    text = if (m.text.isBlank()) "This reply was interrupted. Tap **Retry**."
+                    else m.text + "\n\n_(Interrupted. Tap Retry for the full answer.)_"
+                )
+            }))
+        }
+        if (fresh != null) {
+            currentId = fresh.id
+            regenerate()
+            return
+        }
+        if (currentId == null) {
+            val id = store.str("open_thread", "")
+            val at = store.str("open_at", "0").toLongOrNull() ?: 0L
+            if (id.isNotBlank() && now - at < 30 * 60_000L && threads.any { it.id == id && !it.archived && !it.locked }) currentId = id
+        }
     }
 
     override fun onCleared() {

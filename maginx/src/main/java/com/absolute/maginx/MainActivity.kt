@@ -26,6 +26,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent { MxTheme { MxApp(vm) } }
         if (savedInstanceState == null) handleLink(intent)
+        askNotificationsOnce()
+    }
+
+    /** Android 13+: one polite ask so "Your reply is ready" can appear when MAGIN X finishes in the background. */
+    private fun askNotificationsOnce() {
+        if (Build.VERSION.SDK_INT < 33 || !vm.welcomeDone) return
+        val prefs = getSharedPreferences("mx_perms", MODE_PRIVATE)
+        if (prefs.getBoolean("asked_notifications", false)) return
+        prefs.edit().putBoolean("asked_notifications", true).apply()
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 71)
+        }
     }
 
     /** singleTask: the browser's sign-in redirect arrives here while the app is already open. */

@@ -10,6 +10,7 @@ import com.absolute.maginx.ai.WebSearch
 import com.absolute.maginx.ai.Templates
 import com.absolute.maginx.ai.Personas
 import com.absolute.maginx.ai.PromptBuilder
+import com.absolute.maginx.ai.Skills
 import com.absolute.maginx.data.Source
 import com.absolute.maginx.data.CloudChat
 import com.absolute.maginx.data.SyncMerge
@@ -29,7 +30,7 @@ class MaginXLogicTest {
     @Test
     fun allRequiredPersonalitiesExist() {
         val ids = Personas.all.map { it.id }
-        for (id in listOf("default", "psychology", "mentor", "roast", "search", "learning")) {
+        for (id in listOf("default", "psychoroast", "mentor", "search", "learning")) {
             assertTrue("missing $id", id in ids)
         }
         assertEquals(ids.size, ids.toSet().size)
@@ -39,10 +40,22 @@ class MaginXLogicTest {
     }
 
     @Test
-    fun psychologyHasSafetyLanguage() {
-        val p = Personas.byId("psychology").prompt.lowercase()
-        assertTrue(p.contains("not a licensed therapist"))
-        assertTrue(p.contains("emergency"))
+    fun psychoroastIsTheOwnersPromptAndReplacesRoastAndPsychology() {
+        val ids = Personas.all.map { it.id }
+        assertFalse("roast" in ids)
+        assertFalse("psychology" in ids)
+        val p = Personas.byId("psychoroast").prompt
+        assertTrue(p.startsWith("IDENTITY: PSYCHOROAST\n\nYou are PSYCHOROAST, an advanced psychological analyst"))
+        listOf("1. PSYCHOLOGY ENGINE", "2. DARK PSYCHOLOGY ENGINE", "3. ROASTING ENGINE", "4. SITUATIONAL INTELLIGENCE",
+            "5. ROAST INTENSITY", "Level 5: Maximum creative verbal brutality.", "PSYCHOLOGICAL BREAKDOWN:", "FINAL VERDICT:",
+            "You are PSYCHOROAST. Intelligence with a dangerous sense of humour.", "SITUATIONAL ROAST INTELLIGENCE",
+            "Never invent psychological facts, diagnose people from conversations or pretend you can read minds.").forEach {
+            assertTrue(it, p.contains(it))
+        }
+        assertFalse(p.contains("|"))
+        // Old chats saved in the removed modes open in PSYCHOROAST.
+        assertEquals("psychoroast", Personas.byId("roast").id)
+        assertEquals("psychoroast", Personas.byId("psychology").id)
     }
 
     @Test
@@ -152,17 +165,15 @@ class MaginXLogicTest {
     }
 
     @Test
-    fun psychologyIsSeriousAndRoastHasHeat() {
-        assertTrue(sys("psychology").contains("Be fully serious"))
-        assertTrue(CoreIdentity.standard("psychology").contains("No jokes"))
-        assertTrue(sys("roast", heat = "Savage").contains("Heat level: Savage"))
-        assertFalse(sys("default").contains("Heat level"))
-        assertEquals("Roast Master", Personas.byId("roast").name)
-        assertTrue(Personas.byId("roast").prompt.contains("🔥 Finisher"))
-        assertTrue(Personas.byId("roast").prompt.contains("comebacks"))
-        assertFalse(Personas.byId("roast").prompt.contains("never roast real people"))
-        assertTrue(Personas.byId("roast").prompt.contains("never your target"))
-        assertTrue(Personas.byId("roast").prompt.contains("How to land it"))
+    fun psychoroastHasIntensityLevels() {
+        assertTrue(sys("psychoroast", heat = "5").contains("ROAST INTENSITY (the user's setting): Level 5: Maximum creative verbal brutality"))
+        assertTrue(sys("psychoroast", heat = "Savage").contains("Level 4: Ruthless destruction of the argument"))
+        assertTrue(sys("psychoroast", heat = "1").contains("Level 1: Light teasing"))
+        assertFalse(sys("default").contains("ROAST INTENSITY (the user's setting)"))
+        assertEquals(listOf("1", "2", "3", "4", "5"), Skills.heatKeys)
+        assertEquals(3, Skills.heatLevel("nonsense"))
+        assertEquals("PSYCHOROAST", Personas.byId("psychoroast").name)
+        assertTrue(CoreIdentity.standard("psychoroast").contains("never a diagnosis"))
         val roastPack = File("src/main/assets/knowledge/roast.md")
         if (roastPack.exists()) {
             val picked = Knowledge.pick(
@@ -172,13 +183,11 @@ class MaginXLogicTest {
             )
             assertTrue(picked.first().title.startsWith("Nosy and annoying"))
         }
-        assertTrue(Personas.byId("psychology").prompt.contains("researchers"))
-        assertTrue(sys("psychology").contains("psychology professor"))
     }
 
     @Test
     fun crisisOverrideGoesFirst() {
-        val s = sys("roast", crisis = true)
+        val s = sys("psychoroast", crisis = true)
         assertTrue(s.startsWith("# SAFETY OVERRIDE"))
         assertTrue(s.contains("112") && s.contains("findahelpline"))
         assertTrue(PromptBuilder.crisis("もう死にたい"))
@@ -286,8 +295,8 @@ class MaginXLogicTest {
             assertTrue(Regex("[+-]\\d+Hz").matches(it.pitch))
             assertTrue(it.sample.isNotBlank())
         }
-        assertEquals("calm", VoicePresets.resolve("auto", "psychology").id)
-        assertEquals("shadow", VoicePresets.resolve("shadow", "psychology").id)
+        assertEquals("shadow", VoicePresets.resolve("auto", "psychoroast").id)
+        assertEquals("calm", VoicePresets.resolve("calm", "psychoroast").id)
         assertEquals("magin", VoicePresets.resolve("nonexistent", "default").id)
     }
 
@@ -325,10 +334,10 @@ class MaginXLogicTest {
 
     @Test
     fun psychologyUsesTheTextbookAndClassicStudies() {
-        assertEquals(setOf("psychology", "psych2e", "psychideas"), Knowledge.packsFor("psychology", "hi"))
+        assertEquals(setOf("psychology", "psych2e", "psychideas"), Knowledge.packsFor("psychoroast", "hi"))
         assertTrue(Knowledge.aboutPsychology("Explain Milgram's obedience study"))
         assertTrue("psych2e" in Knowledge.packsFor("default", "what is cognitive dissonance"))
-        assertEquals(3 to 5600, Knowledge.budgetFor("psychology"))
+        assertEquals(2 to 3600, Knowledge.budgetFor("psychoroast"))
         val ideas = File("src/main/assets/knowledge/psychideas.md")
         val book = File("src/main/assets/knowledge/psych2e.md")
         if (ideas.exists() && book.exists()) {
@@ -412,8 +421,12 @@ class MaginXLogicTest {
     @Test
     fun autoModeRoutesByTopic() {
         assertEquals("creative", com.absolute.maginx.ai.TopicRouter.route("Plan a 10-minute Minecraft anime film with three villains"))
-        assertEquals("roast", com.absolute.maginx.ai.TopicRouter.route("Help me roast my friend who's always late"))
-        assertEquals("psychology", com.absolute.maginx.ai.TopicRouter.route("Why do I always overthink everything?"))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("Help me roast my friend who's always late"))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("Why do I always overthink everything?"))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("My friend always acts superior but gets defensive whenever someone corrects him."))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("Someone keeps making me feel guilty whenever I say no. Analyse what's happening."))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("I spent three hours explaining something to someone who wasn't even listening. Roast the situation."))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("Analyse someone who constantly brags about being intelligent but never demonstrates it."))
         assertEquals("coder", com.absolute.maginx.ai.TopicRouter.route("My Kotlin build fails with a NullPointerException"))
         assertEquals("learning", com.absolute.maginx.ai.TopicRouter.route("Explain black holes like I'm 12"))
         assertEquals("story", com.absolute.maginx.ai.TopicRouter.route("Write me a poem about Tokyo rain"))
@@ -421,7 +434,8 @@ class MaginXLogicTest {
         assertEquals("default", com.absolute.maginx.ai.TopicRouter.route("hey what's up"))
         // Follow-ups keep the previous topic; wellbeing always wins.
         assertEquals("creative", com.absolute.maginx.ai.TopicRouter.route("make it longer", "Plan a trailer for my game"))
-        assertEquals("psychology", com.absolute.maginx.ai.TopicRouter.route("roast my code, I feel worthless lately"))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("roast my code, I feel worthless lately"))
+        assertEquals("default", com.absolute.maginx.ai.TopicRouter.route("honestly I want to die"))
         assertTrue(Personas.all.first().id == "auto")
         assertEquals("Creative Director", Personas.byId("creative").name)
     }

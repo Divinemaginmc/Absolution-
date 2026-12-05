@@ -146,6 +146,8 @@ class Store(context: Context) {
         put("error", m.error)
         put("memoryNote", m.memoryNote ?: "")
         put("crisis", m.crisis)
+        if (m.pending) put("pending", true)
+        if (m.thinkMs > 0) put("thinkMs", m.thinkMs)
         if (m.tools.isNotEmpty()) put("tools", JSONArray().apply {
             m.tools.forEach { t ->
                 put(
@@ -178,6 +180,8 @@ class Store(context: Context) {
             error = o.optBoolean("error"),
             memoryNote = o.optString("memoryNote").takeIf { it.isNotBlank() },
             crisis = o.optBoolean("crisis", false),
+            pending = o.optBoolean("pending", false),
+            thinkMs = o.optLong("thinkMs", 0L),
             tools = (o.optJSONArray("tools") ?: JSONArray()).let { a ->
                 (0 until a.length()).mapNotNull { i ->
                     val t = a.optJSONObject(i) ?: return@mapNotNull null
