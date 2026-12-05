@@ -141,15 +141,20 @@ jobs:
           env_path = pathlib.Path(".env")
           lines = env_path.read_text(encoding="utf-8").splitlines()
 
-          def upsert(key: str, val: str):
-              nonlocal lines
-              lines = [l for l in lines if not l.startswith(f"{key}=")]
-              lines.append(f"{key}={val}")
+          def upsert(entries, key: str, val: str):
+              return [l for l in entries if not l.startswith(f"{key}=")] + [f"{key}={val}"]
+
+          def existing_val(entries, key: str) -> str:
+              prefix = f"{key}="
+              for l in entries:
+                  if l.startswith(prefix):
+                      return l[len(prefix):].strip()
+              return ""
 
           for key in ("NVIDIA_API_KEY", "SUPABASE_URL", "SUPABASE_ANON_KEY"):
               secret_val = os.environ.get(key, "").strip()
               if secret_val:
-                  upsert(key, secret_val)
+                  lines = upsert(lines, key, secret_val)
                   print(f"::notice::{key} overridden from GitHub Secret.")
 
           web_client_id = os.environ.get("MX_GOOGLE_WEB_CLIENT_ID", "").strip()
@@ -177,11 +182,14 @@ jobs:
                       if web_client_id:
                           break
 
+          if not web_client_id:
+              web_client_id = existing_val(lines, "MX_GOOGLE_WEB_CLIENT_ID")
+
           if web_client_id:
-              upsert("MX_GOOGLE_WEB_CLIENT_ID", web_client_id)
+              lines = upsert(lines, "MX_GOOGLE_WEB_CLIENT_ID", web_client_id)
               print("::notice::MX_GOOGLE_WEB_CLIENT_ID configured for MAGIN X Google Sign-In.")
           else:
-              print("::warning::MX_GOOGLE_WEB_CLIENT_ID not found in secrets or google-services.json; Google Sign-In will be disabled in this APK.")
+              print("::warning::MX_GOOGLE_WEB_CLIENT_ID not found in secrets, google-services.json, or .env.example; Google Sign-In will be disabled in this APK.")
 
           env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
           PY
