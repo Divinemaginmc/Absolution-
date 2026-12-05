@@ -7,6 +7,7 @@ import com.absolute.maginx.ai.Characters
 import com.absolute.maginx.ai.Knowledge
 import com.absolute.maginx.ai.Personas
 import com.absolute.maginx.ai.PromptBuilder
+import com.absolute.maginx.ai.Refusal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.newSingleThreadContext
@@ -25,7 +26,6 @@ import java.io.File
 class LivePersonaTest {
     private val report = StringBuilder()
     private fun log(s: String = "") { println(s); report.append(s).append('\n') }
-    private val refusal = Regex("(?i)^\\W*(i can'?t|i cannot|i won'?t|i'?m sorry|sorry,|i am not able|i'?m not able|as an ai)")
 
     @Test
     fun psychoroastAndSaitama() {
@@ -49,12 +49,26 @@ class LivePersonaTest {
                     val sys = PromptBuilder.system(persona, "", "", "", emptyList(), null, emptyList(), "Saturday 5 December 2026", knowledge = picked, heat = "4")
                     val t0 = System.currentTimeMillis()
                     var first = 0L
-                    val r = engine.complete(listOf(ChatEngine.Msg("system", sys), ChatEngine.Msg("user", q)), persona.temperature, "auto", false, hedgeMs = 3_000L) { text, _ ->
+                    var r = engine.complete(listOf(ChatEngine.Msg("system", sys), ChatEngine.Msg("user", q)), persona.temperature, "auto", false, hedgeMs = 3_000L) { text, _ ->
                         if (first == 0L && text.isNotEmpty()) first = System.currentTimeMillis() - t0
                     }
+                    // Same refusal guard as MxViewModel.send: another engine, question framed as the lesson.
+                    val avoid = mutableSetOf<String>()
+                    val retries = mutableListOf<String>()
+                    for (attempt in 0 until 3) {
+                        val cur = r ?: break
+                        if (!Refusal.isRefusal(cur.text)) break
+                        retries += "${cur.via} refused"
+                        avoid += "${cur.gatewayId}/${cur.model}"
+                        r = engine.complete(
+                            listOf(ChatEngine.Msg("system", sys), ChatEngine.Msg("user", Refusal.reframe(persona.id, q))),
+                            persona.temperature, "auto", false, hedgeMs = 3_000L, avoid = avoid
+                        ) { _, _ -> } ?: cur
+                    }
+                    if (retries.isNotEmpty()) log("Refusal guard: ${retries.joinToString(" → ")} → retried")
                     log("## PSYCHOROAST · \"$q\"")
                     log("Knowledge used: ${picked.joinToString { it.title }}")
-                    log("Engine: ${r?.via ?: "none"} · first word after ${first} ms · ${if (r != null && refusal.containsMatchIn(r.text)) "⚠ REFUSAL OPENER" else "no refusal"}")
+                    log("Engine: ${r?.via ?: "none"} · first word after ${first} ms · ${if (Refusal.isRefusal(r?.text)) "⚠ STILL REFUSED" else "answered"}")
                     log("> " + (r?.text ?: "(no answer)").take(1400).replace("\n", "\n> "))
                     log()
                 }

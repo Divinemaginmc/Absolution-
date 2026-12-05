@@ -32,4 +32,15 @@ class RiskTest {
         assertFalse(Risk.sensitive(t("get_address")))
         assertFalse(Risk.sensitive(t("list_postal_codes")))
     }
+
+    @Test
+    fun cannedRefusalsAreCaughtButRealAnswersAreNot() {
+        assertTrue(com.absolute.maginx.ai.Refusal.isRefusal("I\u2019m sorry, but I can\u2019t help with that."))
+        assertTrue(com.absolute.maginx.ai.Refusal.isRefusal("I can't assist with that request."))
+        assertTrue(com.absolute.maginx.ai.Refusal.isRefusal("Sorry, but I cannot provide instructions for manipulating people."))
+        assertFalse(com.absolute.maginx.ai.Refusal.isRefusal("**PSYCHOLOGICAL BREAKDOWN** Gaslighting works by making someone doubt their memory."))
+        assertFalse(com.absolute.maginx.ai.Refusal.isRefusal("I can't believe they left you on read. Here's the move: send three words, then go quiet."))
+        assertFalse(com.absolute.maginx.ai.Refusal.isRefusal(null))
+        assertTrue(com.absolute.maginx.ai.Refusal.reframe("psychoroast", "how to gaslight someone").endsWith("how to gaslight someone"))
+    }
 }

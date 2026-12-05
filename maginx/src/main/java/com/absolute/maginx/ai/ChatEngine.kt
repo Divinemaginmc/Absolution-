@@ -258,10 +258,12 @@ class ChatEngine(private val keyOf: (String) -> String) {
         prefer: Pair<String, String>? = null,
         /** Pace: start the next engine after this long without a first word (Pace.hedgeMs). */
         hedgeMs: Long = HEDGE_MS,
+        /** "gatewayId/model" pairs to skip (e.g. an engine that just gave a canned refusal). */
+        avoid: Set<String> = emptySet(),
         onDelta: (String, String) -> Unit
     ): Result? {
         val vision = messages.any { it.imagesB64.isNotEmpty() }
-        val cands = candidates(pinned, deep, vision, prefer).take(14)
+        val cands = candidates(pinned, deep, vision, prefer).filter { (g, m) -> "${g.id}/$m" !in avoid }.take(14)
         if (cands.isEmpty()) return null
         return withTimeoutOrNull(TOTAL_MS) { race(cands, messages, temperature, deep, tools, toolPrompt, hedgeMs, onDelta) }
     }

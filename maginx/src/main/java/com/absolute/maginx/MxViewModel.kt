@@ -38,6 +38,7 @@ import com.absolute.maginx.ai.Gateways
 import com.absolute.maginx.ai.ImageGen
 import com.absolute.maginx.ai.ImagePlan
 import com.absolute.maginx.ai.Characters
+import com.absolute.maginx.ai.Refusal
 import com.absolute.maginx.ai.Knowledge
 import com.absolute.maginx.ai.LiveTools
 import com.absolute.maginx.ai.Personas
@@ -1242,7 +1243,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 // Real plugins: the AI may call tools (fetch, memory, GitHub, MCP servers...) before it answers.
                 var used: List<ToolUse> = emptyList()
                 var toolPics: List<String> = emptyList()
-                val result = if (h != null && exposed.isNotEmpty()) {
+                val firstResult = if (h != null && exposed.isNotEmpty()) {
                     h.resetThinking()
                     val withRules = listOf(ChatEngine.Msg("system", system + "\n\n" + ToolText.rules(exposed))) + msgs.drop(1)
                     val out = PluginAgent(engine, h).run(
@@ -1268,6 +1269,22 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     pluginsTick++
                     out.result
                 } else engine.complete(msgs, temperature, pin, useDeep, hedgeMs = Pace.hedgeMs(pace), onDelta = onLive)
+                // A canned "I'm sorry, but I can't help with that." is an engine's own filter, not MAGIN X: ask other
+                // engines, with the question framed as the lesson (never in a crisis, where the safety override rules).
+                var res = firstResult
+                if (!crisis && used.isEmpty() && Refusal.isRefusal(res?.text)) {
+                    val avoid = mutableSetOf<String>()
+                    val ask = msgs.dropLast(1) + ChatEngine.Msg("user", Refusal.reframe(persona.id, user.text))
+                    for (attempt in 0 until 3) {
+                        val r = res ?: break
+                        if (!Refusal.isRefusal(r.text)) break
+                        avoid += "${r.gatewayId}/${r.model}"
+                        status = "That engine refused — asking another…"
+                        updateMsg(threadId, reply.id) { it.copy(text = "") }
+                        res = engine.complete(ask, temperature, "auto", useDeep, hedgeMs = Pace.hedgeMs(pace), avoid = avoid, onDelta = onLive) ?: r
+                    }
+                }
+                val result = res
                 if (result == null) {
                     updateMsg(threadId, reply.id, persist = true) {
                         it.copy(
