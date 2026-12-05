@@ -421,6 +421,21 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
           <pre id="aiOut" class="hidden"></pre>
         </div>
       </div>
+      <!-- 9Router (github.com/decolua/9router) as a cloud engine -->
+      <div class="card" id="nrCard" style="margin-top:16px">
+        <h3>9Router</h3>
+        <div class="small mid">Use your own <a href="https://github.com/decolua/9router" target="_blank" rel="noopener">9Router</a> as a cloud engine for every phone. The cloud can only reach a <b>public https address</b>: 9Router on a VPS / Docker host / Hugging Face Space, or your PC through Tailscale Funnel or a Cloudflare Tunnel.
+          <br><b>127.0.0.1 won't work here</b>: that address only exists on the device running 9Router. For 9Router on your phone, use the app: Settings → Customize → Connect → 9Router.</div>
+        <div class="grid g2" style="margin-top:8px">
+          <div><label class="f">Router address (public)</label><input id="nrUrl" class="mono" placeholder="https://your-router.example.com/v1"></div>
+          <div><label class="f">API key (from 9Router → API Keys)</label><input id="nrKey" type="password" autocomplete="off" placeholder="sk-…"></div>
+        </div>
+        <div class="row" style="margin-top:10px"><button class="sm" id="nrFind">Find models</button><span class="muted tiny" id="nrHint">Tap models in the order you want them tried. The first one answers first; the rest are back-ups.</span></div>
+        <div id="nrModels" class="row" style="flex-wrap:wrap;gap:6px;margin-top:10px"></div>
+        <div class="grid g2"><div><label class="f">Priority of the first model (1 = before every other engine)</label><input id="nrPrio" type="number" value="1"></div><div><label class="f">Flags</label><div class="row small" style="gap:14px;margin-top:8px"><label class="row"><input type="checkbox" id="nrTools" checked style="width:auto"> Tool calling</label><label class="row"><input type="checkbox" id="nrVision" style="width:auto"> Reads images</label></div></div></div>
+        <div class="row" style="margin-top:12px"><button class="sm" id="nrTest">Test first model</button><button class="primary sm" id="nrSave">Add to cloud engines</button></div>
+        <div class="err" id="nrErr"></div>
+      </div>
     </section>
 
     <!-- MCP PLUGINS -->
@@ -1235,10 +1250,16 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
 
   // ============================================================ MAGIN X CLOUD
   async function fx(action, body = {}) {
-    const r = await fetch(`${SB}/functions/v1/maginx-admin`, {
-      method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ key: tok, action, ...body })
-    });
+    // Never leave a button stuck on "Loading…": give up after 75 s with a clear message.
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 75000);
+    let r;
+    try {
+      r = await fetch(`${SB}/functions/v1/maginx-admin`, {
+        method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({ key: tok, action, ...body }), signal: ctl.signal
+      });
+    } catch (e) { throw new Error(e.name === "AbortError" ? "No answer after 75 s. Is the address reachable from the internet?" : "Network error: " + e.message); }
+    finally { clearTimeout(timer); }
     let j = null; try { j = await r.json(); } catch (_) {}
     if (j && j.locked) { lock(true); throw new Error(j.error || "Locked"); }
     if (!j) throw new Error(`Console helper error ${r.status}`);
@@ -1366,6 +1387,97 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
         p_enabled: $("aiOn").checked, p_priority: Number($("aiPrio").value) || 100, p_vision: $("aiVision").checked, p_tools: $("aiTools").checked, p_deep: $("aiDeep").checked, p_notes: $("aiNotes").value.trim(), p_api_key }));
       toast("Engine saved: phones use it right away"); aiForm(null); await loadAi();
     } catch (err) { $("aiErr").textContent = err.message; }
+    busy(e.currentTarget, false);
+  };
+
+  // ------------------------------------------------------------ cloud engine URL checks + 9Router
+  /** Addresses only the device itself (or its LAN / tailnet) can reach. The cloud can't, so don't let them hang a test. */
+  function localOnly(u) {
+    let h = ""; try { h = new URL(u).hostname.toLowerCase().replace(/^\[|\]$/g, ""); } catch (_) { return false; }
+    if (h === "localhost" || h.endsWith(".local") || h.endsWith(".internal") || h === "0.0.0.0" || h === "::1") return true;
+    const m = h.match(/^(\d+)\.(\d+)\.\d+\.\d+$/); if (!m) return false;
+    const a = +m[1], b = +m[2];
+    return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+  }
+  const LOCAL_MSG = "That address only works on the device running it (or its home network / tailnet). The cloud can't reach it. Use a public https address (VPS, Hugging Face Space, Tailscale Funnel, Cloudflare Tunnel). For 9Router on your phone, connect it in the app instead.";
+  /** "host:20128", "http://x/v1/", ".../v1/chat/completions" -> "https://host/v1" style base URL. */
+  function routerBase(raw) {
+    let u = String(raw || "").trim().replace(/\/+$/, "").replace(/\/chat\/completions$/, "").replace(/\/models$/, "");
+    if (!u) return "";
+    if (!/^[a-z]+:\/\//i.test(u)) u = "https://" + u;
+    if (!/\/v\d+$/.test(u)) u += "/v1";
+    return u;
+  }
+  function urlProblem(u) {
+    if (!u) return "Fill in the address.";
+    if (localOnly(u)) return LOCAL_MSG;
+    if (!/^https:\/\//i.test(u)) return "The cloud only connects over https://. Put the router behind https (Tailscale Funnel / Cloudflare Tunnel give you one for free).";
+    return "";
+  }
+  // The plain engine form gets the same guard.
+  for (const id of ["aiListBtn", "aiTryBtn", "aiSaveBtn"]) {
+    const b = $(id), orig = b.onclick;
+    b.onclick = (e) => { const p = urlProblem($("aiUrl").value.trim()); if (p && $("aiUrl").value.trim()) { $("aiErr").textContent = p; return; } return orig(e); };
+  }
+  let nrPicked = [], nrAll = [];
+  function nrRender() {
+    $("nrModels").innerHTML = nrAll.map(m => { const i = nrPicked.indexOf(m); return `<button class="sm ${i >= 0 ? "primary" : "ghost"}" data-nrm="${esc(m)}">${i >= 0 ? (i + 1) + ". " : ""}${esc(m)}</button>`; }).join("");
+  }
+  $("nrModels").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-nrm]"); if (!b) return;
+    const m = b.dataset.nrm, i = nrPicked.indexOf(m);
+    if (i >= 0) nrPicked.splice(i, 1); else nrPicked.push(m);
+    nrRender();
+  });
+  function nrInput() {
+    const base = routerBase($("nrUrl").value), key = $("nrKey").value.trim();
+    const p = urlProblem(base); if (p) throw new Error(p);
+    if (!key) throw new Error("Paste the 9Router API key (9Router dashboard → API Keys → Create key, name it MAGIN X).");
+    $("nrUrl").value = base;
+    return { base, key };
+  }
+  $("nrFind").onclick = async (e) => {
+    $("nrErr").textContent = "";
+    let inp; try { inp = nrInput(); } catch (err) { $("nrErr").textContent = err.message; return; }
+    busy(e.currentTarget, true, "Finding…");
+    try {
+      const r = await fx("model_list", { base_url: inp.base, api_key: inp.key });
+      nrAll = r.models; nrPicked = nrPicked.filter(m => nrAll.includes(m));
+      if (!nrPicked.length && nrAll.length) nrPicked = [nrAll[0]];
+      nrRender(); toast(`${nrAll.length} models. Tap them in the order you want.`);
+    } catch (err) { $("nrErr").textContent = err.message; }
+    busy(e.currentTarget, false);
+  };
+  $("nrTest").onclick = async (e) => {
+    $("nrErr").textContent = "";
+    let inp; try { inp = nrInput(); } catch (err) { $("nrErr").textContent = err.message; return; }
+    if (!nrPicked.length) { $("nrErr").textContent = "Find models, then tap at least one."; return; }
+    busy(e.currentTarget, true, "Testing…");
+    try {
+      const r = await fx("model_test", { base_url: inp.base, model: nrPicked[0], api_key: inp.key, vision: $("nrVision").checked });
+      if (r.ok) { $("nrTools").checked = !!r.tools_ok; if ("vision_ok" in r) $("nrVision").checked = !!r.vision_ok; toast(`Works · ${r.ms} ms${r.tools_ok ? " · tools ✓" : ""}`); }
+      else $("nrErr").textContent = r.error || "Test failed";
+    } catch (err) { $("nrErr").textContent = err.message; }
+    busy(e.currentTarget, false);
+  };
+  $("nrSave").onclick = async (e) => {
+    $("nrErr").textContent = "";
+    let inp; try { inp = nrInput(); } catch (err) { $("nrErr").textContent = err.message; return; }
+    if (!nrPicked.length) { $("nrErr").textContent = "Find models, then tap at least one."; return; }
+    const start = Number($("nrPrio").value) || 1;
+    busy(e.currentTarget, true, "Saving…");
+    try {
+      for (let i = 0; i < nrPicked.length; i++) {
+        const model = nrPicked[i];
+        okr(await rpc("admin_mx_model_put", {
+          p_id: i === 0 ? "9router" : `9router-${i + 1}`, p_label: `9Router · ${model}`, p_base_url: inp.base, p_model: model,
+          p_enabled: true, p_priority: start + i, p_vision: $("nrVision").checked, p_tools: $("nrTools").checked,
+          p_deep: /pro|thinking|reason|r1|opus/i.test(model), p_notes: "Added from the 9Router card", p_api_key: inp.key
+        }));
+      }
+      toast(`9Router added: ${nrPicked.length} model${nrPicked.length > 1 ? "s" : ""}. Phones use it right away`);
+      $("nrKey").value = ""; await loadAi();
+    } catch (err) { $("nrErr").textContent = err.message; }
     busy(e.currentTarget, false);
   };
 
