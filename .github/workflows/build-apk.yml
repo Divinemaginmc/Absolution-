@@ -484,7 +484,8 @@ jobs:
         env:
           MX_LIVE: "1"
         run: |
-          gradle :maginx:testDebugUnitTest --tests 'com.absolute.maginx.live.LiveAgentTest' -q 2>&1 | tail -n 40 || true
+          gradle :maginx:testDebugUnitTest --tests 'com.absolute.maginx.live.*' -q 2>&1 | tail -n 40 || true
+          [ -f maginx/build/live-persona-report.md ] && cat maginx/build/live-persona-report.md >> maginx/build/live-agent-report.md
           R=maginx/build/live-agent-report.md
           if [ -f "$R" ]; then
             cat "$R" >> "$GITHUB_STEP_SUMMARY"
@@ -492,7 +493,7 @@ jobs:
           import sys
           t = open(sys.argv[1], encoding="utf-8").read()
           enc = lambda s: s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-          chunks = [t[i:i + 3800] for i in range(0, len(t), 3800)][:9]
+          chunks = [t[i:i + 3800] for i in range(0, len(t), 3800)][:10]
           for n, c in enumerate(chunks, 1):
               print(f"::notice title=LIVE tool calls {n}/{len(chunks)}::{enc(c)}")
           PY
