@@ -115,20 +115,32 @@ jobs:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           python3 - <<'PY'
-          import base64, json, os, pathlib, shutil
+          import base64, copy, json, os, pathlib, shutil
 
-          def has_pkg(path: pathlib.Path, pkg: str) -> bool:
-              if not path.is_file():
-                  return False
+          MAGINX_PKG = "com.absolute.maginx"
+          MAGINX_APP_ID = "1:648244007870:android:e065c724ace00e7ad9dfef"
+          PRIMARY_PROJECT_ID = "com-aistudio-memovault-k-a8f39"
+
+          def parse_json(text: str):
               try:
-                  data = json.loads(path.read_text(encoding="utf-8"))
+                  data = json.loads(text)
+                  return data if isinstance(data, dict) else None
               except Exception:
+                  return None
+
+          def has_pkg(data, pkg: str) -> bool:
+              if not isinstance(data, dict):
                   return False
               for c in data.get("client") or []:
                   p = ((c.get("client_info") or {}).get("android_client_info") or {}).get("package_name")
                   if p == pkg:
                       return True
               return False
+
+          def load_file(path: pathlib.Path):
+              if not path.is_file():
+                  return None
+              return parse_json(path.read_text(encoding="utf-8"))
 
           raw_secret = os.environ.get("GOOGLE_SERVICES_JSON", "").strip()
           b64_secret = os.environ.get("GOOGLE_SERVICES_JSON_BASE64", "").strip()
@@ -141,26 +153,44 @@ jobs:
           app_gs = pathlib.Path("app/google-services.json")
           mx_gs = pathlib.Path("maginx/google-services.json")
 
-          if secret_text:
-              tmp = pathlib.Path("/tmp/secret-google-services.json")
-              tmp.write_text(secret_text, encoding="utf-8")
-              if has_pkg(tmp, "com.absolute.maginx"):
-                  app_gs.write_text(secret_text, encoding="utf-8")
+          secret_data = parse_json(secret_text) if secret_text else None
+          existing_mx = load_file(mx_gs)
+
+          if secret_data is not None:
+              app_gs.write_text(secret_text, encoding="utf-8")
+              if has_pkg(secret_data, MAGINX_PKG):
                   mx_gs.write_text(secret_text, encoding="utf-8")
                   print("::notice::Updated app & maginx google-services.json from GitHub Secret (includes com.absolute.maginx).")
+              elif has_pkg(existing_mx, MAGINX_PKG):
+                  print("::notice::Kept checked-in maginx/google-services.json because GitHub Secret GOOGLE_SERVICES_JSON is missing com.absolute.maginx.")
               else:
-                  app_gs.write_text(secret_text, encoding="utf-8")
-                  if has_pkg(mx_gs, "com.absolute.maginx"):
-                      print("::notice::Kept checked-in maginx/google-services.json because GitHub Secret GOOGLE_SERVICES_JSON is missing com.absolute.maginx.")
+                  clients = secret_data.get("client") or []
+                  if clients:
+                      patched = copy.deepcopy(secret_data)
+                      tmpl = copy.deepcopy(clients[0])
+                      tmpl.setdefault("client_info", {}).setdefault("android_client_info", {})["package_name"] = MAGINX_PKG
+                      proj_id = (patched.get("project_info") or {}).get("project_id", "")
+                      if proj_id == PRIMARY_PROJECT_ID:
+                          tmpl["client_info"]["mobilesdk_app_id"] = MAGINX_APP_ID
+                      tmpl["oauth_client"] = [
+                          oc for oc in (tmpl.get("oauth_client") or [])
+                          if isinstance(oc, dict) and oc.get("client_type") == 3
+                      ]
+                      patched.setdefault("client", []).append(tmpl)
+                      mx_gs.write_text(json.dumps(patched, indent=2) + "\n", encoding="utf-8")
+                      print("::notice::Synthesized com.absolute.maginx client in maginx/google-services.json from GitHub Secret.")
                   else:
-                      mx_gs.write_text(secret_text, encoding="utf-8")
-                      print("::warning::GitHub Secret GOOGLE_SERVICES_JSON does not include com.absolute.maginx.")
-              tmp.unlink(missing_ok=True)
-          elif has_pkg(mx_gs, "com.absolute.maginx"):
+                      mx_gs.unlink(missing_ok=True)
+                      print("::warning::GitHub Secret GOOGLE_SERVICES_JSON had no clients; removed maginx/google-services.json so build can proceed.")
+          elif has_pkg(existing_mx, MAGINX_PKG):
               print("::notice::Using checked-in maginx/google-services.json.")
           elif app_gs.is_file():
-              shutil.copyfile(app_gs, mx_gs)
-              print("::notice::Copied app/google-services.json to maginx/google-services.json.")
+              app_data = load_file(app_gs)
+              if has_pkg(app_data, MAGINX_PKG):
+                  shutil.copyfile(app_gs, mx_gs)
+                  print("::notice::Copied app/google-services.json to maginx/google-services.json.")
+              else:
+                  print("::notice::app/google-services.json does not contain com.absolute.maginx; skipping copy.")
           else:
               print("::notice::No google-services.json found; MAGIN X will still build, and Google Sign-In can use MX_GOOGLE_WEB_CLIENT_ID secret if set.")
           PY
