@@ -7,7 +7,7 @@
 //   POST {action:"status", install}  -> {ok, cloud, minutes, minutes_left, active}
 //   POST {action:"stop_all", key}    -> owner kill switch (Owner Console key)
 //   GET                              -> {ok, sdk, oidc, bridge, api} health check, no secrets
-//   GET ?get=termux-paste.sh|mx-bridge.js -> the Termux paste-mode setup script / the bridge (public files)
+//   GET ?get=termux-paste.sh|mx-bridge.js|watchdog.sh -> the Termux paste-mode setup script / the bridge (public files)
 // MX_LINUX_API (Vercel env var, same value as admin_private.config 'mx_linux_api'): only this function may begin,
 // record or end sessions, so nobody can fill the shared monthly minutes by calling Supabase directly.
 const crypto = require("crypto");
@@ -53,7 +53,7 @@ let rpc = async (fn, args) => {
 };
 
 /** Files anyone may download with GET ?get=<name> (no secrets in them). */
-const PUBLIC_FILES = ["termux-paste.sh", "mx-bridge.js"];
+const PUBLIC_FILES = ["termux-paste.sh", "mx-bridge.js", "watchdog.sh"];
 
 let bridgeSource = null;
 function bridge() {

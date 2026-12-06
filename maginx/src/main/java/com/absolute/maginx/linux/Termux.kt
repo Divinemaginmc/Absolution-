@@ -153,6 +153,20 @@ object Termux {
         ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
     }.getOrDefault(false)
 
+    /**
+     * Android 12+ kills processes other apps started (Termux's bridge) when they use much CPU in the background — the
+     * "phantom process killer". Android 14+ has a switch to stop that: Developer options → "Disable child process
+     * restrictions". Opens Developer options; false = they're off, so About phone is shown instead (tap Build number 7×).
+     */
+    fun openDeveloperOptions(ctx: Context): Boolean {
+        val dev = Settings.Global.getInt(ctx.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
+        if (dev && runCatching {
+                ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+            }.getOrDefault(false)) return true
+        runCatching { ctx.startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        return false
+    }
+
     /** Termux's app page in Android settings (battery → Unrestricted, so Android doesn't stop the bridge). */
     fun openSettings(ctx: Context, pkg: String = PKG) {
         runCatching {

@@ -35,18 +35,22 @@ say "Downloading the MAGIN X bridge..."
 curl -fsSL "${BASE}mx-bridge.js" -o "$MX/mx-bridge.new.js" || fail "Couldn't download the bridge. Check the internet and paste the line again."
 node --check "$MX/mx-bridge.new.js" >/dev/null 2>&1 || fail "The downloaded bridge is broken. Paste the line again in a minute."
 mv -f "$MX/mx-bridge.new.js" "$MX/mx-bridge.js"
+curl -fsSL "${BASE}watchdog.sh" -o "$MX/watchdog.new.sh" || fail "Couldn't download the watchdog. Check the internet and paste the line again."
+bash -n "$MX/watchdog.new.sh" || fail "The downloaded watchdog is broken. Paste the line again in a minute."
+mv -f "$MX/watchdog.new.sh" "$MX/watchdog.sh"
 
 umask 077
 printf '{"port":%s,"host":"127.0.0.1","secret":"%s","root":"%s"}' "$PORT" "$SECRET" "$HOME/maginx" > "$MX/bridge.json"
-chmod 600 "$MX/bridge.json" "$MX/mx-bridge.js" 2>/dev/null
+chmod 600 "$MX/bridge.json" "$MX/mx-bridge.js" "$MX/watchdog.sh" 2>/dev/null
 
-# Starts the bridge in the background unless it already answers. Sourced by every new Termux session.
+# Starts the watchdog (which runs the bridge and restarts it if it stops) unless the bridge already answers or a
+# watchdog is already on it. Sourced by every new Termux session.
 cat > "$MX/autostart.sh" <<'EOF'
 # MAGIN X Linux bridge: starts with Termux (made by termux-paste.sh; delete this file to stop it).
-if [ -f "$HOME/.maginx/mx-bridge.js" ] && ! curl -fs -m 2 -o /dev/null http://127.0.0.1:8765/ 2>/dev/null; then
-  [ -f "$HOME/.maginx/bridge.log" ] && [ "$(wc -c < "$HOME/.maginx/bridge.log")" -gt 1000000 ] && mv -f "$HOME/.maginx/bridge.log" "$HOME/.maginx/bridge.log.1"
+if [ -f "$HOME/.maginx/mx-bridge.js" ] && ! curl -fs -m 2 -o /dev/null http://127.0.0.1:8765/ 2>/dev/null \
+   && ! pgrep -f '[.]maginx/watchdog[.]sh' >/dev/null 2>&1; then
   command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock >/dev/null 2>&1
-  (nohup node "$HOME/.maginx/mx-bridge.js" < /dev/null >> "$HOME/.maginx/bridge.log" 2>&1 &) >/dev/null 2>&1
+  (nohup bash "$HOME/.maginx/watchdog.sh" < /dev/null > /dev/null 2>&1 &) >/dev/null 2>&1
   printf '\033[1;35m[MAGIN X]\033[0m Linux bridge started. You can go back to MAGIN X.\n'
 fi
 EOF
@@ -57,7 +61,8 @@ for f in "$HOME/.bashrc" "$HOME/.profile" "$HOME/.bash_profile"; do
   grep -qF '# MAGIN X' "$f" 2>/dev/null || printf '\n%s\n' "$LINE" >> "$f"
 done
 
-# (Re)start now so a new bridge version or key takes effect.
+# (Re)start now so a new bridge version or key takes effect: old watchdogs first, or they'd restart the old bridge.
+pkill -f '[.]maginx/watchdog[.]sh' >/dev/null 2>&1
 pkill -f "^node .*mx-bridge[.]js" >/dev/null 2>&1 && sleep 1
 . "$MX/autostart.sh" >/dev/null
 i=0

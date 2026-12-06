@@ -60,7 +60,7 @@ async function main() {
     ok((await call('GET', '/health', undefined, 'wrong-key-wrong-key')).status === 401, 'wrong key is refused');
     ok((await call('GET', '/health', undefined, '')).status === 401, 'missing key is refused');
     const h = await call('GET', '/health');
-    ok(h.status === 200 && h.json.ok && h.json.bridge === '1.0.0', 'health with the key: ' + (h.json && h.json.node));
+    ok(h.status === 200 && h.json.ok && h.json.bridge === '1.0.1', 'health with the key: ' + (h.json && h.json.node));
 
     console.log('run');
     const r1 = await call('POST', '/run', { cmd: 'echo hello && echo oops 1>&2; exit 3' });

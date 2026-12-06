@@ -15,6 +15,7 @@ SRC=("$M"/plugins/*.kt "$M/ai/Risk.kt" "$M/linux/LinuxRules.kt" "$M/linux/Linux.
 cd "$ROOT" && JAVA_OPTS="-Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8" "$KT/package/bin/kotlin" -cp "$OUT" LinuxCheckTestKt
 # The cloud Linux ships its own copy of the bridge; it must be the same file the phone installs.
 cmp -s maginx/src/main/assets/linux/mx-bridge.js apps-site/linux/mx-bridge.js || { echo "apps-site/linux/mx-bridge.js is out of date: cp maginx/src/main/assets/linux/mx-bridge.js apps-site/linux/"; exit 1; }
+cmp -s maginx/src/main/assets/linux/watchdog.sh apps-site/linux/watchdog.sh || { echo "apps-site/linux/watchdog.sh is out of date: cp maginx/src/main/assets/linux/watchdog.sh apps-site/linux/"; exit 1; }
 node tools/linux_bridge_test.js
 node tools/linux_bridge_cloud_test.js
 node tools/linux_cloud_api_test.js

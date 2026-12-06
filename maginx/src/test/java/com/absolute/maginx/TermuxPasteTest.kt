@@ -1,5 +1,6 @@
 package com.absolute.maginx
 
+import com.absolute.maginx.linux.LinuxController
 import com.absolute.maginx.linux.Termux
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -21,12 +22,25 @@ class TermuxPasteTest {
     }
 
     @Test
+    fun comingBackToMaginXUsesThisAppsActivity() {
+        // Run inside Termux after MAGIN X opened it to restart the Linux; must name this app's launcher activity.
+        val c = LinuxController.BACK_TO_MAGINX
+        assertTrue(c, c.contains("am start --user 0 -n ${BuildConfig.APPLICATION_ID}/.MainActivity"))
+        assertTrue(c, c.endsWith("; true"))
+    }
+
+    @Test
     fun servedScriptAndBridgeAreInTheRepo() {
         // Gradle runs unit tests in the module folder (maginx/).
         val script = File("../apps-site/linux/termux-paste.sh")
         assertTrue("apps-site/linux/termux-paste.sh is missing", script.isFile)
         val text = script.readText()
         assertTrue(text.contains("mx-bridge.js") && text.contains("\"port\":%s") && text.contains("127.0.0.1"))
+        assertTrue("paste mode must install the watchdog", text.contains("watchdog.sh") && text.contains("pgrep -f '[.]maginx/watchdog[.]sh'"))
+        assertEquals(
+            "the served watchdog must equal the app's",
+            File("src/main/assets/linux/watchdog.sh").readText(), File("../apps-site/linux/watchdog.sh").readText()
+        )
         val api = File("../apps-site/api/linux.js").readText()
         assertTrue("api/linux.js must serve termux-paste.sh", api.contains("\"termux-paste.sh\""))
         assertEquals(

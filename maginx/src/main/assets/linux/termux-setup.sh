@@ -1,5 +1,5 @@
 # MAGIN X: sets up the Linux bridge inside Termux. Run by MAGIN X through Termux's RUN_COMMAND.
-#   $1 = mx-bridge.js (base64)   $2 = bridge.json (settings + secret)
+#   $1 = mx-bridge.js (base64)   $2 = bridge.json (settings + secret)   $3 = watchdog.sh (base64)
 # Prints "[mx] ..." progress lines; the last line is "MX_OK <node version>" or "MX_FAIL <reason>".
 export DEBIAN_FRONTEND=noninteractive
 MX="$HOME/.maginx"
@@ -17,8 +17,9 @@ command -v git >/dev/null 2>&1 || { say "Installing git..."; yes | pkg install -
 command -v python3 >/dev/null 2>&1 || { say "Installing Python (for pip MCP servers)..."; yes | pkg install -y $APT_OPTS python >>"$MX/setup.log" 2>&1 || say "python not installed (optional)"; }
 printf '%s' "$1" | base64 -d > "$MX/mx-bridge.js.new" || { echo "MX_FAIL bridge-write"; exit 1; }
 mv -f "$MX/mx-bridge.js.new" "$MX/mx-bridge.js"
+if [ -n "${3:-}" ]; then printf '%s' "$3" | base64 -d > "$MX/watchdog.sh" || { echo "MX_FAIL watchdog-write"; exit 1; }; fi
 umask 077
 printf '%s' "$2" > "$MX/bridge.json"
-chmod 600 "$MX/bridge.json" "$MX/mx-bridge.js" 2>/dev/null
+chmod 600 "$MX/bridge.json" "$MX/mx-bridge.js" "$MX/watchdog.sh" 2>/dev/null
 node --check "$MX/mx-bridge.js" || { echo "MX_FAIL bridge-broken"; exit 1; }
 echo "MX_OK $(node -v)"

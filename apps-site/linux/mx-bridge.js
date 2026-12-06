@@ -19,7 +19,7 @@
  *
  * Settings come from ~/.maginx/bridge.json (or MX_CONF): {port, host, secret, root, tunnel, report}.
  */
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const http = require('http');
 const fs = require('fs');
 const os = require('os');
@@ -524,6 +524,9 @@ function shutdown() {
 }
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
+// Why it stopped, for ~/.maginx/bridge.log (a kill -9 by Android can't be caught: the watchdog logs that one).
+process.on('uncaughtException', (e) => { log('crashed:', (e && e.stack) || e); process.exit(1); });
+process.on('exit', (code) => { log('stopped with exit code', code); });
 
 server.listen(PORT, HOST, () => {
   log('v' + VERSION, 'listening on', HOST + ':' + PORT, 'workspace', ROOT);

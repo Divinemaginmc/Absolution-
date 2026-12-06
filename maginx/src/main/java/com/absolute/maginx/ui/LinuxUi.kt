@@ -226,8 +226,8 @@ private fun TermuxSetup(vm: MxViewModel, askPermission: () -> Unit) {
             if (lx.txSetup && !lx.connected) SmallButton("Start", enabled = idle) { lx.startTermux() }
         }
         RowDivider()
-        Step(6, "Keep it alive (recommended)", null, "In Termux's app settings set Battery to \"Unrestricted\", so Android doesn't stop it in the background.") {
-            if (lx.txInstalled) SmallButton("Termux battery settings") { Termux.openSettings(ctx) }
+        Step(6, "Keep it alive (recommended)", null, KEEP_ALIVE) {
+            if (lx.txInstalled) KeepAliveButtons(vm)
         }
         if (lx.log.isNotBlank()) Text(
             lx.log, color = Mx.Sub, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
@@ -284,8 +284,8 @@ private fun PlayTermuxSetup(vm: MxViewModel) {
             }
         }
         RowDivider()
-        Step(null, "Keep it alive (recommended)", null, "In Termux's app settings set Battery to \"Unrestricted\", and leave Termux open in the background (don't type exit).") {
-            SmallButton("Termux battery settings") { Termux.openSettings(ctx) }
+        Step(null, "Keep it alive (recommended)", null, KEEP_ALIVE + "\nLeave Termux open in the background (don't type exit).") {
+            KeepAliveButtons(vm)
         }
     }
 }
@@ -348,6 +348,24 @@ private fun CloudSetup(vm: MxViewModel) {
 }
 
 const val CODESPACE_SCOPE = "repo read:user codespace"
+
+/** Why the Linux in Termux stops, and the two switches that keep it running. */
+private val KEEP_ALIVE: String get() =
+    "Android stops Termux's background programs when they work hard (big installs). MAGIN X restarts the Linux by itself, but these stop it happening:\n" +
+        "1. Termux battery: set to \"Unrestricted\".\n" +
+        if (android.os.Build.VERSION.SDK_INT >= 34) "2. Developer options → turn on \"Disable child process restrictions\". (No Developer options? Settings → About phone → Software information → tap Build number 7 times.)"
+        else "2. On this Android version there's no switch for it: keep Termux on screen during big installs."
+
+@Composable
+private fun KeepAliveButtons(vm: MxViewModel) {
+    val ctx = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SmallButton("Termux battery") { Termux.openSettings(ctx) }
+        if (android.os.Build.VERSION.SDK_INT >= 34) SmallButton("Developer options") {
+            if (!Termux.openDeveloperOptions(ctx)) vm.toast = "Developer options are off: tap Build number 7 times (Software information), then come back."
+        }
+    }
+}
 
 @Composable
 private fun TierRow(icon: String, title: String, sub: String, selected: Boolean, onClick: () -> Unit) {

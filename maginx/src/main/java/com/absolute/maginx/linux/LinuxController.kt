@@ -204,6 +204,10 @@ class LinuxController(
 
     private fun asset(path: String): String = app.assets.open("linux/$path").use { it.readBytes().toString(Charsets.UTF_8) }
 
+    /** termux-setup.sh arguments: $1 bridge, $2 settings, $3 watchdog (restarts the bridge if Android stops it). */
+    private fun setupArgs(): List<String> =
+        listOf(B64.encode(asset("mx-bridge.js").toByteArray()), bridgeConf(), B64.encode(asset("watchdog.sh").toByteArray()))
+
     private fun bridgeConf(): String = PJson.str(mapOf("port" to Linux.TERMUX_PORT, "host" to "127.0.0.1", "secret" to secret, "root" to Termux.HOME + "/maginx"))
 
     /** Downloads the latest Termux from its GitHub releases (same signing key as Termux:API from GitHub) and opens the installer. */
@@ -254,7 +258,7 @@ class LinuxController(
 
     /** Installs Node.js and the bridge inside Termux, then starts it. */
     fun setupTermux() = work("Setting up Linux in Termux (first time 1–3 minutes)…") {
-        val r = Termux.run(app, asset("termux-setup.sh"), listOf(B64.encode(asset("mx-bridge.js").toByteArray()), bridgeConf()), "MAGIN X setup", 6 * 60_000L)
+        val r = Termux.run(app, asset("termux-setup.sh"), setupArgs(), "MAGIN X setup", 6 * 60_000L)
         if (r == null) {
             message = "Termux didn't answer. Open Termux once (it may need to finish its own first start), then tap Set up again."
             return@work
@@ -405,21 +409,13 @@ class LinuxController(
 
     private fun wakeTermux(): String? {
         if (!LinuxRules.config.termux) return "The owner turned off Termux for now."
-        if (Termux.installed(app) && !Termux.canRunCommands(app)) {
-            // Google Play Termux: MAGIN X can't start the bridge, but Termux starts it by itself whenever it opens.
-            val l = termuxLink()
-            val h = Linux.health(l, 2_000)
-            if (h != null) { Linux.connect(l); ui { connected = true; info = "node ${h.str("node")} · ${h.str("arch")} · bridge ${h.str("bridge")}" }; return null }
-            return if (store.str("linux_tx_pasted").isBlank())
-                "Linux isn't set up on this phone yet. Ask the user to open Settings → Linux and paste the setup line into Termux (one time)."
-            else "The Linux in Termux isn't running (Android stops it in the background sometimes). Ask the user to open Termux once (it starts by itself), come back, and ask again."
-        }
+        if (Termux.installed(app) && !Termux.canRunCommands(app)) return wakePasted()
         if (!Termux.installed(app) || !Termux.hasPermission(app)) return "Termux isn't ready on this phone. Ask the user to finish the checklist in Settings → Linux."
         val l = termuxLink()
         val (_, why) = Linux.check(l, 2_000)
         val stale = store.str("linux_tx_bridge") != Linux.BRIDGE_VERSION || why.contains("different key")
         if (stale) {
-            val r = runBlocking { Termux.run(app, asset("termux-setup.sh"), listOf(B64.encode(asset("mx-bridge.js").toByteArray()), bridgeConf()), "MAGIN X setup", 70_000L) }
+            val r = runBlocking { Termux.run(app, asset("termux-setup.sh"), setupArgs(), "MAGIN X setup", 70_000L) }
             if (r == null || !r.stdout.contains("MX_OK")) return "Linux needs to be set up again: ask the user to open Settings → Linux and tap Set up."
             store.putStr("linux_tx_bridge", Linux.BRIDGE_VERSION)
         }
@@ -429,6 +425,42 @@ class LinuxController(
             Linux.health(l, 1_500)?.let { h -> Linux.connect(l); ui { connected = true; info = "node ${h.str("node")} · ${h.str("arch")} · bridge ${h.str("bridge")}" }; return null }
         }
         return "Termux didn't start the Linux bridge. Ask the user to open Termux once (Android may have stopped it), then try again."
+    }
+
+    /**
+     * Google Play Termux (paste mode): MAGIN X can't send Termux commands, but the watchdog restarts a stopped bridge
+     * within seconds, and a new Termux session starts the watchdog. So: wait for the watchdog, then open Termux (a
+     * fresh session if Android killed it), wait for the bridge, and ask the bridge to bring MAGIN X back to the front.
+     */
+    private fun wakePasted(): String? {
+        if (store.str("linux_tx_pasted").isBlank())
+            return "Linux isn't set up on this phone yet. Ask the user to open Settings → Linux and paste the setup line into Termux (one time)."
+        val l = termuxLink()
+        fun up(): Map<String, Any?>? = Linux.health(l, 1_500)
+        fun ready(h: Map<String, Any?>): String? {
+            Linux.connect(l)
+            ui { connected = true; info = "node ${h.str("node")} · ${h.str("arch")} · bridge ${h.str("bridge")}" }
+            return null
+        }
+        repeat(8) { up()?.let { return ready(it) }; Thread.sleep(600) }   // the watchdog restarts it in ~2 s
+        if (!Termux.openTermux(app)) return "Couldn't open Termux. Ask the user to open Termux once, come back, and ask again."
+        shortToast("Restarting the Linux in Termux… MAGIN X comes back by itself")
+        repeat(40) {
+            Thread.sleep(600)
+            up()?.let { h ->
+                // Termux is in front now, so a command from it may open MAGIN X again (Android allows the visible app).
+                runCatching { Linux.call("/run", mapOf("cmd" to BACK_TO_MAGINX, "timeout" to 8), timeoutMs = 12_000, l = l) }
+                return ready(h)
+            }
+        }
+        return "The Linux in Termux didn't start. Termux is open now: if it says \"Process completed\", the user should press Enter there " +
+            "(that starts it again), come back to MAGIN X and ask again. To stop Android killing it: Settings → Linux → Keep it alive."
+    }
+
+    private fun shortToast(text: String) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching { android.widget.Toast.makeText(app, text, android.widget.Toast.LENGTH_LONG).show() }
+        }
     }
 
     private fun wakeCodespace(): String? {
@@ -492,6 +524,11 @@ class LinuxController(
             }
             servers = host().linuxServers()
         }
+    }
+
+    companion object {
+        /** Run inside Termux while it's on screen: brings MAGIN X back to the front (termux-am first, then Android's am). */
+        const val BACK_TO_MAGINX = "(am start --user 0 -n com.absolute.maginx/.MainActivity || /system/bin/am start --user 0 -n com.absolute.maginx/.MainActivity) >/dev/null 2>&1; true"
     }
 
     fun test() = work("Running a test command…") {
