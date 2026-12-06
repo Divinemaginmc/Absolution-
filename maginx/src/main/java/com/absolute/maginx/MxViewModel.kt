@@ -896,7 +896,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { withContext(Dispatchers.IO) { engine.complete(Research.verifyPrompt(question, context), 0.2, "auto", false, hedgeMs = 2_500L) { _, _ -> } }?.text }.getOrNull()
             }
             verdict = Research.parseVerify(vRaw)
-            step("check", if (verdict != null) "ok" else "skip", verdict?.let { v -> "${v.first.count { it.verdict == "proven" }} proven · ${v.first.count { it.verdict == "backfires" }} backfire" } ?: "done while writing")
+            step("check", if (verdict != null) "ok" else "skip", verdict?.let { v -> Research.verdictLine(v.first) } ?: "done while writing")
         } else step("check", if (found > 0) "ok" else "skip", if (found > 0) "done while writing" else "nothing found")
         step("write", "run", "")
         state = state.copy(stage = "writing", ms = System.currentTimeMillis() - t0)

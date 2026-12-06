@@ -377,16 +377,24 @@ object Research {
         withTimeoutOrNull(plan.seconds * 1000L) {
             val yt = launch {
                 set("yt", "run", "searching: ${plan.yt.joinToString(" · ").take(70)}")
+                // Only videos that are about the question: a talent-show clip never answers a group-chat question.
+                val terms = topicTerms(question, plan.yt)
                 val shortLists = plan.yt.map { q -> async { within(12_000) { YouTube.search(q, shorts = true, max = 10) } } }.awaitAll()
-                var picked = interleave(shortLists.mapNotNull { it?.first }).filter { it.short || it.seconds in 1..240 }.take(plan.shorts)
-                val why = shortLists.firstOrNull { it != null && it.first.isEmpty() }?.second
+                var picked = interleave(shortLists.mapNotNull { it?.first }).filter { (it.short || it.seconds in 1..240) && relevantVideo(it, terms) }.take(plan.shorts)
+                var why = shortLists.firstOrNull { it != null && it.first.isEmpty() }?.second
+                if (picked.isEmpty() && plan.yt.isNotEmpty()) {
+                    // The Shorts filter found nothing on topic: a plain search with #shorts often does.
+                    val again = within(10_000) { YouTube.search(plan.yt.first() + " #shorts", shorts = false, max = 12) }
+                    picked = again?.first.orEmpty().filter { (it.short || it.seconds in 1..90) && relevantVideo(it, terms) }.take(plan.shorts)
+                    if (picked.isEmpty() && again != null && again.first.isNotEmpty()) why = "no Shorts on this topic"
+                }
                 if (plan.full && plan.yt.isNotEmpty() && (picked.size < plan.shorts || plan.depth == "deep")) {
-                    val full = within(12_000) { YouTube.search(plan.yt.first(), shorts = false, max = 6) }?.first.orEmpty()
-                        .filter { !it.short && it.seconds in 120..3600 && picked.none { p -> p.id == it.id } }
+                    val full = within(12_000) { YouTube.search(plan.yt.first(), shorts = false, max = 8) }?.first.orEmpty()
+                        .filter { !it.short && it.seconds in 120..3600 && picked.none { p -> p.id == it.id } && relevantVideo(it, terms) }
                     picked = picked + full.take(if (plan.depth == "deep") 2 else 1).take(maxOf(1, plan.shorts - picked.size))
                 }
                 if (picked.isEmpty()) {
-                    set("yt", "fail", why ?: "no videos found")
+                    set("yt", "fail", why ?: "no videos on this topic")
                     set("tx", "skip", "nothing to listen to")
                     return@launch
                 }
@@ -453,7 +461,10 @@ object Research {
                         async {
                             within(12_000) { Reddit.thread(s.url) } ?: within(12_000) { LiveTools.readPage(s.url) }?.let { p ->
                                 val sub = Regex("/r/([A-Za-z0-9_]+)").find(s.url)?.groupValues?.get(1).orEmpty()
-                                Reddit.Post(sub, s.title.removePrefix("Page · "), s.url, 0, 0, p.snippet.substringAfter("(read just now):\n").take(2500), via = "reader")
+                                // The reader gives the whole page: keep the post and the paragraphs that read like people talking.
+                                val (body, said) = Reddit.fromReader(p.snippet.substringAfter("(read just now):\n"))
+                                if (body.isBlank() && said.isEmpty()) null
+                                else Reddit.Post(sub, Reddit.cleanTitle(s.title.removePrefix("Page · ")), s.url, 0, 0, body.take(1200), via = "reader", top = said)
                             }
                         }
                     }.awaitAll().filterNotNull()
@@ -474,6 +485,23 @@ object Research {
         g
     }
 
+    /** Words that say what the question is about (question + the planned YouTube searches). Pure. */
+    fun topicTerms(question: String, yt: List<String>): Set<String> = Knowledge.terms(question + " " + yt.joinToString(" "))
+
+    /** A video is on topic when its title or channel shares a real word with the question ("#groupchat" counts). Pure. */
+    fun relevantVideo(v: YouTube.Video, terms: Set<String>): Boolean {
+        if (terms.isEmpty()) return true
+        val low = (v.title + " " + v.channel).lowercase()
+        val squashed = low.replace(Regex("[^a-z0-9]"), "")
+        return terms.any { t -> t.length >= 4 && (low.contains(t) || squashed.contains(t)) }
+    }
+
+    /** "2 proven · 1 mixed · 1 backfires" for the cross-check step (only the counts that aren't zero). Pure. */
+    fun verdictLine(v: List<Verdict>): String {
+        val parts = listOf("proven", "mixed", "backfires").mapNotNull { k -> v.count { it.verdict == k }.takeIf { it > 0 }?.let { "$it $k" } }
+        return if (parts.isEmpty()) "${v.size} claim" + (if (v.size == 1) "" else "s") + " checked, none proven" else parts.joinToString(" · ")
+    }
+
     // ------------------------------------------------------------------ for the AI
 
     private fun views(v: String): String = v.replace(" views", "").trim()
@@ -489,7 +517,7 @@ object Research {
         }
         val posts = g.posts.toList().map { p ->
             val best = p.top.maxByOrNull { it.score }
-            PostCard(p.sub, p.title, p.url, p.score, p.comments, (best?.text ?: p.body).take(280), best?.score ?: 0)
+            PostCard(p.sub, Reddit.cleanTitle(p.title), p.url, p.score, p.comments, Reddit.quote(best?.text ?: p.body).take(280), best?.score ?: 0)
         }
         val pages = g.pages.toList().map { PageCard(it.title.removePrefix("Page · ").take(90), it.url, host(it.url)) }
         return Triple(videos, posts, pages)

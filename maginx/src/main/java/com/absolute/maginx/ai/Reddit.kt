@@ -126,4 +126,49 @@ object Reddit {
         }
         return null
     }
+
+    // ------------------------------------------------------------------ threads read with the page reader (Reddit's JSON refused)
+
+    /** "I found out… - Reddit" / "… : r/Advice" / "r/Advice on Reddit: …" → the real title. Pure. */
+    fun cleanTitle(t: String): String = t.trim()
+        .replace(Regex("^r/[A-Za-z0-9_]+ on Reddit:\\s*", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\s*[:|-]\\s*r/[A-Za-z0-9_]+\\s*$", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\s*[-|:]\\s*Reddit\\s*$", RegexOption.IGNORE_CASE), "")
+        .trim()
+
+    private val navWords = Regex(
+        "(?i)(skip to (main )?content|log ?in|sign ?up|open menu|get the app|reddit, inc|user agreement|privacy policy|content policy|" +
+            "sort by|comments? sorted|view all comments|more replies|continue this thread|promoted|advertis|members online|" +
+            "go to [a-z]|back to top|community info|moderators|cookies|join the conversation|archived post|new comments cannot)"
+    )
+    private val mdLink = Regex("!?\\[([^\\]\\n]*)\\]\\([^)\\s]*\\)")
+
+    /** One reader paragraph as plain words, or null when it is navigation / buttons / link lists. Pure. */
+    private fun paragraph(raw: String): String? {
+        val t = raw.lines().joinToString(" ") { it.trim().trimStart('>', '*', '-', '#', ' ') }
+            .replace(mdLink) { m -> m.groupValues[1] }
+            .replace(Regex("https?://\\S+"), "")
+            .replace(Regex("\\s+"), " ").trim()
+        if (t.length < 50 || navWords.containsMatchIn(t)) return null
+        if (Regex("^(Title|URL Source|Published Time|Markdown Content|Warning):", RegexOption.IGNORE_CASE).containsMatchIn(t)) return null
+        val letters = t.count { it.isLetter() }
+        if (letters < t.length * 0.6) return null
+        // Mostly "points · 3 hours ago · Reply"-style metadata.
+        if (Regex("(?i)(?<![a-z])(points?|upvotes?|ago|reply|share|award)(?![a-z])").findAll(t).count() >= 4 && t.length < 160) return null
+        return t
+    }
+
+    /** A thread page read by the reader → (post text, comments without scores), best effort. Pure. */
+    fun fromReader(text: String, max: Int = 6): Pair<String, List<Comment>> {
+        val paras = text.split(Regex("\\n\\s*\\n")).mapNotNull { paragraph(it) }.distinct()
+        if (paras.isEmpty()) return "" to emptyList()
+        return paras.first().take(1200) to paras.drop(1).take(max).map { Comment(0, it.take(600)) }
+    }
+
+    /** A quote for the card: never a leftover reader header, trimmed at a word. Pure. */
+    fun quote(t: String): String {
+        val clean = t.lines().filterNot { Regex("^\\s*(Title|URL Source|Published Time|Markdown Content|Warning):", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+            .joinToString(" ").replace(mdLink) { m -> m.groupValues[1] }.replace(Regex("https?://\\S+"), "").replace(Regex("\\s+"), " ").trim()
+        return if (clean.length <= 280) clean else clean.take(280).substringBeforeLast(' ') + "…"
+    }
 }

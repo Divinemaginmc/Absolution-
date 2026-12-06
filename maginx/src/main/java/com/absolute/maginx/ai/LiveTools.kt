@@ -524,6 +524,10 @@ object LiveTools {
         Regex("(?is)<meta[^>]+(?:name|property)=[\"']$name[\"'][^>]*content=[\"']([^\"']*)").find(html)?.groupValues?.get(1)
             ?: Regex("(?is)<meta[^>]+content=[\"']([^\"']*)[\"'][^>]*(?:name|property)=[\"']$name[\"']").find(html)?.groupValues?.get(1)
 
+    /** Removes r.jina.ai's header lines (Title:, URL Source:, Published Time:, Markdown Content:, Warning:). Pure. */
+    fun stripReader(j: String): String =
+        j.lines().filterNot { Regex("^\\s*(Title|URL Source|Published Time|Markdown Content|Warning):").containsMatchIn(it) }.joinToString("\n").trim()
+
     /** Reads one page (HTML, else the free Jina reader for JavaScript pages): research mode uses it for web pages and Reddit threads. */
     fun readPage(url: String): Source? = read(url)
 
@@ -539,8 +543,9 @@ object LiveTools {
             // JavaScript-heavy page or blocked: r.jina.ai renders it and returns plain text (free, no key).
             ok("https://r.jina.ai/$url", mapOf("Accept" to "text/plain"))?.let { j ->
                 if (j.length > text.length) {
-                    text = j
                     if (title.isBlank()) title = Regex("(?m)^Title:\\s*(.+)$").find(j)?.groupValues?.get(1)?.trim().orEmpty()
+                    // The reader's own header (Title / URL Source / Markdown Content) is not page text.
+                    text = stripReader(j)
                 }
             }
         }
