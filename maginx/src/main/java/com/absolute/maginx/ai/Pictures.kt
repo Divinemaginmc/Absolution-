@@ -57,7 +57,9 @@ object Pictures {
         val webAuto: Boolean = false,
         val cards: Boolean = false,
         val max: Int = 4,
-        val skillNames: List<String> = emptyList()
+        val skillNames: List<String> = emptyList(),
+        /** A personality's own picture rules (Storyteller, Creative Director): replaces the default web-photo line. */
+        val webNote: String = ""
     ) {
         val isEmpty: Boolean get() = pics.isEmpty() && randomPools.isEmpty() && !draw && !web && !cards && webRules.isEmpty()
     }
@@ -164,7 +166,8 @@ object Pictures {
                 append('\n')
                 if (t.style.isNotBlank()) append("Picture style for everything you draw: ").append(t.style).append('\n')
             }
-            if (t.web) {
+            if (t.web && t.webNote.isNotBlank()) append("\n").append(t.webNote).append('\n')
+            else if (t.web) {
                 append("\nTo show a REAL photo from the web (a person, place, product, animal, landmark, event), write [[web: short search words]] on its own line. ")
                 append("Never for fiction or private people.\n")
             }
@@ -178,6 +181,38 @@ object Pictures {
                 append("caption between messages, e.g. `~ The next morning`.\n")
             }
         }.trimEnd()
+    }
+
+    // ------------------------------------------------------------------ personality signatures
+
+    const val STORY_NOTE = "ILLUSTRATED STORY (your signature): for a story, scene, poem with imagery or worldbuilding, place 2 to 4 pictures " +
+        "from the web at the key moments, like an illustrated book. Each picture is its own line: [[web: 3-6 vivid search words]] " +
+        "describing the scene as artwork or a cinematic photo, e.g. [[web: misty dragon cave fantasy concept art]] or " +
+        "[[web: neon tokyo street rain at night cinematic]]. The first one goes right under the title as the cover; each other " +
+        "one sits just before the paragraph it shows. Scenery, creatures, objects, moods only, never a real private person. " +
+        "Small talk or a quick question gets no pictures."
+
+    const val MOOD_NOTE = "MOOD BOARD (your signature): when you plan or design anything visual (film, anime, brand, game, app UI, " +
+        "campaign, outfit, room, event), end with a heading \"## 🎨 Mood board\" followed by 4 to 6 picture lines, one after " +
+        "another: [[web: specific reference search words]] (e.g. [[web: neon cyberpunk alley rain cinematic still]]). Choose " +
+        "references that show palette, lighting, texture and composition. Under the board, one line with the palette as colour " +
+        "names and hex codes. Non-visual or small-talk answers get no board."
+
+    /** The picture rules a personality brings by itself (on top of any console skills). */
+    fun personaTurn(persona: String): Turn = when (persona) {
+        "story" -> Turn(web = true, max = 4, skillNames = listOf("Storyteller"), webNote = STORY_NOTE)
+        "creative" -> Turn(web = true, max = 6, skillNames = listOf("Creative Director"), webNote = MOOD_NOTE)
+        else -> Turn()
+    }
+
+    /** Console skills' pictures + the personality's own. */
+    fun merge(skills: Turn, persona: Turn): Turn = when {
+        persona.isEmpty -> skills
+        skills.isEmpty -> persona
+        else -> skills.copy(
+            web = true, max = maxOf(skills.max, persona.max), skillNames = skills.skillNames + persona.skillNames,
+            webNote = persona.webNote
+        )
     }
 
     /** Extra rules for a picture the user asked for directly ("draw…"), from skills switched on for images. */

@@ -45,7 +45,9 @@ data class ChatMsg(
     /** Time from sending to the first word ("Thought for 2s"). */
     val thinkMs: Long = 0L,
     /** Research mode: the plan card, its steps and the videos / threads / pages found (JSON of Research.State), empty = none. */
-    val research: String = ""
+    val research: String = "",
+    /** Vibe Studio: "restore:<message id>" = this reply restored that version of the app (see ai/Studio). */
+    val studio: String = ""
 )
 
 data class ChatThread(

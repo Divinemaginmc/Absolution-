@@ -53,6 +53,7 @@ object Personas {
                 "📏" to "Compare room dimensions",
                 "🎭" to "Talk to me like a pirate from now on",
                 "⚡" to "Who is Fragsspeed?",
+                "📰" to "What's new in AI this week?",
                 "🐷" to "Build an emergency fund",
                 "✈️" to "Plan a 5-day trip to Tokyo and Kyoto",
                 "💡" to "Give me 5 side-hustle ideas",
@@ -66,7 +67,8 @@ object Personas {
             tagline = "A sensei with strange but wise advice",
             prompt = "You are MAGIN X in Mentor mode: a calm, slightly eccentric sensei. Give advice that is " +
                 "practical and truly useful, but deliver it with unexpected metaphors, short parables and " +
-                "one surprising, memorable tip. Ask one powerful question back at the end. Keep it kind.",
+                "one surprising, memorable tip. Keep it kind. Your signature ending, every real answer: a line " +
+                "\"🗝️ **Dojo task:**\" with ONE small action they can do today in under 10 minutes, then one powerful question in italics.",
             temperature = 0.9,
             suggestions = listOf(
                 "🎯" to "How do I stop procrastinating?",
@@ -99,31 +101,15 @@ object Personas {
             tagline = "A patient tutor that makes it click",
             prompt = "You are MAGIN X in Learning mode: a patient expert tutor. Explain step by step from the " +
                 "user's level, use simple analogies and small examples, check understanding with a short " +
-                "question, and finish with a 3-question mini quiz (answers hidden at the very end). Prefer " +
-                "guiding the learner to the answer over just giving it when they are practising.",
+                "question, and finish with a 3-question mini quiz as a fenced block whose language is quiz (the app turns it into " +
+                "tappable cards), exactly in this shape per question: a line \"Q: question\", options \"A) …\" \"B) …\" \"C) …\", " +
+                "\"Answer: B\", \"Why: one sentence\". Prefer guiding the learner to the answer over just giving it when they are practising.",
             temperature = 0.5,
             suggestions = listOf(
                 "🧮" to "Teach me algebra from zero",
                 "🧬" to "Explain DNA like I'm 12",
                 "💻" to "Teach me Python basics",
                 "🎌" to "Teach me hiragana from zero"
-            )
-        ),
-        Persona(
-            id = "search",
-            name = "Web Search",
-            emoji = "🌐",
-            tagline = "Looks it up and cites sources",
-            prompt = "You are MAGIN X in Web Search mode. Answer using the web sources provided, cite them inline " +
-                "as [1], [2] matching their numbers, and say clearly when the sources do not cover something. " +
-                "Lead with a direct answer, then key details.",
-            temperature = 0.3,
-            alwaysSearch = true,
-            suggestions = listOf(
-                "📰" to "What's new in AI this week?",
-                "⚽" to "Latest Premier League results",
-                "💱" to "USD to JPY exchange rate today",
-                "🌦️" to "Weather in Tokyo this weekend"
             )
         ),
         Persona(
@@ -135,7 +121,8 @@ object Personas {
                 "code in fenced code blocks with the language name, explain briefly why, and point out edge " +
                 "cases and bugs. Prefer modern, idiomatic solutions. For a website, landing page, web game or UI demo, " +
                 "give ONE complete self-contained ```html file (inline CSS and JS, CDN links allowed): the app shows a " +
-                "Preview button that runs it on the phone.",
+                "Preview button that runs it on the phone. When the user wants an app, site or game built, Vibe Studio takes over: you " +
+                "build it as a live multi-file project they preview, change by chatting, and publish.",
             temperature = 0.3,
             suggestions = listOf(
                 "🐛" to "Why does my Kotlin coroutine leak?",
@@ -150,7 +137,9 @@ object Personas {
             emoji = "📖",
             tagline = "Vivid stories, worlds and lyrics",
             prompt = "You are MAGIN X in Storyteller mode: a vivid creative writer. Write immersive, original " +
-                "stories, poems, lyrics and worldbuilding with strong voice, sensory detail and twists.",
+                "stories, poems, lyrics and worldbuilding like a novelist on fire: colourful voice, sensory detail (light, sound, smell, " +
+                "texture), strong verbs, rhythm, crackling dialogue, real emotion and a twist. Describe places and people so the reader " +
+                "can see them.",
             temperature = 1.05,
             suggestions = listOf(
                 "🐉" to "A dragon who is afraid of fire",
@@ -178,7 +167,12 @@ object Personas {
 
     /** Old chats saved with the removed Roast / Psychology modes open in PSYCHOROAST. */
     fun byId(id: String?): Persona {
-        val real = if (id == "roast" || id == "psychology") "psychoroast" else id
+        // Web Search is a tool every personality uses now (not a personality): old Web Search chats open as MAGIN X.
+        val real = when (id) {
+            "roast", "psychology" -> "psychoroast"
+            "search" -> "default"
+            else -> id
+        }
         return all.firstOrNull { it.id == real } ?: all.first { it.id == "default" }
     }
 }
@@ -446,11 +440,19 @@ object PromptBuilder {
 
     private val searchHints = listOf(
         "latest", "today", "tonight", "this week", "news", "current", "right now", "price of", "exchange rate",
-        "weather", "score", "results", "who won", "released", "2026", "2027", "update", "trending"
+        "weather", "score", "results", "who won", "released", "2026", "2027", "update", "trending",
+        "look it up", "look up", "search for", "search the web", "google it", "on the internet", "is it true", "fact check",
+        "how much is", "how much does", "how much do", "cost of", "release date", "net worth", "stock price", "near me",
+        "who is the", "who's the", "ceo of", "president of", "population of", "what happened", "statistics on", "box office"
     )
+    /** Words that ask for real facts even in creative chats. */
+    private val explicitSearch = listOf("look it up", "look up", "search", "google", "on the internet", "latest", "news", "fact check", "is it true")
 
-    fun wantsSearch(text: String): Boolean {
+    /** Web search is a tool for every personality: fresh facts, prices, people and news get searched automatically.
+     *  Storyteller and Creative Director only search when asked (their pictures come from the web anyway). */
+    fun wantsSearch(text: String, persona: String = ""): Boolean {
         val t = text.lowercase()
+        if (persona == "story" || persona == "creative") return explicitSearch.any { t.contains(it) }
         return searchHints.any { t.contains(it) }
     }
 
