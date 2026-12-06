@@ -332,6 +332,19 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ real plugins (MCP tools the AI calls)
 
+    /**
+     * Settings → Linux (Termux / the user's Codespace / the owner's cloud). Declared before [host] on purpose: the
+     * host is opened from init on a background thread and attaches the Linux right away. Its lambdas only read
+     * later fields (installId, toast) when they're called, never during construction.
+     */
+    val linux: com.absolute.maginx.linux.LinuxController = com.absolute.maginx.linux.LinuxController(
+        app, store, viewModelScope, { installId }, { host() },
+        { com.absolute.maginx.plugins.GitHubAccess.token }, { com.absolute.maginx.plugins.GitHubAccess.login }, { toast = it }
+    )
+
+    /** The Linux page calls this so the AI's tools can wake the Linux even before the first chat. */
+    fun attachLinux() { viewModelScope.launch { runCatching { linux.attach(host()) } } }
+
     @Volatile private var pluginHost: PluginHost? = null
     private val hostLock = Any()
     /** Bumped whenever installed plugins, their settings or their status change (the store screen reads it). */
@@ -344,6 +357,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             pluginHost ?: PluginHost(File(getApplication<Application>().filesDir, "plugins"), File(getApplication<Application>().filesDir, "workspace"))
                 .also { h ->
                     h.ensureStarter(); h.probe = AndroidWebProbe(getApplication())
+                    runCatching { linux.attach(h) }
                     runCatching {
                         h.refreshFrom(com.absolute.maginx.plugins.Catalog.featured + com.absolute.maginx.plugins.Catalog.remote)
                         remotePluginIds?.let { h.retireRemote(it) }
@@ -1086,6 +1100,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         githubDevice = null
         githubMsg = ""
         toast = "Signed in to GitHub as @$login ✓"
+        linux.csScopeOk = null
         refreshGithubQuota()
     }
 
@@ -1103,14 +1118,14 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** "Sign in with GitHub": shows a short code, opens github.com/login/device, then waits for the user to approve. */
-    fun startGithubDevice(open: (String) -> Unit) {
+    fun startGithubDevice(scope: String = "repo read:user", open: (String) -> Unit) {
         val id = githubClientId
         if (id.isBlank() || githubBusy) return
         githubBusy = true
         githubMsg = ""
         githubPoll?.cancel()
         githubPoll = viewModelScope.launch {
-            val dev = withContext(Dispatchers.IO) { runCatching { com.absolute.maginx.plugins.GitHubAccess.startDevice(id) } }
+            val dev = withContext(Dispatchers.IO) { runCatching { com.absolute.maginx.plugins.GitHubAccess.startDevice(id, scope) } }
                 .getOrElse { githubBusy = false; githubMsg = "Couldn't reach GitHub: ${it.message}"; return@launch }
             githubDevice = dev
             open(dev.verifyUrl)
@@ -2453,6 +2468,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         pluginHost?.let { h -> runCatching { h.refreshFrom(rc.plugins); remotePluginIds?.let { h.retireRemote(it) } } }
         // Owner Console → Research: who gets research mode, how many Shorts, Reddit, time limit (absent = defaults).
         if (o.has("research") || o.has("plugins")) Research.config = Research.configFrom(o.optJSONObject("research"))
+        // Owner Console → Linux: tiers on/off, command rules, tested plugins, cloud minutes.
+        if (o.has("linux") || o.has("plugins")) com.absolute.maginx.linux.LinuxRules.config = com.absolute.maginx.linux.LinuxRules.configFrom(o.optJSONObject("linux"))
         Gateways.cloud = if (rc.cloud) Gateways.cloudGateway(BuildKeys.get("SUPABASE_URL"), BuildKeys.get("SUPABASE_ANON_KEY"), installId, rc.cloudVision) else null
         skillTick++
         previewTick++

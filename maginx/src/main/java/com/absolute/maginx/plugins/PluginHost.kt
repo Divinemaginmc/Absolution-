@@ -253,6 +253,36 @@ class PluginHost(private val dir: File, val workspace: File) {
     /** Forgets the live connection / runtime (next call starts fresh). */
     fun restart(id: String) = drop(id)
 
+    /** The Linux moved (new codespace tunnel, Termux restarted…): reconnect its MCP servers on next use. */
+    fun dropLinux() {
+        val ids = synchronized(this) { entries.filter { com.absolute.maginx.linux.Linux.isLinuxUrl(it.def.url) }.map { it.def.id } }
+        ids.forEach { drop(it) }
+    }
+
+    /** MCP servers installed to run inside the Linux. */
+    fun linuxServers(): List<PluginDef> = synchronized(this) { entries.map { it.def }.filter { com.absolute.maginx.linux.Linux.isLinuxUrl(it.url) } }
+
+    /**
+     * Installs an MCP server that runs inside the user's Linux (npx / uvx …) as a normal MCP plugin and connects it once.
+     * The command travels in X-Mx-Cmd, so the bridge restarts the server by itself. Returns a line for the AI.
+     */
+    fun addLinuxMcp(name: String, command: String): String {
+        val known = com.absolute.maginx.linux.LinuxRules.known(command)
+        val def = install(PluginDef(
+            id = "linux-$name", name = known?.name ?: name.replaceFirstChar { it.uppercase() }, icon = known?.icon ?: "🐧",
+            description = known?.description?.ifBlank { null } ?: "Runs in your Linux: $command", kind = "mcp",
+            url = com.absolute.maginx.linux.Linux.MCP_SCHEME + name, transport = "streamable-http",
+            headers = com.absolute.maginx.linux.Linux.mcpHeaders(command), source = "linux", author = "Linux", prefix = name.replace('-', '_').take(16)
+        ))
+        return try {
+            val tools = refresh(def.id)
+            "Connected \"${def.name}\" from the Linux with ${tools.size} tools: ${tools.joinToString { it.name }.take(400)}. " +
+                "They're available from the user's next message (prefix ${def.prefix}__)."
+        } catch (e: Exception) {
+            "Installed \"${def.name}\" but it didn't connect yet: ${e.message?.take(300)}. It retries on next use; if it keeps failing, check the command."
+        }
+    }
+
     fun closeAll() {
         clients.keys.toList().forEach { drop(it) }
     }
@@ -285,6 +315,7 @@ class PluginHost(private val dir: File, val workspace: File) {
             "codenav" -> CodeNavServer(workspace)
             "webinspect" -> WebInspectServer { probe }
             "sandbox" -> SandboxServer()
+            "linux" -> com.absolute.maginx.linux.LinuxServer { name, cmd -> addLinuxMcp(name, cmd) }
             else -> return null
         }
     }
@@ -298,8 +329,22 @@ class PluginHost(private val dir: File, val workspace: File) {
         if (empty) null else k to value
     }.toMap()
 
+    /** The server URL with {setting} templates filled in (e.g. "{worker}/mcp" for the Cloudflare helper). */
+    fun resolveUrl(p: PluginDef): String? {
+        val raw = p.url ?: return null
+        if (!raw.contains('{')) return raw
+        var empty = false
+        val u = Regex("\\{([a-z0-9_]+)\\}").replace(raw) { m -> setting(p.id, m.groupValues[1]).trim().trimEnd('/').also { if (it.isBlank()) empty = true } }
+        return if (empty) null else u
+    }
+
     private fun client(p: PluginDef): McpClient = clients[p.id] ?: run {
-        val url = p.url ?: throw IllegalStateException("No server URL")
+        val url = resolveUrl(p) ?: throw IllegalStateException(if (p.url == null) "No server URL" else "Fill in the address in this plugin's settings first.")
+        if (com.absolute.maginx.linux.Linux.isLinuxUrl(url)) {
+            // An MCP server running inside the user's Linux: today's bridge address + key (the address can change).
+            val (u, auth) = try { com.absolute.maginx.linux.Linux.resolveMcp(url) } catch (e: com.absolute.maginx.linux.Linux.BridgeError) { throw IllegalStateException(e.message) }
+            return@run McpClient(u, resolveHeaders(p) + auth, "streamable-http", timeoutMs = 90_000).also { clients[p.id] = it }
+        }
         var h = resolveHeaders(p)
         validToken(p.id)?.let { t -> h = h.filterKeys { !it.equals("Authorization", true) } + ("Authorization" to "Bearer ${t.access}") }
         McpClient(url, h, p.transport).also { clients[p.id] = it }
@@ -343,7 +388,7 @@ class PluginHost(private val dir: File, val workspace: File) {
      */
     fun beginSignIn(id: String): String {
         val p = get(id) ?: throw IllegalStateException("Not installed")
-        val url = p.url ?: throw IllegalStateException("This plugin has no server URL.")
+        val url = resolveUrl(p) ?: throw IllegalStateException("This plugin has no server URL.")
         val server = McpAuth.discover(url, challenges[id])
         val key = server.authorize + "|" + McpAuth.REDIRECT
         val clientId = synchronized(this) { clientIds[key] } ?: McpAuth.register(server).also { cid -> synchronized(this) { clientIds[key] = cid; saveOAuth() } }

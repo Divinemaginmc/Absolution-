@@ -20,3 +20,6 @@ debug.keystore
 
 # Film is bundled by CI from the absolution-film-v2 release (too big for git)
 app/src/main/res/raw/absolution_film.mp4
+
+# npm installs (apps-site, cloudflare-helper)
+node_modules/

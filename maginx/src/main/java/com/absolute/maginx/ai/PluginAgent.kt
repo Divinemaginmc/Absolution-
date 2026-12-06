@@ -94,7 +94,7 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
                 val earlier = failed[sig]
                 // Sensitive actions wait for the user's OK; a "no" is final for this task.
                 var declined = false
-                if (earlier == null && mine == null && confirm != null && Risk.sensitive(t)) {
+                if (earlier == null && mine == null && confirm != null && Risk.sensitive(t, call.arguments)) {
                     onStatus("Waiting for your OK: ${t?.tool?.name ?: call.name}…")
                     declined = !confirm(t, call.arguments)
                 }

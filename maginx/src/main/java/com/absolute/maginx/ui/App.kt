@@ -187,6 +187,7 @@ private fun Shell(vm: MxViewModel) {
                 Page.Voice -> VoiceScreen(vm, onClose = { back() }, onVoices = { go(Page.Voices) })
                 Page.Voices -> VoicesScreen(vm, onBack = { back() })
                 Page.Owner -> OwnerScreen(vm, onBack = { back() })
+                Page.Linux -> LinuxScreen(vm, onBack = { back() })
             }
         }
         }

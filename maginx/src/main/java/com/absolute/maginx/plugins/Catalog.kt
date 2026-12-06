@@ -39,6 +39,11 @@ object Catalog {
     private fun code(id: String, name: String, icon: String, native: String, prefix: String, author: String, desc: String, home: String, settings: List<Setting> = emptyList()) =
         PluginDef(id = id, name = name, icon = icon, kind = "native", native = native, author = author, description = desc, homepage = home, source = "built-in", prefix = prefix, settings = settings)
 
+    /** The AI's Linux (Termux / Codespace / cloud). Set up in Settings → Linux, which also installs this. */
+    val linux: PluginDef = code("linux", "Linux", "🐧", "linux", "linux", "MAGIN X",
+        "A real Linux for the AI: terminal, npm/npx, Python, files, dev-server previews and npm MCP servers. Runs in Termux on " +
+            "your phone or your own free GitHub Codespace. Set it up in Settings → Linux.", "https://termux.dev")
+
     val code: List<PluginDef> = listOf(
         code("gitingest", "Gitingest", "🧾", "gitingest", "ingest", "MAGIN X (Gitingest-style)",
             "Turns any public GitHub repo or folder into one prompt-ready digest: summary, file tree and the key files' code.", "https://gitingest.com",
@@ -78,7 +83,8 @@ object Catalog {
         code("devtools", "DevTools Inspector", "🎭", "webinspect", "devtools", "MAGIN X (Playwright-style)",
             "Opens pages or generated apps in a real mobile browser: console errors, overflow, accessibility and HTML problems.", "https://playwright.dev"),
         code("codesandbox", "CodeSandbox", "📦", "sandbox", "sandbox", "CodeSandbox",
-            "Turns generated code into a live, editable sandbox link you can open, run and share.", "https://codesandbox.io")
+            "Turns generated code into a live, editable sandbox link you can open, run and share.", "https://codesandbox.io"),
+        linux
     )
 
     // ------------------------------------------------------------------ featured remote servers (free)
@@ -107,7 +113,16 @@ object Catalog {
         remote("huggingface", "Hugging Face", "🤗", "https://huggingface.co/mcp", "Hugging Face",
             "Search models, datasets, Spaces and papers on the Hugging Face Hub.", "https://huggingface.co/settings/mcp",
             settings = listOf(Setting("token", "Hugging Face token (optional)", secret = true)),
-            headers = mapOf("Authorization" to "Bearer {token}"))
+            headers = mapOf("Authorization" to "Bearer {token}")),
+        remote("cloudflare-helper", "Cloudflare helper", "🟧", "{worker}/mcp", "MAGIN X",
+            "Your own free Cloudflare Worker: fetches pages from Cloudflare's network, keeps notes in KV, stores files in your " +
+                "Telegram channel and runs on a schedule. Deploy it once (2 minutes), then paste its address and key.",
+            "https://github.com/Divinemaginmc/Absolution-/tree/main/cloudflare-helper",
+            settings = listOf(
+                Setting("worker", "Worker address", required = true, hint = "https://maginx-helper.<you>.workers.dev"),
+                Setting("key", "Helper key (MX_KEY)", secret = true, required = true, hint = "The MX_KEY secret you set when deploying.")
+            ),
+            headers = mapOf("Authorization" to "Bearer {key}"))
     )
 
     private fun remote(

@@ -19,6 +19,19 @@ object Risk {
     /** Built-in plugins that only touch MAGIN X's own private storage or read the web. */
     private val safeNatives = setOf("memory", "thinking", "filesystem", "fetch")
 
+    /**
+     * The Linux tools decide per command (Owner Console → Linux rules): "npm test" runs, "npm install x" asks.
+     * Blocked commands return false here because the Linux runtime refuses them by itself.
+     */
+    fun sensitive(t: ExposedTool?, argsJson: String?): Boolean {
+        if (t != null && t.plugin.kind == "native" && t.plugin.native == "linux") {
+            if (t.tool.readOnly) return false
+            val args = com.absolute.maginx.plugins.PluginHost.parseArgs(argsJson) ?: return true
+            return com.absolute.maginx.linux.LinuxRules.forTool(t.tool.name, args).needsOk
+        }
+        return sensitive(t)
+    }
+
     fun sensitive(t: ExposedTool?): Boolean {
         if (t == null || t.tool.readOnly) return false
         if (t.plugin.kind == "local") return false

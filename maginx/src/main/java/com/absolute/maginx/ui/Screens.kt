@@ -139,6 +139,7 @@ sealed class Page {
     object Connect : Page()
     object Voice : Page()
     object Voices : Page()
+    object Linux : Page()
 }
 
 // =========================================================================== Images
@@ -495,6 +496,14 @@ fun CustomizeScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
         Group {
             ListRow(Icons.Outlined.Extension, "Plugins", "Web search, images, voice and more") { go(Page.Plugins) }
             RowDivider()
+            if (com.absolute.maginx.linux.LinuxRules.config.anyTier()) {
+                ListRow(
+                    Icons.Outlined.Code, "Linux",
+                    if (vm.linux.connected) "Connected · terminal, npm, npx for the AI"
+                    else if (vm.linux.tier.isBlank()) "Give the AI a terminal: npm, npx, Python" else "Set up · not connected"
+                ) { go(Page.Linux) }
+                RowDivider()
+            }
             ListRow(Icons.Outlined.Memory, "Memory", if (vm.memoryOn) "On · ${vm.memories.size} saved" + (if (!vm.mind.isEmpty) " · knows you" else "") else "Off") { go(Page.Memory) }
             RowDivider()
             ListRow(Icons.Outlined.Psychology, "Personality", "${persona.emoji} ${persona.name}") { go(Page.Personality) }

@@ -10,6 +10,8 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- Settings → Linux: lets MAGIN X ask Termux to run the Linux bridge (Android asks the user once). -->
+  <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
 
   <queries>
     <intent>
@@ -22,6 +24,8 @@
       <action android:name="android.intent.action.VIEW" />
       <data android:scheme="https" />
     </intent>
+    <package android:name="com.termux" />
+    <package android:name="com.termux.api" />
   </queries>
 
   <application
@@ -68,5 +72,6 @@
           android:name="android.support.FILE_PROVIDER_PATHS"
           android:resource="@xml/mx_file_paths" />
     </provider>
+    <receiver android:name=".linux.TermuxResultReceiver" android:exported="false" />
   </application>
 </manifest>

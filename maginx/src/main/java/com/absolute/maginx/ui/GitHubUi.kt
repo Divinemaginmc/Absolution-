@@ -48,11 +48,14 @@ fun GitHubDialog(vm: MxViewModel) {
         title = { Text(if (vm.githubLogin.isNotBlank()) "GitHub" else "Sign in to GitHub", color = Mx.Text) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (vm.githubLogin.isNotBlank()) {
+                if (vm.githubLogin.isNotBlank() && vm.githubDevice == null) {
                     Text("Signed in as @${vm.githubLogin}", color = Pro.Green, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text("MAGIN X reads repos, searches code and can open issues for you, with 5,000 GitHub requests an hour.", color = Mx.Sub, fontSize = 13.sp)
                 } else {
-                    Text(
+                    if (vm.githubLogin.isNotBlank()) Text(
+                        "Approve the extra permission on GitHub (for example Codespaces for the AI's Linux). You stay signed in as @${vm.githubLogin}.",
+                        color = Mx.Sub, fontSize = 13.sp
+                    ) else Text(
                         "Without signing in, GitHub allows only 60 requests an hour, shared with everyone on your network, so repo tools " +
                             "stop working quickly. Signed in: 5,000 an hour, your private repos, code search and creating issues.",
                         color = Mx.Sub, fontSize = 13.sp
@@ -90,15 +93,15 @@ fun GitHubDialog(vm: MxViewModel) {
         },
         confirmButton = {
             when {
+                vm.githubDevice != null -> Unit
                 vm.githubLogin.isNotBlank() -> TextButton(onClick = { vm.githubDialog = false }) { Text("Done") }
-                vm.githubDevice == null -> TextButton(enabled = token.isNotBlank() && !vm.githubBusy, onClick = { vm.saveGithubToken(token) }) { Text("Save") }
-                else -> Unit
+                else -> TextButton(enabled = token.isNotBlank() && !vm.githubBusy, onClick = { vm.saveGithubToken(token) }) { Text("Save") }
             }
         },
         dismissButton = {
             when {
-                vm.githubLogin.isNotBlank() -> TextButton(onClick = { vm.signOutGithub() }) { Text("Sign out", color = Mx.Danger) }
                 vm.githubDevice != null -> TextButton(onClick = { vm.cancelGithubDevice() }) { Text("Cancel") }
+                vm.githubLogin.isNotBlank() -> TextButton(onClick = { vm.signOutGithub() }) { Text("Sign out", color = Mx.Danger) }
                 else -> TextButton(onClick = { vm.githubDialog = false }) { Text("Close") }
             }
         }

@@ -224,6 +224,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     <button class="nav" data-v="mxskills"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8l-6.2 4.5 2.4-7.4L2 9.4h7.6z"/></svg>Skills</button>
     <button class="nav" data-v="mxbrain"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 1 5 3 3 0 0 0 4 3 2 2 0 0 0 1-.3V3.3A2 2 0 0 0 9 3zM15 3a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-1 5 3 3 0 0 1-4 3 2 2 0 0 1-1-.3V3.3A2 2 0 0 1 15 3z"/></svg>AI Brain<span class="cnt hidden" id="cBrain" style="background:var(--s3);color:#fff"></span></button>
     <button class="nav" data-v="mxresearch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6M11 8v6"/></svg>Research</button>
+    <button class="nav" data-v="mxlinux"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></svg>Linux</button>
     <button class="nav" data-v="mxtpl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg>Image templates</button>
     <button class="nav" data-v="mxrep"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v4M12 14h.01"/></svg>Reported chats<span class="cnt hidden" id="cMxRep"></span></button>
     <button class="nav" data-v="mxacc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/><path d="M19 3l2 2-4 4"/></svg>Accounts &amp; sign-in</button>
@@ -660,6 +661,47 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
         </div>
       </div>
     </section>
+    <section class="view hidden" id="v-mxlinux">
+      <div class="card" style="margin-bottom:14px">
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+          <div class="grow"><h3 style="margin:0">🐧 The AI's Linux</h3><div class="muted small">A real terminal for MAGIN X: npm/npx, Python, files, app previews and npm MCP plugins. It runs on the person's phone in <b>Termux</b> (free, private), in <b>their own GitHub Codespace</b> (free 60 h/month on their account), or in <b>your Vercel Sandbox</b> (free Hobby quota: 5 CPU-hours a month, paused at the limit, never billed). Safe commands run by themselves; installs ask the person first; the blocked list never runs. Phones pick up changes here within ~10 minutes.</div></div>
+          <div class="row" style="gap:6px"><span class="muted small" id="lxStat"></span><button class="sm ghost" id="lxReload">↻ Reload</button></div>
+        </div>
+      </div>
+      <div class="grid g21">
+        <div class="card">
+          <h3>Where it can run</h3>
+          <div class="swrow"><div class="grow"><b>Linux on</b><div class="muted small">Off = the Linux page and the AI's terminal tools disappear for everyone.</div></div><label class="sw"><input type="checkbox" id="lxOn"><span></span></label></div>
+          <div class="swrow"><div class="grow"><b>📱 Termux on the phone</b><div class="muted small">MAGIN X installs Termux from GitHub and sets it up. Free; uses the phone's battery.</div></div><label class="sw"><input type="checkbox" id="lxTermux"><span></span></label></div>
+          <div class="swrow"><div class="grow"><b>☁️ Their own GitHub Codespace</b><div class="muted small">A private "maginx-linux" repo + Codespace on the person's account (needs GitHub sign-in with Codespaces allowed).</div></div><label class="sw"><input type="checkbox" id="lxCodespaces"><span></span></label></div>
+          <div class="swrow"><div class="grow"><b>⚡ MAGIN X cloud (your Vercel Sandbox)</b><div class="muted small">No setup for people. Every session is a fresh 2-vCPU Linux that's deleted when it ends. Off until you turn it on.</div></div><label class="sw"><input type="checkbox" id="lxCloud"><span></span></label></div>
+          <div class="grid" style="grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px">
+            <div><label class="f">Minutes / person / month (0–600)</label><input type="number" id="lxMinutes" min="0" max="600"></div>
+            <div><label class="f">Session length, min (5–45)</label><input type="number" id="lxSession" min="5" max="45"></div>
+            <div><label class="f">Everyone / month, min (0–6000)</label><input type="number" id="lxTotal" min="0" max="6000"></div>
+          </div>
+          <div class="muted small" style="margin-top:6px">Your free Hobby quota is about 150 two-vCPU minutes of busy CPU a month (idle time is cheaper). Vercel pauses sandboxes at the limit and never bills.</div>
+          <label class="f">Notice on the Linux page (optional)</label><input id="lxNotice" maxlength="300" placeholder="e.g. Cloud is paused this week, use Termux">
+          <h3 style="margin-top:18px">Cloud usage this month</h3>
+          <div class="row" style="gap:16px;flex-wrap:wrap" id="lxUsage"></div>
+          <div class="scroll" style="max-height:220px;margin-top:8px"><table id="lxRecent"></table></div>
+          <div class="row" style="margin-top:10px;gap:8px"><button class="sm danger" id="lxKill">⏹ Stop every cloud session now</button><span class="muted small" id="lxKillStat"></span></div>
+        </div>
+        <div class="card">
+          <h3>Command rules</h3>
+          <div class="muted small" style="margin-bottom:6px">These add to MAGIN X's built-in rules. Built in: reading, building, <code>npm run/test</code> and <code>git status</code> run by themselves; <code>npm install</code>, <code>npx</code>, <code>pip install</code>, <code>rm</code>, <code>curl</code>, <code>git push</code> ask first; wiping the disk, reading the bridge key and SMS/contacts/location never run. One per line. A plain line is a command prefix (<code>make</code>); <code>re:</code> starts a regex for "run by itself"/"ask first". "Never run" lines are always regexes.</div>
+          <label class="f">Also run by themselves</label><textarea id="lxAuto" rows="3" class="mono" placeholder="make&#10;cargo build"></textarea>
+          <label class="f">Also ask first</label><textarea id="lxAsk" rows="3" class="mono" placeholder="docker&#10;re:^python3? -m pip"></textarea>
+          <label class="f">Never run (regex)</label><textarea id="lxBlocked" rows="3" class="mono" placeholder="shutdown&#10;reboot"></textarea>
+          <h3 style="margin-top:18px">Tested plugins</h3>
+          <div class="muted small" style="margin-bottom:6px">MCP servers people can add with one tap from the Linux page. These start without asking. One per line: <code>id | icon | name | command | description</code>. Leave empty to use the built-in list (Everything test server, Fetch, SQLite, Git).</div>
+          <textarea id="lxPlugins" rows="5" class="mono" placeholder="everything | 🧪 | Everything (test) | npx -y @modelcontextprotocol/server-everything | Checks that Linux plugins work"></textarea>
+          <div class="row" style="margin-top:14px;gap:8px"><button class="primary sm" id="lxSave">Save &amp; publish</button><span class="err" id="lxErr"></span></div>
+          <h3 style="margin-top:18px">Helpers people can add</h3>
+          <div class="muted small">🟧 <b>Cloudflare helper</b>: each person deploys a free Worker (<code>cloudflare-helper/</code> in the repo). It gives the AI page fetching from Cloudflare's network, notes in KV, file storage in their own Telegram channel and scheduled keep-alive pings. In the app it's Plugins → Cloudflare helper.</div>
+        </div>
+      </div>
+    </section>
     <section class="view hidden" id="v-mxtpl">
       <div class="grid g21">
         <div class="card">
@@ -855,6 +897,8 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
   const D = { abs: null, mx: null, rep: null, hub: null, cfg: {}, hist: [], cat: null, handles: null };
   const BN = { list: [], loaded: false, kind: "", cur: null, isNew: false, dirty: false, ver: 0 };
   const RS = { cfg: null, loaded: false };
+  const LX = { cfg: null, loaded: false };
+  const LX_API = "https://maginx-apps.vercel.app/api/linux";
   const RS_PERSONAS = [["auto", "✨ Auto"], ["default", "💬 Default"], ["mentor", "🧭 Mentor"], ["psychoroast", "🧠 PSYCHOROAST"], ["learning", "📚 Learning"],
     ["coder", "💻 Coder"], ["story", "📖 Story"], ["creative", "🎨 Creative"]];
   const RS_OFF = ["coder", "story", "creative"];
@@ -948,7 +992,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
   // ------------------------------------------------------------ nav
   const TITLES = { overview: "Overview", live: "Live now", people: "Users", moderation: "Reports & safety", crashes: "Crashes",
     broadcast: "Broadcast", control: "Remote switches", releases: "Releases & website", studio: "Studio pack", system: "Storage & health", security: "Security",
-    mxai: "AI models", mxplug: "MCP plugins", mxskills: "Skills", mxbrain: "AI Brain", mxresearch: "Research", mxtpl: "Image templates", mxrep: "Reported chats", mxacc: "Accounts & sign-in", mxsync: "App sync", site: "Website" };
+    mxai: "AI models", mxplug: "MCP plugins", mxskills: "Skills", mxbrain: "AI Brain", mxresearch: "Research", mxlinux: "Linux", mxtpl: "Image templates", mxrep: "Reported chats", mxacc: "Accounts & sign-in", mxsync: "App sync", site: "Website" };
   function go(v) {
     view = v;
     document.querySelectorAll(".nav[data-v]").forEach(b => b.classList.toggle("on", b.dataset.v === v));
@@ -960,6 +1004,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     if (v === "mxacc" && !D.acc) loadAccounts();
     if (v === "mxbrain" && !BN.loaded) loadBrain();
     if (v === "mxresearch" && !RS.loaded) loadResearch();
+    if (v === "mxlinux" && !LX.loaded) loadLinux();
     if (v === "cloud") loadCloudGift();
     if (v === "builds" && !G.rel) loadBuilds();
     if (v === "toolkit" && !G.pinged) runHealth();
@@ -2036,6 +2081,75 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
       $("rsStat").textContent = "Published";
       toast("Research settings published · phones update within ~10 min");
     } catch (err) { $("rsErr").textContent = err.message; toast(err.message, true); }
+  };
+
+  // ------------------------------------------------------------ MAGIN X Linux
+  async function loadLinux() {
+    $("lxStat").textContent = "Loading…"; $("lxErr").textContent = "";
+    try {
+      const r = okr(await rpc("admin_mx_linux_get"));
+      LX.cfg = r.config || {}; LX.loaded = true;
+      fillLinux(); usageLinux(r.usage || {}, r.recent || []);
+      $("lxStat").textContent = Object.keys(LX.cfg).length ? "Published" : "Defaults (never saved)";
+    } catch (err) { $("lxStat").textContent = ""; $("lxErr").textContent = "Couldn't load: " + err.message; }
+  }
+  function fillLinux() {
+    const c = LX.cfg || {}, b = (k, d) => (typeof c[k] === "boolean" ? c[k] : d), lines = (k) => (Array.isArray(c[k]) ? c[k].join("\n") : "");
+    $("lxOn").checked = b("on", true); $("lxTermux").checked = b("termux", true); $("lxCodespaces").checked = b("codespaces", true); $("lxCloud").checked = b("cloud", false);
+    $("lxMinutes").value = c.cloud_minutes ?? 30; $("lxSession").value = c.cloud_session ?? 15; $("lxTotal").value = c.cloud_total ?? 240;
+    $("lxNotice").value = c.notice || "";
+    $("lxAuto").value = lines("extra_auto"); $("lxAsk").value = lines("extra_ask"); $("lxBlocked").value = lines("extra_blocked");
+    $("lxPlugins").value = (Array.isArray(c.plugins) ? c.plugins : []).map(p => [p.id, p.icon, p.name, p.command, p.description].join(" | ")).join("\n");
+  }
+  function usageLinux(u, recent) {
+    const box = (n, l) => `<div><div style="font-size:22px;font-weight:700">${esc(String(n ?? 0))}</div><div class="muted small">${esc(l)}</div></div>`;
+    $("lxUsage").innerHTML = box(u.minutes, "minutes used") + box(u.sessions, "sessions") + box(u.people, "people") + box(u.active, "running now");
+    $("lxRecent").innerHTML = recent.length
+      ? "<tr><th>Person</th><th>Started</th><th>Minutes</th><th>State</th></tr>" + recent.map(s => `<tr><td class="mono">${esc(s.install)}…</td><td>${esc(rel(s.started))}</td><td>${esc(String(s.minutes))}</td><td>${s.ended ? "ended" : (new Date(s.expires) > new Date() ? "<b>running</b>" : "expired")}</td></tr>`).join("")
+      : `<tr><td class="muted small">No cloud sessions yet.</td></tr>`;
+  }
+  function lxNum(id, lo, hi, d) { const n = parseInt($(id).value, 10); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; }
+  const lxLines = (id) => $(id).value.split("\n").map(x => x.trim()).filter(Boolean);
+  function lxBadRegex(list, all) {
+    for (const l of list) {
+      const rx = all ? l : (l.startsWith("re:") ? l.slice(3) : null);
+      if (rx == null) continue;
+      try { new RegExp(rx); } catch (e) { return l; }
+    }
+    return null;
+  }
+  $("lxReload").onclick = () => loadLinux();
+  $("lxSave").onclick = async () => {
+    $("lxErr").textContent = "";
+    const extra_auto = lxLines("lxAuto"), extra_ask = lxLines("lxAsk"), extra_blocked = lxLines("lxBlocked");
+    const bad = lxBadRegex(extra_auto, false) || lxBadRegex(extra_ask, false) || lxBadRegex(extra_blocked, true);
+    if (bad) { $("lxErr").textContent = "Not a valid regex: " + bad; return; }
+    const plugins = [];
+    for (const line of lxLines("lxPlugins")) {
+      const [id, icon, name, command, description] = line.split("|").map(x => (x || "").trim());
+      if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(id || "") || !command) { $("lxErr").textContent = "Plugin line needs id | icon | name | command | description: " + line.slice(0, 60); return; }
+      plugins.push({ id, icon, name, command, description });
+    }
+    const cfg = { on: $("lxOn").checked, termux: $("lxTermux").checked, codespaces: $("lxCodespaces").checked, cloud: $("lxCloud").checked,
+      cloud_minutes: lxNum("lxMinutes", 0, 600, 30), cloud_session: lxNum("lxSession", 5, 45, 15), cloud_total: lxNum("lxTotal", 0, 6000, 240),
+      notice: $("lxNotice").value.trim(), extra_auto, extra_ask, extra_blocked, plugins };
+    try {
+      const r = okr(await rpc("admin_mx_linux_put", { p_config: cfg }));
+      LX.cfg = r.config || cfg; fillLinux();
+      $("lxStat").textContent = "Published";
+      toast("Linux settings published · phones update within ~10 min");
+    } catch (err) { $("lxErr").textContent = err.message; toast(err.message, true); }
+  };
+  $("lxKill").onclick = async () => {
+    if (!confirm("Stop every running cloud Linux session now? People lose unsaved work in them.")) return;
+    $("lxKillStat").textContent = "Stopping…";
+    try {
+      const r = await fetch(LX_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "stop_all", key: tok }) });
+      const j = await r.json().catch(() => ({}));
+      if (!j.ok) throw new Error(j.error || "HTTP " + r.status);
+      $("lxKillStat").textContent = `Stopped ${j.stopped} session(s)`;
+      loadLinux();
+    } catch (err) { $("lxKillStat").textContent = ""; toast("Couldn't stop: " + err.message, true); }
   };
 
   async function loadBrain() {
