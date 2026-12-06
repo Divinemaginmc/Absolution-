@@ -79,6 +79,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import org.json.JSONObject
 
 /** Settings that have a sensible default when the user hasn't set them. */
 private val KEY_DEFAULTS = mapOf("NINEROUTER_URL" to "http://127.0.0.1:20128/v1")
@@ -804,6 +805,121 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openLink(url: String) { browserUrl = url }
 
+    // ------------------------------------------------------------------ Vibe Studio (build apps by chatting)
+
+    /** Threads whose app is being published / pushed right now. */
+    val studioBusy = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    /** Live link of each published app (thread id → url), kept on the phone with its edit token. */
+    val studioLinks = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    /** GitHub repo of each pushed app (thread id → https://github.com/…). */
+    val studioRepos = androidx.compose.runtime.mutableStateMapOf<String, String>()
+
+    private fun studioPub(threadId: String): JSONObject? = store.str("app_pub_$threadId").takeIf { it.isNotBlank() }?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    // Read-only (safe while drawing): the maps update the card right after a publish / push.
+    fun studioLink(threadId: String): String? = studioLinks[threadId] ?: studioPub(threadId)?.optString("url")?.takeIf { it.startsWith("https://") }
+    fun studioRepo(threadId: String): String? = studioRepos[threadId] ?: store.str("app_repo_$threadId").takeIf { it.startsWith("https://") }
+
+    fun studioProject(t: ChatThread): com.absolute.maginx.ai.Studio.Project = com.absolute.maginx.ai.Studio.project(t.messages, t.persona)
+
+    /** "Restore this version": a short reply that makes that version the app again (later changes build on it). */
+    fun studioRestore(threadId: String, msgId: String) {
+        if (streaming) return
+        val t = threads.firstOrNull { it.id == threadId } ?: return
+        val v = studioProject(t).version(msgId) ?: return
+        val now = System.currentTimeMillis()
+        val note = ChatMsg(
+            id = UUID.randomUUID().toString(), role = "assistant", time = now,
+            text = "↩️ Restored **version ${v.n}** (${v.files.size} files). Keep chatting to change it from here.",
+            studio = com.absolute.maginx.ai.Studio.RESTORE + msgId
+        )
+        replace(t.copy(messages = t.messages + note, updated = now))
+        toast = "Restored version ${v.n}"
+    }
+
+    /** The preview found errors: the AI fixes them. */
+    fun studioFix(errors: String) {
+        if (streaming || errors.isBlank()) return
+        send("Fix these errors from the live preview (find the root cause, keep everything else working):\n```\n${errors.take(2500)}\n```")
+    }
+
+    /** Publishes the newest version as a live link (same link on every update). */
+    fun studioPublish(threadId: String) {
+        val t = threads.firstOrNull { it.id == threadId } ?: return
+        val head = studioProject(t).head ?: return
+        if (studioBusy.containsKey(threadId)) return
+        studioBusy[threadId] = "publish"
+        viewModelScope.launch {
+            val prev = studioPub(threadId)
+            val html = com.absolute.maginx.ai.Studio.bundle(head.files)
+            val res = withContext(Dispatchers.IO) {
+                runCatching { cloud.appPublish(installId, prev?.optString("slug"), prev?.optString("token"), t.title.take(80), html) }.getOrNull()
+            }
+            studioBusy.remove(threadId)
+            if (res != null && res.optBoolean("ok")) {
+                val url = res.optString("url")
+                store.putStr("app_pub_$threadId", JSONObject().put("slug", res.optString("slug")).put("token", res.optString("token", prev?.optString("token").orEmpty())).put("url", url).toString())
+                studioLinks[threadId] = url
+                toast = if (prev == null) "Your app is live 🌐" else "Live link updated to version ${head.n} ✓"
+                if (url.startsWith("https://")) openLink(url)
+            } else {
+                toast = res?.optString("error")?.takeIf { it.isNotBlank() } ?: "Couldn't publish right now. Check your internet and try again."
+            }
+        }
+    }
+
+    /** Pushes the newest version to the user's GitHub (a public repo named after the chat) and turns on GitHub Pages. */
+    fun studioGithub(threadId: String) {
+        val t = threads.firstOrNull { it.id == threadId } ?: return
+        val head = studioProject(t).head ?: return
+        if (!com.absolute.maginx.plugins.GitHubAccess.signedIn) {
+            toast = "Sign in to GitHub first"
+            githubDialog = true
+            return
+        }
+        if (studioBusy.containsKey(threadId)) return
+        studioBusy[threadId] = "github"
+        viewModelScope.launch {
+            val msg = withContext(Dispatchers.IO) { runCatching { pushToGithub(t.title, head) }.getOrElse { "GitHub push failed: ${it.message}" } }
+            studioBusy.remove(threadId)
+            if (msg.startsWith("https://")) {
+                store.putStr("app_repo_$threadId", msg)
+                studioRepos[threadId] = msg
+                toast = "Pushed version ${head.n} to GitHub ✓"
+                openLink(msg)
+            } else toast = msg
+        }
+    }
+
+    /** Creates (or reuses) the repo, writes every file, enables Pages. Returns the repo url or an error message. */
+    private fun pushToGithub(title: String, head: com.absolute.maginx.ai.Studio.Version): String {
+        val net = com.absolute.maginx.plugins.Net
+        val auth = com.absolute.maginx.plugins.GitHubAccess.authHeader() + mapOf("Accept" to "application/vnd.github+json", "Content-Type" to "application/json")
+        val me = net.request("https://api.github.com/user", headers = auth)
+        if (!me.ok) return "GitHub didn't accept your sign-in (${me.code}). Sign in again."
+        val login = JSONObject(me.body).optString("login")
+        val repo = com.absolute.maginx.ai.Studio.slug(title)
+        val made = net.request("https://api.github.com/user/repos", "POST", auth,
+            JSONObject().put("name", repo).put("description", "Built with MAGIN X Vibe Studio").put("private", false).put("has_wiki", false).toString())
+        if (!made.ok && made.code != 422) return "Couldn't create the repo ($repo): ${made.code}"
+        val files = head.files + mapOf("README.md" to (head.files["README.md"] ?: "# $title\n\nBuilt with **MAGIN X Vibe Studio** (version ${head.n}).\n"))
+        for ((path, code) in files) {
+            val url = "https://api.github.com/repos/$login/$repo/contents/" + path.split('/').joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+            // Unique url: Net's short GitHub cache must never hand back an old sha (the write would be refused).
+            val old = net.request(url + "?t=" + System.nanoTime(), headers = auth)
+            val sha = if (old.ok) runCatching { JSONObject(old.body).optString("sha") }.getOrDefault("") else ""
+            val body = JSONObject().put("message", "MAGIN X Vibe Studio · version ${head.n} · $path")
+                .put("content", android.util.Base64.encodeToString(code.toByteArray(), android.util.Base64.NO_WRAP))
+            if (sha.isNotBlank()) body.put("sha", sha)
+            val put = net.request(url, "PUT", auth, body.toString())
+            if (!put.ok) return "Couldn't write $path to GitHub (${put.code})."
+        }
+        // GitHub Pages (free for public repos): ignored when it's already on or not allowed.
+        net.request("https://api.github.com/repos/$login/$repo/pages", "POST", auth,
+            JSONObject().put("source", JSONObject().put("branch", "main").put("path", "/")).toString())
+        return "https://github.com/$login/$repo"
+    }
+
     /** + menu → Research: the next message is researched even if it wouldn't be by itself (one-shot, like Image). */
     var researchMode by mutableStateOf(false)
     /** The user's choice on a plan card: "go", "quick" (just answer), with an edited plan for "go". */
@@ -842,7 +958,12 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
      * Research mode before the answer: plan (instant heuristic, refined by a quick AI call) → plan card and the user's
      * one tap → gather in parallel → cross-check. Null = the user chose "Just answer" (or never answered).
      */
-    private suspend fun prepareResearch(threadId: String, replyId: String, question: String, prev: String, personaId: String, deepTurn: Boolean): Prepared? {
+    private suspend fun prepareResearch(
+        threadId: String, replyId: String, question: String, prev: String, personaId: String, deepTurn: Boolean,
+        /** /factcheck or /deep: the user already asked for it, so no plan card to tap. */
+        autoGo: Boolean = false,
+        deepCmd: Boolean = false
+    ): Prepared? {
         val cfg = Research.config
         val t0 = System.currentTimeMillis()
         var plan = Research.heuristicPlan(question, cfg, deepTurn)
@@ -854,13 +975,16 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             }.getOrNull()
         }
         plan = Research.parsePlan(raw, question, cfg, deepTurn)
+        if (deepCmd) plan = plan.copy(depth = "deep", shorts = maxOf(plan.shorts, cfg.shorts), pages = maxOf(plan.pages, cfg.pages), full = cfg.fullVideos, seconds = maxOf(plan.seconds, cfg.seconds))
         // One tap: Go / Edit / Just answer. Three minutes without a tap = just answer (never stuck).
-        val wait = kotlinx.coroutines.CompletableDeferred<ResearchChoice>()
-        researchWait[replyId] = wait
-        saveResearch(threadId, replyId, Research.State("plan", plan, Research.initialSteps(plan)))
-        status = ""
-        if (!appVisible) ReplyService.ready(getApplication(), "Research plan ready: tap Go to start.")
-        val choice = withTimeoutOrNull(180_000L) { wait.await() } ?: ResearchChoice("quick")
+        val choice = if (autoGo) ResearchChoice("go") else {
+            val wait = kotlinx.coroutines.CompletableDeferred<ResearchChoice>()
+            researchWait[replyId] = wait
+            saveResearch(threadId, replyId, Research.State("plan", plan, Research.initialSteps(plan)))
+            status = ""
+            if (!appVisible) ReplyService.ready(getApplication(), "Research plan ready: tap Go to start.")
+            withTimeoutOrNull(180_000L) { wait.await() } ?: ResearchChoice("quick")
+        }
         researchWait.remove(replyId)
         if (researchEdit?.first == replyId) researchEdit = null
         if (choice.kind != "go") {
@@ -1127,9 +1251,12 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         if (text.isEmpty() && photos.isEmpty() && file == null) return
         val now = System.currentTimeMillis()
 
+        // Cheat codes: "/help", "/sources" and a code without its words answer right here (no AI needed).
+        val cmd = com.absolute.maginx.ai.Commands.parse(text)
+        val titleText = cmd?.let { com.absolute.maginx.ai.Commands.ask(it) }?.takeIf { it.isNotBlank() } ?: text
         val thread = current ?: ChatThread(
             id = UUID.randomUUID().toString(),
-            title = PromptBuilder.titleFrom(text.ifBlank { file?.name ?: "Photo" }),
+            title = PromptBuilder.titleFrom(titleText.ifBlank { file?.name ?: "Photo" }),
             created = now, updated = now,
             persona = draftPersona,
             projectId = draftProject
@@ -1144,6 +1271,25 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         pendingPhotos.clear()
         pendingFile = null
 
+        if (cmd != null && photos.isEmpty() && file == null) {
+            val local = when {
+                cmd.cmd.id == "help" -> com.absolute.maginx.ai.Commands.helpText()
+                cmd.cmd.id == "sources" -> {
+                    val last = thread.messages.lastOrNull { it.role == "assistant" && !it.error }
+                    val st = last?.research?.let { Research.parseState(it) }
+                    val extra = st?.let { r -> r.videos.map { v -> "▶ ${v.title}" to "https://m.youtube.com/watch?v=${v.id}" } + r.posts.map { "👥 r/${it.sub} · ${it.title}" to it.url } + r.pages.map { "🌐 ${it.title}" to it.url } }.orEmpty()
+                    com.absolute.maginx.ai.Cite.sourcesReply(last?.sources.orEmpty(), extra)
+                }
+                cmd.cmd.needsText && cmd.rest.isBlank() -> com.absolute.maginx.ai.Commands.usage(cmd.cmd)
+                else -> null
+            }
+            if (local != null) {
+                val answer = ChatMsg(id = UUID.randomUUID().toString(), role = "assistant", text = local, time = now + 1)
+                replace(thread.copy(messages = thread.messages + user + answer, updated = now))
+                return
+            }
+        }
+
         val notes = mutableListOf<String>()
         if (memoryOn) {
             val facts = listOfNotNull(PromptBuilder.memoryCommand(text)) + PromptBuilder.autoFacts(text)
@@ -1152,7 +1298,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             if (added) notes += "Memory updated"
         }
         var vibe = thread.vibe
-        PromptBuilder.vibeRequest(text)?.let { v ->
+        (if (cmd == null) PromptBuilder.vibeRequest(text) else null)?.let { v ->
             vibe = v
             notes += if (v.isBlank()) "Back to normal" else "Vibe on: $v"
         }
@@ -1181,12 +1327,22 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         replace(t.copy(messages = t.messages.map { if (it.id == msgId) f(it) else it }, updated = System.currentTimeMillis()), persist)
     }
 
-    private fun runAssistant(thread: ChatThread, user: ChatMsg, memoryNote: String?, forceImage: Boolean) {
+    private fun runAssistant(thread: ChatThread, userIn: ChatMsg, memoryNote: String?, forceImageIn: Boolean) {
+        // Cheat codes: the AI works on the words after the code; the chat keeps showing what the user typed.
+        val cmd = com.absolute.maginx.ai.Commands.parse(userIn.text)
+        val cmdId = cmd?.cmd?.id.orEmpty()
+        val user = if (cmd != null) userIn.copy(text = com.absolute.maginx.ai.Commands.ask(cmd)) else userIn
+        val forceImage = forceImageIn || cmdId == "image"
+        val quickCmd = cmdId == "quick"
         val crisis = PromptBuilder.crisis(user.text)
         val startedAt = System.currentTimeMillis()
-        // + menu → Research is one-shot (like Image).
-        val forceResearch = researchMode
+        // + menu → Research is one-shot (like Image). /factcheck and /deep start it without the plan card.
+        val autoGo = cmdId == "factcheck" || cmdId == "deep"
+        val forceResearch = researchMode || autoGo
         researchMode = false
+        // Vibe Studio: a build chat (a /vibe code, or "build me an app…") is answered by the coder as a live project.
+        val studio = com.absolute.maginx.ai.Studio.start(thread.messages, thread.persona) >= 0
+        val studioProject = if (studio) com.absolute.maginx.ai.Studio.project(thread.messages, thread.persona) else null
         val reply = ChatMsg(
             id = UUID.randomUUID().toString(), role = "assistant", text = "", time = startedAt,
             memoryNote = memoryNote, crisis = crisis, pending = true
@@ -1202,7 +1358,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         var lastSave = startedAt
         var thinkMs = 0L
         // Human pace: quick messages get a fast race and no textbook lookup; decisions and hard jobs think deeper.
-        val pace = Pace.of(user.text, user.fileText != null, user.images.isNotEmpty(), deep)
+        val pace = when {
+            quickCmd -> Pace.Level.QUICK
+            cmdId == "deep" || studio -> Pace.Level.DEEP
+            else -> Pace.of(user.text, user.fileText != null, user.images.isNotEmpty(), deep)
+        }
         val useDeep = pace == Pace.Level.DEEP
         /** Live text: shows it, remembers when the first word came, and saves the partial reply every few seconds. */
         val onLive: (String, String) -> Unit = { text, thinking ->
@@ -1222,7 +1382,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         val live: (String, String) -> Unit = { a, t -> typer.push(a, t) }
         // Auto mode: route this message to the best personality; a chosen personality stays locked.
         val autoMode = thread.persona == "auto"
-        val persona = if (autoMode) {
+        val forcedPersona = if (studio) "coder" else cmd?.let { com.absolute.maginx.ai.Commands.persona(it.cmd.id) }
+        val persona = if (forcedPersona != null) Personas.byId(forcedPersona) else if (autoMode) {
             val prev = thread.messages.lastOrNull { it.role == "user" && it.id != user.id }?.text.orEmpty()
             Personas.byId(TopicRouter.route(user.text, prev))
         } else Personas.byId(thread.persona)
@@ -1244,7 +1405,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     refreshLibrary()
                     return@launch
                 }
-                val imgPrompt = if (forceImage && user.text.isNotBlank()) user.text else PromptBuilder.imagePrompt(user.text)
+                val imgPrompt = if (forceImage && user.text.isNotBlank()) user.text else if (studio || quickCmd) null else PromptBuilder.imagePrompt(user.text)
                 if (imgPrompt != null) {
                     // 1) Plan: a detailed prompt (who looks like what), the right shape and a caption.
                     status = "Planning the picture…"
@@ -1275,8 +1436,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 // Research mode: plan card → one tap → YouTube / web / Reddit → cross-check → planned layout.
                 var research: Prepared? = null
                 val prevForResearch = thread.messages.lastOrNull { it.role == "user" && it.id != user.id }?.text.orEmpty()
-                if (user.text.isNotBlank() && user.fileText == null && Research.wants(user.text, persona.id, Research.config, forceResearch)) {
-                    research = prepareResearch(threadId, reply.id, user.text, prevForResearch, persona.id, useDeep)
+                if (!quickCmd && !studio && user.text.isNotBlank() && user.fileText == null && Research.wants(user.text, persona.id, Research.config, forceResearch)) {
+                    research = prepareResearch(threadId, reply.id, user.text, prevForResearch, persona.id, useDeep, autoGo, cmdId == "deep")
                 }
                 var sources: List<Source> = emptyList()
                 /** MAGIN X searched or read pages for this reply (skills can switch on for that). */
@@ -1300,7 +1461,24 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     if (asks.any { it is LiveTools.Ask.Read || it is LiveTools.Ask.Audit || it is LiveTools.Ask.Repo }) webUsed = true
                 }
                 if (research != null) webUsed = true
-                if (research == null && user.text.isNotBlank() && (webToggle || persona.alwaysSearch || PromptBuilder.wantsSearch(user.text))) {
+                // Web search is a tool for every personality. /web forces it; /factcheck without research mode falls back to it.
+                val webCmd = cmdId == "web" || (cmdId == "factcheck" && research == null)
+                // PSYCHOROAST receipts: a quick check (a few seconds) for checkable facts, and always at Savage / Ruthless / Max.
+                var factReceipts = false
+                if (persona.id == "psychoroast" && research == null && !quickCmd && !webCmd && user.text.isNotBlank() &&
+                    com.absolute.maginx.ai.Cite.roastCheck(user.text, Skills.heatLevel(heat))) {
+                    status = "🧾 Checking the facts…"
+                    val q = com.absolute.maginx.ai.Cite.query(user.text).ifBlank { user.text.take(140) }
+                    // A few seconds at most: the search keeps going in the background if it's slow, the roast doesn't wait.
+                    val job = viewModelScope.async(Dispatchers.IO) { runCatching { WebSearch.search(q) }.getOrNull().orEmpty() }
+                    val found = withTimeoutOrNull(7_000L) { job.await() }.orEmpty().filter { it.url.startsWith("http") }.take(4)
+                    if (found.isNotEmpty()) {
+                        sources = (found + sources).distinctBy { it.url }.take(9)
+                        webUsed = true
+                        factReceipts = true
+                    }
+                } else if (research == null && !quickCmd && !studio && user.text.isNotBlank() &&
+                    (webToggle || webCmd || persona.alwaysSearch || PromptBuilder.wantsSearch(user.text, persona.id))) {
                     status = "Searching the web…"
                     sources = (sources + WebSearch.search(user.text)).distinctBy { it.url }.take(9)
                     webUsed = true
@@ -1371,7 +1549,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val agentNote = if (agent) agentRules(wantInstaller) else ""
                 val activeSkills = Skills.active({ skillOn(it) }, persona.id, user.text + " " + (user.fileName ?: ""), webUsed)
                 // Owner Console skills → Pictures & media: pictures by rule, random picks, drawing, web photos, chat cards.
-                val picTurn = Pictures.turn(activeSkills.mapNotNull { sk -> sk.media?.let { sk.name to it } })
+                // + the personality's own pictures: Storyteller illustrates, Creative Director ends with a mood board.
+                val picTurn = Pictures.merge(
+                    Pictures.turn(activeSkills.mapNotNull { sk -> sk.media?.let { sk.name to it } }),
+                    if (studio || quickCmd) Pictures.Turn() else Pictures.personaTurn(persona.id)
+                )
                 val system = PromptBuilder.system(
                     persona = persona,
                     name = aboutName,
@@ -1390,7 +1572,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         if (memoryOn && mindOn) com.absolute.maginx.ai.Mind.promptBlock(mind) else "",
                         brainBlock,
                         Pictures.promptBlock(picTurn, webUsed),
-                        agentNote, skillIndex, roastExtra, repoNote, research?.prompt.orEmpty()
+                        agentNote, skillIndex, roastExtra, repoNote, research?.prompt.orEmpty(),
+                        if (factReceipts) com.absolute.maginx.ai.Cite.receiptsRule(sources.size) else "",
+                        cmd?.let { com.absolute.maginx.ai.Commands.rule(it) }.orEmpty(),
+                        studioProject?.let { com.absolute.maginx.ai.Studio.promptBlock(it) }.orEmpty()
                     ).filter { it.isNotBlank() }.joinToString("\n\n")
                 )
                 val history = threads.firstOrNull { it.id == threadId }?.messages.orEmpty()
@@ -1400,7 +1585,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     add(ChatEngine.Msg("system", system))
                     history.forEach { m ->
                         val content = buildString {
-                            append(if (m.role == "assistant") Pictures.forHistory(m.text) else m.text)
+                            // Vibe Studio: the files are sent once, current, in the build rules (not every old version again).
+                            append(when {
+                                m.role == "assistant" && studio -> com.absolute.maginx.ai.Studio.display(m.text).ifBlank { "(updated the app files)" }
+                                m.role == "assistant" -> Pictures.forHistory(m.text)
+                                m.id == user.id -> user.text
+                                else -> com.absolute.maginx.ai.Commands.parse(m.text)?.let { c -> com.absolute.maginx.ai.Commands.ask(c) }?.takeIf { it.isNotBlank() } ?: m.text
+                            })
                             if (m.role == "assistant" && m.research.isNotEmpty()) append(Research.historyNote(Research.parseState(m.research)))
                             if (m.fileName != null) {
                                 append("\n\n[Attached file: ").append(m.fileName).append("]")
@@ -1491,7 +1682,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             steps = st.steps.map { if (it.id == "write") it.copy(state = "ok", detail = if (st.plan.layout == "deck") "swipe deck" else "briefing") else it }))
                     }
                     if (!picTurn.isEmpty) finishPictures(threadId, reply.id, result.text, picTurn, user.text, webUsed)
-                    if (autoSpeak) speaker.speak(Pictures.plain(if (research != null) Research.stripRefs(result.text) else result.text))
+                    if (autoSpeak) speaker.speak(Pictures.plain(when {
+                        research != null -> Research.stripRefs(result.text)
+                        studio -> com.absolute.maginx.ai.Studio.display(result.text)
+                        else -> com.absolute.maginx.ai.Cite.strip(result.text, sources)
+                    }))
                     if (!crisis) learnAfterReply(threadId, user.text)
                 }
             } catch (c: kotlinx.coroutines.CancellationException) {

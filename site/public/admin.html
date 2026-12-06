@@ -535,7 +535,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
             <label class="f">Description (settings list)</label><input id="skDesc" maxlength="200">
             <label class="f">Instruction (added to the AI's rules when it fits)</label><textarea id="skInstr" rows="8" maxlength="2000"></textarea>
             <label class="f">Trigger words (comma separated)</label><input id="skTrig" placeholder="cv, resume, cover letter">
-            <label class="f">Always on in these personas (comma separated: default, mentor, roast, psychology, learning, search, coder, story, creative)</label><input id="skPers">
+            <label class="f">Always on in these personas (comma separated: default, mentor, psychoroast, learning, coder, story, creative)</label><input id="skPers">
             <label class="row small" style="margin-top:10px"><input type="checkbox" id="skOn" checked style="width:auto"> On by default for users</label>
             <details class="skmedia" id="skMedia">
               <summary>🖼 Pictures &amp; media <span class="pill" id="skMediaN">off</span></summary>
@@ -856,7 +856,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
   const BN = { list: [], loaded: false, kind: "", cur: null, isNew: false, dirty: false, ver: 0 };
   const RS = { cfg: null, loaded: false };
   const RS_PERSONAS = [["auto", "✨ Auto"], ["default", "💬 Default"], ["mentor", "🧭 Mentor"], ["psychoroast", "🧠 PSYCHOROAST"], ["learning", "📚 Learning"],
-    ["search", "🔎 Search"], ["coder", "💻 Coder"], ["story", "📖 Story"], ["creative", "🎨 Creative"]];
+    ["coder", "💻 Coder"], ["story", "📖 Story"], ["creative", "🎨 Creative"]];
   const RS_OFF = ["coder", "story", "creative"];
   const ERR = {};
   let view = "overview", people = "abs", annTarget = "both", openCrash = null, timer = null, loading = false;

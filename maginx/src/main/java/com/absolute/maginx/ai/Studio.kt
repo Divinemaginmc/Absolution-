@@ -37,8 +37,13 @@ object Studio {
             "(app|apps|website|web ?site|web ?app|site|landing page|game|dashboard|tool|calculator|timer|tracker|to-?do list|portfolio|quiz app|clone|page|ui)(?![a-z])"
     )
 
+    /** Questions about building ("how do I make a website?") are answered, not built. */
+    private val askRx = Regex(
+        "(?i)(?<![a-z])(how (do|does|can|could|would|should|to|much|long)|what (is|are|does|do)|why|explain|tutorial|learn|teach|steps to|cost to|difference between)(?![a-z])"
+    )
+
     /** "build me a pomodoro app", "make a website for my bakery". */
-    fun wants(text: String): Boolean = text.length in 8..1200 && buildRx.containsMatchIn(text)
+    fun wants(text: String): Boolean = text.length in 8..1200 && buildRx.containsMatchIn(text) && !askRx.containsMatchIn(text)
 
     /** Index of the message that started the build in this chat (a /vibe code, or a build request in a coding chat), else -1. */
     fun start(messages: List<ChatMsg>, persona: String): Int = messages.indexOfFirst { m ->

@@ -47,7 +47,7 @@ object Research {
 
     val OFF_BY_DEFAULT = setOf("coder", "story", "creative")
     val DEFAULT_PERSONAS: Map<String, Boolean> = linkedMapOf(
-        "auto" to true, "default" to true, "mentor" to true, "psychoroast" to true, "learning" to true, "search" to true,
+        "auto" to true, "default" to true, "mentor" to true, "psychoroast" to true, "learning" to true,
         "coder" to false, "story" to false, "creative" to false
     )
 

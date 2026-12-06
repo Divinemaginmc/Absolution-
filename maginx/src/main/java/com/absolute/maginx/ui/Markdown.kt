@@ -277,7 +277,10 @@ fun Markdown(text: String, modifier: Modifier = Modifier, previous: Map<String, 
     InAppLinks {
         SelectionContainer {
             Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                blocks.forEach { b -> MdBlockView(b, artifacts, previous) }
+                val groups = remember(blocks) { boardGroups(blocks) }
+                groups.forEach { g ->
+                    if (g.size > 1) MoodBoard(g.filterIsInstance<MdBlock.Picture>()) else MdBlockView(g[0], artifacts, previous)
+                }
             }
         }
     }
@@ -303,7 +306,11 @@ private fun MdBlockView(b: MdBlock, artifacts: List<com.absolute.maginx.ai.Artif
             Spacer(Modifier.width(10.dp))
             Text(mdInline(b.text), color = Mx.Sub, fontSize = 16.sp, fontStyle = FontStyle.Italic)
         }
-        is MdBlock.Code -> CodeBlock(b.lang, b.code, artifacts, previous)
+        is MdBlock.Code -> {
+            // Learning mode: a ```quiz block becomes tappable quiz cards.
+            val quiz = remember(b.lang, b.code) { if (b.lang.equals("quiz", true)) com.absolute.maginx.ai.Quiz.parse(b.code) else emptyList() }
+            if (quiz.isNotEmpty()) QuizCards(quiz) else CodeBlock(b.lang, b.code, artifacts, previous)
+        }
         is MdBlock.Table -> TableBlock(b.rows)
         is MdBlock.Stats -> StatsBlock(b.items)
         is MdBlock.Image -> ConceptImage(b.prompt, b.ready)
@@ -445,6 +452,88 @@ private fun ConceptImage(prompt: String, ready: Boolean) {
 
 /** An image the answer links to (meme, QR code, chart, avatar, cover art, a skill's picture, a web photo, a drawing).
  *  Tap to open it. [title] is the small source badge (bottom-left, like ChatGPT's "pinterest"). */
+/** 3+ pictures in a row (the Creative Director's mood board) become one swipeable board; everything else stays one block each. */
+internal fun boardGroups(blocks: List<MdBlock>): List<List<MdBlock>> {
+    val out = mutableListOf<List<MdBlock>>()
+    var run = mutableListOf<MdBlock>()
+    fun flush() {
+        if (run.size >= 3) out += run.toList() else run.forEach { out += listOf(it) }
+        run = mutableListOf()
+    }
+    blocks.forEach { b -> if (b is MdBlock.Picture) run.add(b) else { flush(); out += listOf(b) } }
+    flush()
+    return out
+}
+
+/** Swipeable mood board: reference pictures side by side, each with its source badge. */
+@Composable
+private fun MoodBoard(pics: List<MdBlock.Picture>) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            pics.forEach { p -> Box(Modifier.width(250.dp)) { LinkedImage(p.alt, p.url, p.title) } }
+        }
+        Text("Swipe for more  ·  ${pics.size} references", color = Mx.Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/** Quiz cards: tap an answer, see right or wrong and why, then a score. */
+@Composable
+private fun QuizCards(qs: List<com.absolute.maginx.ai.Quiz.Question>) {
+    val picked = remember(qs) { androidx.compose.runtime.mutableStateMapOf<Int, Int>() }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("🧠 Quick quiz", color = Mx.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        qs.forEachIndexed { qi, q ->
+            val choice = picked[qi]
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Mx.Surface2).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("${qi + 1}. " + q.q, color = Mx.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                q.options.forEachIndexed { oi, opt ->
+                    val right = oi == q.answer
+                    val bg = when {
+                        choice == null -> Mx.Pill
+                        right -> Color(0xFF1B4D2E)
+                        oi == choice -> Color(0xFF5A1E1E)
+                        else -> Mx.Pill
+                    }
+                    val mark = when {
+                        choice == null -> ('A' + oi).toString()
+                        right -> "✓"
+                        oi == choice -> "✗"
+                        else -> ('A' + oi).toString()
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(bg)
+                            .clickable(enabled = choice == null) { picked[qi] = oi }.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(mark, color = Mx.Sub, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
+                        Text(opt, color = Mx.Text, fontSize = 15.sp)
+                    }
+                }
+                if (choice != null) {
+                    Text(
+                        (if (choice == q.answer) "✅ Correct! " else "❌ Not quite. The answer is ${'A' + q.answer}. ") + q.why,
+                        color = Mx.Sub, fontSize = 14.sp, lineHeight = 20.sp
+                    )
+                }
+            }
+        }
+        if (picked.size == qs.size && qs.isNotEmpty()) {
+            val score = qs.indices.count { picked[it] == qs[it].answer }
+            Text(
+                "Score: $score / ${qs.size}" + when { score == qs.size -> "  🏆 Perfect!"; score * 2 >= qs.size -> "  💪 Nice!"; else -> "  📚 Ask me to explain the ones you missed." },
+                color = Mx.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "Try again", color = Mx.Blue, fontSize = 14.sp,
+                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { picked.clear() }.padding(horizontal = 4.dp, vertical = 6.dp)
+            )
+        }
+    }
+}
+
 @Composable
 private fun LinkedImage(alt: String, url: String, title: String = "") {
     val uri = LocalUriHandler.current

@@ -178,6 +178,21 @@ class Cloud(baseUrl: String, private val apiKey: String) {
      * MAGIN X cloud engine is on. [ver] = the version this phone already has; the answer is {"same": true} when
      * nothing changed. Never contains engine names. Null = offline.
      */
+    /** Vibe Studio: publishes (or updates, with its token) one app page; the answer has slug, token and the live url. */
+    fun appPublish(install: String, slug: String?, token: String?, name: String, html: String): JSONObject? {
+        val (code, text) = post(
+            "/rest/v1/rpc/mx_app_publish",
+            JSONObject().put("p_install", install).put("p_slug", slug ?: JSONObject.NULL).put("p_token", token ?: JSONObject.NULL)
+                .put("p_name", name).put("p_html", html),
+            slow
+        ) ?: return null
+        if (code !in 200..299) return JSONObject().put("ok", false).put("error", "Publishing failed ($code)")
+        return runCatching { JSONObject(text) }.getOrNull()
+    }
+
+    fun appDelete(slug: String, token: String): Boolean =
+        rpc("mx_app_delete", JSONObject().put("p_slug", slug).put("p_token", token))?.optBoolean("ok") == true
+
     fun remote(install: String, ver: Long): JSONObject? =
         rpc("mx_remote", JSONObject().put("p_install", install).put("p_ver", if (ver > 0) ver else JSONObject.NULL))?.takeIf { it.optBoolean("ok") }
 

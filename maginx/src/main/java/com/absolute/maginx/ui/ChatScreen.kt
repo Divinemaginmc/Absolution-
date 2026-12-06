@@ -294,6 +294,13 @@ private fun MessageList(vm: MxViewModel, messages: List<ChatMsg>, onImage: (Stri
         if (messages.isNotEmpty() && following && !state.isScrollInProgress) state.scrollToItem(messages.size - 1, scrollOffset = 100_000)
     }
     val lastAssistantId = messages.lastOrNull { it.role == "assistant" }?.id
+    // Vibe Studio: the app at every version, rebuilt from the chat (not on every streamed word).
+    val thread = vm.current
+    val persona = thread?.persona.orEmpty()
+    val studioOn = remember(messages.size, persona) { com.absolute.maginx.ai.Studio.start(messages, persona) >= 0 }
+    val project = remember(messages.size, vm.streaming, persona, studioOn) {
+        if (studioOn) com.absolute.maginx.ai.Studio.project(messages, persona) else null
+    }
     LazyColumn(
         state = state,
         modifier = Modifier.fillMaxSize(),
@@ -308,7 +315,8 @@ private fun MessageList(vm: MxViewModel, messages: List<ChatMsg>, onImage: (Stri
                     val idx = messages.indexOfFirst { it.id == m.id }
                     com.absolute.maginx.ai.Artifacts.previousVersions(messages.take(maxOf(idx, 0)).filter { it.role == "assistant" && it.text.contains("```") }.map { it.text })
                 }
-                AssistantMessage(vm, m, isLast = m.id == lastAssistantId, onImage = onImage, previous = previous)
+                val studio = if (studioOn && thread != null) StudioInfo(thread.id, thread.title, project) else null
+                AssistantMessage(vm, m, isLast = m.id == lastAssistantId, onImage = onImage, previous = previous, studio = studio)
             }
         }
     }
@@ -408,8 +416,14 @@ private fun FileChip(name: String, onRemove: (() -> Unit)? = null) {
     }
 }
 
+/** This chat is a Vibe Studio build. */
+private class StudioInfo(val threadId: String, val title: String, val project: com.absolute.maginx.ai.Studio.Project?)
+
 @Composable
-private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onImage: (String) -> Unit, previous: Map<String, String> = emptyMap()) {
+private fun AssistantMessage(
+    vm: MxViewModel, m: ChatMsg, isLast: Boolean, onImage: (String) -> Unit, previous: Map<String, String> = emptyMap(),
+    studio: StudioInfo? = null
+) {
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
     val uri = LocalUriHandler.current
@@ -420,7 +434,17 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
     var quick by remember { mutableStateOf(false) }
     // Research mode: the plan card / progress above the answer, citations as tappable chips, results below.
     val research = remember(m.research) { com.absolute.maginx.ai.Research.parseState(m.research) }
-    val shown = remember(m.text, research) { if (research != null) com.absolute.maginx.ai.Research.linkRefs(m.text, research) else m.text }
+    // Studio: files live in the project card, not the chat. Sources: [1] → a small 🌐 site chip right after the claim.
+    val shown = remember(m.text, research, studio != null, m.sources) {
+        when {
+            research != null -> com.absolute.maginx.ai.Research.linkRefs(m.text, research)
+            studio != null -> com.absolute.maginx.ai.Studio.display(m.text)
+            m.sources.isNotEmpty() -> com.absolute.maginx.ai.Cite.link(m.text, m.sources)
+            else -> m.text
+        }
+    }
+    val studioVersion = studio?.project?.version(m.id)
+    val writingFile = if (studio != null && live) com.absolute.maginx.ai.Studio.writing(m.text) else null
     val openLink = LocalOpenLink.current
 
     Column(Modifier.fillMaxWidth()) {
@@ -470,7 +494,25 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
                 LocalPicsBusy provides (live || m.id in vm.picsBusy),
                 LocalOpenImage provides onImage
             ) {
-                if (research?.plan?.layout == "deck" && !live) ResearchDeck(shown, previous) else Markdown(shown, previous = previous)
+                if (research?.plan?.layout == "deck" && !live) ResearchDeck(shown, previous)
+                else if (shown.isNotBlank()) Markdown(shown, previous = previous)
+            }
+        }
+        if (writingFile != null) {
+            Spacer(Modifier.height(8.dp))
+            StudioWriting(writingFile)
+        }
+        if (studio != null && studioVersion != null && !live) {
+            Spacer(Modifier.height(10.dp))
+            StudioCard(vm, studio.threadId, studio.title, studio.project ?: com.absolute.maginx.ai.Studio.Project(emptyList()), studioVersion)
+        }
+        if (studio != null && isLast && !live && !m.error) {
+            val ideas = remember(m.text) { com.absolute.maginx.ai.Studio.ideas(m.text) }
+            if (ideas.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ideas.forEach { idea -> GlassChip("✨ $idea", Color(0xFF58A6FF)) { vm.send(idea) } }
+                }
             }
         }
         if (research != null && research.stage == "done" && !live) {
@@ -532,7 +574,11 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
         if (!live && m.text.isNotBlank() && !m.error) {
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val plain = if (research != null) com.absolute.maginx.ai.Research.stripRefs(m.text) else m.text
+                val plain = when {
+                    research != null -> com.absolute.maginx.ai.Research.stripRefs(m.text)
+                    studio != null -> com.absolute.maginx.ai.Studio.display(m.text)
+                    else -> com.absolute.maginx.ai.Cite.strip(m.text, m.sources)
+                }
                 SmallAction(Icons.Outlined.ContentCopy, "Copy") { clip.setText(AnnotatedString(plain)) }
                 SmallAction(Icons.AutoMirrored.Outlined.VolumeUp, "Read aloud") { if (vm.speaker.isSpeaking()) vm.speaker.stop() else vm.speaker.speak(plain) }
                 SmallAction(if (m.rating == 1) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Good") { vm.rate(m.id, 1) }
@@ -654,7 +700,10 @@ private fun Composer(
     if (vm.attachRepoDialog) AttachRepoDialog(com.absolute.maginx.plugins.Catalog.parseRepo(text)?.let { "https://github.com/${it.first}/${it.second}" } ?: "", onClose = { vm.attachRepoDialog = false }) { vm.attachRepo(it) }
     val pastedRepo = remember(text) { com.absolute.maginx.plugins.Catalog.parseRepo(text) }
     val roastOn = persona.id == "psychoroast" || (persona.id == "auto" && vm.lastAutoPersona == "psychoroast")
-    val slashOn = (text.startsWith("/") && !text.contains('\n')) || (text.isEmpty() && (persona.id == "coder" || (persona.id == "auto" && vm.lastAutoPersona == "coder")))
+    val slashOn = text.isEmpty() && (persona.id == "coder" || (persona.id == "auto" && vm.lastAutoPersona == "coder"))
+    // Cheat codes: "/" opens the menu; a typed code shows as a chip.
+    val cheats = remember(text) { com.absolute.maginx.ai.Commands.suggest(text) }
+    val activeCode = remember(text) { com.absolute.maginx.ai.Commands.parse(text) }
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp)) {
         // GitHub magic bar: attached repo badge, or a one-tap suggestion when a repo link is in the message
         val repo = vm.attachedRepo
@@ -675,6 +724,9 @@ private fun Composer(
         }
         if (roastOn) {
             HeatBar(vm.heat, { vm.setHeatPref(it) }, Modifier.padding(start = 52.dp, bottom = 8.dp).horizontalScroll(rememberScrollState()))
+        }
+        if (cheats.isNotEmpty()) {
+            CheatMenu(cheats, onPick = { c -> onText("/" + c.id + " ") }, modifier = Modifier.padding(start = 52.dp, bottom = 8.dp))
         }
         if (slashOn) {
             SlashChips(
@@ -713,6 +765,7 @@ private fun Composer(
                 vm.toast = if (vm.agentMode) "Agent mode: give MAGIN X a job and it works step by step until it's done." else "Chat mode"
             }
             ModeChip("${persona.emoji} ${persona.name}", true, onPersona)
+            activeCode?.let { c -> ModeChip("${c.cmd.emoji} ${c.cmd.title} ✕", true) { onText(c.rest) } }
             val vibe = vm.current?.vibe.orEmpty()
             if (vibe.isNotBlank()) ModeChip("🎭 ${vibe.take(22)} ✕", true) { vm.clearVibe() }
             if (vm.webToggle) ModeChip("🌐 Search", true) { vm.webToggle = false }

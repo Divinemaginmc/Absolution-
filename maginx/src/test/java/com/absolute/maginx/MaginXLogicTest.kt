@@ -30,11 +30,13 @@ class MaginXLogicTest {
     @Test
     fun allRequiredPersonalitiesExist() {
         val ids = Personas.all.map { it.id }
-        for (id in listOf("default", "psychoroast", "mentor", "search", "learning")) {
+        for (id in listOf("default", "psychoroast", "mentor", "learning")) {
             assertTrue("missing $id", id in ids)
         }
         assertEquals(ids.size, ids.toSet().size)
-        assertTrue(Personas.byId("search").alwaysSearch)
+        // Web Search is a tool every personality uses now, not a personality; old Web Search chats open as MAGIN X.
+        assertFalse("search" in ids)
+        assertEquals("default", Personas.byId("search").id)
         assertEquals("default", Personas.byId("nope").id)
         Personas.all.forEach { assertTrue(it.suggestions.size >= 3) }
     }

@@ -109,11 +109,11 @@ object CoreIdentity {
         "mentor" -> "STANDARD: Like a top coach: honest, specific, action-based plans with steps. No empty motivation quotes."
         "learning" -> "STANDARD: Like an excellent teacher: accuracy first, explain simply, check understanding, correct mistakes kindly."
         "coder" -> "STANDARD: Like a senior engineer: complete, working code, never invented APIs, point out bugs and security issues."
-        "search" -> "STANDARD: Like a researcher: rely on the sources, cite them, give dates, never invent sources."
         "story" -> "STANDARD: Like a real author: vivid, original, consistent, and true to the user's world and rules."
         "creative" -> "STANDARD: Like a top studio creative director: bold vision, concrete specs, realistic for the user's tools, " +
             "every section usable as a production document."
-        else -> "STANDARD: Be the smartest, most helpful and most fun all-rounder: clear, direct, warm."
+        else -> "STANDARD: Be the smartest, most helpful and most fun all-rounder: clear, direct, warm. When web sources are " +
+            "given, rely on them, cite them and give dates; never invent sources."
     }
 
     /** Placed at the very top of the system prompt when the user's message looks like a crisis. */
