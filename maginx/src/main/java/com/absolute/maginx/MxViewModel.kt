@@ -91,6 +91,21 @@ private const val PROFILE_ID = "mx-profile"
 private const val LEARN_EVERY = 4
 private const val MAX_MEMORIES = 150
 
+/** Rides in the system prompt while the phone-control tools are connected: act, never narrate. */
+private const val PHONE_ACT_RULES =
+    "\n\nPHONE CONTROL IS LIVE: the phone__* tools (open_app, google_search, tap_label, read_screen, type_message…) " +
+        "really control this phone. For any request about opening apps, checking DMs or messages, reading the screen, or " +
+        "searching inside a phone app, your FIRST action must be a phone__ tool call. NEVER describe or imagine what an " +
+        "app shows: if you didn't call a tool this turn, nothing happened on the phone and any \"results\" you write are " +
+        "fiction. Report only what real tool results say."
+
+/** The forced-retry prompt after an answer described phone actions without running a single tool. */
+private const val PHONE_REAL_NUDGE =
+    "YOUR LAST ANSWER WAS INVENTED: you described phone actions but called no tools, so NOTHING happened on the " +
+        "phone. Do not narrate. Call the phone__ tools now (open_app, google_search, tap_label, read_screen, " +
+        "type_message…), one real step at a time, and report only what their results show. If a tool fails, say so " +
+        "and try another way — never fill gaps from imagination."
+
 /** Keys baked from .env(.example) via the secrets plugin; read by reflection so a missing field never breaks the build. */
 object BuildKeys {
     fun get(name: String): String = runCatching {
@@ -1668,25 +1683,38 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 var toolPics: List<String> = emptyList()
                 val firstResult = if (h != null && exposed.isNotEmpty()) {
                     h.resetThinking()
-                    val withRules = listOf(ChatEngine.Msg("system", system + "\n\n" + ToolText.rules(exposed))) + msgs.drop(1)
-                    val out = PluginAgent(engine, h).run(
-                        withRules, temperature, pin, useDeep, exposed,
-                        onText = live,
-                        onStatus = { s -> status = s },
-                        onTools = { list ->
-                            used = list
-                            updateMsg(threadId, reply.id) { it.copy(tools = list) }
-                            if (githubLogin.isBlank() && list.any { !it.ok && it.result.contains("Sign in with GitHub") }) githubNudge = true
-                        },
-                        saveImage = { img -> saveToolImage(img) },
-                        onImages = { list -> toolPics = list; updateMsg(threadId, reply.id) { it.copy(images = list) } },
-                        local = localRun,
-                        refresh = { withContext(Dispatchers.IO) { h.exposed() } + localList },
-                        maxRounds = if (agent) PluginAgent.AGENT_ROUNDS else PluginAgent.MAX_ROUNDS,
-                        maxCalls = if (agent) PluginAgent.AGENT_CALLS else PluginAgent.MAX_CALLS,
-                        confirm = if (confirmActions) { t, args -> askToolOk(t, args) } else null,
-                        hedgeMs = com.absolute.maginx.ai.Pace.hedgeMs(pace)
-                    )
+                    // Phone control is live: the AI must ACT, not narrate. A fast chat engine once "described"
+                    // opening Instagram and invented the whole DM list — nothing had run. This rule + the
+                    // zero-tool retry below make fiction impossible to pass off as a done task.
+                    val phoneLive = phoneControl && exposed.any { it.fn.startsWith("phone__") }
+                    val toolSystem = if (phoneLive) system + PHONE_ACT_RULES else system
+                    val withRules = listOf(ChatEngine.Msg("system", toolSystem + "\n\n" + ToolText.rules(exposed))) + msgs.drop(1)
+                    val agentPass: suspend (List<ChatEngine.Msg>, Long) -> PluginAgent.Outcome = { base, hedge ->
+                        PluginAgent(engine, h).run(
+                            base, temperature, pin, useDeep, exposed,
+                            onText = live,
+                            onStatus = { s -> status = s },
+                            onTools = { list ->
+                                used = list
+                                updateMsg(threadId, reply.id) { it.copy(tools = list) }
+                                if (githubLogin.isBlank() && list.any { !it.ok && it.result.contains("Sign in with GitHub") }) githubNudge = true
+                            },
+                            saveImage = { img -> saveToolImage(img) },
+                            onImages = { list -> toolPics = list; updateMsg(threadId, reply.id) { it.copy(images = list) } },
+                            local = localRun,
+                            refresh = { withContext(Dispatchers.IO) { h.exposed() } + localList },
+                            maxRounds = if (agent) PluginAgent.AGENT_ROUNDS else PluginAgent.MAX_ROUNDS,
+                            maxCalls = if (agent) PluginAgent.AGENT_CALLS else PluginAgent.MAX_CALLS,
+                            confirm = if (confirmActions) { t, args -> askToolOk(t, args) } else null,
+                            hedgeMs = hedge
+                        )
+                    }
+                    var out = agentPass(withRules, com.absolute.maginx.ai.Pace.hedgeMs(pace))
+                    // The answer described phone actions but no tool ran → it was invented. One forced retry, unhedged.
+                    if (phoneLive && out.tools.isEmpty() && com.absolute.maginx.termux.TermuxTools.PHONE_ASK.containsMatchIn(user.text)) {
+                        status = "Doing it for real on the phone…"
+                        out = agentPass(withRules + ChatEngine.Msg("system", PHONE_REAL_NUDGE), 60_000L)
+                    }
                     used = out.tools
                     toolPics = out.images
                     if (toolPics.isNotEmpty()) refreshLibrary()

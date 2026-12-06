@@ -169,4 +169,17 @@ class TermuxToolsTest {
         assertEquals("python ~/.maginx/phone-mcp.py", p.SERVER_CMD)
         assertEquals("mxlinux://phone", com.absolute.maginx.linux.Linux.MCP_SCHEME + p.MCP_NAME)
     }
+
+    @Test
+    fun phoneTaskRequestsAreRecognised() {
+        val rx = TermuxTools.PHONE_ASK
+        assertTrue(rx.containsMatchIn("Open Instagram and check my DMs"))
+        assertTrue(rx.containsMatchIn("Open Google, search for Minecraft"))
+        assertTrue(rx.containsMatchIn("read my dms"))
+        assertTrue(rx.containsMatchIn("check whatsapp for new messages"))
+        assertTrue(rx.containsMatchIn("go to my phone settings"))
+        assertFalse("no verb → not a phone task", rx.containsMatchIn("what is instagram"))
+        assertFalse("no app/screen target → not a phone task", rx.containsMatchIn("check the weather tomorrow"))
+        assertFalse("plain web research is not a phone task", rx.containsMatchIn("search the web for termux"))
+    }
 }

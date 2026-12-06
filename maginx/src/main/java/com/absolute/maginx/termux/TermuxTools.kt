@@ -167,6 +167,13 @@ object TermuxTools {
 
     fun host(url: String): String = runCatching { java.net.URI(url).host }.getOrNull().orEmpty().removePrefix("www.")
 
+    /** A message that asks the AI to DO something on the phone (open/check/read/tap in a real app or the screen). */
+    val PHONE_ASK = Regex(
+        "(?i)(open|launch|start|check|read|tap|type|go to|switch to|look at).{0,40}" +
+            "(instagram|insta\\b|whatsapp|youtube|tiktok|facebook|telegram|gmail|chrome|camera|settings app|spotify|" +
+            "maps|play store|google\\b|\\bdm\\b|\\bdms\\b|direct message|my phone|my screen|this phone)"
+    )
+
     private fun cleanTitle(t: String): String = unescape(t).replace(Regex("\\s+"), " ").trim()
         .substringBefore("|").substringBefore("–").substringBefore(" - ").trim()
 
