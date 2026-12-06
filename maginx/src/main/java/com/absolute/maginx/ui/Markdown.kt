@@ -538,6 +538,10 @@ private fun QuizCards(qs: List<com.absolute.maginx.ai.Quiz.Question>) {
 private fun LinkedImage(alt: String, url: String, title: String = "") {
     val uri = LocalUriHandler.current
     val open = LocalOpenImage.current
+    // Web pictures open in MAGIN X's own browser directly (not via whatever UriHandler wraps this); links that must
+    // leave the app (Links.external) and the case where no app shell provides a browser still use the phone's.
+    val openLink = LocalOpenLink.current
+    val openWeb: () -> Unit = { if (openLink != null && !Links.external(url)) openLink(url) else runCatching { uri.openUri(url) } }
     val shape = RoundedCornerShape(14.dp)
     val local = url.startsWith("file://")
     val path = if (local) runCatching { java.net.URI(url).path }.getOrNull() ?: url.removePrefix("file://") else ""
@@ -545,7 +549,7 @@ private fun LinkedImage(alt: String, url: String, title: String = "") {
         SubcomposeAsyncImage(
             model = if (local) java.io.File(path) else url, contentDescription = alt.ifBlank { "image" }, contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(shape)
-                .clickable { if (local) open?.invoke(path) else runCatching { uri.openUri(url) } },
+                .clickable { if (local) open?.invoke(path) else openWeb() },
             loading = {
                 Box(Modifier.fillMaxWidth().height(180.dp).background(Mx.Surface), contentAlignment = Alignment.Center) {
                     Text(if (alt.isBlank()) "Loading image…" else "Loading $alt…", color = Mx.Sub, fontSize = 13.sp)

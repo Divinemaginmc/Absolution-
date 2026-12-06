@@ -194,7 +194,11 @@ jobs:
               MISSING="$MISSING $K"
             fi
           done
-          if [ -n "$MX_GITHUB_CLIENT_ID" ]; then printf 'MX_GITHUB_CLIENT_ID=%s\n' "$MX_GITHUB_CLIENT_ID" >> .env; echo "::notice::MAGIN X Sign in with GitHub: on"; else echo "::notice::MAGIN X Sign in with GitHub: off (no MX_GITHUB_CLIENT_ID) - token sign-in still works"; fi
+          if [ -n "$MX_GITHUB_CLIENT_ID" ]; then
+            grep -v "^MX_GITHUB_CLIENT_ID=" .env > .env.tmp && mv .env.tmp .env
+            printf 'MX_GITHUB_CLIENT_ID=%s\n' "$MX_GITHUB_CLIENT_ID" >> .env; echo "::notice::MAGIN X Sign in with GitHub: on (repository variable)"
+          elif grep -qE '^MX_GITHUB_CLIENT_ID=Ov23' .env; then echo "::notice::MAGIN X Sign in with GitHub: on (client id from .env.example)"
+          else echo "::notice::MAGIN X Sign in with GitHub: off (no MX_GITHUB_CLIENT_ID) - token sign-in still works"; fi
           echo "::notice::Set from repository secrets:$SET"
           # One line for all missing keys (GitHub shows at most 10 annotations per step).
           [ -n "$MISSING" ] && echo "::warning::No repository secret (provider skipped):$MISSING"
