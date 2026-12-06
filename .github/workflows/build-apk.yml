@@ -114,22 +114,56 @@ jobs:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            echo "Writing google-services.json from GOOGLE_SERVICES_JSON secret"
-            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            cp app/google-services.json maginx/google-services.json
-          elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "Decoding google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret"
-            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
-            cp app/google-services.json maginx/google-services.json
-          elif [ -f maginx/google-services.json ]; then
-            echo "Using existing maginx/google-services.json"
-          elif [ -f app/google-services.json ]; then
-            echo "Copying app/google-services.json to maginx/google-services.json"
-            cp app/google-services.json maginx/google-services.json
-          else
-            echo "::notice::No google-services.json found; MAGIN X will still build, and Google Sign-In can use MX_GOOGLE_WEB_CLIENT_ID secret if set."
-          fi
+          python3 - <<'PY'
+          import base64, json, os, pathlib, shutil
+
+          def has_pkg(path: pathlib.Path, pkg: str) -> bool:
+              if not path.is_file():
+                  return False
+              try:
+                  data = json.loads(path.read_text(encoding="utf-8"))
+              except Exception:
+                  return False
+              for c in data.get("client") or []:
+                  p = ((c.get("client_info") or {}).get("android_client_info") or {}).get("package_name")
+                  if p == pkg:
+                      return True
+              return False
+
+          raw_secret = os.environ.get("GOOGLE_SERVICES_JSON", "").strip()
+          b64_secret = os.environ.get("GOOGLE_SERVICES_JSON_BASE64", "").strip()
+          secret_text = ""
+          if raw_secret:
+              secret_text = raw_secret
+          elif b64_secret:
+              secret_text = base64.b64decode(b64_secret).decode("utf-8")
+
+          app_gs = pathlib.Path("app/google-services.json")
+          mx_gs = pathlib.Path("maginx/google-services.json")
+
+          if secret_text:
+              tmp = pathlib.Path("/tmp/secret-google-services.json")
+              tmp.write_text(secret_text, encoding="utf-8")
+              if has_pkg(tmp, "com.absolute.maginx"):
+                  app_gs.write_text(secret_text, encoding="utf-8")
+                  mx_gs.write_text(secret_text, encoding="utf-8")
+                  print("::notice::Updated app & maginx google-services.json from GitHub Secret (includes com.absolute.maginx).")
+              else:
+                  app_gs.write_text(secret_text, encoding="utf-8")
+                  if has_pkg(mx_gs, "com.absolute.maginx"):
+                      print("::notice::Kept checked-in maginx/google-services.json because GitHub Secret GOOGLE_SERVICES_JSON is missing com.absolute.maginx.")
+                  else:
+                      mx_gs.write_text(secret_text, encoding="utf-8")
+                      print("::warning::GitHub Secret GOOGLE_SERVICES_JSON does not include com.absolute.maginx.")
+              tmp.unlink(missing_ok=True)
+          elif has_pkg(mx_gs, "com.absolute.maginx"):
+              print("::notice::Using checked-in maginx/google-services.json.")
+          elif app_gs.is_file():
+              shutil.copyfile(app_gs, mx_gs)
+              print("::notice::Copied app/google-services.json to maginx/google-services.json.")
+          else:
+              print("::notice::No google-services.json found; MAGIN X will still build, and Google Sign-In can use MX_GOOGLE_WEB_CLIENT_ID secret if set.")
+          PY
 
       - name: Prepare MAGIN X environment (.env)
         env:
@@ -164,8 +198,8 @@ jobs:
 
           web_client_id = os.environ.get("MX_GOOGLE_WEB_CLIENT_ID", "").strip()
           if not web_client_id:
-              gs_path = pathlib.Path("app/google-services.json")
-              if gs_path.is_file():
+              gs_path = next((p for p in (pathlib.Path("maginx/google-services.json"), pathlib.Path("app/google-services.json")) if p.is_file()), None)
+              if gs_path is not None:
                   data = json.loads(gs_path.read_text(encoding="utf-8"))
                   clients = data.get("client") or []
                   ordered = sorted(
