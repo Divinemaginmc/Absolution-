@@ -3,7 +3,7 @@
   "private": true,
   "description": "MAGIN X live apps (api/a) and the cloud Linux (api/linux).",
   "dependencies": {
-    "@vercel/sandbox": "^5.2.0"
+    "@vercel/sandbox": "4.0.0"
   },
   "engines": {
     "node": ">=22.19"

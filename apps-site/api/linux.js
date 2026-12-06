@@ -20,9 +20,11 @@ const APP_PORTS = [3000, 5173, 8080];
 const DIR = "/vercel/sandbox/.maginx";
 const ROOT = "/vercel/sandbox/maginx";
 
+// @vercel/sandbox is pinned to 4.0.0 and loaded with import(): its CommonJS build (and @vercel/drives in 4.1+) require()
+// the ESM-only @workflow/serde, which Vercel's Node runtime refuses (ERR_REQUIRE_ESM). The ESM build imports it fine.
 let SandboxClass = null;
-function sdk() {
-  if (!SandboxClass) SandboxClass = require("@vercel/sandbox").Sandbox;
+async function sdk() {
+  if (!SandboxClass) SandboxClass = (await import("@vercel/sandbox")).Sandbox;
   return SandboxClass;
 }
 /** Tests swap the SDK and Supabase for fakes. */
@@ -87,7 +89,7 @@ async function waitForBridge(url, ms) {
 }
 
 async function stopNames(names) {
-  const S = sdk();
+  const S = await sdk();
   await Promise.all((names || []).map(async (name) => {
     try { const s = await S.get({ name }); await s.stop(); } catch (_) { /* already gone */ }
   }));
@@ -103,7 +105,7 @@ async function start(install) {
     await rpc("mx_linux_end", { p_install: install, p_api: API_KEY }).catch(() => null);
   }
   const minutes = Math.max(1, Math.min(45, Number(b.session_minutes) || 15));
-  const S = sdk();
+  const S = await sdk();
   let sbx;
   try {
     sbx = await S.create({
@@ -147,7 +149,7 @@ module.exports = async (req, res) => {
   if (req.method === "OPTIONS") { res.statusCode = 204; return res.end(); }
   if (req.method === "GET") {
     let ok = true, why;
-    try { sdk(); } catch (e) { ok = false; why = String((e && (e.code || "") + " " + e.message) || e).slice(0, 240); }
+    try { await sdk(); } catch (e) { ok = false; why = String((e && (e.code || "") + " " + e.message) || e).slice(0, 240); }
     return send(res, 200, { ok: true, sdk: ok, sdk_error: why, node: process.version, oidc: !!(process.env.VERCEL_OIDC_TOKEN || (req.headers && req.headers["x-vercel-oidc-token"])), bridge: (() => { try { return bridge().length > 1000; } catch (_) { return false; } })(), api: API_KEY.length >= 32 });
   }
   if (req.method !== "POST") return send(res, 405, { ok: false, error: "POST only" });
