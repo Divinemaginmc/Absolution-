@@ -35,6 +35,7 @@ case "$cmd" in
       *wm\\ size*) echo "Physical size: 1080x2400";;
       *"ime list"*) echo "com.android.adbkeyboard";;
       *ADB_INPUT_B64*) ;;
+      *am\\ start*) echo "Starting: Intent { act=android.intent.action.WEB_SEARCH }";;
       *monkey*) case "$script" in
         *definitelynotinstalled*) echo "No activities found to run";;
         *) echo "Events injected: 1";;
@@ -85,8 +86,8 @@ const call = async (name, args = {}) => {
   send({ jsonrpc: '2.0', id: listId, method: 'tools/list' });
   const list = await byId(listId);
   const names = (list.result.tools || []).map((t) => t.name);
-  ok(names.length === 11, 'tools/list has 11 tools → ' + names.join(', '));
-  ok(names.includes('read_screen') && names.includes('tap_screen') && names.includes('type_message') && names.includes('phone_stop'), 'the Look/Act/Type/STOP tools exist');
+  ok(names.length === 13, 'tools/list has 13 tools → ' + names.join(', '));
+  ok(names.includes('read_screen') && names.includes('tap_screen') && names.includes('tap_label') && names.includes('google_search') && names.includes('type_message') && names.includes('phone_stop'), 'the Look/Act/Type/STOP tools exist');
   const screenTool = list.result.tools.find((t) => t.name === 'tap_screen');
   ok(screenTool && screenTool.inputSchema.required.includes('x') && screenTool.inputSchema.required.includes('y'), 'tap_screen requires x and y');
 
@@ -108,6 +109,16 @@ const call = async (name, args = {}) => {
   ok(open.includes('Search') || open.includes('[C]'), 'open_app with an alias opens and returns the screen');
   const unknown = await call('open_app', { app: 'definitelynotinstalled' });
   ok(unknown.includes('pm') || unknown.includes('no installed package') || unknown.includes("matches 'definitelynotinstalled'"), 'open_app of a missing app suggests packages instead of failing blindly');
+
+  const search = await call('google_search', { query: 'minecraft' });
+  ok(search.includes("Results for 'minecraft'") && search.includes('[C]'), 'google_search: one call opens + searches + returns the results screen');
+  const emptyQ = await call('google_search', { query: '   ' });
+  ok(emptyQ.toUpperCase().includes('ERROR'), 'google_search rejects an empty query');
+
+  const byLabel = await call('tap_label', { label: 'messages' });
+  ok(byLabel.includes("Tapped 'Messages'") && byLabel.includes('(990,200)'), 'tap_label taps the label it saw (case-insensitive, content-desc too)');
+  const noLabel = await call('tap_label', { label: 'zzz-not-there' });
+  ok(noLabel.includes("Nothing called 'zzz-not-there'") && noLabel.includes('[C]'), 'tap_label of a missing label shows the real screen instead of guessing');
 
   const back = await call('press_key', { key: 'back' });
   ok(back.includes('[C]'), 'press_key returns the screen');

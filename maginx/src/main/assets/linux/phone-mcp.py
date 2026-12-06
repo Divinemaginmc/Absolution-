@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ET
 
 HOME = os.path.expanduser("~")
@@ -158,6 +159,15 @@ def t_press_key(a):
     xml = sh("input keyevent " + code + "; uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP)
     return parse_screen(xml)
 
+def wait_focus(pkg, timeout=4.0):
+    """Polls the focused window instead of a fixed sleep: returns as soon as the app is up (usually <1 s)."""
+    end = time.time() + timeout
+    while time.time() < end:
+        if pkg in sh("dumpsys window | grep mCurrentFocus", timeout=10):
+            return True
+        time.sleep(0.3)
+    return False
+
 def t_open_app(a):
     name = str(a.get("app") or "").strip()
     if not name:
@@ -170,8 +180,54 @@ def t_open_app(a):
             return "Couldn't open " + pkg + ". Packages matching '" + name + "':\n" + hits[:400] + \
                 "\nCall open_app again with the full package name."
         return "Couldn't open " + pkg + " and no installed package matches '" + name + "'."
-    xml = sh("sleep 1.5; uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP)
+    wait_focus(pkg)
+    xml = sh("uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP)
     return parse_screen(xml)
+
+def t_google_search(a):
+    """The whole search flow in ONE call (one round-trip): opens Google with the query already typed."""
+    q = str(a.get("query") or "").strip()[:120]
+    if not q:
+        return "ERROR: query is required."
+    xml = sh("am start -a android.intent.action.WEB_SEARCH --es query " + json.dumps(q) +
+             "; sleep 1.2; uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP)
+    out = parse_screen(xml)
+    if "Could not read" in out or "no readable text" in out:
+        return out + "\n(The results may still be loading — wait_seconds 2, then read_screen.)"
+    return "Results for '" + q + "':\n" + out
+
+def t_tap_label(a):
+    """Taps a visible text or button by its label (what the AI saw on screen), not by guessed coordinates."""
+    label = str(a.get("label") or "").strip().lower()
+    if not label:
+        return "ERROR: label is required."
+    xml = sh("uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP)
+    try:
+        root = ET.fromstring(xml)
+    except Exception:
+        return "Could not read the screen; nothing tapped. Try tap_screen with coordinates instead."
+    best = None
+    for n in root.iter("node"):
+        text = (n.get("text") or "").strip()
+        desc = (n.get("content-desc") or "").strip()
+        hay = (text or desc).strip().lower()
+        if not hay:
+            continue
+        m = re.match(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", n.get("bounds") or "")
+        if not m:
+            continue
+        exact = hay == label or hay.startswith(label) or hay.endswith(label)
+        if not exact and label not in hay:
+            continue
+        score = 0 if exact else 1
+        center = ((int(m.group(1)) + int(m.group(3))) // 2, (int(m.group(2)) + int(m.group(4))) // 2)
+        if best is None or score < best[0]:
+            best = (score, center, (text or desc)[:40])
+    if best is None:
+        return "Nothing called '" + label + "' is on screen. Here is what IS on screen now:\n" + parse_screen(xml)
+    x, y = best[1]
+    xml2 = sh("input tap " + str(x) + " " + str(y) + "; uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP)
+    return "Tapped '" + (best[2] or label) + "' (" + str(x) + "," + str(y) + ").\n" + parse_screen(xml2)
 
 def t_find_app(a):
     q = str(a.get("keyword") or "").strip().lower().replace("'", "")
@@ -187,7 +243,6 @@ def t_current_app(a):
     return out or "Couldn't tell (maybe transitioning)."
 
 def t_wait_seconds(a):
-    import time
     try:
         s = float(a.get("seconds", 2))
     except Exception:
@@ -223,6 +278,12 @@ TOOLS = [
     ("open_app", "Opens an app by package name or a common name (google, instagram, whatsapp, youtube, settings…), "
         "waits for it to load, then returns the fresh screen. On failure it lists matching installed packages.",
      t_open_app, {"type": "object", "properties": {"app": {"type": "string"}}, "required": ["app"]}),
+    ("google_search", "FAST PATH for searches: opens Google with the query already typed and returns the results "
+        "screen in ONE step. Always prefer this over open_app + tapping the search box.",
+     t_google_search, {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}),
+    ("tap_label", "Taps a visible text or button BY ITS LABEL, e.g. label \"Messages\" — use this instead of "
+        "tap_screen whenever the last screen showed the label, it can't miss. Returns the fresh screen.",
+     t_tap_label, {"type": "object", "properties": {"label": {"type": "string"}}, "required": ["label"]}),
     ("find_app", "Finds an app's package name by keyword (for open_app).", t_find_app,
      {"type": "object", "properties": {"keyword": {"type": "string"}}, "required": ["keyword"]}),
     ("current_app", "Which app and screen is in front right now.", t_current_app,

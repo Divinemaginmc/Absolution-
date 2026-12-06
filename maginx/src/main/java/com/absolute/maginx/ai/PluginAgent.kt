@@ -42,7 +42,9 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
         maxRounds: Int = MAX_ROUNDS,
         maxCalls: Int = MAX_CALLS,
         /** Asks the user before a risky action (Risk.sensitive: send, post, delete, pay, push...). null = never ask. */
-        confirm: (suspend (ExposedTool?, String) -> Boolean)? = null
+        confirm: (suspend (ExposedTool?, String) -> Boolean)? = null,
+        /** Pace: start the next engine after this long without a first word (plain chat hedges too — tool rounds used to wait on one slow engine). */
+        hedgeMs: Long = 3_000L
     ): Outcome {
         var exposed = exposed
         var specs = host.openAiTools(exposed)
@@ -57,11 +59,19 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
         val failed = HashMap<String, String>()
         for (round in 0 until maxRounds) {
             val withTools = specs.isNotEmpty() && round < maxRounds - 1 && calls < maxCalls
+            // Old tool results shrink to a marker (the last two stay full): every screen the phone tools returned
+            // used to stay in the conversation, so by step 8 the engine re-read ~10 KB of stale screens per round
+            // and each action was slower than the one before.
+            val cutOld = convo.withIndex().filter { it.value.role == "tool" }.map { it.index }.dropLast(2).toSet()
+            val forEngine = if (cutOld.isEmpty()) convo else convo.mapIndexed { i, m ->
+                if (i in cutOld) m.copy(content = "(earlier tool result cut to keep this fast — you already used it)") else m
+            }
             val r = engine.complete(
-                convo, temperature, pinned, deep,
+                forEngine, temperature, pinned, deep,
                 tools = if (withTools) specs else emptyList(),
                 toolPrompt = if (withTools) fallback else "",
-                prefer = prefer
+                prefer = prefer,
+                hedgeMs = hedgeMs
             ) { text, thinking ->
                 val th = listOf(thoughts.toString().trim(), thinking).filter { it.isNotBlank() }.joinToString("\n\n")
                 onText(text, th)

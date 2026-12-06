@@ -1684,7 +1684,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         refresh = { withContext(Dispatchers.IO) { h.exposed() } + localList },
                         maxRounds = if (agent) PluginAgent.AGENT_ROUNDS else PluginAgent.MAX_ROUNDS,
                         maxCalls = if (agent) PluginAgent.AGENT_CALLS else PluginAgent.MAX_CALLS,
-                        confirm = if (confirmActions) { t, args -> askToolOk(t, args) } else null
+                        confirm = if (confirmActions) { t, args -> askToolOk(t, args) } else null,
+                        hedgeMs = com.absolute.maginx.ai.Pace.hedgeMs(pace)
                     )
                     used = out.tools
                     toolPics = out.images
