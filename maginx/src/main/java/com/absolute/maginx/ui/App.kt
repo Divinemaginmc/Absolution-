@@ -39,13 +39,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,10 +63,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.widthIn
 import com.absolute.maginx.MxViewModel
 import com.absolute.maginx.ai.PromptBuilder
 import kotlinx.coroutines.delay
@@ -68,10 +78,25 @@ import kotlinx.coroutines.launch
 @Composable
 fun MxApp(vm: MxViewModel) {
     var splash by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) { delay(900); splash = false }
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) {
+        vm.attemptAutoSignInOnLaunch()
+        delay(650)
+        splash = false
+    }
+    LaunchedEffect(vm.toast) {
+        vm.toast?.let {
+            Toast.makeText(ctx, it, Toast.LENGTH_LONG).show()
+            vm.toast = null
+        }
+    }
     Box(Modifier.fillMaxSize().background(Mx.Bg)) {
         AnimatedContent(
-            targetState = when { splash -> 0; !vm.welcomeDone -> 1; else -> 2 },
+            targetState = when {
+                splash || vm.authChecking -> 0
+                !vm.isSignedIn -> 1
+                else -> 2
+            },
             transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(200)) },
             label = "root"
         ) { stage ->
@@ -79,12 +104,15 @@ fun MxApp(vm: MxViewModel) {
                 0 -> Splash()
                 1 -> {
                     val act = LocalContext.current as? android.app.Activity
-                    Welcome(
-                        onContinue = { name -> if (name != null) vm.saveInstructions(name, vm.aboutWork, vm.aboutMore, vm.style); vm.finishWelcome() },
-                        onGoogle = if (vm.cloudReady && act != null) ({ vm.signInWithGoogle(act); vm.finishWelcome() }) else null
+                    AuthGate(
+                        busy = vm.signingIn,
+                        errorMessage = vm.authError,
+                        onGoogle = { if (act != null) vm.signInWithGoogle(act) }
                     )
                 }
-                else -> Shell(vm)
+                else -> key(vm.firebaseUser?.uid) {
+                    Shell(vm)
+                }
             }
         }
     }
@@ -98,50 +126,159 @@ private fun Splash() {
 }
 
 @Composable
-private fun Welcome(onContinue: (String?) -> Unit, onGoogle: (() -> Unit)? = null) {
-    var askName by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding().padding(24.dp)) {
-        Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            MxOrb(72.dp, glow = true)
-            Spacer(Modifier.height(18.dp))
-            Text("MAGIN X", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            Text("Your fun, brilliant AI bestie. Mentor, tutor, roast master, psychologist, or any vibe you want.", color = Mx.Sub, fontSize = 15.sp, textAlign = TextAlign.Center)
-        }
-        if (askName) {
-            MxField(name, { name = it }, "Your name (optional)")
-            Spacer(Modifier.height(12.dp))
-            WelcomeButton("Continue", Color.White, Color.Black) { onContinue(name.trim().ifBlank { null }) }
-        } else {
-            if (onGoogle != null) {
-                WelcomeButton("Continue with Google", Color.White, Color.Black) { onGoogle() }
-                Spacer(Modifier.height(10.dp))
-                WelcomeButton("Get started without an account", Mx.Surface2, Color.White) { askName = true }
-            } else {
-                WelcomeButton("Get started", Color.White, Color.Black) { askName = true }
+private fun AuthGate(
+    busy: Boolean,
+    errorMessage: String?,
+    onGoogle: () -> Unit
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                MxOrb(80.dp, glow = true)
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    "MAGIN X",
+                    color = Color.White,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Your fun, brilliant AI bestie. Mentor, tutor, roast master, psychologist, or any vibe you want.",
+                    color = Mx.Sub,
+                    fontSize = 15.sp,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(24.dp))
+                Surface(
+                    color = Mx.Surface,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, Mx.Line),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.CloudDone,
+                            contentDescription = null,
+                            tint = Mx.Blue,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column {
+                            Text(
+                                "Automatic Cloud Backup",
+                                color = Mx.Text,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                "Sign in with Google to enter MAGIN X and keep your chats synced and backed up across devices.",
+                                color = Mx.Sub,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
             }
-            Spacer(Modifier.height(4.dp))
+
+            errorMessage?.let { msg ->
+                Surface(
+                    color = Color(0xFF331418),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, Mx.Danger.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 14.dp)
+                ) {
+                    Text(
+                        text = msg,
+                        color = Color(0xFFFFB4B4),
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                    )
+                }
+            }
+
+            WelcomeButton(
+                label = if (busy) "Signing in…" else "Continue with Google",
+                bg = Color.White,
+                fg = Color.Black,
+                busy = busy,
+                onClick = onGoogle
+            )
+
             Text(
-                "Skip",
-                color = Mx.Sub, fontSize = 16.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).clickable { onContinue(null) }.padding(14.dp)
+                "Google Sign-In is required to back up your conversations and keep your account private.",
+                color = Mx.Faint,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
             )
         }
-        Text(
-            "By continuing, you agree to the Terms and acknowledge the Privacy Policy. Chats stay on this phone unless you " +
-                "sign in with Google to save them to your account; messages are sent to free AI engines to get answers.",
-            color = Mx.Faint, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-        )
     }
 }
 
 @Composable
-private fun WelcomeButton(label: String, bg: Color, fg: Color, onClick: () -> Unit) {
-    Text(
-        label, color = fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(bg).clickable(onClick = onClick).padding(vertical = 16.dp)
-    )
+private fun WelcomeButton(
+    label: String,
+    bg: Color,
+    fg: Color,
+    busy: Boolean = false,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(50))
+            .background(if (busy) bg.copy(alpha = 0.78f) else bg)
+            .clickable(enabled = !busy, onClick = onClick)
+            .padding(vertical = 16.dp, horizontal = 20.dp)
+            .testTag("google_sign_in_button"),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (busy) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                color = fg,
+                strokeWidth = 2.dp
+            )
+        } else {
+            Icon(
+                Icons.Outlined.AccountCircle,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(label, color = fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    }
 }
 
 @Composable
@@ -194,10 +331,6 @@ private fun Shell(vm: MxViewModel) {
     }
     viewer?.let { path -> ImageViewer(vm, path) { viewer = null } }
     if (page == Page.Home) AnnouncementDialog(vm)
-    val ctx = LocalContext.current
-    LaunchedEffect(vm.toast) {
-        vm.toast?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show(); vm.toast = null }
-    }
 }
 
 /** Voice mode: tap the orb, talk, MAGIN X answers out loud. Tap orb while speaking to stop, or enable Auto-continue. */

@@ -604,4 +604,55 @@ class MaginXLogicTest {
         assertNull(MdLinks.safeUrl("https://bad url.com"))
         assertNull(MdLinks.safeUrl(""))
     }
+
+    @Test
+    fun firestoreChatCodecBuildsBoundedRuleCompliantPayloads() {
+        val codec = com.absolute.maginx.data.MaginXChatCodec
+        assertTrue(codec.isValidId("chat-123_abc"))
+        assertFalse(codec.isValidId(""))
+        assertFalse(codec.isValidId("bad/id"))
+        assertFalse(codec.isValidId("a".repeat(129)))
+
+        val longText = "x".repeat(15_000)
+        val manyMsgs = (1..210).map { i ->
+            ChatMsg(
+                id = "m-$i",
+                role = if (i % 2 == 0) "assistant" else "user",
+                text = if (i == 210) longText else "Message $i",
+                time = i.toLong(),
+                images = listOf("data:image/png;base64,abc", "/storage/pic.jpg"),
+                bookmarked = i == 210
+            )
+        }
+        val thread = ChatThread(
+            id = "thread-1",
+            title = "  Test   Title  ",
+            created = 1000L,
+            updated = 2000L,
+            persona = "coder",
+            projectId = null,
+            pinned = true,
+            messages = manyMsgs,
+            vibe = "concise"
+        )
+        val createMap = codec.buildCreatePayload("user-1", thread, createdTimestampValue = "TS", updatedTimestampValue = "TS")
+        assertFalse(createMap.containsKey("id"))
+        assertFalse(createMap.containsKey("projectId"))
+        assertEquals("user-1", createMap["userId"])
+        assertEquals("Test   Title", createMap["title"])
+        assertEquals(true, createMap["pinned"])
+        @Suppress("UNCHECKED_CAST")
+        val msgs = createMap["messages"] as List<Map<String, Any>>
+        assertEquals(200, msgs.size)
+        val lastMsg = msgs.last()
+        assertEquals(12_000, (lastMsg["text"] as String).length)
+        assertEquals(listOf("/storage/pic.jpg"), lastMsg["images"])
+        assertEquals(true, lastMsg["bookmarked"])
+
+        val updateMap = codec.buildUpdatePayload(thread, hadProjectId = true, updatedTimestampValue = "TS")
+        assertFalse(updateMap.containsKey("userId"))
+        assertFalse(updateMap.containsKey("createdAt"))
+        assertFalse(updateMap.containsKey("createdMillis"))
+        assertEquals(com.google.firebase.firestore.FieldValue.delete(), updateMap["projectId"])
+    }
 }

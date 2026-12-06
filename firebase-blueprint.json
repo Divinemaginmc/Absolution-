@@ -238,12 +238,91 @@
         }
       },
       "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "MaginXChat": {
+      "title": "MaginXChat",
+      "description": "Private, user-isolated MAGIN X AI chat conversation backed up per authenticated Google user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID matching parent users/{userId}."
+        },
+        "title": {
+          "type": "string",
+          "description": "Chat thread title."
+        },
+        "persona": {
+          "type": "string",
+          "description": "Selected personality ID (e.g., auto, coder, mentor)."
+        },
+        "vibe": {
+          "type": "string",
+          "description": "Optional active dynamic vibe."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Optional project identifier."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the chat is pinned."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Whether the chat is archived."
+        },
+        "locked": {
+          "type": "boolean",
+          "description": "Whether the chat requires screen lock on device."
+        },
+        "createdMillis": {
+          "type": "integer",
+          "description": "Client creation timestamp in epoch milliseconds."
+        },
+        "updatedMillis": {
+          "type": "integer",
+          "description": "Client last message/update timestamp in epoch milliseconds."
+        },
+        "messages": {
+          "type": "array",
+          "description": "Bounded ordered list (0..200) of native message maps."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "persona",
+        "vibe",
+        "pinned",
+        "archived",
+        "locked",
+        "createdMillis",
+        "updatedMillis",
+        "messages",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private user workspace metadata, profile avatar, and YouTube links."
+    },
+    "/users/{userId}/maginx_chats/{chatId}": {
+      "schema": { "$ref": "#/entities/MaginXChat" },
+      "description": "Private MAGIN X AI chat threads backed up under the signed-in user's account."
     },
     "/public_users/{userId}": {
       "schema": { "$ref": "#/entities/PublicUserProfile" },

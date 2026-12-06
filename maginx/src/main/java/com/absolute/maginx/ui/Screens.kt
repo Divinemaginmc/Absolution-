@@ -1121,7 +1121,7 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
                 runCatching { restoreLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
             }
             RowDivider()
-            ListRow(Icons.Outlined.CloudDone, "Automatic Google backup", "On · chats and settings back up to your Google account with Android backup", chevron = false) {}
+            ListRow(Icons.Outlined.CloudDone, "Automatic Firestore backup", "On · chats sync automatically to your signed-in Google account", chevron = false) { vm.syncNow() }
         }
         SectionLabel("Data controls")
         Group {
@@ -1129,7 +1129,7 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
             RowDivider()
             ListRow(
                 Icons.Outlined.Delete, "Delete all chats",
-                "${vm.threads.size} chats on this phone" + if (vm.account != null) " · also removed from your account" else "",
+                "${vm.threads.size} chats" + if (vm.isSignedIn) " · removes local & cloud backup" else "",
                 titleColor = Mx.Danger, chevron = false
             ) { confirmClear = true }
         }

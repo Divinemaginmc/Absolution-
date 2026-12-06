@@ -28,6 +28,7 @@ import android.net.Uri
 import com.absolute.maginx.data.Backup
 import com.absolute.maginx.data.ChatMsg
 import com.absolute.maginx.data.ChatThread
+import com.absolute.maginx.data.FirestoreChatRepository
 import com.absolute.maginx.data.LibItem
 import com.absolute.maginx.data.Memory
 import com.absolute.maginx.data.Project
@@ -39,10 +40,17 @@ import com.absolute.maginx.data.GoogleAuth
 import com.absolute.maginx.data.MxAccount
 import com.absolute.maginx.data.SyncMerge
 import com.absolute.maginx.util.Media
+import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -138,7 +146,6 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
 
     init {
-        threads.addAll(store.loadThreads())
         projects.addAll(store.loadProjects())
         memories.addAll(store.loadMemories())
         savedPrompts.addAll(store.loadSavedPrompts())
@@ -325,7 +332,23 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         val ids = threads.map { it.id }
         threads.clear()
         store.deleteAllThreads()
-        ids.forEach { markDirty(it) }
+        synchronized(dirty) { dirty.clear() }
+        saveDirty()
+        val uid = firebaseUser?.uid
+        val tok = sessionToken
+        viewModelScope.launch {
+            val repo = chatRepo
+            if (uid != null && repo != null) {
+                val res = repo.deleteAllChats(uid)
+                if (res.isSuccess) {
+                    cloudChatCount = 0
+                    setSynced()
+                }
+            }
+            if (tok != null && cloud.configured) {
+                withContext(Dispatchers.IO) { ids.forEach { cloud.delete(tok, it, System.currentTimeMillis()) } }
+            }
+        }
     }
 
     fun rate(msgId: String, value: Int) {
@@ -772,7 +795,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         if (item.kind == "image") pendingPhotos.add(item.path) else pendingFile = File(item.path)
     }
 
-    // ------------------------------------------------------------------ account (Google) + chat sync
+    // ------------------------------------------------------------------ account (Firebase Google Auth) + Firestore chat backup
 
     val cloud = Cloud(BuildKeys.get("SUPABASE_URL"), BuildKeys.get("SUPABASE_ANON_KEY"))
     val cloudReady: Boolean get() = cloud.configured
@@ -780,10 +803,21 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     private val installId: String = store.str("mx_install").ifBlank {
         UUID.randomUUID().toString().also { store.putStr("mx_install", it) }
     }
+
+    private val firebaseReady: Boolean = runCatching {
+        FirebaseApp.getApps(app).isNotEmpty() || FirebaseApp.initializeApp(app) != null
+    }.getOrDefault(false)
+    private val firebaseAuth: FirebaseAuth? = if (firebaseReady) runCatching { Firebase.auth }.getOrNull() else null
+    private val chatRepo: FirestoreChatRepository? = if (firebaseReady) runCatching { FirestoreChatRepository(app) }.getOrNull() else null
+
+    var firebaseUser by mutableStateOf<FirebaseUser?>(firebaseAuth?.currentUser)
+    val isSignedIn: Boolean get() = firebaseUser != null
+    var authChecking by mutableStateOf(firebaseUser == null && firebaseReady)
+    var authError by mutableStateOf<String?>(null)
+
     private var sessionToken: String? = store.str("mx_tok").takeIf { it.startsWith("mxs_") }
-    var account by mutableStateOf(
-        sessionToken?.let { MxAccount(store.str("mx_email"), store.str("mx_name"), store.str("mx_pic")) }
-    )
+    val hasSupabaseSession: Boolean get() = sessionToken != null
+    var account by mutableStateOf<MxAccount?>(buildAccount(firebaseUser))
     var signingIn by mutableStateOf(false)
     var syncing by mutableStateOf(false)
     var syncLabel by mutableStateOf(store.str("mx_sync_label"))
@@ -799,18 +833,97 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         store.str("mx_dirty").split(',').filter { it.isNotBlank() }.forEach { put(it, 0) }
     }
     private var pushJob: Job? = null
+    private var firestoreObserveJob: Job? = null
     private var beatJob: Job? = null
     private var msgsSinceBeat = 0
     private var lastSync = 0L
     private var newSession = true
+    private var activeSyncedUid: String? = null
+    private var autoSignInAttempted = false
+
+    private val authStateListener = FirebaseAuth.AuthStateListener { auth ->
+        val user = auth.currentUser
+        firebaseUser = user
+        account = buildAccount(user)
+        if (user == null) {
+            activeSyncedUid = null
+            stopCloudSync()
+            threads.clear()
+            currentId = null
+            cloudChatCount = -1
+        } else if (activeSyncedUid != user.uid) {
+            onAuthenticatedUser(user)
+        }
+    }
+
+    init {
+        firebaseAuth?.addAuthStateListener(authStateListener)
+        firebaseUser?.let { onAuthenticatedUser(it) }
+    }
+
+    private fun buildAccount(user: FirebaseUser?): MxAccount? {
+        if (user == null) return null
+        val email = user.email.orEmpty().ifBlank { store.str("mx_email") }
+        val name = user.displayName.orEmpty().ifBlank { store.str("mx_name") }.ifBlank { email.substringBefore("@") }.ifBlank { "MAGIN X User" }
+        val pic = user.photoUrl?.toString().orEmpty().ifBlank { store.str("mx_pic") }
+        return MxAccount(email = email, name = name, picture = pic)
+    }
+
+    private fun onAuthenticatedUser(user: FirebaseUser) {
+        val uid = user.uid
+        activeSyncedUid = uid
+        welcomeDone = true
+        store.putBool("welcome_done", true)
+        account = buildAccount(user)
+        if (aboutName.isBlank()) {
+            val firstName = account?.name?.substringBefore(' ')?.trim().orEmpty()
+            if (firstName.isNotBlank()) saveInstructions(firstName, aboutWork, aboutMore, style)
+        }
+        val prevOwner = store.str("mx_owner_uid")
+        if (prevOwner.isNotBlank() && prevOwner != uid) {
+            threads.clear()
+            store.deleteAllThreads()
+            newChat()
+            synchronized(dirty) { dirty.clear() }
+            saveDirty()
+        } else if (threads.isEmpty()) {
+            threads.addAll(store.loadThreads())
+        }
+        store.putStr("mx_owner_uid", uid)
+        startCloudSync(uid)
+    }
+
+    fun attemptAutoSignInOnLaunch() {
+        if (autoSignInAttempted || firebaseUser != null || !firebaseReady) {
+            authChecking = false
+            return
+        }
+        autoSignInAttempted = true
+        viewModelScope.launch {
+            try {
+                when (val g = GoogleAuth.attemptAutoSignIn(getApplication(), webClientId)) {
+                    is GoogleAuth.Result.Token -> {
+                        val user = firebaseAuth?.currentUser
+                        if (user != null) {
+                            firebaseUser = user
+                            if (g.idToken.isNotBlank()) syncSupabaseSessionInBackground(g.idToken)
+                        }
+                    }
+                    else -> Unit
+                }
+            } finally {
+                authChecking = false
+            }
+        }
+    }
 
     private fun saveDirty() { store.putStr("mx_dirty", synchronized(dirty) { dirty.keys.joinToString(",") }) }
 
     private fun markDirty(id: String) {
-        if (sessionToken == null) return
+        if (firebaseUser == null && sessionToken == null) return
         synchronized(dirty) { dirty[id] = (dirty[id] ?: 0) + 1 }
         saveDirty()
-        schedulePush()
+        schedulePush(delayMs = 1200)
     }
 
     private fun markAllDirty() {
@@ -818,134 +931,223 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         saveDirty()
     }
 
-    private fun schedulePush(delayMs: Long = 4000) {
+    private fun schedulePush(delayMs: Long = 1500) {
         pushJob?.cancel()
         pushJob = viewModelScope.launch {
             kotlinx.coroutines.delay(delayMs)
-            val tok = sessionToken ?: return@launch
-            if (pushDirty(tok)) setSynced()
+            if (firebaseUser == null && sessionToken == null) return@launch
+            if (pushDirty()) setSynced()
         }
     }
 
     private fun setSynced() {
-        syncLabel = "Synced " + SimpleDateFormat("HH:mm", Locale.ENGLISH).format(Date())
+        syncLabel = "Backed up " + SimpleDateFormat("HH:mm", Locale.ENGLISH).format(Date())
         store.putStr("mx_sync_label", syncLabel)
     }
 
-    /** Uploads every pending chat (or its deletion). False = offline; the queue stays for next time. */
-    private suspend fun pushDirty(tok: String): Boolean {
+    private fun stopCloudSync() {
+        pushJob?.cancel()
+        pushJob = null
+        firestoreObserveJob?.cancel()
+        firestoreObserveJob = null
+    }
+
+    private fun startCloudSync(uid: String) {
+        firestoreObserveJob?.cancel()
+        val repo = chatRepo ?: return
+        var initialSnapshotHandled = false
+        val knownRemoteIds = HashSet<String>()
+
+        firestoreObserveJob = viewModelScope.launch {
+            repo.observeChats(uid)
+                .catch { e ->
+                    syncLabel = "Offline · chats cached on phone"
+                    syncing = false
+                }
+                .collect { remoteThreads ->
+                    cloudChatCount = remoteThreads.size
+                    val remoteMap = remoteThreads.associateBy { it.id }
+                    val busy = synchronized(dirty) { dirty.keys.toHashSet() }.apply {
+                        if (streaming) currentId?.let { add(it) }
+                    }
+                    var changed = false
+
+                    // 1. Apply newer or missing threads from Firestore
+                    for (r in remoteThreads) {
+                        if (r.id in busy) continue
+                        val idx = threads.indexOfFirst { it.id == r.id }
+                        if (idx < 0) {
+                            threads.add(r)
+                            store.saveThread(r)
+                            changed = true
+                        } else {
+                            val local = threads[idx]
+                            if (r.updated > local.updated || (local.messages.isEmpty() && r.messages.isNotEmpty())) {
+                                threads[idx] = r
+                                store.saveThread(r)
+                                changed = true
+                            }
+                        }
+                    }
+
+                    // 2. Apply deletions from another device cleanly
+                    if (initialSnapshotHandled) {
+                        val removedIds = knownRemoteIds.filter { it !in remoteMap.keys && it !in busy }
+                        for (remId in removedIds) {
+                            if (currentId == remId) newChat()
+                            if (threads.removeAll { it.id == remId }) {
+                                store.deleteThread(remId)
+                                changed = true
+                            }
+                        }
+                    }
+
+                    knownRemoteIds.clear()
+                    knownRemoteIds.addAll(remoteMap.keys)
+
+                    if (changed) {
+                        val sorted = threads.sortedByDescending { it.updated }
+                        threads.clear()
+                        threads.addAll(sorted)
+                    }
+
+                    // 3. On initial connect, upload any local threads absent or strictly newer than Firestore
+                    if (!initialSnapshotHandled) {
+                        initialSnapshotHandled = true
+                        var queuedUploads = 0
+                        threads.forEach { local ->
+                            val remote = remoteMap[local.id]
+                            if (remote == null || local.updated > remote.updated) {
+                                synchronized(dirty) { dirty[local.id] = (dirty[local.id] ?: 0) + 1 }
+                                queuedUploads++
+                            }
+                        }
+                        if (queuedUploads > 0) {
+                            saveDirty()
+                            schedulePush(delayMs = 200)
+                        } else if (syncLabel.isBlank() || syncLabel.startsWith("Offline") || syncLabel.startsWith("Sync")) {
+                            setSynced()
+                        }
+                    } else if (synchronized(dirty) { dirty.isEmpty() }) {
+                        setSynced()
+                    }
+                    lastSync = System.currentTimeMillis()
+                }
+        }
+    }
+
+    /** Uploads every pending chat (or its deletion) to Firestore (+ optional Supabase mirror). */
+    private suspend fun pushDirty(): Boolean {
+        val uid = firebaseUser?.uid
+        val repo = chatRepo
+        val tok = sessionToken
+        if (uid == null && tok == null) return false
+
         val pending = synchronized(dirty) { dirty.toMap() }
+        if (pending.isEmpty()) return true
+
         for ((id, rev) in pending) {
             if (streaming && id == currentId) continue
             val t = threads.firstOrNull { it.id == id }
-            val blob = t?.let { store.threadBlob(it) }
-            val ok = withContext(Dispatchers.IO) {
-                if (blob == null) cloud.delete(tok, id, System.currentTimeMillis())
-                else cloud.put(tok, id, System.currentTimeMillis(), blob)
+            if (uid != null && repo != null) {
+                val res = if (t == null) repo.deleteChat(uid, id) else repo.upsertChat(uid, t)
+                if (res.isFailure) return false
             }
-            if (!ok) return false
+            if (tok != null && cloud.configured) {
+                val blob = t?.let { store.threadBlob(it) }
+                withContext(Dispatchers.IO) {
+                    if (blob == null) cloud.delete(tok, id, System.currentTimeMillis())
+                    else cloud.put(tok, id, System.currentTimeMillis(), blob)
+                }
+            }
             synchronized(dirty) { if (dirty[id] == rev) dirty.remove(id) }
         }
         saveDirty()
         return true
     }
 
-    /** Applies every cloud change since the last pull (newer chats from your other phones). */
-    private suspend fun pullAll(tok: String): Boolean {
-        var since = store.str("mx_since", "0").toLongOrNull() ?: 0L
-        var changed = false
-        var pages = 0
-        while (pages++ < 40) {
-            val batch = withContext(Dispatchers.IO) { cloud.pull(tok, since) } ?: return false
-            if (batch.isEmpty()) break
-            val busy = synchronized(dirty) { dirty.keys.toHashSet() }.apply { if (streaming) currentId?.let { add(it) } }
-            SyncMerge.plan(batch, threads.map { it.id }.toSet(), busy).forEach { a ->
-                when (a) {
-                    is SyncMerge.Action.Upsert -> store.threadFromBlob(a.blob)?.let { t ->
-                        val i = threads.indexOfFirst { it.id == t.id }
-                        if (i >= 0) threads[i] = t else threads.add(t)
-                        store.saveThread(t)
-                        changed = true
-                    }
-                    is SyncMerge.Action.Remove -> {
-                        if (currentId == a.id) newChat()
-                        threads.removeAll { it.id == a.id }
-                        store.deleteThread(a.id)
-                        changed = true
-                    }
-                }
-            }
-            since = maxOf(since, batch.maxOf { it.updated })
-            store.putStr("mx_since", since.toString())
-            if (batch.size < 150) break
-        }
-        if (changed) {
-            val sorted = threads.sortedByDescending { it.updated }
-            threads.clear(); threads.addAll(sorted)
-        }
-        return true
-    }
-
-    /** Push local changes, then pull the cloud's. Safe to call any time. */
+    /** Push local changes to Firestore immediately. Safe to call any time. */
     fun syncNow(quiet: Boolean = false) {
-        val tok = sessionToken ?: return
+        val uid = firebaseUser?.uid ?: return
         if (syncing) return
         syncing = true
-        if (!quiet) syncLabel = "Syncing…"
+        if (!quiet) syncLabel = "Backing up…"
         viewModelScope.launch {
-            val ok = pushDirty(tok) && pullAll(tok)
-            lastSync = System.currentTimeMillis()
-            if (ok) {
-                setSynced()
-                withContext(Dispatchers.IO) { cloud.me(tok) }?.let { (_, n) -> if (n >= 0) cloudChatCount = n }
-            } else {
-                val me = withContext(Dispatchers.IO) { cloud.me(tok) }
-                if (me != null && me.second < 0) {
-                    clearSession()
-                    toast = "Your MAGIN X sign-in ended. Sign in with Google again to keep syncing."
-                } else {
-                    syncLabel = "Offline · will sync later"
+            try {
+                if (firestoreObserveJob?.isActive != true) {
+                    startCloudSync(uid)
                 }
+                val ok = pushDirty()
+                lastSync = System.currentTimeMillis()
+                if (ok) {
+                    setSynced()
+                } else {
+                    syncLabel = "Offline · will back up when online"
+                }
+            } finally {
+                syncing = false
             }
-            syncing = false
+        }
+    }
+
+    private fun syncSupabaseSessionInBackground(idToken: String) {
+        if (!cloud.configured) return
+        viewModelScope.launch {
+            when (val r = withContext(Dispatchers.IO) { cloud.signInWithGoogle(idToken) }) {
+                is Cloud.SignIn.Ok -> {
+                    sessionToken = r.token
+                    store.putStr("mx_tok", r.token)
+                    store.putStr("mx_email", r.account.email)
+                    store.putStr("mx_name", r.account.name)
+                    store.putStr("mx_pic", r.account.picture)
+                    account = buildAccount(firebaseUser) ?: r.account
+                    heartbeatOnce()
+                }
+                is Cloud.SignIn.Fail -> Unit
+            }
         }
     }
 
     fun signInWithGoogle(activity: android.app.Activity) {
         if (signingIn) return
-        if (!cloud.configured) { toast = "Accounts aren't available in this build."; return }
+        if (!firebaseReady) {
+            authError = "Cloud sign-in isn't configured in this build."
+            toast = authError
+            return
+        }
+        authError = null
         signingIn = true
         viewModelScope.launch {
-            when (val g = GoogleAuth.signIn(activity, webClientId)) {
-                is GoogleAuth.Result.Cancelled -> Unit
-                is GoogleAuth.Result.Error -> toast = g.message
-                is GoogleAuth.Result.Token -> {
-                    when (val r = withContext(Dispatchers.IO) { cloud.signInWithGoogle(g.idToken) }) {
-                        is Cloud.SignIn.Fail -> toast = r.message
-                        is Cloud.SignIn.Ok -> {
-                            sessionToken = r.token
-                            store.putStr("mx_tok", r.token)
-                            store.putStr("mx_email", r.account.email)
-                            store.putStr("mx_name", r.account.name)
-                            store.putStr("mx_pic", r.account.picture)
-                            store.putStr("mx_since", "0")
-                            account = r.account
-                            if (aboutName.isBlank() && r.account.name.isNotBlank()) {
-                                saveInstructions(r.account.name.substringBefore(' '), aboutWork, aboutMore, style)
-                            }
+            try {
+                when (val g = GoogleAuth.signIn(activity, webClientId)) {
+                    is GoogleAuth.Result.Cancelled -> Unit
+                    is GoogleAuth.Result.Error -> {
+                        authError = g.message
+                        toast = g.message
+                    }
+                    is GoogleAuth.Result.Token -> {
+                        val user = firebaseAuth?.currentUser
+                        if (user != null) {
+                            firebaseUser = user
+                            onAuthenticatedUser(user)
                             markAllDirty()
-                            toast = "Signed in as ${r.account.email}. Your chats are now saved to your account."
                             syncNow()
-                            heartbeatOnce()
+                            if (g.idToken.isNotBlank()) syncSupabaseSessionInBackground(g.idToken)
+                            val label = user.email?.takeIf { it.isNotBlank() } ?: "Google"
+                            toast = "Signed in as $label. Your chats are now backed up."
+                        } else {
+                            authError = "Firebase authentication could not be completed. Please try again."
+                            toast = authError
                         }
                     }
                 }
+            } finally {
+                signingIn = false
             }
-            signingIn = false
         }
     }
 
-    private fun clearSession() {
+    private fun clearSessionData() {
         sessionToken = null
         account = null
         cloudChatCount = -1
@@ -954,28 +1156,53 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         syncLabel = ""
     }
 
-    /** Signs out on this phone. Chats stay on the phone and in the account. */
+    /** Signs out and returns to the mandatory Sign-In screen. Chats stay backed up in Firestore. */
     fun signOut() {
-        val tok = sessionToken ?: return
+        if (firebaseUser == null && sessionToken == null) return
+        val tok = sessionToken
         viewModelScope.launch {
-            pushDirty(tok)
-            withContext(Dispatchers.IO) { cloud.logout(tok) }
-            GoogleAuth.signOut(getApplication<Application>())
-            clearSession()
-            toast = "Signed out. Your chats stay on this phone and in your account."
+            withContext(NonCancellable) {
+                pushDirty()
+                activeSyncedUid = null
+                stopCloudSync()
+                if (tok != null && cloud.configured) {
+                    withContext(Dispatchers.IO) { cloud.logout(tok) }
+                }
+                GoogleAuth.signOut(getApplication())
+                clearSessionData()
+                threads.clear()
+                currentId = null
+                firebaseUser = null
+                toast = "Signed out. Your chats stay backed up in your Google account."
+            }
         }
     }
 
-    /** Deletes the account and every chat saved in it (chats on this phone stay). */
+    /** Deletes the cloud chats in Firestore (+ optional Supabase account) and signs out. */
     fun deleteAccount() {
-        val tok = sessionToken ?: return
+        val uid = firebaseUser?.uid ?: return
+        val tok = sessionToken
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) { cloud.deleteAccount(tok) }
-            if (ok) {
-                GoogleAuth.signOut(getApplication<Application>())
-                clearSession()
-                toast = "Account and cloud chats deleted. Chats on this phone are untouched."
-            } else toast = "Couldn't reach the server. Try again."
+            withContext(NonCancellable) {
+                activeSyncedUid = null
+                stopCloudSync()
+                val deletedCloud = chatRepo?.deleteAllChats(uid)?.isSuccess == true
+                if (tok != null && cloud.configured) {
+                    withContext(Dispatchers.IO) { cloud.deleteAccount(tok) }
+                }
+                store.deleteAllThreads()
+                store.putStr("mx_owner_uid", "")
+                threads.clear()
+                currentId = null
+                GoogleAuth.signOut(getApplication())
+                clearSessionData()
+                firebaseUser = null
+                toast = if (deletedCloud) {
+                    "Your cloud chats have been deleted and you are signed out."
+                } else {
+                    "Signed out. Check your internet connection if cloud cleanup needs another try."
+                }
+            }
         }
     }
 
@@ -991,10 +1218,15 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     fun onForeground(visible: Boolean) {
         beatJob?.cancel()
         if (!visible) {
-            sessionToken?.let { tok -> if (synchronized(dirty) { dirty.isNotEmpty() }) viewModelScope.launch { pushDirty(tok) } }
+            if (firebaseUser != null || sessionToken != null) {
+                if (synchronized(dirty) { dirty.isNotEmpty() }) viewModelScope.launch { pushDirty() }
+            }
             return
         }
-        if (sessionToken != null && System.currentTimeMillis() - lastSync > 45_000) syncNow(quiet = true)
+        val uid = firebaseUser?.uid
+        if (uid != null && (firestoreObserveJob?.isActive != true || System.currentTimeMillis() - lastSync > 45_000)) {
+            syncNow(quiet = true)
+        }
         beatJob = viewModelScope.launch {
             while (true) {
                 heartbeatOnce()
@@ -1119,6 +1351,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        firebaseAuth?.removeAuthStateListener(authStateListener)
+        stopCloudSync()
         speaker.shutdown()
         super.onCleared()
     }

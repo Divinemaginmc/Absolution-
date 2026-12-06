@@ -74,7 +74,7 @@ private fun Context.findActivity(): Activity? {
 
 // =========================================================================== Settings: account
 
-/** Top of Settings: avatar + name, and "Continue with Google" when signed out. */
+/** Top of Settings: avatar + Google account name + Firestore backup status. */
 @Composable
 fun AccountHeader(vm: MxViewModel) {
     val ctx = LocalContext.current
@@ -90,57 +90,52 @@ fun AccountHeader(vm: MxViewModel) {
         Spacer(Modifier.height(8.dp))
         Text(name, color = Mx.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         if (acc != null) {
-            Text(acc.email, color = Mx.Sub, fontSize = 13.sp)
+            if (acc.email.isNotBlank()) Text(acc.email, color = Mx.Sub, fontSize = 13.sp)
             Text(
-                vm.syncLabel.ifBlank { "Chats saved to your account" } + if (vm.cloudChatCount >= 0) " · ${vm.cloudChatCount} in cloud" else "",
+                vm.syncLabel.ifBlank { "Chats backed up to your Google account" } + if (vm.cloudChatCount >= 0) " · ${vm.cloudChatCount} backed up" else "",
                 color = Mx.Faint, fontSize = 12.sp
             )
         } else {
-            Text("Free · chats on this phone only", color = Mx.Sub, fontSize = 13.sp)
-            if (vm.cloudReady) {
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    Modifier.clip(RoundedCornerShape(50)).background(Color.White)
-                        .clickable(enabled = !vm.signingIn) { ctx.findActivity()?.let { vm.signInWithGoogle(it) } }
-                        .padding(horizontal = 22.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (vm.signingIn) CircularProgressIndicator(Modifier.size(18.dp), color = Color.Black, strokeWidth = 2.dp)
-                    else Icon(Icons.Outlined.AccountCircle, null, tint = Color.Black, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(if (vm.signingIn) "Signing in…" else "Continue with Google", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Save your chats to your Google account, get them back on any phone, and unlock HD images.",
-                    color = Mx.Faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 24.dp)
-                )
+            Text("Sign in required for cloud backup", color = Mx.Sub, fontSize = 13.sp)
+            Spacer(Modifier.height(14.dp))
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(Color.White)
+                    .clickable(enabled = !vm.signingIn) { ctx.findActivity()?.let { vm.signInWithGoogle(it) } }
+                    .padding(horizontal = 22.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (vm.signingIn) CircularProgressIndicator(Modifier.size(18.dp), color = Color.Black, strokeWidth = 2.dp)
+                else Icon(Icons.Outlined.AccountCircle, null, tint = Color.Black, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(if (vm.signingIn) "Signing in…" else "Continue with Google", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
 }
 
-/** "Account" group in Settings (only when signed in). */
+/** "Account" group in Settings (always shown when signed in). */
 @Composable
 fun AccountGroup(vm: MxViewModel) {
-    if (vm.account == null) return
+    if (!vm.isSignedIn) return
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmOut by remember { mutableStateOf(false) }
     SectionLabel("Account")
     Group {
-        ListRow(Icons.Outlined.CloudSync, if (vm.syncing) "Syncing…" else "Sync chats now", vm.syncLabel.ifBlank { "Chats sync automatically" }, chevron = false) { vm.syncNow() }
+        ListRow(Icons.Outlined.CloudSync, if (vm.syncing) "Backing up…" else "Sync chats now", vm.syncLabel.ifBlank { "Chats back up automatically to Firestore" }, chevron = false) { vm.syncNow() }
+        if (vm.cloudReady && vm.hasSupabaseSession) {
+            RowDivider()
+            ToggleRow(Icons.Outlined.AutoAwesome, "HD images (FLUX)", "Sharper, more detailed images · 25 a day", vm.hdImages) { vm.setHdPref(it) }
+        }
         RowDivider()
-        ToggleRow(Icons.Outlined.AutoAwesome, "HD images (FLUX)", "Sharper, more detailed images · 25 a day", vm.hdImages) { vm.setHdPref(it) }
+        ListRow(Icons.AutoMirrored.Outlined.Logout, "Sign out", "Returns to sign-in · chats stay backed up in your account", chevron = false) { confirmOut = true }
         RowDivider()
-        ListRow(Icons.AutoMirrored.Outlined.Logout, "Sign out", "Chats stay on this phone and in your account", chevron = false) { confirmOut = true }
-        RowDivider()
-        ListRow(Icons.Outlined.Delete, "Delete account", "Removes your account and every chat saved in the cloud", titleColor = Mx.Danger, chevron = false) { confirmDelete = true }
+        ListRow(Icons.Outlined.Delete, "Delete cloud chats & sign out", "Removes all MAGIN X chats backed up in your Google account", titleColor = Mx.Danger, chevron = false) { confirmDelete = true }
     }
     if (confirmOut) {
         AlertDialog(
             onDismissRequest = { confirmOut = false }, containerColor = Mx.Surface2,
             title = { Text("Sign out?", color = Mx.Text) },
-            text = { Text("Your chats stay on this phone. Sign in again any time to sync.", color = Mx.Sub) },
+            text = { Text("Your chats remain safely backed up in your Google account. Sign in again any time to continue.", color = Mx.Sub) },
             confirmButton = { TextButton(onClick = { vm.signOut(); confirmOut = false }) { Text("Sign out") } },
             dismissButton = { TextButton(onClick = { confirmOut = false }) { Text("Cancel") } }
         )
@@ -148,8 +143,8 @@ fun AccountGroup(vm: MxViewModel) {
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false }, containerColor = Mx.Surface2,
-            title = { Text("Delete your MAGIN X account?", color = Mx.Text) },
-            text = { Text("Every chat saved in your account is deleted from the cloud. Chats on this phone are not touched. This can't be undone.", color = Mx.Sub) },
+            title = { Text("Delete all backed-up chats?", color = Mx.Text) },
+            text = { Text("Every MAGIN X chat stored on this device and in your Google account backup will be removed and you will be signed out. This can't be undone.", color = Mx.Sub) },
             confirmButton = { TextButton(onClick = { vm.deleteAccount(); confirmDelete = false }) { Text("Delete", color = Mx.Danger) } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
         )

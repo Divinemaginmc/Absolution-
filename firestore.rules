@@ -90,6 +90,49 @@ service cloud.firestore {
         (!('category' in data) || (data.category is string && data.category in ['CREATIVE', 'PROJECTS', 'PERSONAL', 'COMMUNITY']));
     }
 
+    function isValidMaginXMsg(msg) {
+      return msg is map &&
+        msg.keys().hasAll(['id', 'role', 'text', 'time']) &&
+        msg.keys().hasOnly([
+          'id', 'role', 'text', 'time', 'images', 'fileName', 'fileText',
+          'reasoning', 'via', 'ms', 'sources', 'rating', 'error',
+          'memoryNote', 'crisis', 'bookmarked'
+        ]) &&
+        msg.id is string && msg.id.size() >= 1 && msg.id.size() <= 128 &&
+        msg.role is string && msg.role in ['user', 'assistant'] &&
+        msg.text is string && msg.text.size() <= 12000 &&
+        msg.time is int && msg.time >= 0 &&
+        (!('images' in msg) || isStringList(msg.images, 8)) &&
+        (!('fileName' in msg) || (msg.fileName is string && msg.fileName.size() <= 200)) &&
+        (!('fileText' in msg) || (msg.fileText is string && msg.fileText.size() <= 2000)) &&
+        (!('reasoning' in msg) || (msg.reasoning is string && msg.reasoning.size() <= 4000)) &&
+        (!('via' in msg) || (msg.via is string && msg.via.size() <= 120)) &&
+        (!('ms' in msg) || (msg.ms is int && msg.ms >= 0)) &&
+        (!('sources' in msg) || (msg.sources is list && msg.sources.size() <= 10)) &&
+        (!('rating' in msg) || (msg.rating is int && msg.rating in [-1, 0, 1])) &&
+        (!('error' in msg) || msg.error is bool) &&
+        (!('memoryNote' in msg) || (msg.memoryNote is string && msg.memoryNote.size() <= 200)) &&
+        (!('crisis' in msg) || msg.crisis is bool) &&
+        (!('bookmarked' in msg) || msg.bookmarked is bool);
+    }
+
+    function isValidMaginXChat(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.persona is string && data.persona.size() >= 1 && data.persona.size() <= 64 &&
+        data.vibe is string && data.vibe.size() <= 120 &&
+        data.pinned is bool &&
+        data.archived is bool &&
+        data.locked is bool &&
+        data.createdMillis is int && data.createdMillis >= 0 &&
+        data.updatedMillis is int && data.updatedMillis >= 0 &&
+        (!('projectId' in data) || (data.projectId is string && data.projectId.size() >= 1 && data.projectId.size() <= 128)) &&
+        data.messages is list &&
+        data.messages.size() <= 200 &&
+        (data.messages.size() == 0 ||
+          (isValidMaginXMsg(data.messages[0]) && isValidMaginXMsg(data.messages[data.messages.size() - 1])));
+    }
+
     // --- Collection Rules ---
 
     match /users/{userId} {
@@ -117,6 +160,43 @@ service cloud.firestore {
         ]);
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      match /maginx_chats/{chatId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(chatId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(chatId) &&
+          request.auth.uid == userId &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'persona', 'vibe', 'pinned', 'archived', 'locked',
+            'createdMillis', 'updatedMillis', 'messages', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'persona', 'vibe', 'projectId', 'pinned', 'archived', 'locked',
+            'createdMillis', 'updatedMillis', 'messages', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+          isValidMaginXChat(incoming(), userId);
+
+        allow update: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(chatId) &&
+          request.auth.uid == userId &&
+          isValidMaginXChat(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdMillis == existing().createdMillis &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'persona', 'vibe', 'projectId', 'pinned', 'archived', 'locked',
+            'updatedMillis', 'messages', 'updatedAt'
+          ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(chatId) && request.auth.uid == userId;
+      }
     }
 
     match /memories/{memoryId} {

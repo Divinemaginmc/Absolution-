@@ -1,8 +1,11 @@
 // MAGIN X — standalone AI chat app (separate APK, own appId). GitHub CI builds and releases :maginx.
+import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.secrets)
+  alias(libs.plugins.google.services)
 }
 
 android {
@@ -30,15 +33,18 @@ android {
   buildTypes {
     release {
       isMinifyEnabled = false
+      buildConfigField("boolean", "APPCHECK_DEBUG_FALLBACK", "false")
     }
     debug {
       signingConfig = signingConfigs.getByName("debugConfig")
+      buildConfigField("boolean", "APPCHECK_DEBUG_FALLBACK", "true")
     }
     create("optimized") {
       initWith(getByName("debug"))
       isDebuggable = false
       isJniDebuggable = false
       matchingFallbacks += listOf("release", "debug")
+      buildConfigField("boolean", "APPCHECK_DEBUG_FALLBACK", "true")
     }
   }
   compileOptions {
@@ -70,8 +76,11 @@ secrets {
   ).forEach { ignoreList.add(it) }
 }
 
+googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
+
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
+  implementation(platform(libs.firebase.bom))
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.compose.material.icons.core)
@@ -84,6 +93,10 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.okhttp)
   implementation(libs.coil.compose)
+  implementation(libs.firebase.auth)
+  implementation(libs.firebase.firestore)
+  implementation(libs.firebase.appcheck.recaptcha)
+  implementation(libs.firebase.appcheck.debug)
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)
   implementation(libs.googleid)
