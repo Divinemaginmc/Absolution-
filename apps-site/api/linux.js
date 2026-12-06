@@ -146,9 +146,9 @@ module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   if (req.method === "OPTIONS") { res.statusCode = 204; return res.end(); }
   if (req.method === "GET") {
-    let ok = true;
-    try { sdk(); } catch (_) { ok = false; }
-    return send(res, 200, { ok: true, sdk: ok, oidc: !!(process.env.VERCEL_OIDC_TOKEN || (req.headers && req.headers["x-vercel-oidc-token"])), bridge: (() => { try { return bridge().length > 1000; } catch (_) { return false; } })(), api: API_KEY.length >= 32 });
+    let ok = true, why;
+    try { sdk(); } catch (e) { ok = false; why = String((e && (e.code || "") + " " + e.message) || e).slice(0, 240); }
+    return send(res, 200, { ok: true, sdk: ok, sdk_error: why, node: process.version, oidc: !!(process.env.VERCEL_OIDC_TOKEN || (req.headers && req.headers["x-vercel-oidc-token"])), bridge: (() => { try { return bridge().length > 1000; } catch (_) { return false; } })(), api: API_KEY.length >= 32 });
   }
   if (req.method !== "POST") return send(res, 405, { ok: false, error: "POST only" });
   const body = await readBody(req);
