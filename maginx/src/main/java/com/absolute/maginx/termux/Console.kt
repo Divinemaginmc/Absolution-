@@ -16,6 +16,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,7 +58,8 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
     @Volatile private var cur: TermuxJob? = null
 
     fun append(s: String) {
-        lines.add(ANSI.replace(s.replace("\t", "  ")).trimEnd())
+        val clean = ANSI.replace(s.replace("\t", "  "), "")
+        lines.add(clean.trimEnd())
         while (lines.size > 500) lines.removeAt(0)
     }
 
@@ -116,7 +118,7 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
             return null
         }
         while (true) {
-            ensureActive()
+            currentCoroutineContext().ensureActive()
             delay(700)
             val still = try {
                 withContext(Dispatchers.IO) { j.poll { ls -> ls.forEach { append(it) } } }
@@ -165,7 +167,7 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         scope.launch {
             var added = 0
             try {
-                val pages = if (isUrl) {
+                val urls: List<String> = if (isUrl) {
                     searchNote = "Reading the page…"
                     listOf(q)
                 } else {
@@ -174,8 +176,9 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                         s.url.startsWith("http") && h != "tavily.com" && !h.endsWith("wikipedia.org") && h != "duckduckgo.com"
                     }.take(4)
                     if (hits.isEmpty()) searchNote = "Nothing found on the web — try other words, or paste a link."
-                    coroutineScope { hits.map { h -> async(Dispatchers.IO) { fetchGuide(h.url) } }.awaitAll().filterNotNull() }
+                    hits.map { it.url }
                 }
+                val pages = coroutineScope { urls.map { u -> async(Dispatchers.IO) { fetchGuide(u) } }.awaitAll().filterNotNull() }
                 for (g in pages) {
                     if (results.any { it.title == g.title && it.url == g.url } || added >= 6) continue
                     results.add(g)
