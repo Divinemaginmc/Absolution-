@@ -18,4 +18,5 @@ cmp -s maginx/src/main/assets/linux/mx-bridge.js apps-site/linux/mx-bridge.js ||
 node tools/linux_bridge_test.js
 node tools/linux_bridge_cloud_test.js
 node tools/linux_cloud_api_test.js
+node tools/linux_termux_paste_test.js
 node tools/cloudflare_helper_test.mjs

@@ -60,6 +60,8 @@ class LinuxController(
     var txVersion by mutableStateOf("")
     var txSource by mutableStateOf("")
     var txPermission by mutableStateOf(false)
+    /** false = this Termux (the Google Play build) can't take commands from apps: paste mode or switch to GitHub Termux. */
+    var txCanRun by mutableStateOf(true)
     var txAllowed by mutableStateOf(store.bool("linux_tx_allowed", false))
     var txSetup by mutableStateOf(store.str("linux_tx_bridge").isNotBlank())
     var download by mutableFloatStateOf(-1f)
@@ -118,20 +120,50 @@ class LinuxController(
         refresh()
     }
 
-    /** Re-reads everything the page shows (cheap; also pings the bridge). */
-    fun refresh() {
+    /** Google Play Termux is installed: MAGIN X can't send it commands, so the user pastes the setup line instead. */
+    val pasteMode: Boolean get() = txInstalled && !txCanRun
+
+    private fun readPackages() {
         txInstalled = Termux.installed(app)
         txVersion = Termux.version(app).orEmpty()
         txSource = if (txInstalled) Termux.source(app) else ""
-        txPermission = txInstalled && Termux.hasPermission(app)
+        txCanRun = !txInstalled || Termux.canRunCommands(app)
+        txPermission = txInstalled && txCanRun && Termux.hasPermission(app)
+    }
+
+    /**
+     * Called every few seconds while Settings → Linux is open: notices Termux being uninstalled / installed, and in
+     * paste mode connects as soon as the bridge the user started in Termux answers (no button needed).
+     */
+    fun poll() {
+        readPackages()
+        if (tier != Linux.TERMUX || !pasteMode || connected || busy.isNotEmpty() || job?.isActive == true) return
+        scope.launch {
+            val l = termuxLink()
+            val h = withContext(Dispatchers.IO) { Linux.health(l, 1_500) } ?: return@launch
+            if (connected) return@launch
+            connectedTo(l, h)
+            message = "Linux is ready ✓ The AI can now run commands on this phone."
+        }
+    }
+
+    /** Re-reads everything the page shows (cheap; also pings the bridge). */
+    fun refresh() {
+        readPackages()
         scope.launch {
             runCatching { servers = host().linuxServers() }
             val l = Linux.link
             val (h, why) = if (l != null) withContext(Dispatchers.IO) { Linux.check(l, 4_000) } else null to ""
             connected = h != null
             info = h?.let { "node ${it.str("node")} · ${it.str("arch")} · bridge ${it.str("bridge")}" }.orEmpty()
-            if (h == null && l != null && busy.isEmpty() && message.isEmpty()) message = why
-            if (h != null && tier == Linux.TERMUX && h.str("bridge") != Linux.BRIDGE_VERSION) message = "A newer bridge is in this app version. Tap Set up again."
+            if (h == null && l != null && busy.isEmpty() && message.isEmpty()) message = when {
+                tier != Linux.TERMUX || !pasteMode -> why
+                store.str("linux_tx_pasted").isBlank() -> ""
+                else -> "Not running: Android stopped it. Open Termux once (it starts the Linux by itself), then come back."
+            }
+            if (h != null && tier == Linux.TERMUX && h.str("bridge") != Linux.BRIDGE_VERSION)
+                message = if (pasteMode) "A newer bridge is in this app version. Paste the setup line in Termux again." else "A newer bridge is in this app version. Tap Set up again."
+            if (h != null && l != null && tier == Linux.TERMUX && pasteMode) connectedTo(l, h)
             if (tier == Linux.CLOUD && LinuxRules.config.cloud) runCatching { cloudLeft = withContext(Dispatchers.IO) { CloudLinux.quota(installId()).first } }
         }
     }
@@ -152,6 +184,7 @@ class LinuxController(
     private suspend fun connectedTo(l: LinuxLink, h: Map<String, Any?>) {
         Linux.connect(l)
         connected = true
+        if (l.tier == Linux.TERMUX && pasteMode) store.putStr("linux_tx_pasted", h.str("bridge").orEmpty().ifBlank { "1" })
         info = "node ${h.str("node")} · ${h.str("arch")} · bridge ${h.str("bridge")}"
         runCatching {
             val hh = host()
@@ -372,6 +405,15 @@ class LinuxController(
 
     private fun wakeTermux(): String? {
         if (!LinuxRules.config.termux) return "The owner turned off Termux for now."
+        if (Termux.installed(app) && !Termux.canRunCommands(app)) {
+            // Google Play Termux: MAGIN X can't start the bridge, but Termux starts it by itself whenever it opens.
+            val l = termuxLink()
+            val h = Linux.health(l, 2_000)
+            if (h != null) { Linux.connect(l); ui { connected = true; info = "node ${h.str("node")} · ${h.str("arch")} · bridge ${h.str("bridge")}" }; return null }
+            return if (store.str("linux_tx_pasted").isBlank())
+                "Linux isn't set up on this phone yet. Ask the user to open Settings → Linux and paste the setup line into Termux (one time)."
+            else "The Linux in Termux isn't running (Android stops it in the background sometimes). Ask the user to open Termux once (it starts by itself), come back, and ask again."
+        }
         if (!Termux.installed(app) || !Termux.hasPermission(app)) return "Termux isn't ready on this phone. Ask the user to finish the checklist in Settings → Linux."
         val l = termuxLink()
         val (_, why) = Linux.check(l, 2_000)

@@ -61,6 +61,8 @@ fun LinuxScreen(vm: MxViewModel, onBack: () -> Unit) {
         if (!ok) Toast.makeText(ctx, "Allow it in Android settings → Apps → MAGIN X → Permissions → Additional permissions.", Toast.LENGTH_LONG).show()
     }
     LaunchedEffect(Unit) { vm.attachLinux(); lx.refresh() }
+    // Notices Termux being uninstalled / installed while the user is away, and (paste mode) the bridge coming up.
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(3_000); lx.poll() } }
 
     Column(Modifier.fillMaxSize().background(Mx.Bg).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         PageBar("Linux", onBack)
@@ -93,7 +95,7 @@ private fun LinuxBody(vm: MxViewModel, askPermission: () -> Unit) {
         }
 
         when (lx.tier) {
-            Linux.TERMUX -> TermuxSetup(vm, askPermission)
+            Linux.TERMUX -> if (lx.pasteMode) PlayTermuxSetup(vm) else TermuxSetup(vm, askPermission)
             Linux.CODESPACE -> CodespaceSetup(vm)
             Linux.CLOUD -> CloudSetup(vm)
             else -> Note("Pick one above. You can switch any time.", Mx.Sub)
@@ -186,7 +188,7 @@ private fun TermuxSetup(vm: MxViewModel, askPermission: () -> Unit) {
     SectionLabel("Set up Termux (one time, about 3 minutes)")
     Group {
         Step(1, "Install Termux", lx.txInstalled,
-            if (lx.txInstalled) "Termux ${lx.txVersion} · from ${lx.txSource}" else "The free Linux app for Android. Get it from GitHub (MAGIN X installs it) or F-Droid. Not the old Play Store version.") {
+            if (lx.txInstalled) "Termux ${lx.txVersion} · from ${lx.txSource}" else "The free Linux app for Android. Get it from GitHub (MAGIN X installs it) or F-Droid. The Play Store version works too, but needs one pasted line instead of automatic setup.") {
             if (!lx.txInstalled) {
                 SmallButton("Install from GitHub", enabled = idle) { lx.installTermux() }
                 SmallButton("F-Droid") { runCatching { uri.openUri(Termux.FDROID_URL) } }
@@ -236,6 +238,56 @@ private fun TermuxSetup(vm: MxViewModel, askPermission: () -> Unit) {
         "Phones are ARM computers: most npm and Python packages work, but ones with native parts (sharp, Puppeteer/Chrome, canvas) " +
             "may not. For those, use your GitHub Codespace.", Mx.Faint
     )
+}
+
+/**
+ * The Google Play build of Termux has no "Run commands in Termux environment" permission, so MAGIN X can't send it
+ * commands. Two ways forward: switch to the GitHub build (fully automatic), or paste one setup line (paste mode).
+ */
+@Composable
+private fun PlayTermuxSetup(vm: MxViewModel) {
+    val lx = vm.linux
+    val ctx = LocalContext.current
+    val clip = LocalClipboardManager.current
+    val line = remember(lx.secret) { Termux.pasteLine(lx.secret) }
+    SectionLabel("Your Termux is the Google Play version")
+    Note(
+        "Termux ${lx.txVersion} from Google Play works, but it doesn't let other apps send it commands, so there's " +
+            "no permission to allow and MAGIN X can't set it up or start it by itself. Pick one:", Mx.Sub
+    )
+    Group {
+        Step(null, "A · Switch to the GitHub version (recommended)", null,
+            "Fully automatic: MAGIN X sets it up and starts it whenever the AI needs it.\n" +
+                "1. Uninstall the Play version (anything you saved inside Termux is deleted).\n" +
+                "2. Come back here and tap \"Install from GitHub\".") {
+            SmallButton("Uninstall Play Termux", enabled = lx.busy.isEmpty()) { Termux.uninstall(ctx) }
+        }
+        RowDivider()
+        Step(null, "B · Keep the Play version (paste once)", lx.connected,
+            "Open Termux, paste this line and press Enter (2–4 minutes the first time). After that the Linux starts " +
+                "every time you open Termux. If Android stops it in the background, just open Termux again.") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    line, color = Mx.Text, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color.Black)
+                        .clickable { clip.setText(AnnotatedString(line)); vm.toast = "Copied" }.padding(8.dp)
+                )
+                Text("The line contains this phone's private Linux key. Don't share it.", color = Mx.Faint, fontSize = 11.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallButton("Copy & open Termux") {
+                        clip.setText(AnnotatedString(line))
+                        if (!Termux.openTermux(ctx)) vm.toast = "Couldn't open Termux"
+                    }
+                    if (!lx.connected) SmallButton("Check") { lx.refresh() }
+                }
+                if (!lx.connected) Text("This page turns green by itself when the Linux answers.", color = Mx.Faint, fontSize = 11.sp)
+            }
+        }
+        RowDivider()
+        Step(null, "Keep it alive (recommended)", null, "In Termux's app settings set Battery to \"Unrestricted\", and leave Termux open in the background (don't type exit).") {
+            SmallButton("Termux battery settings") { Termux.openSettings(ctx) }
+        }
+    }
 }
 
 @Composable

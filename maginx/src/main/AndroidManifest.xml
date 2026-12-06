@@ -12,6 +12,8 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <!-- Settings → Linux: lets MAGIN X ask Termux to run the Linux bridge (Android asks the user once). -->
   <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+  <!-- Settings → Linux: "Uninstall Play Store Termux" (that build can't take commands from apps) opens Android's uninstall dialog. -->
+  <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
   <queries>
     <intent>

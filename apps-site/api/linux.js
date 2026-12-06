@@ -7,6 +7,7 @@
 //   POST {action:"status", install}  -> {ok, cloud, minutes, minutes_left, active}
 //   POST {action:"stop_all", key}    -> owner kill switch (Owner Console key)
 //   GET                              -> {ok, sdk, oidc, bridge, api} health check, no secrets
+//   GET ?get=termux-paste.sh|mx-bridge.js -> the Termux paste-mode setup script / the bridge (public files)
 // MX_LINUX_API (Vercel env var, same value as admin_private.config 'mx_linux_api'): only this function may begin,
 // record or end sessions, so nobody can fill the shared monthly minutes by calling Supabase directly.
 const crypto = require("crypto");
@@ -50,6 +51,9 @@ let rpc = async (fn, args) => {
   if (!r.ok || !o) throw new Error("MAGIN X's database didn't answer (HTTP " + r.status + ").");
   return o;
 };
+
+/** Files anyone may download with GET ?get=<name> (no secrets in them). */
+const PUBLIC_FILES = ["termux-paste.sh", "mx-bridge.js"];
 
 let bridgeSource = null;
 function bridge() {
@@ -148,6 +152,17 @@ module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   if (req.method === "OPTIONS") { res.statusCode = 204; return res.end(); }
   if (req.method === "GET") {
+    // ?get=termux-paste.sh / mx-bridge.js: the Termux paste-mode setup (Google Play Termux can't take app commands).
+    const want = new URL(req.url || "/", "http://x").searchParams.get("get");
+    if (want != null) {
+      if (!PUBLIC_FILES.includes(want)) return send(res, 404, { ok: false, error: "No such file" });
+      let text;
+      try { text = want === "mx-bridge.js" ? bridge() : fs.readFileSync(path.join(__dirname, "..", "linux", want), "utf8"); } catch (_) { return send(res, 500, { ok: false, error: "File missing" }); }
+      res.statusCode = 200;
+      res.setHeader("Content-Type", (want.endsWith(".js") ? "application/javascript" : "text/x-shellscript") + "; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=60");
+      return res.end(text);
+    }
     let ok = true, why;
     try { await sdk(); } catch (e) { ok = false; why = String((e && (e.code || "") + " " + e.message) || e).slice(0, 240); }
     return send(res, 200, { ok: true, sdk: ok, sdk_error: why, node: process.version, oidc: !!(process.env.VERCEL_OIDC_TOKEN || (req.headers && req.headers["x-vercel-oidc-token"])), bridge: (() => { try { return bridge().length > 1000; } catch (_) { return false; } })(), api: API_KEY.length >= 32 });

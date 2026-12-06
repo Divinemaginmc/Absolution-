@@ -35,6 +35,30 @@ object Termux {
 
     const val FDROID_URL = "https://f-droid.org/packages/com.termux/"
 
+    /** Where the paste-mode setup script lives (served by apps-site/api/linux.js, same bridge as this app's copy). */
+    const val PASTE_URL = "https://maginx-apps.vercel.app/api/linux?get=termux-paste.sh"
+
+    /**
+     * The line the user pastes into Termux when MAGIN X can't send it commands (Google Play Termux has no RUN_COMMAND):
+     * installs Node.js + the bridge with this phone's key and makes Termux start the bridge whenever it opens.
+     */
+    fun pasteLine(secret: String): String =
+        "(command -v curl >/dev/null || pkg install -y curl) && curl -fsSL '$PASTE_URL' | bash -s $secret"
+
+    /**
+     * True when this Termux can take commands from other apps: the GitHub / F-Droid builds define the RUN_COMMAND
+     * permission; the Google Play build (versionName "googleplay.…") doesn't, so nothing can be allowed there.
+     */
+    fun canRunCommands(ctx: Context): Boolean = runCatching { ctx.packageManager.getPermissionInfo(PERMISSION, 0); true }.getOrDefault(false)
+
+    /** Opens Android's "Uninstall Termux?" dialog (falls back to Termux's app page, which has an Uninstall button). */
+    fun uninstall(ctx: Context) {
+        val ok = runCatching {
+            ctx.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$PKG")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+        }.getOrDefault(false)
+        if (!ok) openSettings(ctx)
+    }
+
     data class Result(val exitCode: Int, val stdout: String, val stderr: String, val err: Int, val errmsg: String) {
         val ok: Boolean get() = (err == -1 || errmsg.isBlank()) && exitCode == 0
         /** Termux refused the command because allow-external-apps is off. */
