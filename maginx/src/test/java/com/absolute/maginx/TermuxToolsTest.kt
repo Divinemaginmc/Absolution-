@@ -1,0 +1,124 @@
+package com.absolute.maginx
+
+import com.absolute.maginx.termux.Guide
+import com.absolute.maginx.termux.TermuxTools
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The /termux console's pure brain: the extractor that turns web pages into install/run cards, and the catalog. */
+class TermuxToolsTest {
+    // A real-shape sample of a tools.termuxcommands.com guide page (WordPress: one <pre> per command).
+    private val html = """
+        <!doctype html><html><head><title>Bottom | Monitor CPU, RAM, Processes and System Resources</title>
+        <meta name="description" content="Bottom is a customizable system monitor for the Linux terminal. It displays CPU usage, memory and processes.">
+        </head><body>
+        <p>First, update and upgrade the packages:</p>
+        <pre><code>apt update &amp;&amp; apt upgrade -y</code></pre>
+        <p>Install Rust:</p>
+        <pre><code>apt install rust -y</code></pre>
+        <p>Install Bottom using Cargo:</p>
+        <pre><code>cargo install --locked bottom --no-default-features</code></pre>
+        <pre><code>echo 'export PATH="${'$'}HOME/.cargo/bin:${'$'}PATH"' &gt;&gt; ~/.bashrc &amp;&amp; source ~/.bashrc</code></pre>
+        <h2>Usage</h2><p>Start Bottom:</p>
+        <pre><code>btm</code></pre>
+        <pre><code>   1  [|||     12.3%]  Tasks: 93 total   Load average: 1.2</code></pre>
+        </body></html>
+    """.trimIndent()
+
+    @Test
+    fun htmlGuideExtractsStepsAndUsage() {
+        val g = TermuxTools.fromHtml(html, "https://tools.termuxcommands.com/bottom-monitor-cpu-ram-processes-and-system-resources/")
+        assertTrue("extracted a guide", g != null)
+        g!!
+        assertEquals("Bottom", g.title)
+        assertTrue(g.description.startsWith("Bottom is a customizable"))
+        assertEquals("tools.termuxcommands.com", g.source)
+        assertEquals(listOf("apt update && apt upgrade -y", "apt install rust -y", "cargo install --locked bottom --no-default-features", "echo 'export PATH=\"\$HOME/.cargo/bin:\$PATH\"' >> ~/.bashrc && source ~/.bashrc"), g.steps)
+        assertEquals("btm", g.usage)
+    }
+
+    @Test
+    fun outputLinesAndSudoAreDropped() {
+        val lines = TermuxTools.commandLines(
+            """
+            $ sudo apt install nmap -y
+            Reading package lists... Done
+            Total 95% [##########] 3.2 MB/s
+            $ nmap -sV 192.168.1.1
+            https://example.com/some/post
+            pkg install -y python
+            """.trimIndent()
+        )
+        assertEquals(listOf("apt install nmap -y", "nmap -sV 192.168.1.1", "pkg install -y python"), lines)
+    }
+
+    @Test
+    fun cdLinesMergeWithTheNextCommand() {
+        val g = TermuxTools.build(
+            "FreeLLMAPI", "", "https://github.com/x/y",
+            listOf("git clone https://github.com/t/freellmapi.git", "cd freellmapi", "npm install --no-audit --no-fund")
+        )
+        assertEquals(listOf("git clone https://github.com/t/freellmapi.git", "cd freellmapi && npm install --no-audit --no-fund"), g.steps)
+        assertTrue("npm install is not a run command", g.usage == null)
+    }
+
+    @Test
+    fun markdownFencedBlocksBecomeAGuide() {
+        val md = """
+            # Sherlock
+            Find usernames across social networks.
+            ```bash
+            pkg install -y git python
+            git clone https://github.com/sherlock-project/sherlock.git
+            cd sherlock && python sherlock user
+            ```
+            Needs Python 3.8+.
+        """.trimIndent()
+        val g = TermuxTools.fromText(md, "https://github.com/sherlock-project/sherlock")
+        assertTrue(g != null)
+        g!!
+        assertEquals("Sherlock", g.title)
+        assertEquals(2, g.steps.size)
+        assertEquals("cd sherlock && python sherlock user", g.usage)
+        assertEquals("github.com", g.source)
+    }
+
+    @Test
+    fun plainTextWithoutCommandsIsRejected() {
+        assertTrue(TermuxTools.fromHtml("<html><title>Blog</title><p>no commands here</p></html>", "https://x.com/a") == null)
+        assertTrue(TermuxTools.fromText("Just some text.\nNothing runnable.", "https://x.com/a") == null)
+    }
+
+    @Test
+    fun catalogMatchesAndSanity() {
+        assertTrue(TermuxTools.searchCatalog("claude code").first().title.contains("Claude"))
+        assertTrue(TermuxTools.searchCatalog("free llm").any { it.title.contains("FreeLLMAPI") })
+        assertTrue(TermuxTools.searchCatalog("").isNotEmpty())
+        val all = TermuxTools.catalog.flatMap { it.install }
+        assertTrue("covers the AI CLIs", all.any { it.contains("claude-code") } && all.any { it.contains("@openai/codex") } && all.any { it.contains("gemini-cli") })
+        all.forEach { step ->
+            assertTrue("step is single-line: $step", !step.contains('\n'))
+            assertTrue("step is not empty", step.isNotBlank())
+            assertFalse("no sudo (doesn't exist in Termux): $step", step.startsWith("sudo "))
+        }
+        TermuxTools.catalog.forEach { i -> i.usage?.let { u -> assertFalse("usage is not an install step: ${i.id}", i.install.contains(u)) } }
+        assertTrue(TermuxTools.inCategory(TermuxTools.AI_CLIS).size >= 5)
+    }
+
+    @Test
+    fun stepsAreCappedAndTruncated() {
+        val many = (1..20).map { "pkg install -y p$it" }
+        val g = TermuxTools.build("Many", "", "https://x.com/many", many)
+        assertEquals(12, g.steps.size)
+        val huge = TermuxTools.build("Big", "", "https://x.com/big", listOf("pkg install -y x", "echo " + "y".repeat(600)))
+        assertTrue(huge.steps.all { it.length <= 400 })
+    }
+
+    @Test
+    fun dataClassHoldsWhatItGets() {
+        val g = Guide("T", "d", "", listOf("x".repeat(500)), null, "s")
+        assertEquals(500, g.steps[0].length)
+    }
+}

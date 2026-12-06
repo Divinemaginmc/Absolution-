@@ -71,13 +71,22 @@ object Linux {
         null to "Can't reach the bridge (${e.message ?: e.javaClass.simpleName})."
     }
 
-    /** A working link, waking the Linux once if needed. Throws [BridgeError] with a message for the AI. */
+    /**
+     * A working link, waking the Linux once if needed. Throws [BridgeError] with a message for the AI.
+     * A fresh successful call skips the health check entirely (the console and the AI's tool loop feel instant —
+     * the old code re-pinged the bridge for ~4 s before every single command).
+     */
+    @Volatile var freshMs = 120_000L
+    @Volatile private var okAt = 0L
+
     fun ensure(): LinuxLink {
-        link?.let { l -> if (health(l, 4_000) != null) return l }
+        val l = link
+        if (l != null && freshMs > 0 && System.currentTimeMillis() - okAt < freshMs) return l
+        l?.let { x -> if (health(x, 4_000) != null) { okAt = System.currentTimeMillis(); return x } }
         if (tier.isBlank() && link == null) throw BridgeError(notSetUp())
         val w = wake ?: throw BridgeError(notSetUp())
         val problem = w()
-        link?.let { l -> if (problem == null && health(l, 6_000) != null) return l }
+        link?.let { x -> if (problem == null && health(x, 6_000) != null) { okAt = System.currentTimeMillis(); return x } }
         throw BridgeError(problem ?: "The Linux didn't answer. Ask the user to open Settings → Linux and tap Check.")
     }
 
@@ -89,12 +98,18 @@ object Linux {
                 l.headers + ("Content-Type" to "application/json"), body?.let { PJson.str(it) }, timeoutMs = timeoutMs, maxBytes = 2_000_000
             )
         } catch (e: java.net.SocketTimeoutException) {
+            okAt = 0
             throw BridgeError("The Linux took too long to answer.")
         } catch (e: Exception) {
+            okAt = 0
             throw BridgeError("Lost the connection to the Linux (${e.message ?: e.javaClass.simpleName}).")
         }
         val o = PJson.obj(r.body) ?: emptyMap()
-        if (!r.ok) throw BridgeError(o.str("error") ?: "The Linux answered HTTP ${r.code}.", r.code)
+        if (!r.ok) {
+            okAt = 0
+            throw BridgeError(o.str("error") ?: "The Linux answered HTTP ${r.code}.", r.code)
+        }
+        okAt = System.currentTimeMillis()
         return o
     }
 

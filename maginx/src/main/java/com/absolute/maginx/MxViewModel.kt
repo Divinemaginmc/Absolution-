@@ -345,6 +345,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     /** The Linux page calls this so the AI's tools can wake the Linux even before the first chat. */
     fun attachLinux() { viewModelScope.launch { runCatching { linux.attach(host()) } } }
 
+    /** The /termux console: search any tool or task on the web, install plugins, run commands — streamed live. */
+    val termux = com.absolute.maginx.termux.TermuxConsole(this, viewModelScope)
+
     @Volatile private var pluginHost: PluginHost? = null
     private val hostLock = Any()
     /** Bumped whenever installed plugins, their settings or their status change (the store screen reads it). */
@@ -819,6 +822,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openLink(url: String) { browserUrl = url }
 
+    /** /termux opens the full-screen Termux console (App.kt turns this into a page). */
+    var termuxOpen by mutableStateOf(false)
+
     // ------------------------------------------------------------------ Vibe Studio (build apps by chatting)
 
     /** Threads whose app is being published / pushed right now. */
@@ -1268,6 +1274,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
         // Cheat codes: "/help", "/sources" and a code without its words answer right here (no AI needed).
         val cmd = com.absolute.maginx.ai.Commands.parse(text)
+        // /termux doesn't touch the chat: it opens the full-screen Termux console.
+        if (cmd?.cmd?.id == "termux" && photos.isEmpty() && file == null) {
+            termuxOpen = true
+            return
+        }
         val titleText = cmd?.let { com.absolute.maginx.ai.Commands.ask(it) }?.takeIf { it.isNotBlank() } ?: text
         val thread = current ?: ChatThread(
             id = UUID.randomUUID().toString(),

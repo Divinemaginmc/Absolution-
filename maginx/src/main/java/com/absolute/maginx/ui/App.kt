@@ -188,11 +188,14 @@ private fun Shell(vm: MxViewModel) {
                 Page.Voices -> VoicesScreen(vm, onBack = { back() })
                 Page.Owner -> OwnerScreen(vm, onBack = { back() })
                 Page.Linux -> LinuxScreen(vm, onBack = { back() })
+                Page.Termux -> TermuxConsoleScreen(vm, onBack = { back() }, onLinux = { go(Page.Linux) })
             }
         }
         }
     }
     viewer?.let { path -> ImageViewer(vm, path) { viewer = null } }
+    // /termux (typed in the chat) opens the console page.
+    LaunchedEffect(vm.termuxOpen) { if (vm.termuxOpen) { vm.termuxOpen = false; go(Page.Termux) } }
     vm.browserUrl?.let { u -> androidx.compose.runtime.key(u) { InAppBrowser(u) { vm.browserUrl = null } } }
     ResearchEditDialog(vm)
     if (page == Page.Home) AnnouncementDialog(vm)

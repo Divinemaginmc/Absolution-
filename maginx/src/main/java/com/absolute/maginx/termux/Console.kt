@@ -1,0 +1,255 @@
+package com.absolute.maginx.termux
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.absolute.maginx.MxViewModel
+import com.absolute.maginx.ai.WebSearch
+import com.absolute.maginx.linux.LinuxRules
+import com.absolute.maginx.plugins.Net
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The /termux console: state + actions (like [com.absolute.maginx.linux.LinuxController], UI state lives here so
+ * MxViewModel stays small). Runs commands in the user's Linux with live streamed output, finds tools on the web
+ * (any site) as ready-to-run cards, and installs the built-in catalog with one tap. Safety stays with the owner:
+ * every command goes through [LinuxRules] (blocked ones never run).
+ */
+class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineScope) {
+
+    companion object {
+        const val TAB_CONSOLE = "console"
+        const val TAB_SEARCH = "search"
+        const val TAB_PLUGINS = "plugins"
+        val QUICK = listOf("neofetch", "node --version", "pkg update", "ls", "df -h", "uname -a")
+        private val ANSI = Regex("\u001B\\[[0-9;]*[A-Za-z]")
+        private val UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
+        private const val MAX_MS = 900_000L
+    }
+
+    var tab by mutableStateOf(TAB_CONSOLE)
+    var input by mutableStateOf("")
+    var search by mutableStateOf("")
+    var searching by mutableStateOf(false)
+    var searchNote by mutableStateOf("")
+    val results = mutableStateListOf<Guide>()
+
+    val lines = mutableStateListOf<String>()
+    var running by mutableStateOf(false)
+    var statusLine by mutableStateOf("")
+    var installing by mutableStateOf<String?>(null)
+    var installStep by mutableIntStateOf(0)
+    var installNote by mutableStateOf("")
+    val history = mutableStateListOf<String>()
+
+    private var job: Job? = null
+    @Volatile private var cur: TermuxJob? = null
+
+    fun append(s: String) {
+        lines.add(ANSI.replace(s.replace("\t", "  ")).trimEnd())
+        while (lines.size > 500) lines.removeAt(0)
+    }
+
+    private fun remember(cmd: String) {
+        if (history.firstOrNull() == cmd) return
+        history.add(0, cmd)
+        while (history.size > 8) history.removeAt(history.lastIndex)
+    }
+
+    // ------------------------------------------------------------------ run
+
+    /** Runs one command (the input row, a quick chip, a card's Run button). Streams; keeps the console usable. */
+    fun run(raw: String) {
+        val cmd = raw.trim().replace(Regex("\\s+"), " ")
+        if (cmd.isEmpty() || running || installing != null) return
+        val d = LinuxRules.decide(cmd)
+        if (d.blocked) { append("✖ Blocked by the owner's Linux rules: ${d.reason}"); return }
+        remember(cmd)
+        tab = TAB_CONSOLE
+        running = true
+        statusLine = "● starting…"
+        job?.cancel()
+        job = scope.launch {
+            stream(cmd)
+            running = false
+            job = null
+        }
+    }
+
+    /** Stops the running command (kills the real process in Termux too). */
+    fun stop() {
+        val j = cur
+        job?.cancel()
+        job = null
+        running = false
+        installing = null
+        if (statusLine.startsWith("●")) statusLine = "■ stopped"
+        if (j != null) scope.launch(Dispatchers.IO) { j.stop() }
+    }
+
+    /** One command: start, then poll the bridge every 0.7 s, streaming new lines. Returns the exit code. */
+    private suspend fun stream(cmd: String): Int? {
+        val j = TermuxJob(cmd)
+        cur = j
+        append("$ $cmd")
+        val t0 = System.currentTimeMillis()
+        try {
+            withContext(Dispatchers.IO) { j.start() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            cur = null
+            val m = e.message ?: "the Linux didn't answer"
+            append("✖ $m")
+            statusLine = "✖ $m"
+            return null
+        }
+        while (true) {
+            ensureActive()
+            delay(700)
+            val still = try {
+                withContext(Dispatchers.IO) { j.poll { ls -> ls.forEach { append(it) } } }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val m = e.message ?: "lost the Linux"
+                append("✖ $m"); statusLine = "✖ $m"; cur = null; return null
+            }
+            if (!still) break
+            val secs = ((System.currentTimeMillis() - t0) / 1000L).toString()
+            statusLine = "● running ${secs} s · ${cmd.take(48)}"
+            if (System.currentTimeMillis() - t0 > MAX_MS) {
+                withContext(Dispatchers.IO) { j.stop() }
+                append("… stopped: 15 minute limit")
+                statusLine = "■ stopped at the 15 minute limit"
+                cur = null
+                return null
+            }
+        }
+        cur = null
+        val e = j.exit
+        val s = "%.1f".format((System.currentTimeMillis() - t0) / 1000.0)
+        val line = when (e) {
+            0 -> "✓ done · $s s"
+            null -> "■ stopped"
+            else -> "✖ exit $e · $s s"
+        }
+        append(line)
+        statusLine = line
+        return e
+    }
+
+    // ------------------------------------------------------------------ search the web
+
+    /** Search box: built-in matches instantly, then web pages (any site) become Install / Run cards. */
+    fun find(qRaw: String) {
+        val q = qRaw.trim()
+        if (q.isEmpty() || searching) return
+        results.clear()
+        searchNote = ""
+        tab = TAB_SEARCH
+        TermuxTools.searchCatalog(q).forEach { results.add(it) }
+        val isUrl = q.startsWith("http://") || q.startsWith("https://")
+        searching = true
+        scope.launch {
+            var added = 0
+            try {
+                val pages = if (isUrl) {
+                    searchNote = "Reading the page…"
+                    listOf(q)
+                } else {
+                    val hits = WebSearch.search("$q termux commands").filter { s ->
+                        val h = TermuxTools.host(s.url)
+                        s.url.startsWith("http") && h != "tavily.com" && !h.endsWith("wikipedia.org") && h != "duckduckgo.com"
+                    }.take(4)
+                    if (hits.isEmpty()) searchNote = "Nothing found on the web — try other words, or paste a link."
+                    coroutineScope { hits.map { h -> async(Dispatchers.IO) { fetchGuide(h.url) } }.awaitAll().filterNotNull() }
+                }
+                for (g in pages) {
+                    if (results.any { it.title == g.title && it.url == g.url } || added >= 6) continue
+                    results.add(g)
+                    added++
+                    if (!isUrl) searchNote = "Found ${results.size} guides…"
+                }
+                if (!isUrl && added == 0 && searchNote.isBlank()) searchNote = "No ready-made commands on those pages — try other words or paste a link."
+            } catch (e: Exception) {
+                searchNote = "Web search failed (${e.message ?: "offline"}) — the built-in tools below still work."
+            }
+            searching = false
+        }
+    }
+
+    /** Fetches one page and pulls the commands out (HTML, or the free r.jina.ai reader for JavaScript pages). */
+    private fun fetchGuide(url: String): Guide? {
+        val u = url.trim().trimEnd('/')
+        val r = runCatching {
+            Net.request(u, headers = mapOf("User-Agent" to UA, "Accept" to "text/html,application/xhtml+xml,*/*"), timeoutMs = 25_000, maxBytes = 1_500_000)
+        }.getOrNull() ?: return null
+        if (r.ok) {
+            val body = r.body
+            if (body != null) {
+                val g = if (body.trimStart().startsWith("<")) TermuxTools.fromHtml(body, u) else TermuxTools.fromText(body, u)
+                if (g != null) return g
+            }
+        }
+        val j = runCatching { Net.request("https://r.jina.ai/$u", headers = mapOf("Accept" to "text/plain"), timeoutMs = 25_000, maxBytes = 1_200_000) }.getOrNull() ?: return null
+        return if (j.ok) TermuxTools.fromText(j.body ?: "", u) else null
+    }
+
+    // ------------------------------------------------------------------ install from a card
+
+    /** Installs a guide: every step runs in order, streamed; stops at the first failure. */
+    fun install(g: Guide) {
+        if (running || installing != null || g.steps.isEmpty()) return
+        tab = TAB_CONSOLE
+        installing = g.title
+        installStep = 0
+        val n = g.steps.size
+        append("📦 ${g.emoji} ${g.title} — $n step${if (n == 1) "" else "s"}${if (g.source.isNotBlank() && g.source != "web") " · ${g.source}" else ""}")
+        job?.cancel()
+        job = scope.launch {
+            var exit: Int? = 0
+            for ((i, step) in g.steps.withIndex()) {
+                ensureActive()
+                val d = LinuxRules.decide(step)
+                if (d.blocked) { append("✖ Step ${i + 1} is blocked by the owner's rules: ${d.reason}"); exit = null; break }
+                installStep = i + 1
+                installNote = "Step ${i + 1}/$n · ${step.take(70)}"
+                exit = stream(step)
+                if (exit != 0) break
+                delay(300)
+            }
+            installing = null
+            installNote = when {
+                exit == null -> "stopped"
+                exit == 0 && g.usage != null -> "Installed ✓ — tap Run to start ${g.usage}"
+                exit == 0 -> "Installed ✓"
+                else -> "Step failed — ask MAGIN X for another way"
+            }
+            if (exit == 0 && g.usage != null) append("✅ Installed. Run it with: ${g.usage}")
+            job = null
+        }
+    }
+
+    /** A failed run or install: MAGIN X searches the web for another way (goes to the chat, answer comes back there). */
+    fun askFix() {
+        val cmd = history.firstOrNull() ?: return
+        val tail = lines.takeLast(12).joinToString("\n").take(900)
+        vm.send(
+            "/web This failed in my Termux Linux:\n\$ $cmd\n\n```\n$tail\n```\n" +
+                "Say why it failed in one line, then give ONE alternative that works on Android Termux — a single command I can run."
+        )
+        vm.toast = "MAGIN X is finding another way — open the chat to see it"
+    }
+}
