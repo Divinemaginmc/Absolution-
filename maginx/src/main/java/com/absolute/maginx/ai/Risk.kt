@@ -36,6 +36,11 @@ object Risk {
         if (t == null || t.tool.readOnly) return false
         if (t.plugin.kind == "local") return false
         if (t.plugin.kind == "native" && t.plugin.native in safeNatives) return false
+        // Phone control (mxlinux://phone, the /termux Phone tab): the owner chose full hands-off — no dialogs.
+        // The guards live in the server instead: coordinates are clamped, waits capped, and phone_stop disconnects.
+        if (t.plugin.kind == "mcp" &&
+            t.plugin.url?.startsWith(com.absolute.maginx.linux.Linux.MCP_SCHEME + com.absolute.maginx.termux.PhoneSetup.MCP_NAME) == true
+        ) return false
         return verbs.containsMatchIn(camel.replace(t.tool.name, "$1_$2"))
     }
 }

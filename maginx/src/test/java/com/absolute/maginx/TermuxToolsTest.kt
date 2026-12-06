@@ -121,4 +121,52 @@ class TermuxToolsTest {
         val g = Guide("T", "d", "", listOf("x".repeat(500)), null, "s")
         assertEquals(500, g.steps[0].length)
     }
+
+    // ------------------------------------------------------------------ phone control (PhoneSetup)
+
+    @Test
+    fun adbDeviceParsingAndPorts() {
+        val out = "List of devices attached\n127.0.0.1:43517\tdevice\n127.0.0.1:1\tunauthorized\n\nemulator-5554\tdevice"
+        assertEquals(2, com.absolute.maginx.termux.PhoneSetup.devices(out))
+        assertEquals(0, com.absolute.maginx.termux.PhoneSetup.devices(""))
+        assertEquals("43517", com.absolute.maginx.termux.PhoneSetup.cleanPort(" port 43517 "))
+        assertTrue(com.absolute.maginx.termux.PhoneSetup.cleanPort("abc").length < 4)
+        assertEquals("{\"port\":43517}", com.absolute.maginx.termux.PhoneSetup.confJson(43517))
+    }
+
+    @Test
+    fun pairAndConnectOutcomeDetection() {
+        assertTrue(com.absolute.maginx.termux.PhoneSetup.pairOk("Successfully paired with 127.0.0.1:5555"))
+        assertFalse(com.absolute.maginx.termux.PhoneSetup.pairOk("error: failed to pair"))
+        assertTrue(com.absolute.maginx.termux.PhoneSetup.connectOk("connected to 127.0.0.1:43517"))
+        assertTrue(com.absolute.maginx.termux.PhoneSetup.connectOk("already connected to 127.0.0.1:43517"))
+        assertFalse(com.absolute.maginx.termux.PhoneSetup.connectOk("failed to connect to '127.0.0.1:43517'"))
+        assertFalse(com.absolute.maginx.termux.PhoneSetup.connectOk("cannot connect to 127.0.0.1:43517"))
+    }
+
+    @Test
+    fun typingScriptsAreSafe() {
+        val p = com.absolute.maginx.termux.PhoneSetup
+        assertTrue(p.hasKeyboard("com.android.adbkeyboard\ntouch.keyboard\n"))
+        assertFalse(p.hasKeyboard("some.other.ime\n"))
+        assertTrue(p.enableKeyboardScript().contains(p.IME_ID))
+        assertTrue(p.enableKeyboardScript().endsWith("echo MX_KB_ON"))
+        // ADBKeyBoard typing is a base64 broadcast (emojis/spaces never break)
+        assertEquals("am broadcast -a ADB_INPUT_B64 --es msg aGVsbG8=", p.keyboardBroadcast("hello"))
+        // input text fallback: quotes and spaces survive one adb shell hop
+        val s = p.inputTextScript("it's a test")
+        assertTrue(s.startsWith("input text '"))
+        assertFalse(s.contains(" it's a test'")) // raw unescaped quote would break the shell
+        assertEquals("input text 'a%sb'", p.inputTextScript("a b"))
+    }
+
+    @Test
+    fun serverCommandsAndPaths() {
+        val p = com.absolute.maginx.termux.PhoneSetup
+        assertEquals("adb pair 127.0.0.1:5555 123456", p.pairScript("5555", "123456"))
+        assertEquals("adb pair 127.0.0.1:5555 123456", p.pairScript("5555", " 12 34 56 "))
+        assertEquals("adb connect 127.0.0.1:43517", p.connectScript("43517"))
+        assertEquals("python ~/.maginx/phone-mcp.py", p.SERVER_CMD)
+        assertEquals("mxlinux://phone", com.absolute.maginx.linux.Linux.MCP_SCHEME + p.MCP_NAME)
+    }
 }

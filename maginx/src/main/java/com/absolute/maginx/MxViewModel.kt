@@ -31,6 +31,7 @@ import com.absolute.maginx.plugins.ToolDef
 import com.absolute.maginx.plugins.ToolResult
 import com.absolute.maginx.plugins.asList
 import com.absolute.maginx.plugins.asObj
+import com.absolute.maginx.plugins.list
 import com.absolute.maginx.plugins.str
 import com.absolute.maginx.ai.Skill
 import com.absolute.maginx.ai.Skills
@@ -347,6 +348,36 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The /termux console: search any tool or task on the web, install plugins, run commands — streamed live. */
     val termux = com.absolute.maginx.termux.TermuxConsole(this, viewModelScope)
+
+    // ------------------------------------------------------------------ /termux helpers that need the Application
+
+    /** The phone-control MCP server source (assets/linux/phone-mcp.py), for writing into Termux. */
+    fun phoneServerAsset(): String = getApplication<Application>().assets
+        .open(com.absolute.maginx.termux.PhoneSetup.PY_ASSET).use { it.readBytes().toString(Charsets.UTF_8) }
+
+    /** Downloads ADBKeyBoard's latest APK from GitHub (free, open source) into the updates folder. */
+    fun keyboardApkDownload(): java.io.File {
+        val r = com.absolute.maginx.plugins.Net.request(
+            com.absolute.maginx.termux.PhoneSetup.APK_API,
+            headers = mapOf("Accept" to "application/vnd.github+json"), timeoutMs = 20_000
+        )
+        if (!r.ok) throw IllegalStateException("Couldn't reach GitHub (HTTP ${r.code}).")
+        val assets = com.absolute.maginx.plugins.PJson.obj(r.body).list("assets").mapNotNull { it.asObj() }
+        val url = assets.firstOrNull { it.str("name").orEmpty().endsWith(".apk") }?.str("browser_download_url")
+            ?: assets.mapNotNull { it.str("browser_download_url") }.firstOrNull { it.endsWith(".apk") }
+            ?: throw IllegalStateException("No APK in the ADBKeyBoard release.")
+        val d = com.absolute.maginx.plugins.Net.request(url, timeoutMs = 60_000, maxBytes = 5_000_000)
+        if (d.raw.isEmpty()) throw IllegalStateException("Download failed (HTTP ${d.code}).")
+        val f = java.io.File(java.io.File(getApplication<Application>().filesDir, "updates").apply { mkdirs() }, "ADBKeyboard.apk")
+        f.writeBytes(d.raw)
+        return f
+    }
+
+    /** Opens Android's package installer for a downloaded APK. */
+    fun installApk(f: java.io.File): Boolean = com.absolute.maginx.data.Updater.install(getApplication(), f)
+
+    /** Connects a Linux MCP server (the phone agent) to MAGIN X's tool loop. */
+    suspend fun addLinuxMcp(name: String, command: String): String = host().addLinuxMcp(name, command)
 
     @Volatile private var pluginHost: PluginHost? = null
     private val hostLock = Any()
@@ -1563,7 +1594,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         "tools: read its docs and code with them before answering questions about it, and quote exact file paths."
                 }.orEmpty()
                 // Tools for this turn: installed plugins, plus MAGIN X's own tools (installer, skills) when they can help.
-                val agent = agentMode
+                // Phone control (the /termux Phone tab) needs the agent budget even with the toggle off: every screen
+                // action depends on the previous one, so "open Google, then Instagram, read my DMs" is 10+ steps.
+                val phoneControl = pluginsOn && runCatching { host().linuxServers().any { it.url == "mxlinux://phone" } }.getOrDefault(false)
+                val agent = agentMode || phoneControl
                 val h = if (pluginsOn || agent) runCatching { host() }.getOrNull() else null
                 val pluginTools = h?.let { withContext(Dispatchers.IO) { it.exposed() } }.orEmpty()
                 val wantInstaller = h != null && (agent || installWords.containsMatchIn(user.text))

@@ -7,19 +7,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.absolute.maginx.MxViewModel
 import com.absolute.maginx.ai.WebSearch
+import com.absolute.maginx.linux.Linux
 import com.absolute.maginx.linux.LinuxRules
 import com.absolute.maginx.plugins.Net
+import com.absolute.maginx.plugins.PJson
+import com.absolute.maginx.plugins.asObj
+import com.absolute.maginx.plugins.list
+import com.absolute.maginx.plugins.str
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * The /termux console: state + actions (like [com.absolute.maginx.linux.LinuxController], UI state lives here so
@@ -33,6 +39,7 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         const val TAB_CONSOLE = "console"
         const val TAB_SEARCH = "search"
         const val TAB_PLUGINS = "plugins"
+        const val TAB_PHONE = "phone"
         val QUICK = listOf("neofetch", "node --version", "pkg update", "ls", "df -h", "uname -a")
         private val ANSI = Regex("\u001B\\[[0-9;]*[A-Za-z]")
         private val UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
@@ -254,5 +261,200 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                 "Say why it failed in one line, then give ONE alternative that works on Android Termux — a single command I can run."
         )
         vm.toast = "MAGIN X is finding another way — open the chat to see it"
+    }
+
+    // ------------------------------------------------------------------ phone control (adb over wireless debugging)
+
+    var phoneStatus by mutableStateOf("")
+    var adbOk by mutableStateOf(false)
+    var kbOk by mutableStateOf(false)
+    /** adb connected and the agent server connected: the AI can see and act on the phone. */
+    var phoneReady by mutableStateOf(false)
+    var phonePort by mutableStateOf("")
+    var pairPort by mutableStateOf("")
+    var pairCode by mutableStateOf("")
+    var phoneBusy by mutableStateOf(false)
+
+    private fun phoneSet(s: String) { phoneStatus = s }
+
+    /** Quick status: adb connected? helper keyboard installed? */
+    fun phoneCheck() {
+        if (phoneBusy) return
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                try {
+                    val l = Linux.ensure()
+                    val d = Linux.call("/run", mapOf("cmd" to "adb devices", "timeout" to 15), timeoutMs = 25_000, l = l)
+                    adbOk = PhoneSetup.devices(d.str("stdout").orEmpty()) > 0
+                    val ime = Linux.call("/run", mapOf("cmd" to "ime list -s", "timeout" to 15), timeoutMs = 25_000, l = l)
+                    kbOk = PhoneSetup.hasKeyboard(ime.str("stdout").orEmpty())
+                    phoneReady = adbOk
+                    phoneSet(
+                        when {
+                            adbOk && kbOk -> "Connected · typing ready · tell MAGIN X a task in the chat"
+                            adbOk -> "Connected · install the typing keyboard for full control"
+                            else -> "Not connected — install, pair and connect below"
+                        }
+                    )
+                } catch (e: Exception) {
+                    adbOk = false
+                    phoneReady = false
+                    phoneSet("Needs the Linux running (${(e.message ?: "no connection").take(50)})")
+                }
+            }
+        }
+    }
+
+    /** One-tap setup: adb + python in Termux, the agent server written, keyboard APK after. */
+    fun phoneInstallAll() {
+        if (running || installing != null || phoneBusy) return
+        tab = TAB_CONSOLE
+        installing = "Phone control"
+        phoneBusy = true
+        append("📱 Phone control — installing adb, python and the agent server")
+        job?.cancel()
+        job = scope.launch {
+            var exit = stream("pkg install -y python android-tools")
+            if (exit == 0) {
+                try {
+                    withContext(Dispatchers.IO) {
+                        Linux.call("/write", mapOf("path" to PhoneSetup.SERVER_PATH, "content" to vm.phoneServerAsset()), timeoutMs = 40_000)
+                    }
+                    append("✓ agent server written to ~/.maginx/phone-mcp.py")
+                } catch (e: Exception) {
+                    append("✖ ${e.message}")
+                    exit = null
+                }
+            }
+            installing = null
+            phoneBusy = false
+            installNote = if (exit == 0) "Next: Developer options → Wireless debugging → Pair device with pairing code"
+                else if (exit == null) "stopped" else "The adb install failed — ask MAGIN X for another way"
+            phoneCheck()
+            job = null
+        }
+    }
+
+    /** Pairs once, with the code from Developer options → Wireless debugging → "Pair device with pairing code". */
+    fun phonePair() {
+        val port = PhoneSetup.cleanPort(pairPort)
+        val code = pairCode.trim().replace(" ", "")
+        if (running || installing != null || phoneBusy) return
+        if (port.length < 4 || code.length < 6) {
+            tab = TAB_CONSOLE
+            append("✖ Pairing needs the pairing port AND the 6-digit code from \"Pair device with pairing code\"")
+            return
+        }
+        tab = TAB_CONSOLE
+        phoneBusy = true
+        statusLine = "● pairing…"
+        job?.cancel()
+        job = scope.launch {
+            try {
+                val o = withContext(Dispatchers.IO) {
+                    Linux.call("/run", mapOf("cmd" to PhoneSetup.pairScript(port, code), "timeout" to 20), timeoutMs = 30_000)
+                }
+                val out = o.str("stdout").orEmpty()
+                val good = PhoneSetup.pairOk(out)
+                append(if (good) "✓ paired — now tap Connect" else out.ifBlank { "Pairing didn't succeed — check the code and port, try again" })
+                statusLine = if (good) "✓ paired" else "✖ pairing failed"
+            } catch (e: Exception) {
+                append("✖ ${e.message}")
+                statusLine = "✖ pairing failed"
+            }
+            phoneBusy = false
+            phoneCheck()
+            job = null
+        }
+    }
+
+    /** Connects to the phone, switches the typing keyboard on and starts the agent server (the AI's tools). */
+    fun phoneConnect() {
+        val port = PhoneSetup.cleanPort(phonePort)
+        if (running || installing != null || phoneBusy) return
+        if (port.length < 4) {
+            tab = TAB_CONSOLE
+            append("✖ Type the MAIN port from Developer options → Wireless debugging (e.g. 43517), not the pairing port")
+            return
+        }
+        tab = TAB_CONSOLE
+        phoneBusy = true
+        statusLine = "● connecting…"
+        job?.cancel()
+        job = scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    Linux.call("/write", mapOf("path" to PhoneSetup.PORT_FILE, "content" to PhoneSetup.confJson(port.toInt())), timeoutMs = 30_000)
+                    val c = Linux.call("/run", mapOf("cmd" to PhoneSetup.connectScript(port), "timeout" to 20), timeoutMs = 30_000)
+                    val out = c.str("stdout").orEmpty()
+                    append("$ adb connect 127.0.0.1:$port")
+                    append(out.ifBlank { "(no output)" })
+                    if (PhoneSetup.connectOk(out)) {
+                        val ime = Linux.call("/run", mapOf("cmd" to PhoneSetup.enableKeyboardScript(), "timeout" to 20), timeoutMs = 30_000)
+                        kbOk = ime.str("stdout").orEmpty().contains("MX_KB_ON")
+                        if (!kbOk) append("⚠ the typing keyboard isn't on yet — tap \"Install typing keyboard\", then Connect again")
+                        Linux.call("/mcp/start", mapOf("name" to PhoneSetup.MCP_NAME, "command" to PhoneSetup.SERVER_CMD), timeoutMs = 40_000)
+                        append("✓ agent server started — connecting it to MAGIN X…")
+                        val msg = vm.addLinuxMcp(PhoneSetup.MCP_NAME, PhoneSetup.SERVER_CMD)
+                        append(msg.take(220))
+                        adbOk = true
+                        phoneReady = true
+                        statusLine = "✓ phone connected — tell MAGIN X a task in the chat"
+                    } else {
+                        statusLine = "✖ couldn't connect — check the port"
+                        append("tip: the port changes whenever wireless debugging turns off — copy the current one")
+                    }
+                }
+            } catch (e: Exception) {
+                append("✖ ${e.message}")
+                statusLine = "✖ ${(e.message ?: "connect failed").take(60)}"
+            }
+            phoneBusy = false
+            phoneCheck()
+            job = null
+        }
+    }
+
+    /** Downloads ADBKeyBoard (free, open source) and opens Android's installer — one tap. */
+    fun phoneInstallKeyboard() {
+        if (running || installing != null || phoneBusy) return
+        tab = TAB_CONSOLE
+        phoneBusy = true
+        statusLine = "● downloading the typing keyboard…"
+        append("⌨ downloading ADBKeyBoard (free, open source)…")
+        job?.cancel()
+        job = scope.launch {
+            try {
+                val f = withContext(Dispatchers.IO) { vm.keyboardApkDownload() }
+                vm.installApk(f)
+                append("📲 Android is opening the installer — tap Install, then Connect again")
+                statusLine = "✓ keyboard downloaded"
+                installNote = "After installing, tap Connect (it switches the keyboard on)"
+            } catch (e: Exception) {
+                append("✖ ${e.message}")
+                statusLine = "✖ keyboard download failed"
+            }
+            phoneBusy = false
+            phoneCheck()
+            job = null
+        }
+    }
+
+    /** The big red brake: stops the agent server and disconnects adb — nothing controls the phone after this. */
+    fun phoneStop() {
+        job?.cancel()
+        job = null
+        running = false
+        installing = null
+        cur = null
+        statusLine = "■ phone control stopped"
+        append("■ STOP — stopping the agent server and disconnecting adb")
+        phoneReady = false
+        adbOk = false
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                Linux.call("/run", mapOf("cmd" to "pkill -f 'phone-mcp[.]py'; adb disconnect", "timeout" to 15), timeoutMs = 25_000)
+            }
+        }
     }
 }

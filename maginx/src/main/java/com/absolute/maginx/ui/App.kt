@@ -188,7 +188,7 @@ private fun Shell(vm: MxViewModel) {
                 Page.Voices -> VoicesScreen(vm, onBack = { back() })
                 Page.Owner -> OwnerScreen(vm, onBack = { back() })
                 Page.Linux -> LinuxScreen(vm, onBack = { back() })
-                Page.Termux -> TermuxConsoleScreen(vm, onBack = { back() }, onLinux = { go(Page.Linux) })
+                Page.Termux -> TermuxConsoleScreen(vm, onBack = { back() }, onLinux = { go(Page.Linux) }, onChat = { home() })
             }
         }
         }

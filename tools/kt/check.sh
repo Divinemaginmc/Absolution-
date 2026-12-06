@@ -9,7 +9,7 @@ if [ ! -x "$KT/jdk/jdk4py/java-runtime/bin/java" ]; then pip download --no-deps 
 export JAVA_HOME="$KT/jdk/jdk4py/java-runtime"; export PATH="$JAVA_HOME/bin:$PATH"
 M="$ROOT/maginx/src/main/java/com/absolute/maginx"
 OUT="$KT/out"; rm -rf "$OUT"; mkdir -p "$OUT"
-SRC=("$M"/plugins/*.kt "$M/ai/Risk.kt" "$M/linux/LinuxRules.kt" "$M/linux/Linux.kt" "$M/linux/LinuxServer.kt" "$M/linux/Codespaces.kt" "$M/termux/TermuxTools.kt" "$M/termux/TermuxRun.kt" "$ROOT"/tools/kt/stubs/*.kt "$ROOT"/tools/kt/*Test.kt "$ROOT"/tools/kt/TermuxToolsCheck.kt "$ROOT/maginx/src/test/java/com/absolute/maginx/LinuxTest.kt" "$ROOT/maginx/src/test/java/com/absolute/maginx/TermuxToolsTest.kt")
+SRC=("$M"/plugins/*.kt "$M/ai/Risk.kt" "$M/linux/LinuxRules.kt" "$M/linux/Linux.kt" "$M/linux/LinuxServer.kt" "$M/linux/Codespaces.kt" "$M/termux/TermuxTools.kt" "$M/termux/TermuxRun.kt" "$M/termux/PhoneSetup.kt" "$ROOT"/tools/kt/stubs/*.kt "$ROOT"/tools/kt/*Test.kt "$ROOT"/tools/kt/TermuxToolsCheck.kt "$ROOT/maginx/src/test/java/com/absolute/maginx/LinuxTest.kt" "$ROOT/maginx/src/test/java/com/absolute/maginx/TermuxToolsTest.kt")
 "$KT/package/bin/kotlinc" -nowarn -jvm-target 17 -d "$OUT" "${SRC[@]}" 2>&1 | grep -v "^warning:" || true
 [ -f "$OUT/LinuxCheckTestKt.class" ] || { echo "COMPILE FAILED"; exit 1; }
 cd "$ROOT" && JAVA_OPTS="-Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8" "$KT/package/bin/kotlin" -cp "$OUT" LinuxCheckTestKt
@@ -21,4 +21,5 @@ node tools/linux_bridge_test.js
 node tools/linux_bridge_cloud_test.js
 node tools/linux_cloud_api_test.js
 node tools/linux_termux_paste_test.js
+node tools/phone_mcp_test.js
 node tools/cloudflare_helper_test.mjs

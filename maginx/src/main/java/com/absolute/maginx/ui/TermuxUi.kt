@@ -50,22 +50,31 @@ private val Warn = Color(0xFFFFB020)
 private val Plum = Color(0xFFB98CFF)
 
 /**
- * /termux — the full-screen Termux console. Three tabs: Console (live streaming terminal + input), Search (any
+ * /termux — the full-screen Termux console. Four tabs: Console (live streaming terminal + input), Search (any
  * tool or task: the web is fetched, its commands become Install / Run cards), Plugins (AI CLIs, Termux packages,
- * monitors, one tap each). MAGIN X style, not the black-and-green Termux look.
+ * monitors, one tap each), Phone (MAGIN X controls this phone: read screen, tap, type — the agent setup lives here).
+ * MAGIN X style, not the black-and-green Termux look.
  */
 @Composable
-fun TermuxConsoleScreen(vm: MxViewModel, onBack: () -> Unit, onLinux: () -> Unit) {
+fun TermuxConsoleScreen(vm: MxViewModel, onBack: () -> Unit, onLinux: () -> Unit, onChat: () -> Unit) {
     val c = vm.termux
-    LaunchedEffect(Unit) { vm.attachLinux(); vm.linux.refresh() }
-    // Notices Termux being installed / the paste-mode bridge coming up while the console is open.
-    LaunchedEffect(Unit) { while (true) { delay(3_000); vm.linux.poll() } }
+    LaunchedEffect(Unit) { vm.attachLinux(); vm.linux.refresh(); c.phoneCheck() }
+    // Notices Termux being installed / the paste-mode bridge coming up while the console is open, and keeps the
+    // Phone tab's adb status fresh.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(3_000)
+            vm.linux.poll()
+            if (c.tab == TermuxConsole.TAB_PHONE) c.phoneCheck()
+        }
+    }
     Column(Modifier.fillMaxSize().background(Mx.Bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
         PageBar("Termux", onBack, actions = { StatusChip(vm, onLinux) })
         Tabs(c)
         when (c.tab) {
             TermuxConsole.TAB_SEARCH -> SearchTab(c, vm)
             TermuxConsole.TAB_PLUGINS -> PluginsTab(c, vm)
+            TermuxConsole.TAB_PHONE -> PhoneTab(c, vm, onChat)
             else -> ConsoleTab(c)
         }
     }
@@ -100,7 +109,8 @@ private fun Tabs(c: TermuxConsole) {
         listOf(
             TermuxConsole.TAB_CONSOLE to "Console",
             TermuxConsole.TAB_SEARCH to "Search",
-            TermuxConsole.TAB_PLUGINS to "Plugins"
+            TermuxConsole.TAB_PLUGINS to "Plugins",
+            TermuxConsole.TAB_PHONE to "Phone"
         ).forEach { (id, label) ->
             val on = c.tab == id
             Text(
@@ -270,6 +280,97 @@ private fun PluginsTab(c: TermuxConsole, vm: MxViewModel) {
     }
 }
 
+// ------------------------------------------------------------------ Phone
+
+/** Phone control: MAGIN X sees the screen, taps, types and opens apps (adb over wireless debugging, agent server in Termux). */
+@Composable
+private fun PhoneTab(c: TermuxConsole, vm: MxViewModel, onChat: () -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(18.dp))
+                .background(Mx.Surface).padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(9.dp).clip(CircleShape).background(if (c.phoneReady) Good else Warn))
+            Spacer(Modifier.width(10.dp))
+            Text(
+                c.phoneStatus.ifBlank { "Checking…" },
+                color = Mx.Text, fontSize = 13.sp, modifier = Modifier.weight(1f)
+            )
+            Text(
+                "↻", color = Mx.Sub, fontSize = 15.sp,
+                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { c.phoneCheck() }.padding(horizontal = 8.dp)
+            )
+        }
+
+        SectionLabel("Set it up (once)")
+        Group {
+            StepRow("1", "Install everything in Termux (adb + the agent)")
+            WideButton(if (c.phoneBusy) "Working…" else "Install everything") { c.phoneInstallAll() }
+            RowDivider()
+            StepRow("2", "On the phone: Settings → Developer options → Wireless debugging → \"Pair device with pairing code\"")
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                MxField(c.pairPort, { c.pairPort = it }, "Pairing port", modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                MxField(c.pairCode, { c.pairCode = it }, "6-digit code", modifier = Modifier.weight(1f))
+            }
+            WideButton("Pair") { c.phonePair() }
+            RowDivider()
+            StepRow("3", "Copy the MAIN port shown on the Wireless debugging screen")
+            MxField(c.phonePort, { c.phonePort = it }, "Wireless debugging port", modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+            WideButton("Connect") { c.phoneConnect() }
+            RowDivider()
+            StepRow("4", "For typing emojis and spaces safely (recommended)")
+            Row(Modifier.padding(start = 14.dp, bottom = 10.dp)) {
+                CardButton("Install typing keyboard") { c.phoneInstallKeyboard() }
+            }
+        }
+
+        SectionLabel("Use it")
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(18.dp)).background(Mx.Surface).padding(14.dp)
+        ) {
+            Text(
+                "Say it in the chat — MAGIN X looks, acts and verifies by itself:",
+                color = Mx.Sub, fontSize = 12.sp
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Suggestion("Open Google and search Minecraft") { vm.send("Open Google, search for Minecraft, and tell me what you see on the results screen."); onChat() }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Suggestion("Open Instagram and read my new DMs") { vm.send("Open Instagram, check my DMs for new messages, and tell me what they say."); onChat() }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Full hands-off: MAGIN X taps and types without asking. Coordinates are clamped to the screen and every " +
+                    "action is verified against the fresh screen before the next step.",
+                color = Mx.Faint, fontSize = 11.sp
+            )
+        }
+
+        Text(
+            "■ Emergency stop",
+            color = Bad, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp)
+                .clip(RoundedCornerShape(50)).background(Color(0xFF2A1212))
+                .clickable { c.phoneStop(); c.tab = TermuxConsole.TAB_CONSOLE }.padding(vertical = 12.dp)
+        )
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun Suggestion(text: String, onClick: () -> Unit) {
+    Text(
+        text, color = Mx.Text, fontSize = 12.sp,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(Mx.Surface2)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp)
+    )
+}
+
 // ------------------------------------------------------------------ cards & bits
 
 @Composable
@@ -317,15 +418,28 @@ private fun GuideCard(c: TermuxConsole, vm: MxViewModel, g: Guide) {
 }
 
 @Composable
-private fun StepRow(tag: String, cmd: String, clip: ClipboardManager) {
+private fun StepRow(tag: String, cmd: String, clip: ClipboardManager? = null) {
     Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(tag, color = Mx.Faint, fontSize = 11.sp, modifier = Modifier.width(20.dp))
         Text(cmd, color = Mx.Text, fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
-        Text(
+        if (clip != null) Text(
             "copy", color = Mx.Faint, fontSize = 11.sp,
             modifier = Modifier.clickable { clip.setText(AnnotatedString(cmd)) }.padding(horizontal = 6.dp)
         )
     }
+}
+
+/** Full-width action button for the Phone tab's steps. */
+@Composable
+private fun WideButton(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(50)).background(Mx.Text)
+            .clickable(onClick = onClick).padding(vertical = 12.dp)
+    )
 }
 
 @Composable

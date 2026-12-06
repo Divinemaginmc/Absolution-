@@ -1,0 +1,50 @@
+package com.absolute.maginx.termux
+
+import com.absolute.maginx.linux.B64
+
+/**
+ * Phone-control facts (pure, unit-tested): paths, the adb command lines and the parsers the Phone tab uses.
+ * The server itself is assets/linux/phone-mcp.py (written into Termux, started as an MCP server through the
+ * bridge), so MAGIN X's AI gets read_screen / tap_screen / type_message / open_app / phone_stop tools.
+ */
+object PhoneSetup {
+    const val PY_ASSET = "linux/phone-mcp.py"
+    const val SERVER_PATH = "~/.maginx/phone-mcp.py"
+    const val SERVER_CMD = "python ~/.maginx/phone-mcp.py"
+    const val MCP_NAME = "phone"
+    const val IME_PKG = "com.android.adbkeyboard"
+    const val IME_ID = "com.android.adbkeyboard/.AdbIME"
+    const val APK_API = "https://api.github.com/repos/senzhk/ADBKeyBoard/releases/latest"
+    const val PORT_FILE = "~/.maginx/phone.json"
+
+    /** {"port":43517} — the server re-reads this on every command, so a new port applies without a restart. */
+    fun confJson(port: Int): String = "{\"port\":$port}"
+
+    /** adb devices → how many are actually connected (state "device"). */
+    fun devices(out: String): Int = out.lines().count { it.contains('\t') && it.trim().endsWith("device") }
+
+    fun hasKeyboard(imeList: String): Boolean = imeList.lines().any { it.trim() == IME_PKG }
+
+    fun pairOk(out: String): Boolean = out.contains("Successful", true) || out.contains("paired", true) && !out.contains("failed", true)
+
+    fun connectOk(out: String): Boolean = out.contains("connected", true) && !out.contains("failed", true) && !out.contains("cannot", true)
+
+    /** Wireless debugging ports are 4–5 digits; everything else the user typed goes. */
+    fun cleanPort(raw: String): String = raw.trim().filter { it.isDigit() }.take(5)
+
+    fun pairScript(port: String, code: String): String = "adb pair 127.0.0.1:$port ${code.trim().replace(" ", "")}"
+
+    fun connectScript(port: String): String = "adb connect 127.0.0.1:$port"
+
+    /** Enables the helper keyboard and switches to it (echo is the success marker). */
+    fun enableKeyboardScript(): String = "ime enable $IME_ID >/dev/null 2>&1; ime set $IME_ID >/dev/null 2>&1; echo MX_KB_ON"
+
+    /** Types through ADBKeyBoard: base64 broadcast — spaces, quotes and emojis never break. */
+    fun keyboardBroadcast(text: String): String = "am broadcast -a ADB_INPUT_B64 --es msg " + B64.encode(text.toByteArray(Charsets.UTF_8))
+
+    /** The `input text` fallback (no helper keyboard): Termux-style escaping. */
+    fun inputTextScript(text: String): String {
+        val safe = text.replace("\\", "\\\\").replace("'", "'\\''").replace(" ", "%s").replace("$", "\\$")
+        return "input text '$safe'"
+    }
+}
