@@ -635,6 +635,75 @@ def t_read_notifications(a):
     out = sh("dumpsys notification --noredact | grep -E 'android.title=|android.text=' | head -24")
     return (out[:1000]) if out else "No notifications (or none readable)."
 
+SCREEN_STATE_CMD = ("dumpsys power | grep -E 'mWakefulness=' | head -1; "
+                    "dumpsys window policy | grep -iE 'keyguard' | head -4")
+
+def screen_gated():
+    """(asleep, locked): is the screen off or the lock screen up? Tapping then would fight the keyguard."""
+    out = sh(SCREEN_STATE_CMD, timeout=10)
+    asleep = "mWakefulness=Asleep" in out
+    locked = bool(re.search(r"(?i)keyguardshowing=true|mshowinglockscreen=true|mDreamingLockscreen=true", out))
+    return asleep, locked
+
+def notifs_for(app):
+    """Notification titles/texts that belong to an app (name or package match), human-readable."""
+    pkg = ALIASES.get(app.lower(), app.lower())
+    out = sh("dumpsys notification --noredact | grep -E 'android.title=|android.text=|android.subtedText=' | head -60")
+    lines = [l for l in out.split("\n") if "=" in l]
+    body = []
+    for l in lines:
+        val = l.split("=", 1)[1].strip()
+        key = l.split("=", 1)[0].strip()
+        if not val or val in ("null", "None"):
+            continue
+        body.append(("• " if key.endswith("title") else "  ") + val[:120])
+    return ("\n".join(body[:20]) if body else "none")
+
+DM_FLOWS = {
+    "instagram": [("open", {"app": "instagram"}), ("wait_text", {"label": "messages", "timeout": "6"}),
+                  ("tap_text", {"label": "messages"}), ("wait", {"seconds": "1"}), ("read", {})],
+    "whatsapp": [("open", {"app": "whatsapp"}), ("wait", {"seconds": "1.5"}), ("read", {})],
+}
+
+def t_check_dms(a):
+    """BACKGROUND-SAFE DM check: with the screen free it opens the inbox like a user; with the screen off/locked
+    it reports honestly from the notifications instead of fighting the keyguard (taps would go nowhere)."""
+    app = str(a.get("app") or "").strip().lower()
+    if app not in DM_FLOWS:
+        return "ERROR: app must be one of " + ", ".join(DM_FLOWS)
+    asleep, locked = screen_gated()
+    if asleep or locked:
+        got = notifs_for(app)
+        note = "screen is " + ("off" if asleep else "locked") + " — this is what the NOTIFICATIONS show (honest; the inbox wasn't opened):"
+        return ("DM check for " + app + " (" + note + ")\n" + got
+                + ("\n\nUnlock the screen and ask again to read the full inbox." if got != "none" else ""))
+    results = []
+    for i, s in enumerate(DM_FLOWS[app]):
+        act, arg = s
+        ok, out = True, ""
+        if act == "open":
+            ok, out = open_app_core(arg["app"])
+        elif act == "wait_text":
+            best = wait_for_text(arg["label"], float(arg.get("timeout", 6)))
+            ok, out = (True, "saw '" + arg["label"] + "'") if best else (False, "'" + arg["label"] + "' never appeared")
+        elif act == "tap_text":
+            best = find_label(arg["label"])
+            if best is None:
+                ok, out = False, "'" + arg["label"] + "' is not on screen"
+            else:
+                _, tag = tap_xy(best[1][0], best[1][1])
+                ok, out = True, "tapped '" + (best[2] or arg["label"]) + "' " + tag
+        elif act == "wait":
+            time.sleep(float(arg.get("seconds", 1)))
+            ok, out = True, "waited"
+        elif act == "read":
+            out = read_screen_text()
+        results.append(str(i + 1) + ". " + act + ": " + ("OK — " if ok else "FAIL — ") + str(out).split("\n")[0][:120])
+        if not ok:
+            break
+    results.append("FINAL SCREEN:\n" + read_screen_text())
+    return "DM check for " + app + " (screen was free, inbox opened):\n" + "\n".join(results)[:3000]
+
 def t_phone_stop(a):
     session.kill()
     run(["adb", "disconnect"], timeout=8)
@@ -693,6 +762,10 @@ TOOLS = [
     ("speed_test", "SPEED LAB: times the same zero-side-effect ops on every path (adb vs the in-app Agent Service) "
         "and reports which is active. Run when the user asks about phone speed or wants to compare paths.",
      t_speed_test, {"type": "object", "properties": {}}),
+    ("check_dms", "BACKGROUND-SAFE DM check for instagram/whatsapp: with the screen free it opens the inbox like a "
+        "user does; with the screen off or locked it reports what the NOTIFICATIONS show instead of tapping into "
+        "the keyguard. Prefer this over run_task whenever the user asks about DMs/messages.",
+     t_check_dms, {"type": "object", "properties": {"app": {"type": "string"}}, "required": ["app"]}),
 ]
 
 # ------------------------------------------------------------------ MCP (JSON-RPC 2.0 over stdio, line-delimited)

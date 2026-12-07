@@ -46,8 +46,9 @@ const fakeAdb = [
   '      *definitelynotinstalled*) ;;',
   '      *) echo "package:com.instagram.android"; echo "package:com.whatsapp";;',
   '    esac;;',
+  '    *dumpsys\\ power*|*dumpsys\\ window\\ policy*) if [ -f "$MX_LOCKED" ]; then echo "mWakefulness=Asleep"; echo "keyguardshowing=true"; else echo "mWakefulness=Awake"; echo "keyguardshowing=false"; fi;;',
   '    *"dumpsys window"*) echo "mCurrentFocus=Window{123 com.instagram.android/com.instagram.mainactivity}";;',
-  '    *dumpsys\\ notification*) echo "android.title=Ana: hey!!";;',
+  '    *dumpsys\\ notification*) echo "android.title=Ana: hey!!"; echo "android.text=check this out";;',
   '    *) ;;',
   '  esac',
   '}',
@@ -110,7 +111,7 @@ agentSrv.listen(AGENT_PORT, '127.0.0.1');
 
 // 3) talk MCP over stdio
 const MX_CMDS = path.join(tmp, 'adb-cmds.log');
-const proc = spawn('python3', ['-u', PY], { env: { ...process.env, HOME: tmp, PATH: tmp + ':' + process.env.PATH, MX_SCREEN: path.join(tmp, 'screen.xml'), MX_SPARSE: path.join(tmp, 'sparse.xml'), MX_SPARSE_FLAG: path.join(tmp, 'sparse-now'), MX_CMDS }, stdio: ['pipe', 'pipe', 'pipe'] });
+const proc = spawn('python3', ['-u', PY], { env: { ...process.env, HOME: tmp, PATH: tmp + ':' + process.env.PATH, MX_SCREEN: path.join(tmp, 'screen.xml'), MX_SPARSE: path.join(tmp, 'sparse.xml'), MX_SPARSE_FLAG: path.join(tmp, 'sparse-now'), MX_CMDS, MX_LOCKED: path.join(tmp, 'locked-now') }, stdio: ['pipe', 'pipe', 'pipe'] });
 const send = (m) => proc.stdin.write(JSON.stringify(m) + '\n');
 const lines = [];
 proc.stdout.on('data', (d) => String(d).split('\n').filter((l) => l.trim()).forEach((l) => lines.push(JSON.parse(l))));
@@ -154,6 +155,17 @@ const call = async (name, args = {}) => {
   ok(fastSearch.includes("Results for 'minecraft'") && fastSearch.includes('com.fastlane.browser') && fastSearch.includes('[a11y'),
       'google_search opens the DEFAULT browser explicitly (no chooser) via the service → ' + fastSearch.split('\n')[0]);
   ok(!fs.readFileSync(MX_CMDS, 'utf8').includes('WEB_SEARCH'), 'no WEB_SEARCH intent while the service is on (that was the chooser bug)');
+  // --- background-safe DM checks ---
+  fs.writeFileSync(path.join(tmp, 'locked-now'), '1');
+  const lockedDm = await call('check_dms', { app: 'instagram' });
+  ok(lockedDm.includes('DM check for instagram') && lockedDm.includes('screen is off') && lockedDm.includes('Ana: hey!!') && lockedDm.includes('NOTIFICATIONS'),
+     'check_dms with the screen locked reports from notifications (never taps the keyguard) → ' + lockedDm.split('\n')[0]);
+  fs.unlinkSync(path.join(tmp, 'locked-now'));
+  const freeDm = await call('check_dms', { app: 'instagram' });
+  ok(freeDm.includes('screen was free') && freeDm.includes('1. open: OK') && freeDm.includes('FINAL SCREEN'),
+     'check_dms with the screen free opens the inbox like a user → ' + freeDm.split('\n')[0]);
+  const badDm = await call('check_dms', { app: 'tiktok' });
+  ok(badDm.toUpperCase().includes('ERROR'), 'check_dms is honest about apps it cannot check');
 
   // --- kill the service: every tool falls back to adb with no crash ---
   await new Promise((res) => agentSrv.close(res));
@@ -176,8 +188,8 @@ const call = async (name, args = {}) => {
   send({ jsonrpc: '2.0', id: listId, method: 'tools/list' });
   const list = await byId(listId);
   const names = (list.result.tools || []).map((t) => t.name);
-  ok(names.length === 17, 'tools/list has 17 tools → ' + names.join(', '));
-  ok(names.includes('read_screen') && names.includes('tap_screen') && names.includes('tap_label') && names.includes('run_task') && names.includes('wait_for_text') && names.includes('app_search') && names.includes('google_search') && names.includes('type_message') && names.includes('phone_stop'), 'the Look/Act/Type/run_task/STOP tools exist');
+  ok(names.length === 18, 'tools/list has 18 tools → ' + names.join(', '));
+  ok(names.includes('read_screen') && names.includes('tap_screen') && names.includes('tap_label') && names.includes('run_task') && names.includes('wait_for_text') && names.includes('app_search') && names.includes('google_search') && names.includes('type_message') && names.includes('check_dms') && names.includes('phone_stop'), 'the Look/Act/Type/run_task/check_dms/STOP tools exist');
   const screenTool = list.result.tools.find((t) => t.name === 'tap_screen');
   ok(screenTool && screenTool.inputSchema.required.includes('x') && screenTool.inputSchema.required.includes('y'), 'tap_screen requires x and y');
 

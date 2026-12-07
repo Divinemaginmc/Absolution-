@@ -294,9 +294,10 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                     adbOk = PhoneSetup.devices(d.str("stdout").orEmpty()) > 0
                     val ime = Linux.call("/run", mapOf("cmd" to "ime list -s", "timeout" to 15), timeoutMs = 25_000, l = l)
                     kbOk = PhoneSetup.hasKeyboard(ime.str("stdout").orEmpty())
-                    // The toggle flipped off again? With adb up, quietly clear the restriction so it sticks.
+                    // The toggle flipped off again (ROM dropped the service after an update/close)? With adb up,
+                    // quietly re-enable the service AND clear the restriction, so it sticks.
                     if (adbOk && !agentOn) runCatching {
-                        Linux.call("/run", mapOf("cmd" to PhoneSetup.restrictFixScript(), "timeout" to 15), timeoutMs = 25_000, l = l)
+                        Linux.call("/run", mapOf("cmd" to PhoneSetup.agentHealScript(), "timeout" to 20), timeoutMs = 30_000, l = l)
                     }
                     phoneReady = adbOk
                     phoneSet(
@@ -330,14 +331,21 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                     if (PhoneSetup.devices(d.str("stdout").orEmpty()) == 0) {
                         append("✖ adb isn't connected — tap Connect first (the fix rides the wireless-debugging link)")
                     } else {
-                        val fix = Linux.call("/run", mapOf("cmd" to PhoneSetup.restrictFixScript(), "timeout" to 15), timeoutMs = 25_000, l = l)
+                        val fix = Linux.call("/run", mapOf("cmd" to PhoneSetup.agentHealScript(), "timeout" to 20), timeoutMs = 30_000, l = l)
                         val out = fix.str("stdout").orEmpty()
-                        append(out.ifBlank { "(no output)" })
-                        if (PhoneSetup.restrictOk(out)) {
-                            append("✓ restriction cleared — flip the Agent Service toggle now (it stays on)")
-                            vm.toast = "Cleared — now flip the toggle"
-                        } else {
-                            append("⚠ Android refused (output above). Last resort: install any MAGIN X build with adb install — that clears it for good.")
+                        append(out.take(600).ifBlank { "(no output)" })
+                        val restriction = PhoneSetup.restrictOk(out)
+                        val service = PhoneSetup.a11yOk(out)
+                        when {
+                            restriction && service -> {
+                                append("✓ healed — the Agent Service is enabled and the restriction cleared (flip it once if the toggle still shows off)")
+                                vm.toast = "Fast lane healed"
+                            }
+                            restriction -> {
+                                append("✓ restriction cleared — flip the Agent Service toggle now (it stays on)")
+                                vm.toast = "Cleared — now flip the toggle"
+                            }
+                            else -> append("⚠ Android refused (output above). Last resort: install any MAGIN X build with adb install — that clears it for good.")
                         }
                     }
                 } catch (e: Exception) {
@@ -461,10 +469,11 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                         // denied (every in-app update re-locks it). adb (shell uid) may clear it — do it now, so the
                         // toggle sticks without any ashell.
                         runCatching {
-                            val fix = Linux.call("/run", mapOf("cmd" to PhoneSetup.restrictFixScript(), "timeout" to 15), timeoutMs = 25_000)
-                            val fixed = PhoneSetup.restrictOk(fix.str("stdout").orEmpty())
-                            append(if (fixed) "✓ fast-lane restriction cleared — the Agent Service toggle will stay on"
-                            else "⚠ couldn't clear the restricted-settings flag (Android refused) — the toggle may flip off again")
+                            val fix = Linux.call("/run", mapOf("cmd" to PhoneSetup.agentHealScript(), "timeout" to 20), timeoutMs = 30_000)
+                            val out = fix.str("stdout").orEmpty()
+                            append(if (PhoneSetup.restrictOk(out) && PhoneSetup.a11yOk(out))
+                                "✓ fast lane healed — restriction cleared and the Agent Service is enabled (it sticks now)"
+                            else "⚠ couldn't fully heal the fast lane (Android refused part of it) — tap \"Fix: keep the toggle on\" for details")
                         }
                         val ime = Linux.call("/run", mapOf("cmd" to PhoneSetup.enableKeyboardScript(), "timeout" to 20), timeoutMs = 30_000)
                         kbOk = ime.str("stdout").orEmpty().contains("MX_KB_ON")

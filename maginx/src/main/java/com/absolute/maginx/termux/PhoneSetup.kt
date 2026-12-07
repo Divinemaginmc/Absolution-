@@ -57,6 +57,27 @@ object PhoneSetup {
     /** `appops get` output → is the restriction cleared? ("No operation" = this Android doesn't restrict at all.) */
     fun restrictOk(out: String): Boolean = out.contains("allow") || out.contains("No operation", true)
 
+    /** Our accessibility service as a settings component string. */
+    const val AGENT_COMPONENT = "$AGENT_PKG/$AGENT_PKG.agent.AgentService"
+
+    /**
+     * Some ROMs drop the accessibility service when the app process dies (user closes the app) and never rebind.
+     * adb (shell uid) may flip the secure settings directly: APPEND us to the enabled list (never overwrite —
+     * TalkBack etc. must stay), then set accessibility_enabled. Idempotent.
+     */
+    fun a11yEnableScript(): String =
+        "cur=\$(settings get secure enabled_accessibility_services); " +
+            "case \"\$cur\" in *$AGENT_COMPONENT*) ;; " +
+            "*) [ -n \"\$cur\" ] && settings put secure enabled_accessibility_services \"\$cur:$AGENT_COMPONENT\" " +
+            "|| settings put secure enabled_accessibility_services $AGENT_COMPONENT ;; esac; " +
+            "settings put secure accessibility_enabled 1; settings get secure enabled_accessibility_services"
+
+    /** The settings output → is our service among the enabled ones? */
+    fun a11yOk(out: String): Boolean = out.contains(AGENT_COMPONENT)
+
+    /** Both repairs in one ride: clear the restricted-settings flag AND re-enable the service. */
+    fun agentHealScript(): String = restrictFixScript() + "; " + a11yEnableScript()
+
     /** Types through ADBKeyBoard: base64 broadcast — spaces, quotes and emojis never break. */
     fun keyboardBroadcast(text: String): String = "am broadcast -a ADB_INPUT_B64 --es msg " + B64.encode(text.toByteArray(Charsets.UTF_8))
 

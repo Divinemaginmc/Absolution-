@@ -202,26 +202,13 @@ object TermuxTools {
         if (t.length > 140 || !PHONE_ASK.containsMatchIn(t)) return null
         val low = t.lowercase()
 
-        // Inbox reads: open the app, wait until the inbox is really there, tap it, read — one call.
+        // Inbox reads: ONE call; the phone opens the inbox like a user when the screen is free, and reports
+        // honestly from the notifications when it's off/locked (no more tapping into the keyguard).
         if (Regex("(?i)instagram|insta\\b").containsMatchIn(low) && Regex("(?i)\\b(dm|dms|direct|inbox|messages?)\\b").containsMatchIn(low)) {
-            return DirectTask(
-                "run_task", stepsJson(listOf(
-                    step("open", listOf("app" to "instagram")),
-                    step("wait_text", listOf("label" to "messages", "timeout" to "6")),
-                    step("tap_text", listOf("label" to "messages")),
-                    step("wait", listOf("seconds" to "1")),
-                    step("read")
-                )), "Instagram DMs"
-            )
+            return DirectTask("check_dms", "{\"app\":\"instagram\"}", "Instagram DMs")
         }
         if (low.contains("whatsapp") && Regex("(?i)\\b(dm|dms|message|messages|chat|chats|inbox)\\b").containsMatchIn(low)) {
-            return DirectTask(
-                "run_task", stepsJson(listOf(
-                    step("open", listOf("app" to "whatsapp")),
-                    step("wait", listOf("seconds" to "1.5")),
-                    step("read")
-                )), "WhatsApp chats"
-            )
+            return DirectTask("check_dms", "{\"app\":\"whatsapp\"}", "WhatsApp chats")
         }
 
         // In-app searches with a query: strip the trailing "and tell me…" and jump straight to the results.

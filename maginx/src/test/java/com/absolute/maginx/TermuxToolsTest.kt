@@ -158,6 +158,20 @@ class TermuxToolsTest {
     }
 
     @Test
+    fun accessibilitySelfHealAppendsNeverOverwrites() {
+        val ps = com.absolute.maginx.termux.PhoneSetup
+        val script = ps.a11yEnableScript()
+        assertTrue("reads the current list", script.contains("settings get secure enabled_accessibility_services"))
+        assertTrue("appends ours", script.contains(ps.AGENT_COMPONENT))
+        assertTrue("enables accessibility globally", script.contains("settings put secure accessibility_enabled 1"))
+        val other = "com.android.talkback/com.android.talkback.TalkBackService"
+        val healed = "$other:${ps.AGENT_COMPONENT}"
+        assertTrue("a list with ours is success", ps.a11yOk(healed))
+        assertFalse("a list without ours means not healed", ps.a11yOk(other))
+        assertTrue("the heal rides both fixes", ps.agentHealScript().contains("appops set") && ps.agentHealScript().contains("settings put secure"))
+    }
+
+    @Test
     fun pairAndConnectOutcomeDetection() {
         assertTrue(com.absolute.maginx.termux.PhoneSetup.pairOk("Successfully paired with 127.0.0.1:5555"))
         assertFalse(com.absolute.maginx.termux.PhoneSetup.pairOk("error: failed to pair"))
@@ -218,9 +232,8 @@ class TermuxToolsTest {
         assertTrue(yt.argsJson.contains("\"app\":\"youtube\"") && yt.argsJson.contains("lofi beats"))
 
         val ig = TermuxTools.directTask("Open Instagram and check my DMs")!!
-        assertEquals("run_task", ig.tool)
-        assertTrue(ig.argsJson.contains("run_task") || ig.argsJson.contains("\"action\":\"open\""))
-        assertTrue(ig.argsJson.contains("\"label\":\"messages\"") && ig.argsJson.contains("\"action\":\"read\""))
+        assertEquals("check_dms", ig.tool)
+        assertTrue(ig.argsJson.contains("\"app\":\"instagram\""))
 
         val open = TermuxTools.directTask("Open spotify")!!
         assertEquals("open_app", open.tool)
