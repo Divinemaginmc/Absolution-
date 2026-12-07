@@ -523,7 +523,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
             })
             put("temperature", temperature)
             put("stream", true)
-            (tokens ?: g.maxTokens)?.let { put("max_tokens", it) }
+            (maxTokens ?: g.maxTokens)?.let { put("max_tokens", it) }
             if (g.openRouterStyle && !deep) put("reasoning", JSONObject().put("enabled", false))
         }.toString()
 
