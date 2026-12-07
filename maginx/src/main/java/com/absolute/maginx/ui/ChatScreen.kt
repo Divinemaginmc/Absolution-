@@ -169,6 +169,17 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onVoic
                 verticalAlignment = Alignment.CenterVertically
             ) { PixelWordmark(17.dp) }
             Spacer(Modifier.weight(1f))
+            // Termux mode: the small $ lights up when every message runs on the phone. Tap to switch.
+            Box(
+                Modifier.size(34.dp).clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, if (vm.termuxMode) Mx.Brand.copy(alpha = 0.75f) else Mx.Line, RoundedCornerShape(10.dp))
+                    .background(if (vm.termuxMode) Mx.Brand.copy(alpha = 0.16f) else Color.Transparent)
+                    .clickable { vm.setTermuxMode(!vm.termuxMode) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("$", color = if (vm.termuxMode) Mx.Brand else Mx.Sub, fontSize = 14.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.size(8.dp))
             Row(
                 Modifier.clip(RoundedCornerShape(50)).background(Mx.Surface).border(1.dp, Mx.Line, RoundedCornerShape(50))
                     .clickable(onClick = onStatus).padding(horizontal = 12.dp, vertical = 7.dp),
@@ -845,10 +856,15 @@ private fun Composer(
                 Box(Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onPlus), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Add, "Add", tint = Mx.Faint, modifier = Modifier.size(20.dp))
                 }
-                Text("maginx > ", color = Mx.Teal, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+                Text(if (vm.termuxMode) "$ " else "maginx > ", color = Mx.Teal, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
                 Box(Modifier.weight(1f).padding(vertical = 13.dp)) {
                     if (text.isEmpty()) Text(
-                        if (vm.imageMode) "Describe an image" else if (vm.agentMode) "Give MAGIN X a job" else "Ask MAGIN X or type /…",
+                        when {
+                            vm.termuxMode -> "termux command…"
+                            vm.imageMode -> "Describe an image"
+                            vm.agentMode -> "Give MAGIN X a job"
+                            else -> "Ask MAGIN X or type /…"
+                        },
                         color = Mx.Sub, fontSize = 15.sp
                     )
                     BasicTextField(

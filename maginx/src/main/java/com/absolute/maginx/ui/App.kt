@@ -169,11 +169,14 @@ private fun Shell(vm: MxViewModel) {
     fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     fun home() { while (stack.size > 1) stack.removeAt(stack.lastIndex); menuOpen = false; statusOpen = false }
 
-    BackHandler(enabled = menuOpen || statusOpen || stack.size > 1) {
+    // Back NEVER closes the app: panels close first, then pages pop, and at Home the app steps aside
+    // into recents (moveTaskToBack) instead of finishing — state stays, like Termux.
+    BackHandler(enabled = true) {
         when {
             menuOpen -> menuOpen = false
             statusOpen -> statusOpen = false
-            else -> back()
+            stack.size > 1 -> back()
+            else -> (LocalContext.current as? android.app.Activity)?.moveTaskToBack(true)
         }
     }
 
@@ -258,7 +261,10 @@ private fun Shell(vm: MxViewModel) {
             enter = slideInHorizontally(tween(220)) { it } + fadeIn(tween(220)),
             exit = slideOutHorizontally(tween(180)) { it } + fadeOut(tween(140))
         ) {
-            StatusPanel(vm, onGo = { go(it) }, onClose = { statusOpen = false })
+            StatusPanel(
+                vm, onGo = { go(it) }, onClose = { statusOpen = false },
+                onAsk = { cmd -> go(Page.Home); vm.send("$ " + cmd) }
+            )
         }
     }
     viewer?.let { path -> ImageViewer(vm, path) { viewer = null } }

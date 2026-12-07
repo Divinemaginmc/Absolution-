@@ -37,8 +37,8 @@ import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.DevicesOther
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Folder
@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -128,7 +129,7 @@ fun DrawerContent(vm: MxViewModel, go: (Page) -> Unit, close: () -> Unit) {
                 Icon(Icons.Outlined.Search, null, tint = Mx.Sub, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text("Search", color = Mx.Sub, fontSize = 16.sp)
+                    if (query.isEmpty()) Text("search chats", color = Mx.Sub, fontSize = 15.sp, fontFamily = FontFamily.Monospace)
                     BasicTextField(
                         query, { query = it }, singleLine = true,
                         textStyle = TextStyle(color = Mx.Text, fontSize = 16.sp), cursorBrush = SolidColor(Mx.Blue),
@@ -138,30 +139,17 @@ fun DrawerContent(vm: MxViewModel, go: (Page) -> Unit, close: () -> Unit) {
             }
             LazyColumn(Modifier.weight(1f)) {
                 if (q.isEmpty()) {
+                    item { Header("workspace") }
+                    item { DrawerItem(Icons.Outlined.EditNote, "New chat") { vm.newChat(); close() } }
                     item { DrawerItem(Icons.Outlined.Image, "Images") { go(Page.Images) } }
                     item { DrawerItem(Icons.Outlined.Apps, "Library") { go(Page.Library) } }
                     item { DrawerItem(Icons.Outlined.Tune, "Customize") { go(Page.Customize) } }
                     item { DrawerItem(Icons.Outlined.Folder, "Projects") { go(Page.Projects) } }
-                    item { DrawerItem(Icons.Outlined.Explore, "Explore") { go(Page.Explore) } }
                     item { DrawerItem(Icons.Outlined.Extension, "Plugins") { go(Page.Plugins) } }
-                    item {
-                        DrawerItem(Icons.Outlined.DevicesOther, "Remote", badge = "Soon") {
-                            Toast.makeText(ctx, "Remote control of your PC is coming in a next update", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    item {
-                        DrawerItem(Icons.Outlined.AccessTime, "Scheduled", badge = "Soon") {
-                            Toast.makeText(ctx, "Scheduled tasks are coming in a next update", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    if (vm.projects.isNotEmpty()) {
-                        item { Header("Projects") }
-                        items(vm.projects, key = { "p" + it.id }) { p ->
-                            DrawerItem(null, "${p.emoji}  ${p.name}") { go(Page.ProjectDetail(p.id)) }
-                        }
-                    }
+                    item { Header("system") }
+                    item { DrawerItem(Icons.Outlined.Lock, "Owner console") { go(Page.Owner) } }
                 }
-                item { Header(if (showArchived) "Archived" else if (q.isEmpty()) "Chats" else "Results") }
+                item { Header(if (showArchived) "archived" else if (q.isEmpty()) "chats" else "results") }
                 if (chats.isEmpty()) {
                     item {
                         Text(
@@ -218,7 +206,7 @@ fun DrawerContent(vm: MxViewModel, go: (Page) -> Unit, close: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val name = vm.aboutName.ifBlank { "You" }
-                    Box(Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF6E56CF)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(34.dp).clip(CircleShape).background(Mx.Brand.copy(alpha = 0.85f)), contentAlignment = Alignment.Center) {
                         Text(name.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.width(10.dp))
@@ -290,7 +278,10 @@ private fun Modifier.combinedClickableCompat(onClick: () -> Unit): Modifier = th
 
 @Composable
 private fun Header(text: String) {
-    Text(text, color = Mx.Sub, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp))
+    Text(
+        text, color = Mx.Sub, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
+        letterSpacing = 2.sp, modifier = Modifier.padding(start = 22.dp, top = 18.dp, bottom = 4.dp)
+    )
 }
 
 @Composable
@@ -300,12 +291,12 @@ private fun DrawerItem(icon: ImageVector?, label: String, badge: String? = null,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Icon(icon, null, tint = Mx.Text, modifier = Modifier.size(22.dp))
+            Icon(icon, null, tint = Mx.Sub, modifier = Modifier.size(21.dp))
             Spacer(Modifier.width(14.dp))
         }
-        Text(label, color = Mx.Text, fontSize = 16.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = Mx.Text, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (badge != null) {
-            Text(badge, color = Mx.Sub, fontSize = 11.sp, modifier = Modifier.clip(RoundedCornerShape(50)).background(Mx.Pill).padding(horizontal = 8.dp, vertical = 3.dp))
+            Text(badge, color = Mx.Sub, fontSize = 10.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.clip(RoundedCornerShape(50)).background(Mx.Pill).padding(horizontal = 8.dp, vertical = 3.dp))
         }
     }
 }

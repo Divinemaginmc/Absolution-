@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,27 +27,44 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.absolute.maginx.MxViewModel
 import com.absolute.maginx.agent.AgentService
+import com.absolute.maginx.termux.TermuxTools
+import kotlinx.coroutines.delay
 
 /**
- * The right-edge panel of the command-bar shell: live facts only (phone link, fast lane, engines, memory,
- * voice, mode) — no settings buried here, every row jumps to the page that owns the toggle.
+ * The right-edge panel: live facts + the Termux automation search, no navigation dupe with the left
+ * menu (that one owns pages; this owns STATE). Rows either show a fact, flip a state, or (phone rows)
+ * jump to Connect where the fix lives. Searching "nmap", "ssh", "automation" here pulls real commands
+ * (built-in catalog + the web) — tap one and it runs in the chat as "$ cmd".
  */
 @Composable
-fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onClose: () -> Unit) {
+fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onAsk: (String) -> Unit, onClose: () -> Unit) {
     LaunchedEffect(vm.pluginsTick) { vm.refreshLinkChip() }
     val fastLane = AgentService.live != null
     val engines = vm.installedPlugins()
     val active = engines.count { it.second }
+    var query by remember { mutableStateOf("") }
+    LaunchedEffect(query) {
+        val q = query.trim()
+        if (q.length >= 3) {
+            delay(600)
+            if (q == query.trim()) vm.searchTermux(q)
+        } else if (q.isEmpty()) vm.clearTermuxSearch()
+    }
     Column(
         Modifier.fillMaxHeight().width(304.dp).background(Mx.Surface)
             .border(1.dp, Mx.Line).statusBarsPadding().navigationBarsPadding()
@@ -58,18 +77,43 @@ fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onClose: () -> Unit) {
             Spacer(Modifier.weight(1f))
             Icon(Icons.Outlined.Close, "Close", tint = Mx.Faint, modifier = Modifier.size(20.dp).clip(CircleShape).clickable(onClick = onClose).padding(2.dp))
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
-            StatusRow("phone link", if (vm.phoneLinkUp) "live" else "off", if (vm.phoneLinkUp) Mx.Ok else Mx.Faint, "adb + tools") { onGo(Page.Connect) }
-            StatusRow("fast lane", if (fastLane) "on · ms actions" else "off · adb only", if (fastLane) Mx.Ok else Mx.Faint, "agent service") { onGo(Page.Connect) }
-            StatusRow("engines", "$active active · ${engines.size} installed", if (active > 0) Mx.Text else Mx.Faint, "plugins") { onGo(Page.Plugins) }
-            StatusRow("memory", if (vm.memoryOn) "on" else "off", if (vm.memoryOn) Mx.Ok else Mx.Faint, "what MAGIN X remembers") { onGo(Page.Memory) }
-            StatusRow("voice", vm.activeVoice.name, Mx.Text, "taps to change") { onGo(Page.Voices) }
-            StatusRow("mode", if (vm.agentMode) "agent" else "chat", if (vm.agentMode) Mx.Brand else Mx.Text, "tap to switch") {
-                vm.setAgentModePref(!vm.agentMode)
-                vm.toast = if (vm.agentMode) "Agent mode: jobs run step by step until done." else "Chat mode"
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            MxField(query, { query = it }, "search termux · automation…")
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp)) {
+            val q = query.trim()
+            if (q.isNotEmpty()) {
+                if (vm.termuxSearchNote.isNotBlank()) {
+                    item {
+                        Text(
+                            vm.termuxSearchNote + if (vm.termuxSearching) "…" else "",
+                            color = Mx.Faint, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+                items(vm.termuxGuides, key = { it.url + it.title }) { g ->
+                    GuideRows(g, onAsk)
+                }
+            } else {
+                item { StatusRow("phone link", if (vm.phoneLinkUp) "live" else "off", if (vm.phoneLinkUp) Mx.Ok else Mx.Faint, "adb + tools") { onGo(Page.Connect) } }
+                item { StatusRow("fast lane", if (fastLane) "on · ms actions" else "off · adb only", if (fastLane) Mx.Ok else Mx.Faint, "agent service") { onGo(Page.Connect) } }
+                item { StatusRow("engines", "$active active · ${engines.size} installed", if (active > 0) Mx.Text else Mx.Faint, "manage them from the left menu") {} }
+                item { StatusRow("memory", if (vm.memoryOn) "on" else "off", if (vm.memoryOn) Mx.Ok else Mx.Faint, "what MAGIN X remembers") { vm.setMemoryPref(!vm.memoryOn) } }
+                item { StatusRow("voice", vm.activeVoice.name, Mx.Text, "pick voices in the + menu") {} }
+                item {
+                    StatusRow("mode", if (vm.agentMode) "agent" else "chat", if (vm.agentMode) Mx.Brand else Mx.Text, "tap to switch") {
+                        vm.setAgentModePref(!vm.agentMode)
+                        vm.toast = if (vm.agentMode) "Agent mode: jobs run step by step until done." else "Chat mode"
+                    }
+                }
+                item { StatusRow("deep think", if (vm.deep) "on" else "off", if (vm.deep) Mx.Ok else Mx.Faint, "longer, heavier answers") { vm.setDeepPref(!vm.deep) } }
+                item {
+                    StatusRow("terminal", if (vm.termuxMode) "on — every message" else "off — $ prefix", if (vm.termuxMode) Mx.Brand else Mx.Faint, "runs on this phone's Termux") {
+                        vm.setTermuxMode(!vm.termuxMode)
+                    }
+                }
             }
-            StatusRow("deep think", if (vm.deep) "on" else "off", if (vm.deep) Mx.Ok else Mx.Faint, "longer, heavier answers") { vm.setDeepPref(!vm.deep) }
-            StatusRow("terminal", "$ cmd in chat", Mx.Teal, "runs on this phone's Termux") { vm.toast = "Type \$ <command> in the chat — it runs on Termux, then MAGIN X explains the output." }
         }
         Row(
             Modifier.fillMaxWidth().clickable { onGo(Page.Settings) }.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -78,6 +122,28 @@ fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onClose: () -> Unit) {
             Text("settings ›", color = Mx.Sub, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
             Spacer(Modifier.weight(1f))
             Text("MAGIN X", color = Mx.Brand, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        }
+    }
+}
+
+/** A found guide: its title in ink, then its first commands as tap-to-run rows ("$ nmap -sV …"). */
+@Composable
+private fun GuideRows(g: TermuxTools.Guide, onAsk: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp)) {
+        Text(
+            "${g.emoji}  ${g.title}", color = Mx.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(3.dp))
+        (g.steps + listOfNotNull(g.usage)).take(3).forEach { c ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onAsk(c) }
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("$ ", color = Mx.Teal, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                Text(c, color = Mx.Sub, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

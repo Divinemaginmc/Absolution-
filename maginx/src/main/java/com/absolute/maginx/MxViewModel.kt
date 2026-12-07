@@ -910,6 +910,60 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Top-bar chip: the phone-control server (adb + phone tools) is connected. */
     var phoneLinkUp by mutableStateOf(false)
+
+    /** Termux mode: on = every message runs on the phone's Termux (no $ prefix needed). Lights up the $ chip. */
+    var termuxMode by mutableStateOf(store.bool("termux_mode", false))
+    fun setTermuxMode(v: Boolean) {
+        termuxMode = v
+        store.putBool("termux_mode", v)
+        toast = if (v) "Termux mode ON — everything you type runs on your phone. Tap $ again to turn off."
+        else "Termux mode off — back to chatting ($ prefix still works)"
+    }
+
+    // The right-menu automation search: built-in catalog + live web guides (nmap, ssh, automation…).
+    var termuxSearching by mutableStateOf(false)
+    var termuxSearchNote by mutableStateOf("")
+    var termuxGuides by mutableStateOf<List<com.absolute.maginx.termux.TermuxTools.Guide>>(emptyList())
+    fun clearTermuxSearch() { termuxGuides = emptyList(); termuxSearchNote = ""; termuxSearching = false }
+    fun searchTermux(qRaw: String) {
+        val q = qRaw.trim()
+        if (q.isEmpty()) { clearTermuxSearch(); return }
+        val builtIn = com.absolute.maginx.termux.TermuxTools.searchCatalog(q).take(6)
+        termuxGuides = builtIn
+        termuxSearchNote = if (builtIn.isEmpty()) "searching the web…" else "built-ins found — also checking the web…"
+        termuxSearching = true
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val hits = WebSearch.search("$q termux commands").filter { s ->
+                    val h = com.absolute.maginx.termux.TermuxTools.host(s.url)
+                    s.url.startsWith("http") && h != "tavily.com" && !h.endsWith("wikipedia.org") && h != "duckduckgo.com"
+                }.take(4)
+                var added = 0
+                for (s in hits) {
+                    if (added >= 5) break
+                    val r = runCatching {
+                        com.absolute.maginx.plugins.Net.request(
+                            s.url, headers = mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"),
+                            timeoutMs = 20_000, maxBytes = 1_200_000
+                        )
+                    }.getOrNull() ?: continue
+                    val body = r.body ?: continue
+                    if (!r.ok) continue
+                    val g = if (body.trimStart().startsWith("<")) com.absolute.maginx.termux.TermuxTools.fromHtml(body, s.url)
+                    else com.absolute.maginx.termux.TermuxTools.fromText(body, s.url) ?: continue
+                    if (termuxGuides.none { it.title == g.title && it.url == g.url }) {
+                        termuxGuides = termuxGuides + g
+                        added++
+                    }
+                }
+                termuxSearchNote = if (termuxGuides.isEmpty()) "Nothing found — try other words (nmap, ssh, python…)." else ""
+            } catch (e: Exception) {
+                termuxSearchNote = if (termuxGuides.isEmpty()) "Web search failed — built-ins still work." else ""
+            } finally {
+                termuxSearching = false
+            }
+        }
+    }
     fun refreshLinkChip() {
         viewModelScope.launch(Dispatchers.IO) {
             phoneLinkUp = runCatching { pluginsOn && host().linuxServers().any { it.url == "mxlinux://phone" } }.getOrDefault(false)
@@ -1374,6 +1428,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             val shellCmd = com.absolute.maginx.termux.TermuxTools.shellAsk(text)
             if (shellCmd != null) {
                 runShellTurn(shellCmd)
+                return
+            }
+            // Termux mode ON: the chat IS the shell — no $ prefix needed (slash commands still work).
+            if (termuxMode && cmd == null) {
+                runShellTurn(text)
                 return
             }
         }
