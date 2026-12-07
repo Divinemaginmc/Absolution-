@@ -5,6 +5,8 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -33,6 +35,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -46,6 +51,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -379,7 +386,30 @@ private fun stepSummary(t: ToolUse): String {
     return r.lineSequence().map { it.trim().removePrefix("#").trim() }.firstOrNull { it.isNotBlank() }?.take(64) ?: "done"
 }
 
-/** Dark glass card that steps through the tools the agent used: "⚡ GitMCP → Indexed 14 files". */
+/** Text revealed left-to-right like it is being written in glowing ink (Absolution-style, no boxes). */
+@Composable
+fun InkText(text: String, color: Color, fontSize: TextUnit = 13.sp, writing: Boolean = true, modifier: Modifier = Modifier) {
+    val ink = remember(text) { Animatable(0f) }
+    LaunchedEffect(text, writing) {
+        if (writing) { ink.snapTo(0f); ink.animateTo(1f, tween(1100, easing = LinearEasing)) } else ink.snapTo(1f)
+    }
+    Box(
+        modifier.drawWithContent {
+            val f = ink.value
+            clipRect(right = size.width * f) { this@drawWithContent.drawContent() }
+            // the pen tip: a small white spark with a blue glow riding the write edge
+            if (f in 0.001f..0.999f) {
+                val tip = Offset(size.width * f, size.height / 2f)
+                drawCircle(color.copy(alpha = 0.30f), radius = 5.dp.toPx(), center = tip)
+                drawCircle(Color.White.copy(alpha = 0.9f), radius = 1.5.dp.toPx(), center = tip)
+            }
+        }
+    ) {
+        Text(text, color = color, fontSize = fontSize, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+    }
+}
+
+/** The agent's trace written straight onto the page: no card, no borders — ink on black, blue when it works. */
 @Composable
 fun AgentDrawer(tools: List<ToolUse>) {
     var open by remember { mutableStateOf(false) }
@@ -387,63 +417,62 @@ fun AgentDrawer(tools: List<ToolUse>) {
     val running = tools.any { it.ms < 0 }
     val failed = tools.count { !it.ok && it.ms >= 0 }
     val total = tools.filter { it.ms > 0 }.sumOf { it.ms }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Pro.Glass).border(1.dp, Pro.GlassLine, RoundedCornerShape(14.dp))) {
-        Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 4.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             StatusDot(if (running) "run" else if (failed > 0) "bad" else "ok")
             Spacer(Modifier.width(8.dp))
-            Text(if (running) "Agent working" else "Agent", color = Pro.Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+            InkText(if (running) "Agent working" else "Agent", color = if (running) Mx.Brand else Mx.Text, fontSize = 13.sp, writing = running)
             Spacer(Modifier.width(8.dp))
             Text(
                 "${tools.size} step${if (tools.size == 1) "" else "s"}" + (if (total > 0) " · " + (if (total < 1000) "${total}ms" else "%.1fs".format(total / 1000.0)) else "") +
                     (if (failed > 0) " · $failed failed" else ""),
-                color = Pro.Dim, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f)
+                color = Mx.Sub, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f)
             )
-            Text(if (open) "▴" else "▾", color = Pro.Dim, fontSize = 14.sp)
+            Text(if (open) "▴" else "▾", color = Mx.Sub, fontSize = 14.sp)
         }
         if (!open) {
-            // live pills
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // live steps: plain dot + name, written on the page (no pills, no boxes)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 4.dp, end = 12.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 tools.takeLast(8).forEach { t ->
-                    Row(
-                        Modifier.clip(RoundedCornerShape(50)).background(Pro.Zinc800.copy(alpha = 0.6f)).padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         StatusDot(if (t.ms < 0) "run" else if (t.ok) "ok" else "bad", 6)
                         Spacer(Modifier.width(5.dp))
-                        Text("${t.icon} ${t.plugin}", color = Pro.Ink, fontSize = 11.sp, maxLines = 1)
+                        Text("${t.icon} ${t.plugin}", color = Mx.Sub, fontSize = 11.sp, maxLines = 1)
                     }
                 }
             }
         } else {
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Pro.GlassLine))
             tools.forEachIndexed { i, t ->
-                Column(Modifier.fillMaxWidth().clickable { trace = if (trace == i) null else i }.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Column(Modifier.fillMaxWidth().clickable { trace = if (trace == i) null else i }.padding(horizontal = 4.dp, vertical = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${i + 1}".padStart(2), color = Pro.Dim, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                        Text("${i + 1}".padStart(2), color = Mx.Sub, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                         Spacer(Modifier.width(8.dp))
                         StatusDot(if (t.ms < 0) "run" else if (t.ok) "ok" else "bad", 7)
                         Spacer(Modifier.width(8.dp))
                         Text(
                             buildAnnotatedString {
-                                withStyle(SpanStyle(color = Pro.Amber)) { append("⚡ ") }
-                                withStyle(SpanStyle(color = Pro.Ink, fontWeight = FontWeight.SemiBold)) { append(t.plugin) }
-                                withStyle(SpanStyle(color = Pro.Dim)) { append(" → ") }
-                                withStyle(SpanStyle(color = if (!t.ok && t.ms >= 0) Pro.Red else Color(0xFFC9D1D9))) { append(stepSummary(t)) }
+                                withStyle(SpanStyle(color = Mx.Brand)) { append("⚡ ") }
+                                withStyle(SpanStyle(color = Mx.Text, fontWeight = FontWeight.SemiBold)) { append(t.plugin) }
+                                withStyle(SpanStyle(color = Mx.Sub)) { append(" → ") }
+                                withStyle(SpanStyle(color = if (!t.ok && t.ms >= 0) Mx.Danger else Color(0xFF79C0FF))) { append(stepSummary(t)) }
                             },
                             fontSize = 12.5.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                         )
                         Text(
                             when { t.ms < 0 -> "…"; t.ms < 1000 -> "${t.ms}ms"; else -> "%.1fs".format(t.ms / 1000.0) },
-                            color = Pro.Dim, fontSize = 11.sp, fontFamily = FontFamily.Monospace
+                            color = Mx.Sub, fontSize = 11.sp, fontFamily = FontFamily.Monospace
                         )
                     }
                     if (trace == i) {
                         Spacer(Modifier.height(6.dp))
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0xFF010409)).border(1.dp, Pro.GlassLine, RoundedCornerShape(8.dp)).padding(10.dp)) {
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0xFF0A1220)).padding(10.dp)) {
                             Text("${t.tool}(${t.args.take(300)})", color = Color(0xFF79C0FF), fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                             if (t.result.isNotBlank()) {
                                 Spacer(Modifier.height(6.dp))
-                                Text(highlight(t.result.take(1200)), color = Pro.Ink, fontSize = 11.sp, lineHeight = 15.sp, fontFamily = FontFamily.Monospace)
+                                Text(highlight(t.result.take(1200)), color = Mx.Text, fontSize = 11.sp, lineHeight = 15.sp, fontFamily = FontFamily.Monospace)
                             }
                         }
                     }

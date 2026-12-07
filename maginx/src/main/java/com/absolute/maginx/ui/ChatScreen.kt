@@ -287,7 +287,7 @@ private fun BlinkCursor() {
     val on by rememberInfiniteTransition(label = "cursor").animateFloat(
         1f, 0.06f, infiniteRepeatable(tween(560), RepeatMode.Reverse), label = "blink"
     )
-    Box(Modifier.size(width = 13.dp, height = 24.dp).background(Mx.Ok.copy(alpha = on)))
+    Box(Modifier.size(width = 13.dp, height = 24.dp).background(Mx.Brand.copy(alpha = on)))
 }
 
 // A faint circuit-board texture behind the empty home: right-angle traces with joint dots, deterministic.
@@ -862,7 +862,7 @@ private fun Composer(
                 }
                 when {
                     vm.streaming -> RoundIcon(Icons.Outlined.Stop, "Stop", { vm.stop() }, size = 34.dp, bg = Color.Transparent, tint = Mx.Danger)
-                    hasContent -> RoundIcon(Icons.Outlined.ArrowUpward, "Send", onSend, size = 34.dp, bg = Mx.Teal, tint = Color(0xFF062226))
+                    hasContent -> RoundIcon(Icons.Outlined.ArrowUpward, "Send", onSend, size = 34.dp, bg = Mx.Teal, tint = Color(0xFF06162B))
                     else -> Box(Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onMic), contentAlignment = Alignment.Center) {
                         Icon(Icons.Outlined.Mic, "Dictate", tint = Mx.Faint, modifier = Modifier.size(18.dp))
                     }

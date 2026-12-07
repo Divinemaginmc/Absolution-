@@ -37,9 +37,10 @@ object Mx {
     val BlueSoft = Color(0xFF1E3A66)
     val Danger = Color(0xFFFF6B6B)
     val UserBubble = Color(0xFF2F2F2F)
-    // The command-bar shell (glitch wordmark, terminal green, teal command bar).
-    val Brand = Color(0xFFFF4757)
-    val Teal = Color(0xFF19C6D1)
+    // MAGIN X is strip BLACK + BLUE - the owner's call. Ok (live dots) and the cyan glitch ghost are
+    // the only colours outside the family.
+    val Brand = Color(0xFF2F7CF6)
+    val Teal = Color(0xFF2F7CF6)
     val Ok = Color(0xFF34C759)
 }
 
@@ -100,7 +101,7 @@ fun PixelWordmark(height: Dp, modifier: Modifier = Modifier) {
         val p = size.height / 5f
         val gap = p * 0.14f
         val layers: List<Pair<Color, Offset>> = listOf(
-            Color(0xFF6E1420) to Offset(p * 0.30f, p * 0.26f),
+            Color(0xFF12275A) to Offset(p * 0.30f, p * 0.26f),
             Color(0xFF19C6D1).copy(alpha = 0.22f) to Offset(-p * 0.22f, -p * 0.18f),
             Mx.Brand to Offset(0f, 0f)
         )

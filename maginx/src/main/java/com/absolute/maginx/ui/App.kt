@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -201,7 +202,17 @@ private fun Shell(vm: MxViewModel) {
         }
     }) {
         androidx.compose.runtime.CompositionLocalProvider(LocalOpenLink provides { url: String -> vm.openLink(url) }) {
-        AnimatedContent(targetState = page, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) }, label = "page") { p ->
+        // Pages slide like a stack: deeper slides in from the right, back slides in from the left, same-level fades.
+        AnimatedContent(targetState = stack.size to page, transitionSpec = {
+            val d = targetState.first - initialState.first
+            when {
+                d > 0 -> (slideInHorizontally(tween(260)) { it / 3 } + fadeIn(tween(260))) togetherWith
+                    (slideOutHorizontally(tween(200)) { -it / 5 } + fadeOut(tween(150)))
+                d < 0 -> (slideInHorizontally(tween(260)) { -it / 3 } + fadeIn(tween(260))) togetherWith
+                    (slideOutHorizontally(tween(200)) { it / 5 } + fadeOut(tween(150)))
+                else -> fadeIn(tween(220)) togetherWith fadeOut(tween(150))
+            }
+        }, label = "page") { st -> val p = st.second
             when (p) {
                 Page.Home -> ChatScreen(vm, onMenu = { menuOpen = true }, onStatus = { statusOpen = true }, onVoice = { go(Page.Voice) }, onImage = { viewer = it })
                 Page.Images -> ImagesScreen(vm, onBack = { back() }, onImage = { viewer = it })
@@ -223,6 +234,11 @@ private fun Shell(vm: MxViewModel) {
             }
         }
         }
+        // Termux-style edges (the owner's call): the middle band of each bezel belongs to MAGIN X, so the
+        // system back gesture can't close the app from there - the swipe reaches the app and opens the
+        // menu (left) / status (right). These strips carry NO pointer input: touches pass straight through.
+        Box(Modifier.height(220.dp).width(28.dp).align(Alignment.CenterStart).systemGestureExclusion())
+        Box(Modifier.height(220.dp).width(28.dp).align(Alignment.CenterEnd).systemGestureExclusion())
         // Scrim + panels: the menu slides from the left edge, the status panel from the right edge.
         if (menuOpen || statusOpen) {
             Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable(enabled = true) { menuOpen = false; statusOpen = false })
