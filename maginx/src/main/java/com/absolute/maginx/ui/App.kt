@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -15,15 +16,20 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,10 +45,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,6 +59,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -145,33 +150,33 @@ private fun WelcomeButton(label: String, bg: Color, fg: Color, onClick: () -> Un
 
 @Composable
 private fun Shell(vm: MxViewModel) {
-    val drawer = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
     val stack = remember { mutableStateListOf<Page>(Page.Home) }
     var viewer by remember { mutableStateOf<String?>(null) }
     val page = stack.last()
+    // The command-bar shell: left edge = menu (chats, pages), right edge = live status panel.
+    var menuOpen by remember { mutableStateOf(false) }
+    var statusOpen by remember { mutableStateOf(false) }
 
     fun go(p: Page) {
-        scope.launch { drawer.close() }
+        menuOpen = false; statusOpen = false
         if (p == Page.Home) { while (stack.size > 1) stack.removeAt(stack.lastIndex) } else stack.add(p)
     }
     fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
-    fun home() { while (stack.size > 1) stack.removeAt(stack.lastIndex); scope.launch { drawer.close() } }
+    fun home() { while (stack.size > 1) stack.removeAt(stack.lastIndex); menuOpen = false; statusOpen = false }
 
-    BackHandler(enabled = drawer.isOpen || stack.size > 1) {
-        if (drawer.isOpen) scope.launch { drawer.close() } else back()
+    BackHandler(enabled = menuOpen || statusOpen || stack.size > 1) {
+        when {
+            menuOpen -> menuOpen = false
+            statusOpen -> statusOpen = false
+            else -> back()
+        }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        gesturesEnabled = page == Page.Home,
-        scrimColor = Color(0x99000000),
-        drawerContent = { DrawerContent(vm, go = { go(it) }, close = { home() }) }
-    ) {
+    Box(Modifier.fillMaxSize().background(Mx.Bg)) {
         androidx.compose.runtime.CompositionLocalProvider(LocalOpenLink provides { url: String -> vm.openLink(url) }) {
         AnimatedContent(targetState = page, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) }, label = "page") { p ->
             when (p) {
-                Page.Home -> ChatScreen(vm, onMenu = { scope.launch { drawer.open() } }, onVoice = { go(Page.Voice) }, onImage = { viewer = it })
+                Page.Home -> ChatScreen(vm, onMenu = { menuOpen = true }, onStatus = { statusOpen = true }, onVoice = { go(Page.Voice) }, onImage = { viewer = it })
                 Page.Images -> ImagesScreen(vm, onBack = { back() }, onImage = { viewer = it })
                 Page.Library -> LibraryScreen(vm, onBack = { back() }, onImage = { viewer = it }, onAsk = { home() })
                 Page.Customize -> CustomizeScreen(vm, onBack = { back() }, go = { go(it) })
@@ -191,6 +196,53 @@ private fun Shell(vm: MxViewModel) {
                 Page.Termux -> TermuxConsoleScreen(vm, onBack = { back() }, onLinux = { go(Page.Linux) }, onChat = { home() })
             }
         }
+        }
+        // Edge swipes (Home only, never consumes: taps and list scrolls pass through untouched).
+        if (page == Page.Home) {
+            Box(
+                Modifier.fillMaxSize().pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val startX = down.position.x
+                        val edge = 36.dp.toPx()
+                        val side = if (startX <= edge) "L" else if (startX >= size.width - edge) "R" else null
+                        if (side == null) return@awaitEachGesture
+                        var travelled = 0f
+                        while (true) {
+                            val e = awaitPointerEvent()
+                            val change = e.changes.firstOrNull() ?: break
+                            if (!change.pressed) break
+                            travelled += change.positionChange().x
+                            if (kotlin.math.abs(travelled) > 64f) {
+                                if (side == "L" && travelled > 0 && !menuOpen && !statusOpen) menuOpen = true
+                                if (side == "R" && travelled < 0 && !menuOpen && !statusOpen) statusOpen = true
+                                break
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        // Scrim + panels: the menu slides from the left edge, the status panel from the right edge.
+        if (menuOpen || statusOpen) {
+            Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable(enabled = true) { menuOpen = false; statusOpen = false })
+        }
+        AnimatedVisibility(
+            visible = menuOpen, modifier = Modifier.align(Alignment.CenterStart),
+            enter = slideInHorizontally(tween(220)) { -it } + fadeIn(tween(220)),
+            exit = slideOutHorizontally(tween(180)) { -it } + fadeOut(tween(140))
+        ) {
+            Column(
+                Modifier.fillMaxHeight().width(316.dp).background(Mx.Surface)
+                    .border(width = 1.dp, color = Mx.Line).navigationBarsPadding()
+            ) { DrawerContent(vm, go = { go(it) }, close = { home() }) }
+        }
+        AnimatedVisibility(
+            visible = statusOpen, modifier = Modifier.align(Alignment.CenterEnd),
+            enter = slideInHorizontally(tween(220)) { it } + fadeIn(tween(220)),
+            exit = slideOutHorizontally(tween(180)) { it } + fadeOut(tween(140))
+        ) {
+            StatusPanel(vm, onGo = { go(it) }, onClose = { statusOpen = false })
         }
     }
     viewer?.let { path -> ImageViewer(vm, path) { viewer = null } }

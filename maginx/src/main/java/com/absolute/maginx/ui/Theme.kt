@@ -31,6 +31,10 @@ object Mx {
     val BlueSoft = Color(0xFF1E3A66)
     val Danger = Color(0xFFFF6B6B)
     val UserBubble = Color(0xFF2F2F2F)
+    // The command-bar shell (the wordmark + status chip + terminal transcript).
+    val Brand = Color(0xFFFF4757)
+    val Teal = Color(0xFF19C6D1)
+    val Ok = Color(0xFF34C759)
 }
 
 private val scheme = darkColorScheme(

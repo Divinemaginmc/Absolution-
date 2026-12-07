@@ -908,6 +908,14 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     /** The secret phone-mcp.py needs to use the Agent Service fast path (written into phone.json by Phone Setup). */
     fun agentKey(): String = runCatching { com.absolute.maginx.agent.AgentServer.key(getApplication()) }.getOrDefault("")
 
+    /** Top-bar chip: the phone-control server (adb + phone tools) is connected. */
+    var phoneLinkUp by mutableStateOf(false)
+    fun refreshLinkChip() {
+        viewModelScope.launch(Dispatchers.IO) {
+            phoneLinkUp = runCatching { pluginsOn && host().linuxServers().any { it.url == "mxlinux://phone" } }.getOrDefault(false)
+        }
+    }
+
     /** /termux opens the full-screen Termux console (App.kt turns this into a page). */
     var termuxOpen by mutableStateOf(false)
 
@@ -1652,6 +1660,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 // Phone control (the /termux Phone tab) needs the agent budget even with the toggle off: every screen
                 // action depends on the previous one, so "open Google, then Instagram, read my DMs" is 10+ steps.
                 val phoneControl = pluginsOn && runCatching { host().linuxServers().any { it.url == "mxlinux://phone" } }.getOrDefault(false)
+                phoneLinkUp = phoneControl
                 val phoneAsk = com.absolute.maginx.termux.TermuxTools.PHONE_ASK.containsMatchIn(user.text)
                 val agent = agentMode || phoneControl
                 val h = if (pluginsOn || agent) runCatching { host() }.getOrNull() else null

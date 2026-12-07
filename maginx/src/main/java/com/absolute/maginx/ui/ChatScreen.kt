@@ -12,6 +12,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -44,6 +45,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -98,7 +100,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -106,6 +111,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -121,7 +127,7 @@ import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onVoice: () -> Unit, onImage: (String) -> Unit) {
+fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onVoice: () -> Unit, onImage: (String) -> Unit) {
     val ctx = LocalContext.current
     val thread = vm.current
     val messages = thread?.messages.orEmpty()
@@ -129,6 +135,7 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onVoice: () -> Unit, onImage
     var text by rememberSaveable { mutableStateOf("") }
     var showPlus by remember { mutableStateOf(false) }
     var showPersona by remember { mutableStateOf(false) }
+    LaunchedEffect(vm.pluginsTick) { vm.refreshLinkChip() }
 
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
@@ -150,20 +157,34 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onVoice: () -> Unit, onImage
     }
 
     Column(Modifier.fillMaxSize().background(Mx.Bg).imePadding()) {
-        // ---------------------------------------------------------------- top bar
+        // ------------------------------------------------- top bar: wordmark (menu) + live chip (status)
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Pill(onClick = onMenu) { Icon(Icons.Outlined.Menu, "Menu", tint = Mx.Text, modifier = Modifier.size(20.dp)) }
-            Spacer(Modifier.weight(1f))
-            Pill(onClick = { showPersona = true }) {
-                Text(persona.emoji, fontSize = 14.sp)
-                Text(persona.name, color = Mx.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Icon(Icons.Outlined.ExpandMore, null, tint = Mx.Sub, modifier = Modifier.size(18.dp))
+            Row(
+                Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onMenu).padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Outlined.Menu, "Menu", tint = Mx.Brand, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(9.dp))
+                Text(
+                    "MAGIN X", color = Mx.Brand, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace, letterSpacing = 2.sp
+                )
             }
             Spacer(Modifier.weight(1f))
-            RoundIcon(Icons.Outlined.EditNote, "New chat", { vm.newChat() }, bg = Color.Transparent)
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(Mx.Surface).border(1.dp, Mx.Line, RoundedCornerShape(50))
+                    .clickable(onClick = onStatus).padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(if (vm.phoneLinkUp) Mx.Ok else Mx.Faint))
+                Spacer(Modifier.size(8.dp))
+                Text("ADB Live", color = Mx.Sub, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            }
+            Spacer(Modifier.size(4.dp))
+            RoundIcon(Icons.Outlined.EditNote, "New chat", { vm.newChat() }, bg = Color.Transparent, tint = Mx.Faint)
         }
 
         // ---------------------------------------------------------------- body
@@ -242,34 +263,65 @@ private fun greetingFor(personaId: String, name: String): String {
 private fun EmptyState(persona: Persona, name: String, chatKey: String?, onPick: (String) -> Unit) {
     val greeting = remember(persona.id, chatKey, name) { greetingFor(persona.id, name) }
     val picks = remember(persona.id, chatKey) { persona.suggestions.shuffled().take(3) }
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            MxOrb(54.dp, glow = true)
-            Spacer(Modifier.height(16.dp))
-            Text(greeting, color = Mx.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-            if (persona.id != "default") {
-                Spacer(Modifier.height(6.dp))
-                Text("${persona.emoji}  ${persona.name} · ${persona.tagline}", color = Mx.Sub, fontSize = 14.sp, textAlign = TextAlign.Center)
-            }
-            if (persona.id == "psychoroast") {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Analysis and humour, not therapy or a diagnosis. In a crisis, call your local emergency number.",
-                    color = Mx.Faint, fontSize = 12.sp, textAlign = TextAlign.Center
-                )
-            }
-        }
-        Column(Modifier.padding(bottom = 8.dp)) {
-            picks.forEach { (emoji, prompt) ->
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onPick(prompt) }.padding(horizontal = 6.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(emoji, fontSize = 18.sp)
-                    Spacer(Modifier.size(14.dp))
-                    Text(prompt, color = Mx.Text, fontSize = 16.sp)
+    Box(Modifier.fillMaxSize()) {
+        CircuitBackdrop(Modifier.fillMaxSize())
+        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+            Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                MxOrb(54.dp, glow = true)
+                Spacer(Modifier.height(16.dp))
+                Text(greeting, color = Mx.Text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                if (persona.id != "default") {
+                    Spacer(Modifier.height(6.dp))
+                    Text("${persona.emoji}  ${persona.name} · ${persona.tagline}", color = Mx.Sub, fontSize = 13.sp, textAlign = TextAlign.Center)
+                }
+                if (persona.id == "psychoroast") {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Analysis and humour, not therapy or a diagnosis. In a crisis, call your local emergency number.",
+                        color = Mx.Faint, fontSize = 12.sp, textAlign = TextAlign.Center
+                    )
                 }
             }
+            Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                picks.forEach { (emoji, prompt) ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(1.dp, Mx.Line, RoundedCornerShape(10.dp))
+                            .clickable { onPick(prompt) }.padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(emoji, fontSize = 15.sp)
+                        Spacer(Modifier.size(12.dp))
+                        Text(prompt, color = Mx.Sub, fontSize = 14.sp, fontFamily = FontFamily.Monospace, lineHeight = 19.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A faint circuit-board texture behind the empty home: right-angle traces with joint dots, deterministic.
+@Composable
+private fun CircuitBackdrop(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val trace = Color(0xFF2A3A4A).copy(alpha = 0.35f)
+        val rnd = kotlin.random.Random(20261207)
+        repeat(30) {
+            var x = rnd.nextFloat() * w
+            var y = rnd.nextFloat() * h
+            val path = Path()
+            path.moveTo(x, y)
+            var horizontal = rnd.nextBoolean()
+            repeat(3) {
+                val len = (0.05f + rnd.nextFloat() * 0.15f) * (if (horizontal) w else h)
+                val dir = if (rnd.nextBoolean()) 1f else -1f
+                if (horizontal) x = (x + len * dir).coerceIn(0f, w) else y = (y + len * dir).coerceIn(0f, h)
+                path.lineTo(x, y)
+                horizontal = !horizontal
+            }
+            drawPath(path, trace, style = Stroke(width = 1.1f))
+            drawCircle(trace, radius = 2.6f, center = Offset(x, y))
         }
     }
 }
@@ -305,10 +357,10 @@ private fun MessageList(vm: MxViewModel, messages: List<ChatMsg>, onImage: (Stri
         state = state,
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        items(messages, key = { it.id }) { m ->
-            if (m.role == "user") UserBubble(vm, m, onImage)
+        itemsIndexed(messages, key = { _, m -> m.id }) { i, m ->
+            if (m.role == "user") UserBubble(vm, m, onImage, showRule = i > 0 && messages.getOrNull(i - 1)?.role != "user")
             else {
                 // Earlier versions of the same files (for the artifact Diff tab).
                 val previous = remember(m.id, messages.size) {
@@ -322,42 +374,48 @@ private fun MessageList(vm: MxViewModel, messages: List<ChatMsg>, onImage: (Stri
     }
 }
 
-/** User message. Long-press: Copy / Select text / Edit message / Share prompt. */
+/** User turn: a terminal line, not a bubble. Long-press: Copy / Select text / Edit message / Share prompt. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun UserBubble(vm: MxViewModel, m: ChatMsg, onImage: (String) -> Unit) {
+private fun UserBubble(vm: MxViewModel, m: ChatMsg, onImage: (String) -> Unit, showRule: Boolean = false) {
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
     var menu by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+    Column(Modifier.fillMaxWidth()) {
+        if (showRule) { Box(Modifier.fillMaxWidth().height(1.dp).background(Mx.Line.copy(alpha = 0.45f))); Spacer(Modifier.height(12.dp)) }
         if (m.images.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 m.images.forEach { p ->
                     AsyncImage(
                         model = File(p), contentDescription = null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(120.dp).clip(RoundedCornerShape(16.dp)).clickable { onImage(p) }
+                        modifier = Modifier.size(120.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, Mx.Line, RoundedCornerShape(10.dp)).clickable { onImage(p) }
                     )
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
         }
         if (m.fileName != null) {
             FileChip(m.fileName)
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
         }
         if (m.text.isNotBlank()) {
             Box {
-                Text(
-                    m.text,
-                    color = Mx.Text,
-                    fontSize = 16.sp,
-                    lineHeight = 23.sp,
-                    modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(22.dp)).background(Mx.UserBubble)
-                        .combinedClickable(onClick = {}, onLongClick = { menu = true })
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                )
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(
+                        "you >", color = Mx.Faint, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(top = 3.dp, end = 8.dp)
+                    )
+                    Text(
+                        m.text,
+                        color = Mx.Text,
+                        fontSize = 15.sp,
+                        lineHeight = 22.sp,
+                        modifier = Modifier.weight(1f)
+                            .combinedClickable(onClick = {}, onLongClick = { menu = true })
+                    )
+                }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(Mx.Surface2)) {
                     DropdownMenuItem(text = { Text("Copy") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) }, onClick = { menu = false; clip.setText(AnnotatedString(m.text)) })
                     DropdownMenuItem(text = { Text("Select text") }, leadingIcon = { Icon(Icons.Outlined.SelectAll, null) }, onClick = { menu = false; selecting = true })
@@ -448,6 +506,14 @@ private fun AssistantMessage(
     val openLink = LocalOpenLink.current
 
     Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+            Text("maginx > ", color = Mx.Brand.copy(alpha = 0.9f), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            if (live && m.text.isEmpty()) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(Mx.Brand))
+                Spacer(Modifier.size(6.dp))
+                Text("working", color = Mx.Faint, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            }
+        }
         if (research != null) {
             ResearchCard(vm, m, research, live, isLast)
             Spacer(Modifier.height(10.dp))
@@ -708,37 +774,37 @@ private fun Composer(
         // GitHub magic bar: attached repo badge, or a one-tap suggestion when a repo link is in the message
         val repo = vm.attachedRepo
         if (repo != null) {
-            Row(Modifier.padding(start = 52.dp, bottom = 8.dp)) {
+            Row(Modifier.padding(start = 10.dp, bottom = 8.dp)) {
                 RepoBadge(repo.first, repo.second, vm.repoBranch, vm.repoState) { vm.detachRepo() }
             }
         } else if (pastedRepo != null) {
-            Row(Modifier.padding(start = 52.dp, bottom = 8.dp)) {
+            Row(Modifier.padding(start = 10.dp, bottom = 8.dp)) {
                 GlassChip("🐙 Attach ${pastedRepo.first}/${pastedRepo.second} via GitMCP", Pro.Green) { vm.attachRepo(text) }
             }
         }
         // GitHub's free limit was hit (or a repo is attached while signed out): one tap to sign in.
         if (vm.githubLogin.isBlank() && (vm.githubNudge || vm.attachedRepo != null)) {
-            Row(Modifier.padding(start = 52.dp, bottom = 8.dp)) {
+            Row(Modifier.padding(start = 10.dp, bottom = 8.dp)) {
                 GlassChip(if (vm.githubNudge) "🔑 GitHub limit reached · Sign in for 5,000/hour" else "🔑 Sign in to GitHub · 5,000 requests/hour", Pro.Green) { vm.githubDialog = true }
             }
         }
         if (roastOn) {
-            HeatBar(vm.heat, { vm.setHeatPref(it) }, Modifier.padding(start = 52.dp, bottom = 8.dp).horizontalScroll(rememberScrollState()))
+            HeatBar(vm.heat, { vm.setHeatPref(it) }, Modifier.padding(start = 10.dp, bottom = 8.dp).horizontalScroll(rememberScrollState()))
         }
         if (cheats.isNotEmpty()) {
-            CheatMenu(cheats, onPick = { c -> onText("/" + c.id + " ") }, modifier = Modifier.padding(start = 52.dp, bottom = 8.dp))
+            CheatMenu(cheats, onPick = { c -> onText("/" + c.id + " ") }, modifier = Modifier.padding(start = 10.dp, bottom = 8.dp))
         }
         if (slashOn) {
             SlashChips(
                 onPick = { insert -> onText(insert + if (text.startsWith("/")) text.substringAfter(' ', "") else text) },
                 onAttachRepo = { vm.attachRepoDialog = true },
-                modifier = Modifier.padding(start = 52.dp, bottom = 8.dp)
+                modifier = Modifier.padding(start = 10.dp, bottom = 8.dp)
             )
         }
         // attachments
         if (vm.pendingPhotos.isNotEmpty() || vm.pendingFile != null) {
             Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(start = 52.dp, bottom = 8.dp),
+                Modifier.horizontalScroll(rememberScrollState()).padding(start = 10.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -756,7 +822,7 @@ private fun Composer(
         }
         // mode chips (personality chip always visible)
         Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(start = 52.dp, bottom = 8.dp),
+            Modifier.horizontalScroll(rememberScrollState()).padding(start = 10.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // Chat / Agent switch: Agent plans, uses and installs tools and keeps going until the job is done.
@@ -773,33 +839,39 @@ private fun Composer(
             if (vm.imageMode) ModeChip("🎨 Image", true) { vm.imageMode = false }
             if (vm.deep) ModeChip("💡 Think longer", true) { vm.setDeepPref(false) }
         }
-        Row(verticalAlignment = Alignment.Bottom) {
-            RoundIcon(Icons.Outlined.Add, "Add", onPlus, size = 44.dp, bg = Mx.Surface2)
-            Spacer(Modifier.size(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(24.dp)).background(Mx.Surface2).padding(start = 16.dp, end = 4.dp),
+                Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(50)).background(Mx.Surface)
+                    .border(1.dp, Mx.Line, RoundedCornerShape(50)).padding(start = 6.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.weight(1f).padding(vertical = 11.dp)) {
-                    if (text.isEmpty()) Text(if (vm.imageMode) "Describe an image" else if (vm.agentMode) "Give MAGIN X a job" else "Ask MAGIN X", color = Mx.Sub, fontSize = 16.sp)
+                Box(Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onPlus), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Add, "Add", tint = Mx.Faint, modifier = Modifier.size(20.dp))
+                }
+                Text("maginx > ", color = Mx.Faint, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+                Box(Modifier.weight(1f).padding(vertical = 13.dp)) {
+                    if (text.isEmpty()) Text(
+                        if (vm.imageMode) "Describe an image" else if (vm.agentMode) "Give MAGIN X a job" else "Ask MAGIN X or type /…",
+                        color = Mx.Sub, fontSize = 15.sp
+                    )
                     BasicTextField(
                         value = text,
                         onValueChange = onText,
-                        textStyle = TextStyle(color = Mx.Text, fontSize = 16.sp, lineHeight = 22.sp),
-                        cursorBrush = SolidColor(Mx.Blue),
+                        textStyle = TextStyle(color = Mx.Text, fontSize = 15.sp, lineHeight = 21.sp),
+                        cursorBrush = SolidColor(Mx.Teal),
                         maxLines = 6,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                Box(Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onMic), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Mic, "Dictate", tint = Mx.Text, modifier = Modifier.size(22.dp))
+                Box(Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onMic), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Mic, "Dictate", tint = Mx.Faint, modifier = Modifier.size(18.dp))
                 }
             }
             Spacer(Modifier.size(8.dp))
             when {
-                vm.streaming -> RoundIcon(Icons.Outlined.Stop, "Stop", { vm.stop() }, size = 44.dp, bg = Color.White, tint = Color.Black)
-                hasContent -> RoundIcon(Icons.Outlined.ArrowUpward, "Send", onSend, size = 44.dp, bg = Color.White, tint = Color.Black)
-                else -> RoundIcon(Icons.Outlined.GraphicEq, "Voice mode", onVoice, size = 44.dp, bg = Mx.Blue, tint = Color.White)
+                vm.streaming -> RoundIcon(Icons.Outlined.Stop, "Stop", { vm.stop() }, size = 46.dp, bg = Mx.Surface, tint = Mx.Danger)
+                hasContent -> RoundIcon(Icons.Outlined.ArrowUpward, "Send", onSend, size = 46.dp, bg = Mx.Teal, tint = Color(0xFF062226))
+                else -> RoundIcon(Icons.Outlined.GraphicEq, "Voice mode", onVoice, size = 46.dp, bg = Mx.Surface, tint = Mx.Sub)
             }
         }
     }
@@ -809,10 +881,12 @@ private fun Composer(
 private fun ModeChip(label: String, on: Boolean, onClick: () -> Unit) {
     Text(
         label,
-        color = if (on) Color(0xFF9EC3FF) else Mx.Text,
-        fontSize = 13.sp,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) Color(0xFF16263F) else Mx.Surface2)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp)
+        color = if (on) Mx.Text else Mx.Sub,
+        fontSize = 12.sp,
+        fontFamily = FontFamily.Monospace,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp))
+            .border(1.dp, if (on) Mx.Brand.copy(alpha = 0.55f) else Mx.Line, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp)
     )
 }
 
