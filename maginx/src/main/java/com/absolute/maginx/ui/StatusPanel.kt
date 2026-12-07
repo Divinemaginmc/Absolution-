@@ -59,8 +59,8 @@ fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onClose: () -> Unit) {
             Icon(Icons.Outlined.Close, "Close", tint = Mx.Faint, modifier = Modifier.size(20.dp).clip(CircleShape).clickable(onClick = onClose).padding(2.dp))
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
-            StatusRow("phone link", if (vm.phoneLinkUp) "live" else "off", if (vm.phoneLinkUp) Mx.Ok else Mx.Faint, "adb + tools") { onGo(Page.Termux) }
-            StatusRow("fast lane", if (fastLane) "on · ms actions" else "off · adb only", if (fastLane) Mx.Ok else Mx.Faint, "agent service") { onGo(Page.Termux) }
+            StatusRow("phone link", if (vm.phoneLinkUp) "live" else "off", if (vm.phoneLinkUp) Mx.Ok else Mx.Faint, "adb + tools") { onGo(Page.Connect) }
+            StatusRow("fast lane", if (fastLane) "on · ms actions" else "off · adb only", if (fastLane) Mx.Ok else Mx.Faint, "agent service") { onGo(Page.Connect) }
             StatusRow("engines", "$active active · ${engines.size} installed", if (active > 0) Mx.Text else Mx.Faint, "plugins") { onGo(Page.Plugins) }
             StatusRow("memory", if (vm.memoryOn) "on" else "off", if (vm.memoryOn) Mx.Ok else Mx.Faint, "what MAGIN X remembers") { onGo(Page.Memory) }
             StatusRow("voice", vm.activeVoice.name, Mx.Text, "taps to change") { onGo(Page.Voices) }
@@ -69,7 +69,7 @@ fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onClose: () -> Unit) {
                 vm.toast = if (vm.agentMode) "Agent mode: jobs run step by step until done." else "Chat mode"
             }
             StatusRow("deep think", if (vm.deep) "on" else "off", if (vm.deep) Mx.Ok else Mx.Faint, "longer, heavier answers") { vm.setDeepPref(!vm.deep) }
-            StatusRow("linux", if (vm.termuxOpen) "open" else "console", Mx.Text, "/termux owner console") { onGo(Page.Termux) }
+            StatusRow("terminal", "$ cmd in chat", Mx.Teal, "runs on this phone's Termux") { vm.toast = "Type \$ <command> in the chat — it runs on Termux, then MAGIN X explains the output." }
         }
         Row(
             Modifier.fillMaxWidth().clickable { onGo(Page.Settings) }.padding(horizontal = 16.dp, vertical = 14.dp),

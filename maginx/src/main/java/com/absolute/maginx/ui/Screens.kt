@@ -140,7 +140,6 @@ sealed class Page {
     object Voice : Page()
     object Voices : Page()
     object Linux : Page()
-    object Termux : Page()
 }
 
 // =========================================================================== Images

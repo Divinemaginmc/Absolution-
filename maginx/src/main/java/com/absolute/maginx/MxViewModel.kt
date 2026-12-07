@@ -917,7 +917,6 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** /termux opens the full-screen Termux console (App.kt turns this into a page). */
-    var termuxOpen by mutableStateOf(false)
 
     // ------------------------------------------------------------------ Vibe Studio (build apps by chatting)
 
@@ -1368,10 +1367,15 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
         // Cheat codes: "/help", "/sources" and a code without its words answer right here (no AI needed).
         val cmd = com.absolute.maginx.ai.Commands.parse(text)
-        // /termux doesn't touch the chat: it opens the full-screen Termux console.
-        if (cmd?.cmd?.id == "termux" && photos.isEmpty() && file == null) {
-            termuxOpen = true
-            return
+        // The Termux shell lives IN the chat: "$ cmd" runs for real on the phone (the same bridge job the
+        // old console used), its output streams into the transcript, then the AI reads the REAL output.
+        // No /termux page, no mode switch — the chat IS the console.
+        if (photos.isEmpty() && file == null) {
+            val shellCmd = com.absolute.maginx.termux.TermuxTools.shellAsk(text)
+            if (shellCmd != null) {
+                runShellTurn(shellCmd)
+                return
+            }
         }
         val titleText = cmd?.let { com.absolute.maginx.ai.Commands.ask(it) }?.takeIf { it.isNotBlank() } ?: text
         val thread = current ?: ChatThread(
@@ -1927,6 +1931,120 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 if (!cancelled && !appVisible) {
                     threads.firstOrNull { it.id == threadId }?.messages?.firstOrNull { it.id == reply.id }?.let { ReplyService.ready(app, it.text) }
                 }
+            }
+        }
+    }
+
+    /**
+     * "$ <command>" — the merged Termux+AI turn. The command executes for real on the phone's Termux
+     * (TermuxJob over the bridge, owner's Linux rules still gate it), the output streams into the chat as
+     * a terminal block, and then the engine reads the REAL output and comments — never inventing.
+     */
+    private fun runShellTurn(shellCmd: String) {
+        if (streaming) return
+        val now = System.currentTimeMillis()
+        val thread = current ?: ChatThread(
+            id = UUID.randomUUID().toString(),
+            title = PromptBuilder.titleFrom(shellCmd),
+            created = now, updated = now,
+            persona = draftPersona,
+            projectId = draftProject
+        ).also { currentId = it.id }
+        val user = ChatMsg(id = UUID.randomUUID().toString(), role = "user", text = "$ $shellCmd", time = now)
+        val withUser = thread.copy(messages = thread.messages + user, updated = now)
+        replace(withUser)
+        val reply = ChatMsg(id = UUID.randomUUID().toString(), role = "assistant", text = "", time = now + 1, pending = true)
+        val threadId = thread.id
+        val withReply = withUser.copy(messages = withUser.messages + reply)
+        replace(withReply, persist = false)
+        store.saveThread(withReply)
+        streaming = true
+        streamingThreadId = threadId
+        stopRequested = false
+        status = "$ $shellCmd"
+        ReplyService.start(getApplication(), "Termux · ${shellCmd.take(60)}")
+        job = viewModelScope.launch {
+            var commentId: String? = null
+            val typer = Typer(viewModelScope) { text, thinking ->
+                val cid = commentId
+                if (cid != null) updateMsg(threadId, cid) { it.copy(text = text, reasoning = thinking) }
+            }
+            try {
+                val gate = com.absolute.maginx.linux.LinuxRules.decide(shellCmd)
+                if (gate.blocked) {
+                    updateMsg(threadId, reply.id, persist = true) {
+                        it.copy(text = "✖ Blocked by the owner's Linux rules: ${gate.reason}", error = true, pending = false)
+                    }
+                    return@launch
+                }
+                val out = StringBuilder()
+                fun terminal(done: String? = null): String {
+                    val body = out.toString().lines().takeLast(140).joinToString("\n")
+                    return "```bash\n$ $shellCmd" + (if (body.isBlank()) "" else "\n$body") + (if (done != null) "\n$done" else "") + "\n```"
+                }
+                val j = com.absolute.maginx.termux.TermuxJob(shellCmd)
+                val t0 = System.currentTimeMillis()
+                withContext(Dispatchers.IO) { j.start() }
+                var exitCode: Int? = null
+                var note: String? = null
+                while (true) {
+                    delay(600)
+                    val still = withContext(Dispatchers.IO) { j.poll { ls -> out.append(ls.joinToString("\n")).append('\n') } }
+                    updateMsg(threadId, reply.id) { it.copy(text = terminal()) }
+                    if (!still) { exitCode = j.exit; break }
+                    if (System.currentTimeMillis() - t0 > 120_000L) {
+                        withContext(Dispatchers.IO) { j.stop() }
+                        note = "■ stopped at the 2 minute limit (long jobs belong in Termux itself)"
+                        break
+                    }
+                }
+                val secs = "%.1f".format((System.currentTimeMillis() - t0) / 1000.0)
+                val doneLine = when {
+                    note != null -> note
+                    exitCode == null -> "■ stopped"
+                    exitCode == 0 -> "✓ done · $secs s"
+                    else -> "✖ exit $exitCode · $secs s"
+                }
+                updateMsg(threadId, reply.id, persist = true) { it.copy(text = terminal(doneLine), pending = false) }
+                // Termux done, now the AI: it reads the REAL output and says what happened / what to run next.
+                val persona = Personas.byId(thread.persona)
+                val comment = ChatMsg(id = UUID.randomUUID().toString(), role = "assistant", text = "", time = System.currentTimeMillis(), pending = true)
+                val t2 = threads.firstOrNull { it.id == threadId } ?: return@launch
+                replace(t2.copy(messages = t2.messages + comment))
+                commentId = comment.id
+                val output = out.toString().take(6000)
+                val sys = "You are MAGIN X (${persona.name}). The user just ran a Termux command inside the chat: \"$shellCmd\". " +
+                    "This is the command's REAL output:\n\n$output\n\n" +
+                    "Comment in 1–4 short sentences: what happened, what it means, and the exact next command if one is useful. " +
+                    "Never invent output that isn't above. If it failed, say why and give the exact fix." +
+                    (if (output.isBlank()) "\n\nThe output is empty — for silent commands (cp, mv, mkdir, cd) that usually means success; say so briefly and suggest how to verify." else "")
+                val fin = engine.complete(
+                    listOf(ChatEngine.Msg("system", sys), ChatEngine.Msg("user", "$ $shellCmd")),
+                    persona.temperature, "auto", false
+                ) { acc, t -> typer.push(acc, t) }
+                updateMsg(threadId, comment.id, persist = true) {
+                    it.copy(
+                        text = fin?.text ?: "(no engine answered — the terminal block above is the real result)",
+                        error = fin == null, pending = false, thinkMs = System.currentTimeMillis() - t0
+                    )
+                }
+            } catch (t: Throwable) {
+                android.util.Log.e("MAGINX", "shell turn failed", t)
+                updateMsg(threadId, reply.id, persist = true) {
+                    it.copy(
+                        text = (if (it.text.isBlank()) "" else it.text + "\n\n") +
+                            "✖ Termux link failed: ${t.message ?: t.javaClass.simpleName}. Start the bridge in Connect, then send again.",
+                        error = true, pending = false
+                    )
+                }
+            } finally {
+                typer.stop()
+                streaming = false
+                status = ""
+                streamingThreadId = null
+                val app = getApplication<Application>()
+                ReplyService.stop(app)
+                threads.firstOrNull { it.id == threadId }?.let { store.saveThread(it); markDirty(it.id) }
             }
         }
     }

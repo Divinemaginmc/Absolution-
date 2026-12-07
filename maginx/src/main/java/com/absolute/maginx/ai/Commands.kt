@@ -31,7 +31,6 @@ object Commands {
         Cmd("roast", "💀", "Roast", "PSYCHOROAST takes this one", "/roast my friend who's always late"),
         Cmd("story", "📖", "Story", "Storyteller writes it, with pictures", "/story a dragon who is afraid of fire"),
         Cmd("vibe", "🛠️", "Build an app", "Vibe Studio: describe it, preview it live, publish", "/vibe a neon pomodoro timer", listOf("build", "app", "studio")),
-        Cmd("termux", "📱", "Termux console", "Full Termux on this phone: search any tool or task, install, run — live", "/termux", listOf("tx", "console", "shell"), needsText = false),
         Cmd("image", "🎨", "Draw a picture", "Creates an image", "/image a red fox in the snow", listOf("draw", "img", "picture")),
         Cmd("translate", "🌍", "Translate", "Start with the language", "/translate japanese good morning everyone", listOf("tr")),
         Cmd("sources", "🧾", "Sources", "Where the last answer got its facts", "/sources", listOf("src", "receipts"), needsText = false),

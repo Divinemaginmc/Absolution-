@@ -1,22 +1,28 @@
 package com.absolute.maginx.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.absolute.maginx.R
 
 object Mx {
     val Bg = Color(0xFF000000)
@@ -31,7 +37,7 @@ object Mx {
     val BlueSoft = Color(0xFF1E3A66)
     val Danger = Color(0xFFFF6B6B)
     val UserBubble = Color(0xFF2F2F2F)
-    // The command-bar shell (the wordmark + status chip + terminal transcript).
+    // The command-bar shell (glitch wordmark, terminal green, teal command bar).
     val Brand = Color(0xFFFF4757)
     val Teal = Color(0xFF19C6D1)
     val Ok = Color(0xFF34C759)
@@ -63,56 +69,55 @@ fun MxTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, typography = type, content = content)
 }
 
+/** MAGIN X's face — the anime terminal boy the owner picked. Used on splash, welcome and voice mode. */
+@Composable
+fun MxFace(size: Dp, modifier: Modifier = Modifier) {
+    Image(
+        painter = painterResource(R.drawable.mx_face),
+        contentDescription = "MAGIN X",
+        modifier = modifier.size(size).clip(CircleShape),
+        contentScale = ContentScale.Crop
+    )
+}
+
+private val PIXELS: Map<Char, List<String>> = mapOf(
+    'M' to listOf("X...X", "XX.XX", "X.X.X", "X...X", "X...X"),
+    'A' to listOf(".XXX.", "X...X", "XXXXX", "X...X", "X...X"),
+    'G' to listOf(".XXXX", "X....", "X..XX", "X...X", ".XXX."),
+    'I' to listOf("XXX", ".X.", ".X.", ".X.", "XXX"),
+    'N' to listOf("X...X", "XX..X", "X.X.X", "X..XX", "X...X"),
+    ' ' to listOf("..", "..", "..", "..", ".."),
+    'X' to listOf("X...X", ".X.X.", "..X..", ".X.X.", "X...X")
+)
+
 /**
- * The MAGIN X mark: a terminal-prompt badge — rounded dark square, brand-red ring, a ">" chevron and a teal
- * cursor underscore. Reads as "command shell" and is uniquely ours (never a generic orb, never another AI's logo).
+ * The wordmark, hand-drawn as a pixel font (no font asset needed): blocky red glyphs with a dark-red
+ * echo and a cyan ghost — the glitch look the owner drew. ~34 columns wide, 5 tall.
  */
 @Composable
-fun MxOrb(size: Dp, modifier: Modifier = Modifier, glow: Boolean = false) {
-    Canvas(modifier.size(size)) {
-        val r = this.size.minDimension / 2f
-        val c = Offset(this.size.width / 2f, this.size.height / 2f)
-        val w = this.size.width
-        val inset = r * 0.16f
-        if (glow) {
-            drawCircle(
-                Brush.radialGradient(listOf(Color(0x40FF4757), Color.Transparent), center = c, radius = r),
-                radius = r, center = c
-            )
+fun PixelWordmark(height: Dp, modifier: Modifier = Modifier) {
+    Canvas(modifier.width((height / 5f) * 34f).height(height)) {
+        val p = size.height / 5f
+        val gap = p * 0.14f
+        val layers = listOf(
+            Triple(Color(0xFF6E1420), Offset(p * 0.30f, p * 0.26f)),
+            Triple(Color(0xFF19C6D1).copy(alpha = 0.22f), Offset(-p * 0.22f, -p * 0.18f)),
+            Triple(Mx.Brand, Offset(0f, 0f))
+        )
+        var col = 0f
+        for (ch in "MAGIN X") {
+            val rows = PIXELS[ch] ?: continue
+            for ((r, row) in rows.withIndex()) for ((c, cell) in row.withIndex()) {
+                if (cell != 'X') continue
+                for ((color, off) in layers) {
+                    drawRect(
+                        color,
+                        topLeft = Offset((col + c) * p + off.x, r * p + off.y),
+                        size = Size(p - gap, p - gap)
+                    )
+                }
+            }
+            col += rows[0].length + 1
         }
-        drawRoundRect(
-            Color(0xFF0B0B0B),
-            topLeft = Offset(inset, inset),
-            size = androidx.compose.ui.geometry.Size(w - inset * 2, w - inset * 2),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(r * 0.42f, r * 0.42f)
-        )
-        drawRoundRect(
-            Color(0xFFFF4757),
-            topLeft = Offset(inset, inset),
-            size = androidx.compose.ui.geometry.Size(w - inset * 2, w - inset * 2),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(r * 0.42f, r * 0.42f),
-            style = Stroke(width = r * 0.085f)
-        )
-        val s = r * 0.52f
-        // the ">" chevron
-        drawLine(
-            Color(0xFFFF4757),
-            start = Offset(c.x - s * 0.62f, c.y - s * 0.58f),
-            end = Offset(c.x - s * 0.08f, c.y),
-            strokeWidth = r * 0.11f
-        )
-        drawLine(
-            Color(0xFFFF4757),
-            start = Offset(c.x - s * 0.08f, c.y),
-            end = Offset(c.x - s * 0.62f, c.y + s * 0.58f),
-            strokeWidth = r * 0.11f
-        )
-        // the cursor underscore
-        drawLine(
-            Color(0xFF19C6D1),
-            start = Offset(c.x + s * 0.12f, c.y + s * 0.58f),
-            end = Offset(c.x + s * 0.68f, c.y + s * 0.58f),
-            strokeWidth = r * 0.11f
-        )
     }
 }

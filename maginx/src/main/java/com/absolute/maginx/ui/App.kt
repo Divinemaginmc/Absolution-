@@ -97,7 +97,11 @@ fun MxApp(vm: MxViewModel) {
 @Composable
 private fun Splash() {
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        MxOrb(84.dp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            MxFace(120.dp)
+            Spacer(Modifier.height(18.dp))
+            PixelWordmark(24.dp)
+        }
     }
 }
 
@@ -107,9 +111,9 @@ private fun Welcome(onContinue: (String?) -> Unit, onGoogle: (() -> Unit)? = nul
     var name by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding().padding(24.dp)) {
         Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            MxOrb(72.dp, glow = true)
+            MxFace(88.dp)
             Spacer(Modifier.height(18.dp))
-            Text("MAGIN X", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            PixelWordmark(22.dp)
             Spacer(Modifier.height(6.dp))
             Text("Your fun, brilliant AI bestie. Mentor, tutor, roast master, psychologist, or any vibe you want.", color = Mx.Sub, fontSize = 15.sp, textAlign = TextAlign.Center)
         }
@@ -216,7 +220,6 @@ private fun Shell(vm: MxViewModel) {
                 Page.Voices -> VoicesScreen(vm, onBack = { back() })
                 Page.Owner -> OwnerScreen(vm, onBack = { back() })
                 Page.Linux -> LinuxScreen(vm, onBack = { back() })
-                Page.Termux -> TermuxConsoleScreen(vm, onBack = { back() }, onLinux = { go(Page.Linux) }, onChat = { home() })
             }
         }
         }
@@ -243,8 +246,6 @@ private fun Shell(vm: MxViewModel) {
         }
     }
     viewer?.let { path -> ImageViewer(vm, path) { viewer = null } }
-    // /termux (typed in the chat) opens the console page.
-    LaunchedEffect(vm.termuxOpen) { if (vm.termuxOpen) { vm.termuxOpen = false; go(Page.Termux) } }
     vm.browserUrl?.let { u -> androidx.compose.runtime.key(u) { InAppBrowser(u) { vm.browserUrl = null } } }
     ResearchEditDialog(vm)
     if (page == Page.Home) AnnouncementDialog(vm)
@@ -302,7 +303,7 @@ private fun VoiceScreen(vm: MxViewModel, onClose: () -> Unit, onVoices: () -> Un
                 .clickable { vm.speaker.stop(); onVoices() }.padding(horizontal = 14.dp, vertical = 7.dp)
         )
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Box(Modifier.scale(pulse).clip(CircleShape).clickable { listen() }) { MxOrb(200.dp, glow = true) }
+            Box(Modifier.scale(pulse).clip(CircleShape).clickable { listen() }) { MxFace(200.dp) }
         }
         if (heard.isNotEmpty()) Text("“$heard”", color = Mx.Text, fontSize = 15.sp, textAlign = TextAlign.Center)
         if (reply.isNotBlank() && heard.isNotEmpty()) {

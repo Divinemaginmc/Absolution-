@@ -99,7 +99,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
@@ -163,16 +165,9 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onVoic
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onMenu).padding(horizontal = 4.dp, vertical = 2.dp),
+                Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onMenu).padding(horizontal = 4.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Outlined.Menu, "Menu", tint = Mx.Brand, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(9.dp))
-                Text(
-                    "MAGIN X", color = Mx.Brand, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace, letterSpacing = 2.sp
-                )
-            }
+            ) { PixelWordmark(17.dp) }
             Spacer(Modifier.weight(1f))
             Row(
                 Modifier.clip(RoundedCornerShape(50)).background(Mx.Surface).border(1.dp, Mx.Line, RoundedCornerShape(50))
@@ -186,11 +181,12 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onVoic
             Spacer(Modifier.size(4.dp))
             RoundIcon(Icons.Outlined.EditNote, "New chat", { vm.newChat() }, bg = Color.Transparent, tint = Mx.Faint)
         }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Mx.Line.copy(alpha = 0.28f)))
 
         // ---------------------------------------------------------------- body
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (messages.isEmpty()) {
-                EmptyState(persona, vm.aboutName, vm.currentId) { prompt -> vm.send(prompt) }
+                EmptyState(persona, vm.aboutName, vm.currentId)
             } else {
                 MessageList(vm, messages, onImage)
             }
@@ -213,8 +209,7 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onVoic
             onSend = {
                 vm.send(text)
                 text = ""
-            },
-            onVoice = onVoice
+            }
         )
     }
 
@@ -226,6 +221,7 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onVoic
                 onPhotos = { showPlus = false; photoPicker.launch("image/*") },
                 onFiles = { showPlus = false; filePicker.launch("*/*") },
                 onPersona = { showPlus = false; showPersona = true },
+                onVoice = onVoice,
                 onDone = { showPlus = false }
             )
         }
@@ -260,30 +256,38 @@ private fun greetingFor(personaId: String, name: String): String {
 }
 
 @Composable
-private fun EmptyState(persona: Persona, name: String, chatKey: String?, onPick: (String) -> Unit) {
+private fun EmptyState(persona: Persona, name: String, chatKey: String?) {
     val greeting = remember(persona.id, chatKey, name) { greetingFor(persona.id, name) }
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        Modifier.fillMaxSize().padding(horizontal = 28.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        MxOrb(64.dp, glow = true)
-        Spacer(Modifier.height(20.dp))
-        Text(greeting, color = Mx.Text, fontSize = 23.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        BlinkCursor()
+        Spacer(Modifier.height(12.dp))
+        Text(greeting, color = Mx.Sub, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
         if (persona.id != "default") {
-            Spacer(Modifier.height(8.dp))
-            Text("${persona.emoji}  ${persona.name} · ${persona.tagline}", color = Mx.Sub, fontSize = 13.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(6.dp))
+            Text("${persona.emoji}  ${persona.name} · ${persona.tagline}", color = Mx.Faint, fontSize = 12.sp)
         }
-        Spacer(Modifier.height(10.dp))
-        Text("swipe ←  chats ·  status →", color = Mx.Faint, fontSize = 11.sp, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center)
         if (persona.id == "psychoroast") {
             Spacer(Modifier.height(10.dp))
             Text(
                 "Analysis and humour, not therapy or a diagnosis. In a crisis, call your local emergency number.",
-                color = Mx.Faint, fontSize = 12.sp, textAlign = TextAlign.Center
+                color = Mx.Faint, fontSize = 12.sp
             )
         }
+        Spacer(Modifier.height(14.dp))
+        Text("\$ <command> runs Termux  ·  swipe ← chats · status →", color = Mx.Faint, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
     }
+}
+
+// The terminal is waiting: a blinking green block, exactly like the owner's mockup.
+@Composable
+private fun BlinkCursor() {
+    val on by rememberInfiniteTransition(label = "cursor").animateFloat(
+        1f, 0.06f, infiniteRepeatable(tween(560), RepeatMode.Reverse), label = "blink"
+    )
+    Box(Modifier.size(width = 13.dp, height = 24.dp).background(Mx.Ok.copy(alpha = on)))
 }
 
 // A faint circuit-board texture behind the empty home: right-angle traces with joint dots, deterministic.
@@ -746,8 +750,7 @@ private fun Composer(
     onPlus: () -> Unit,
     onPersona: () -> Unit,
     onMic: () -> Unit,
-    onSend: () -> Unit,
-    onVoice: () -> Unit
+    onSend: () -> Unit
 ) {
     val hasContent = text.isNotBlank() || vm.pendingPhotos.isNotEmpty() || vm.pendingFile != null
     if (vm.attachRepoDialog) AttachRepoDialog(com.absolute.maginx.plugins.Catalog.parseRepo(text)?.let { "https://github.com/${it.first}/${it.second}" } ?: "", onClose = { vm.attachRepoDialog = false }) { vm.attachRepo(it) }
@@ -829,13 +832,20 @@ private fun Composer(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(50)).background(Mx.Surface)
-                    .border(1.dp, Mx.Line, RoundedCornerShape(50)).padding(start = 6.dp, end = 8.dp),
+                    .drawBehind {
+                        drawRoundRect(
+                            Mx.Teal.copy(alpha = 0.16f),
+                            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                            style = Stroke(width = 5f)
+                        )
+                    }
+                    .border(1.2.dp, Mx.Teal.copy(alpha = 0.6f), RoundedCornerShape(50)).padding(start = 6.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onPlus), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Add, "Add", tint = Mx.Faint, modifier = Modifier.size(20.dp))
                 }
-                Text("maginx > ", color = Mx.Faint, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+                Text("maginx > ", color = Mx.Teal, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
                 Box(Modifier.weight(1f).padding(vertical = 13.dp)) {
                     if (text.isEmpty()) Text(
                         if (vm.imageMode) "Describe an image" else if (vm.agentMode) "Give MAGIN X a job" else "Ask MAGIN X or type /…",
@@ -845,20 +855,18 @@ private fun Composer(
                         value = text,
                         onValueChange = onText,
                         textStyle = TextStyle(color = Mx.Text, fontSize = 15.sp, lineHeight = 21.sp),
-                        cursorBrush = SolidColor(Mx.Teal),
+                        cursorBrush = SolidColor(Mx.Ok),
                         maxLines = 6,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                Box(Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onMic), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Mic, "Dictate", tint = Mx.Faint, modifier = Modifier.size(18.dp))
+                when {
+                    vm.streaming -> RoundIcon(Icons.Outlined.Stop, "Stop", { vm.stop() }, size = 34.dp, bg = Color.Transparent, tint = Mx.Danger)
+                    hasContent -> RoundIcon(Icons.Outlined.ArrowUpward, "Send", onSend, size = 34.dp, bg = Mx.Teal, tint = Color(0xFF062226))
+                    else -> Box(Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onMic), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Mic, "Dictate", tint = Mx.Faint, modifier = Modifier.size(18.dp))
+                    }
                 }
-            }
-            Spacer(Modifier.size(8.dp))
-            when {
-                vm.streaming -> RoundIcon(Icons.Outlined.Stop, "Stop", { vm.stop() }, size = 46.dp, bg = Mx.Surface, tint = Mx.Danger)
-                hasContent -> RoundIcon(Icons.Outlined.ArrowUpward, "Send", onSend, size = 46.dp, bg = Mx.Teal, tint = Color(0xFF062226))
-                else -> RoundIcon(Icons.Outlined.GraphicEq, "Voice mode", onVoice, size = 46.dp, bg = Mx.Surface, tint = Mx.Sub)
             }
         }
     }
@@ -884,6 +892,7 @@ private fun PlusSheet(
     onPhotos: () -> Unit,
     onFiles: () -> Unit,
     onPersona: () -> Unit,
+    onVoice: () -> Unit,
     onDone: () -> Unit
 ) {
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
@@ -893,6 +902,7 @@ private fun PlusSheet(
             PlusTile(Icons.AutoMirrored.Outlined.InsertDriveFile, "Files", Modifier.weight(1f), onFiles)
         }
         Spacer(Modifier.height(10.dp))
+        PlusRow(Icons.Outlined.GraphicEq, "Voice mode", "Talk instead of typing", false, onVoice)
         PlusRow(Icons.Outlined.SmartToy, "Agent mode", if (vm.agentMode) "On · works step by step until the job is done" else "Plans, uses and installs tools, finishes the job", vm.agentMode) { vm.setAgentModePref(!vm.agentMode); onDone() }
         PlusRow(Icons.Outlined.Image, "Create image", "Turn words into pictures", vm.imageMode) { vm.imageMode = !vm.imageMode; onDone() }
         PlusRow(Icons.Outlined.Language, "Web search", "Look it up and cite sources", vm.webToggle) { vm.webToggle = !vm.webToggle; onDone() }

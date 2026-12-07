@@ -188,6 +188,10 @@ object TermuxTools {
     private val EXECUTE_RX = Regex("(?i)^\\s*/execute\\s+(\\S.*)$")
     fun executeAsk(raw: String): String? = EXECUTE_RX.find(raw.trim())?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
 
+    /** "$ <command>" — the Termux shell lives in the chat now: run for real, then MAGIN X reads the output. */
+    private val SHELL_RX = Regex("^\\s*\\$\\s*(\\S.*)$")
+    fun shellAsk(raw: String): String? = SHELL_RX.find(raw.trim())?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+
     private val TAIL_CUT = Regex("(?i)\\s*[;,]?\\s*(?:\\b(?:then|and)\\b|,|;)\\s*(?:tell|say|read|check|what|see|summar|give|show|report|open|search|go)\\b.*$")
     private val OPEN_ONLY = Regex("^(?:open|launch|start|go to)\\s+([a-z][a-z .'-]{0,22})$")
     private val SEARCHISH = Regex("(?i)(search(?: for| up| in)?|look up|find|play|google)")
