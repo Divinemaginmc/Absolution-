@@ -171,12 +171,13 @@ private fun Shell(vm: MxViewModel) {
 
     // Back NEVER closes the app: panels close first, then pages pop, and at Home the app steps aside
     // into recents (moveTaskToBack) instead of finishing — state stays, like Termux.
+    val activity = LocalContext.current as? android.app.Activity
     BackHandler(enabled = true) {
         when {
             menuOpen -> menuOpen = false
             statusOpen -> statusOpen = false
             stack.size > 1 -> back()
-            else -> (LocalContext.current as? android.app.Activity)?.moveTaskToBack(true)
+            else -> activity?.moveTaskToBack(true)
         }
     }
 
