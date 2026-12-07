@@ -122,6 +122,14 @@ private const val EXECUTE_RULES =
         "the job is done, answer in 1–3 short sentences: what you did and what happened. If a step fails, fix it with " +
         "another tool call instead of explaining why it might fail."
 
+/** Phone ask but the phone tools never came back after a revive: forbid the web-research substitute. */
+private const val PHONE_OFFLINE_RULES =
+    "\n\nPHONE CONTROL IS DOWN: the user asked for something on their phone, but the phone__ tools are NOT available " +
+        "right now (the link to the phone died). You MUST NOT open apps, read messages or the screen, and a web " +
+        "search is NOT a substitute — researching the topic instead of the phone is exactly the fiction this app " +
+        "forbids. Tell the user plainly: the phone link is offline — open MAGIN X's /termux screen, Phone tab, tap " +
+        "Connect, then ask again. Then offer the closest thing you CAN genuinely do without the phone."
+
 /** Keys baked from .env(.example) via the secrets plugin; read by reflection so a missing field never breaks the build. */
 object BuildKeys {
     fun get(name: String): String = runCatching {
@@ -1628,9 +1636,19 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 // Phone control (the /termux Phone tab) needs the agent budget even with the toggle off: every screen
                 // action depends on the previous one, so "open Google, then Instagram, read my DMs" is 10+ steps.
                 val phoneControl = pluginsOn && runCatching { host().linuxServers().any { it.url == "mxlinux://phone" } }.getOrDefault(false)
+                val phoneAsk = com.absolute.maginx.termux.TermuxTools.PHONE_ASK.containsMatchIn(user.text)
                 val agent = agentMode || phoneControl
                 val h = if (pluginsOn || agent) runCatching { host() }.getOrNull() else null
-                val pluginTools = h?.let { withContext(Dispatchers.IO) { it.exposed() } }.orEmpty()
+                var pluginTools = h?.let { withContext(Dispatchers.IO) { it.exposed() } }.orEmpty()
+                // A phone ask but no phone tools = the link went stale (phone rebooted, Termux killed). It used to
+                // fall through silently and the engine "did research" instead of touching the phone. Wake the phone
+                // MCP once; whatever comes back (or doesn't) decides the rest of this turn.
+                if (h != null && phoneControl && phoneAsk && pluginTools.none { it.fn.startsWith("phone__") }) {
+                    status = "Waking the phone link…"
+                    runCatching { withContext(Dispatchers.IO) { h.refresh("linux-phone") } }
+                    pluginTools = withContext(Dispatchers.IO) { runCatching { h.exposed() }.getOrDefault(pluginTools) }
+                    pluginsTick++
+                }
                 val wantInstaller = h != null && (agent || installWords.containsMatchIn(user.text))
                 val wantSkillTools = h != null && userSkills.isNotEmpty() && (agent || pluginTools.isNotEmpty())
                 val (localList, localRun) = if (h != null && (wantInstaller || wantSkillTools)) localTools(h, wantInstaller, wantSkillTools, agent)
@@ -1704,7 +1722,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     // zero-tool retry below make fiction impossible to pass off as a done task.
                     val phoneLive = phoneControl && exposed.any { it.fn.startsWith("phone__") }
                     val execAsk = com.absolute.maginx.termux.TermuxTools.executeAsk(user.text)
-                    val toolSystem = system + (if (phoneLive) PHONE_ACT_RULES else "") + (if (execAsk != null) EXECUTE_RULES else "")
+                    val toolSystem = system + (if (phoneLive) PHONE_ACT_RULES else "") + (if (execAsk != null) EXECUTE_RULES else "") +
+                        (if (!phoneLive && phoneControl && phoneAsk) PHONE_OFFLINE_RULES else "")
                     val withRules = listOf(ChatEngine.Msg("system", toolSystem + "\n\n" + ToolText.rules(exposed))) + msgs.drop(1)
                     // Phone tasks never run the deep tier: deep engines get 60 s per attempt before hedging, which is
                     // exactly how a phone task once took 2 minutes. Phone actions need the fast tier. Same for /execute.
