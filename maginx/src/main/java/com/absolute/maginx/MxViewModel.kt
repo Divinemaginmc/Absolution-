@@ -923,7 +923,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     // The right-menu automation search: built-in catalog + live web guides (nmap, ssh, automation…).
     var termuxSearching by mutableStateOf(false)
     var termuxSearchNote by mutableStateOf("")
-    var termuxGuides by mutableStateOf<List<com.absolute.maginx.termux.TermuxTools.Guide>>(emptyList())
+    var termuxGuides by mutableStateOf<List<com.absolute.maginx.termux.Guide>>(emptyList())
     fun clearTermuxSearch() { termuxGuides = emptyList(); termuxSearchNote = ""; termuxSearching = false }
     fun searchTermux(qRaw: String) {
         val q = qRaw.trim()
@@ -949,8 +949,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     }.getOrNull() ?: continue
                     val body = r.body ?: continue
                     if (!r.ok) continue
-                    val g = if (body.trimStart().startsWith("<")) com.absolute.maginx.termux.TermuxTools.fromHtml(body, s.url)
-                    else com.absolute.maginx.termux.TermuxTools.fromText(body, s.url) ?: continue
+                    val g = (
+                        if (body.trimStart().startsWith("<")) com.absolute.maginx.termux.TermuxTools.fromHtml(body, s.url)
+                        else com.absolute.maginx.termux.TermuxTools.fromText(body, s.url)
+                        ) ?: continue
                     if (termuxGuides.none { it.title == g.title && it.url == g.url }) {
                         termuxGuides = termuxGuides + g
                         added++

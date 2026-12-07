@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.absolute.maginx.MxViewModel
 import com.absolute.maginx.agent.AgentService
-import com.absolute.maginx.termux.TermuxTools
+import com.absolute.maginx.termux.Guide
 import kotlinx.coroutines.delay
 
 /**
@@ -128,7 +128,7 @@ fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onAsk: (String) -> Unit, 
 
 /** A found guide: its title in ink, then its first commands as tap-to-run rows ("$ nmap -sV …"). */
 @Composable
-private fun GuideRows(g: TermuxTools.Guide, onAsk: (String) -> Unit) {
+private fun GuideRows(g: Guide, onAsk: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp)) {
         Text(
             "${g.emoji}  ${g.title}", color = Mx.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
