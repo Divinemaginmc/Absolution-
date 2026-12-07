@@ -29,6 +29,12 @@ ALIASES = {
 }
 
 # ------------------------------------------------------------------ adb plumbing
+# Speed: every extra `adb` spawn costs 0.2-0.5 s, so each tool call must use exactly ONE. The device check and
+# the screen size are cached in this process (they don't change while the phone stays connected).
+
+_dev_ok_until = 0.0
+_screen = None
+_kb = None
 
 def run(args, timeout=20):
     try:
@@ -48,9 +54,22 @@ def device_lines():
     out = run(["adb", "devices"])
     return [l for l in out.splitlines() if l.endswith("\tdevice")]
 
+def lost(out):
+    """A tool result that means the connection died (clear the cache so the next call reconnects)."""
+    global _dev_ok_until
+    low = (out or "").lower()
+    if "device offline" in low or "device not found" in low or "no devices" in low or "closed" in low or "error: " in low[:20]:
+        _dev_ok_until = 0.0
+        return True
+    return False
+
 def ensure():
-    """Connected, or connect once from the saved port. Returns an error string or None."""
+    """Connected (cached for a minute), or connect once from the saved port. Error string or None."""
+    global _dev_ok_until
+    if time.time() < _dev_ok_until:
+        return None
     if device_lines():
+        _dev_ok_until = time.time() + 60
         return None
     port = load_port()
     if not port:
@@ -59,11 +78,14 @@ def ensure():
     if not device_lines():
         return ("Couldn't connect to 127.0.0.1:" + port + ". Wireless debugging is probably off, or its port "
                 "changed: open Developer options > Wireless debugging, check the port, and tap Connect again.")
+    _dev_ok_until = time.time() + 60
     return None
 
 def sh(script, timeout=25):
     """One adb shell round-trip with the whole script (fast: a single connection per action)."""
-    return run(["adb", "shell", script], timeout=timeout)
+    out = run(["adb", "shell", script], timeout=timeout)
+    lost(out)
+    return out
 
 # ------------------------------------------------------------------ screen reading
 
@@ -100,9 +122,13 @@ def read_screen_text():
     return parse_screen(xml)
 
 def screen_size():
-    out = sh("wm size")
-    m = re.search(r"(\d+)x(\d+)", out)
-    return (int(m.group(1)), int(m.group(2))) if m else (1080, 2400)
+    """Cached: the screen doesn't change size mid-session, and a spare adb spawn costs half a second."""
+    global _screen
+    if _screen:
+        return _screen
+    m = re.search(r"(\d+)x(\d+)", sh("wm size", timeout=10))
+    _screen = (int(m.group(1)), int(m.group(2))) if m else (1080, 2400)
+    return _screen
 
 def clamp(v, lo, hi):
     try:
@@ -133,8 +159,10 @@ def t_swipe_screen(a):
     return parse_screen(xml)
 
 def type_text(text):
-    imes = sh("ime list -s")
-    if "com.android.adbkeyboard" in imes:
+    global _kb
+    if _kb is None:
+        _kb = "com.android.adbkeyboard" in sh("ime list -s", timeout=10)
+    if _kb:
         b64 = base64.b64encode(text.encode("utf-8")).decode("ascii")
         sh("am broadcast -a ADB_INPUT_B64 --es msg " + b64)
     else:

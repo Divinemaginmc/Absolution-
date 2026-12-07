@@ -1709,7 +1709,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             hedgeMs = hedge
                         )
                     }
-                    var out = agentPass(withRules, com.absolute.maginx.ai.Pace.hedgeMs(pace))
+                    var out = agentPass(withRules, if (phoneLive) 1_500L else com.absolute.maginx.ai.Pace.hedgeMs(pace))
                     // The answer described phone actions but no tool ran → it was invented. One forced retry, unhedged.
                     if (phoneLive && out.tools.isEmpty() && com.absolute.maginx.termux.TermuxTools.PHONE_ASK.containsMatchIn(user.text)) {
                         status = "Doing it for real on the phone…"
