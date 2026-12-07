@@ -98,7 +98,11 @@ private const val PHONE_ACT_RULES =
         "searching inside a phone app, your FIRST action must be a phone__ tool call. NEVER describe or imagine what an " +
         "app shows: if you didn't call a tool this turn, nothing happened on the phone and any \"results\" you write are " +
         "fiction. Report only what real tool results say. SPEED RULES: think at most a few words between tool calls — " +
-        "act, don't deliberate; call the next tool immediately after each result; write the full answer only at the end."
+        "act, don't deliberate; call the next tool immediately after each result; write the full answer only at the end. " +
+        "COORDINATE DISCIPLINE: tap only labels (tap_label) or coordinates that appear in your LAST tool result — a tap " +
+        "from memory or a guess is a random click on the owner's phone. If a result says the screen is loading, empty or " +
+        "half-drawn, call wait_seconds 1 then read_screen — never tap. If a tap landed somewhere unexpected, press_key " +
+        "back once, read_screen, and continue from what you actually see."
 
 /** The forced-retry prompt after an answer described phone actions without running a single tool. */
 private const val PHONE_REAL_NUDGE =

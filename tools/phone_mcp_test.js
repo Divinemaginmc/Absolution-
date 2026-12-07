@@ -22,6 +22,9 @@ const SCREEN_XML = `<?xml version="1.0"?><hierarchy rotation="0"><node index="0"
 <node text="Hey, are you free today?" resource-id="" class="android.widget.TextView" content-desc="" clickable="false" bounds="[100,800][900,860]"/>
 <node text="Send" resource-id="" class="android.widget.Button" content-desc="" clickable="true" bounds="[940,2100][1060,2200]"/></node></hierarchy>`.replace(/\n/g, '');
 fs.writeFileSync(path.join(tmp, 'screen.xml'), SCREEN_XML);
+// A half-drawn screen (an app still animating): served once, then the real screen (tests the loading guard).
+const SPARSE_XML = '<?xml version="1.0"?><hierarchy rotation="0"><node index="0" text="" content-desc="" bounds="[0,0][1080,2400]"><node text="Home" content-desc="" clickable="true" bounds="[0,2200][200,2400]"/></node></hierarchy>';
+fs.writeFileSync(path.join(tmp, 'sparse.xml'), SPARSE_XML);
 const fakeAdb = `#!/bin/sh
 cmd="$1"; shift
 case "$cmd" in
@@ -31,7 +34,8 @@ case "$cmd" in
   shell)
     script="$*"
     case "$script" in
-      *"uiautomator dump"*) cat "$MX_SCREEN";;
+      *"uiautomator dump"*)
+        if [ -f "$MX_SPARSE_FLAG" ]; then cat "$MX_SPARSE"; else cat "$MX_SCREEN"; fi;;
       *wm\\ size*) echo "Physical size: 1080x2400";;
       *"ime list"*) echo "com.android.adbkeyboard";;
       *ADB_INPUT_B64*) ;;
@@ -54,7 +58,7 @@ fs.writeFileSync(path.join(tmp, 'adb'), fakeAdb);
 fs.chmodSync(path.join(tmp, 'adb'), 0o755);
 
 // 2) talk MCP over stdio
-const proc = spawn('python3', ['-u', PY], { env: { ...process.env, PATH: tmp + ':' + process.env.PATH, MX_SCREEN: path.join(tmp, 'screen.xml') }, stdio: ['pipe', 'pipe', 'pipe'] });
+const proc = spawn('python3', ['-u', PY], { env: { ...process.env, PATH: tmp + ':' + process.env.PATH, MX_SCREEN: path.join(tmp, 'screen.xml'), MX_SPARSE: path.join(tmp, 'sparse.xml'), MX_SPARSE_FLAG: path.join(tmp, 'sparse-now') }, stdio: ['pipe', 'pipe', 'pipe'] });
 const send = (m) => proc.stdin.write(JSON.stringify(m) + '\n');
 const lines = [];
 proc.stdout.on('data', (d) => String(d).split('\n').filter((l) => l.trim()).forEach((l) => lines.push(JSON.parse(l))));
@@ -136,6 +140,15 @@ const call = async (name, args = {}) => {
 
   const stop = await call('phone_stop');
   ok(stop.includes('Disconnected'), 'phone_stop is the emergency brake');
+
+  // half-drawn screen guard: while the app is still animating (sparse dumps), answers WARN and forbid guessed taps;
+  // once the screen is really drawn, everything returns to normal.
+  fs.writeFileSync(path.join(tmp, 'sparse-now'), ''); // the fake serves sparse.xml while this flag exists
+  const splash = await call('open_app', { app: 'instagram' });
+  ok(splash.includes('still loading') && splash.toUpperCase().includes('DO NOT TAP'), 'a half-drawn screen warns and forbids guessed taps → ' + splash.split('\n').slice(-1)[0].slice(0, 90));
+  fs.rmSync(path.join(tmp, 'sparse-now'));
+  const after = await call('read_screen');
+  ok(after.includes('[C] \'Search\''), 'the re-read sees the real screen once it is drawn');
 
   // a notification (no id) must not crash the loop and must not answer
   send({ jsonrpc: '2.0', method: 'tools/call', params: { name: 'read_screen', arguments: {} } });

@@ -18,6 +18,7 @@ CONF = os.path.join(HOME, ".maginx", "phone.json")
 DUMP = "/sdcard/mx_screen.xml"
 
 KEYCODES = {"home": "3", "back": "4", "enter": "66", "tab": "61", "vol_up": "24", "vol_down": "25", "power": "26"}
+DUMP_CMD = "uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP
 ALIASES = {
     "google": "com.google.android.googlequicksearchbox", "instagram": "com.instagram.android",
     "whatsapp": "com.whatsapp", "youtube": "com.google.android.youtube", "chrome": "com.android.chrome",
@@ -93,7 +94,8 @@ def parse_screen(xml_text, cap=60):
     try:
         root = ET.fromstring(xml_text)
     except Exception:
-        return "Could not read the screen (the system refused the dump). Try again, or press back and retry."
+        return ("Could not read the screen (the system refused the dump). wait_seconds 1 and read_screen again — "
+                "do NOT tap guessed coordinates.")
     out = []
     for n in root.iter("node"):
         text = (n.get("text") or "").strip()
@@ -112,14 +114,27 @@ def parse_screen(xml_text, cap=60):
         if len(out) >= cap:
             break
     if not out:
-        return "(the screen has no readable text — it may be an image, a lock screen, or still loading; wait_seconds 2 and read again)"
-    return "\n".join(out)[:1200]
+        return ("(the screen has no readable text — it may be an image, a lock screen, or still loading; "
+                "wait_seconds 1 and read_screen again — do NOT tap guessed coordinates)")
+    if len(out) < 3:
+        # A half-drawn screen (the app is still animating): taps here are random clicks. Say so, loudly.
+        out.append("(the screen looks half-drawn or still loading: wait_seconds 1 and read_screen again — "
+                   "do NOT tap guessed coordinates)")
+    return "\n".join(out)[:1400]
 
 def read_screen_text():
-    xml = sh("uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP)
-    if not xml.startswith("<?xml"):
-        xml = sh("uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP)
-    return parse_screen(xml)
+    """Dump + parse; an empty or half-drawn screen (the app is still animating) gets one re-dump before it's
+    returned, so the AI never plans taps against a splash screen (that was the 30 s of random clicking)."""
+    text = ""
+    for i in range(2):
+        text = parse_screen(sh(DUMP_CMD))
+        lines = text.count("\n") + 1
+        junk = "still loading" in text or "Could not read" in text
+        if lines >= 3 and not junk:
+            return text
+        if i == 0:
+            time.sleep(0.7)
+    return text
 
 def screen_size():
     """Cached: the screen doesn't change size mid-session, and a spare adb spawn costs half a second."""
@@ -209,8 +224,9 @@ def t_open_app(a):
                 "\nCall open_app again with the full package name."
         return "Couldn't open " + pkg + " and no installed package matches '" + name + "'."
     wait_focus(pkg)
-    xml = sh("uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP)
-    return parse_screen(xml)
+    # Re-dump until something is actually drawn (max ~2 s): focus flips on while the app is still a splash
+    # screen, and taps planned against a splash are random clicks.
+    return read_screen_text()
 
 def t_google_search(a):
     """The whole search flow in ONE call (one round-trip): opens Google with the query already typed."""
@@ -229,11 +245,11 @@ def t_tap_label(a):
     label = str(a.get("label") or "").strip().lower()
     if not label:
         return "ERROR: label is required."
-    xml = sh("uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP)
+    xml = sh(DUMP_CMD)
     try:
         root = ET.fromstring(xml)
     except Exception:
-        return "Could not read the screen; nothing tapped. Try tap_screen with coordinates instead."
+        return "Could not read the screen; nothing tapped. wait_seconds 1, read_screen, and try again."
     best = None
     for n in root.iter("node"):
         text = (n.get("text") or "").strip()
@@ -291,11 +307,12 @@ TOOLS = [
         "RULES: always call this (or another tool — every tool's answer ALREADY contains the fresh screen) before tapping; "
         "never guess coordinates; after acting, read the screen the tool returned instead of calling read_screen again.", t_read_screen,
      {"type": "object", "properties": {}}),
-    ("tap_screen", "Taps exactly the (x, y) you saw in the last screen result — never numbers you invent — then returns "
-        "the fresh screen so you can verify in the same step.", t_tap_screen,
+    ("tap_screen", "Taps exactly the (x, y) you saw in the LAST screen result — never numbers you invent or remember "
+        "from an earlier screen — then returns the fresh screen. If the last result said the screen is loading/empty, "
+        "wait_seconds 1 and read_screen instead of tapping.", t_tap_screen,
      {"type": "object", "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}}, "required": ["x", "y"]}),
-    ("swipe_screen", "Swipes (scrolls), then returns the fresh screen. Use for lists, keyboards, galleries.",
-     t_swipe_screen,
+    ("swipe_screen", "Swipes (scrolls) between coordinates you saw in the LAST screen result, then returns the fresh "
+        "screen. Use for lists, keyboards, galleries.", t_swipe_screen,
      {"type": "object", "properties": {"x1": {"type": "integer"}, "y1": {"type": "integer"}, "x2": {"type": "integer"},
          "y2": {"type": "integer"}, "ms": {"type": "integer"}}, "required": ["x1", "y1", "x2", "y2"]}),
     ("type_message", "Types text into the focused input box (handles emojis/spaces/quotes safely), optionally presses "
