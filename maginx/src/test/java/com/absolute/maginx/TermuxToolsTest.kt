@@ -208,4 +208,14 @@ class TermuxToolsTest {
         assertTrue(TermuxTools.directTask("what is instagram") == null)
         assertTrue(TermuxTools.directTask("search the web for termux") == null)
     }
+
+    @Test
+    fun executePrefixStripsToTheAsk() {
+        assertEquals("open instagram and check my dms", TermuxTools.executeAsk("/Execute open instagram and check my dms"))
+        assertEquals("open google, search minecraft", TermuxTools.executeAsk("  /execute   open google, search minecraft"))
+        assertTrue("bare /execute is not an ask", TermuxTools.executeAsk("/execute") == null)
+        assertTrue("no prefix → not execute mode", TermuxTools.executeAsk("open spotify") == null)
+        val viaExec = TermuxTools.directTask(TermuxTools.executeAsk("/execute open youtube and search lofi beats")!!)
+        assertEquals("app_search", viaExec?.tool)
+    }
 }

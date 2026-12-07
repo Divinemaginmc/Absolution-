@@ -115,6 +115,13 @@ private const val PHONE_REAL_NUDGE =
         "type_message…), one real step at a time, and report only what their results show. If a tool fails, say so " +
         "and try another way — never fill gaps from imagination."
 
+/** "/execute": the user wants action, not narration — the first thing that happens is a tool call. */
+private const val EXECUTE_RULES =
+    "\n\nEXECUTE MODE (the user sent /execute): they want ACTION, not narration. Your VERY FIRST action is a tool " +
+        "call — no greeting, no plan, no \"let me check\". Between tool calls think at most a couple of words. When " +
+        "the job is done, answer in 1–3 short sentences: what you did and what happened. If a step fails, fix it with " +
+        "another tool call instead of explaining why it might fail."
+
 /** Keys baked from .env(.example) via the secrets plugin; read by reflection so a missing field never breaks the build. */
 object BuildKeys {
     fun get(name: String): String = runCatching {
@@ -1696,11 +1703,12 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     // opening Instagram and invented the whole DM list — nothing had run. This rule + the
                     // zero-tool retry below make fiction impossible to pass off as a done task.
                     val phoneLive = phoneControl && exposed.any { it.fn.startsWith("phone__") }
-                    val toolSystem = if (phoneLive) system + PHONE_ACT_RULES else system
+                    val execAsk = com.absolute.maginx.termux.TermuxTools.executeAsk(user.text)
+                    val toolSystem = system + (if (phoneLive) PHONE_ACT_RULES else "") + (if (execAsk != null) EXECUTE_RULES else "")
                     val withRules = listOf(ChatEngine.Msg("system", toolSystem + "\n\n" + ToolText.rules(exposed))) + msgs.drop(1)
                     // Phone tasks never run the deep tier: deep engines get 60 s per attempt before hedging, which is
-                    // exactly how a phone task once took 2 minutes. Phone actions need the fast tier.
-                    val deepNow = useDeep && !phoneLive
+                    // exactly how a phone task once took 2 minutes. Phone actions need the fast tier. Same for /execute.
+                    val deepNow = useDeep && !phoneLive && execAsk == null
                     val agentPass: suspend (List<ChatEngine.Msg>, Long) -> PluginAgent.Outcome = { base, hedge ->
                         PluginAgent(engine, h).run(
                             base, temperature, pin, deepNow, exposed,
@@ -1725,18 +1733,21 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     // compiles to ONE phone tool call that runs immediately — zero engine thinking before the phone
                     // moves. The engine only writes the final answer from the real result. Anything unknown (or a
                     // direct call that failed) falls through to the normal tool loop below, unchanged.
-                    val direct = if (phoneLive) com.absolute.maginx.termux.TermuxTools.directTask(user.text) else null
+                    val direct = if (phoneLive) com.absolute.maginx.termux.TermuxTools.directTask(execAsk ?: user.text) else null
                     var directResult: ChatEngine.Result? = null
                     if (direct != null) {
-                        val dt = exposed.firstOrNull { it.fn == direct.tool }
-                        val chip = ToolUse(dt?.plugin?.name ?: direct.tool, dt?.plugin?.icon ?: "⚡", dt?.tool?.name ?: direct.tool, direct.label, "", true, -1L)
+                        // The exposed fn is PREFIXED (phone__run_task): resolve by suffix, call by fn — a bare name
+                        // is "Unknown tool" (that exact bug shipped in #229 and every direct shot fell to the retry).
+                        val dt = exposed.firstOrNull { it.fn == direct.tool || it.fn.endsWith("__" + direct.tool) || it.tool.name == direct.tool }
+                        if (dt != null) {
+                        val chip = ToolUse(dt.plugin.name, dt.plugin.icon, dt.tool.name, direct.label, "", true, -1L)
                         used = listOf(chip)
                         updateMsg(threadId, reply.id) { it.copy(tools = used) }
-                        status = direct.label + "…"
+                        status = (if (execAsk != null) "⚡ " else "") + direct.label + "…"
                         val started = System.currentTimeMillis()
                         val dres = withContext(Dispatchers.IO) {
                             withTimeoutOrNull(110_000L) {
-                                runCatching { h.call(direct.tool, direct.argsJson, exposed).second }.getOrElse { e ->
+                                runCatching { h.call(dt.fn, direct.argsJson, exposed).second }.getOrElse { e ->
                                     ToolResult(direct.tool + " failed: " + (e.message ?: e.javaClass.simpleName), true)
                                 }
                             }
@@ -1761,8 +1772,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             // Every engine hedged out → answer from the real tool result itself, never invented.
                             directResult = fin ?: ChatEngine.Result(dres.text.take(1200), "", "phone", 0L)
                         }
+                        }
                     }
                     if (direct == null || directResult == null) {
+                        if (execAsk != null) status = "⚡ Executing…"
                         var out = agentPass(withRules, if (phoneLive) 1_500L else com.absolute.maginx.ai.Pace.hedgeMs(pace))                    // The answer described phone actions but no tool ran → it was invented. One forced retry, unhedged.
                         if (phoneLive && out.tools.isEmpty() && com.absolute.maginx.termux.TermuxTools.PHONE_ASK.containsMatchIn(user.text)) {
                             status = "Doing it for real on the phone…"
