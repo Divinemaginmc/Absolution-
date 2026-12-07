@@ -122,6 +122,21 @@ object AgentServer {
                 "type" -> if (AgentService.type(o.optString("text"))) ok() else err("no editable focus — use the adb keyboard")
                 "key" -> if (AgentService.key(o.optInt("code"))) ok() else err("key is not a global action here")
                 "app" -> if (AgentService.launch(o.optString("pkg"))) ok() else err("could not launch — use adb")
+                "resolve" -> run {
+                    // The user's default browser (Google search opens it EXPLICITLY: no "open with" chooser).
+                    val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com"))
+                    val pkg = live?.packageManager?.resolveActivity(i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+                    if (!pkg.isNullOrBlank()) ok { put("pkg", pkg) } else err("no default browser")
+                }
+                "url" -> run {
+                    val uri = android.net.Uri.parse(o.optString("uri"))
+                    if (uri.scheme != "https" && uri.scheme != "http") return@run err("only http(s) urls here")
+                    val i = android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    // An explicit package (when given) never shows the chooser.
+                    o.optString("pkg").takeIf { Regex("[A-Za-z0-9_.]+").matches(it) }?.let { i.setPackage(it) }
+                    if (runCatching { live?.startActivity(i) }.isSuccess && live != null) ok() else err("could not open the url")
+                }
                 "battery" -> AgentService.batteryPct()?.let { p -> ok { put("pct", p) } } ?: err("service off")
                 "current" -> AgentService.currentApp()?.let { p -> ok { put("pkg", p) } } ?: err("no tree")
                 else -> err("unknown op")

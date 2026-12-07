@@ -341,6 +341,18 @@ private fun PhoneTab(c: TermuxConsole, vm: MxViewModel, onChat: () -> Unit) {
             }
             StepRow("5", "One Android toggle — MAGIN X reads screens and taps directly, no adb in the loop")
             WideButton(if (c.agentOn) "Open the toggle again" else "Enable Agent Service") { vm.openAgentServiceSettings() }
+            if (!c.agentOn) {
+                val clip = LocalClipboardManager.current
+                Text(
+                    "The toggle greyed out or refused? Android 13+ hides accessibility from apps MAGIN X installed " +
+                        "itself (\"restricted settings\"). Fix it once, no shell needed: Settings → Apps → MAGIN X → " +
+                        "tap the ⋮ menu → Allow restricted settings → come back and flip the toggle. Or run the command " +
+                        "below in any shell (ashell/Termux). Installing a build with `adb install` also clears it.",
+                    color = Mx.Faint, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
+                StepRow("⌘", "appops set com.absolute.maginx ACCESS_RESTRICTED_SETTINGS allow", clip)
+                Spacer(Modifier.height(8.dp))
+            }
             RowDivider()
             StepRow("⚡", "Speed Lab — time the same ops on every path, then tell MAGIN X what you saw")
             WideButton(if (c.speedBusy) "Running…" else "Run speed test") { c.phoneSpeedTest() }

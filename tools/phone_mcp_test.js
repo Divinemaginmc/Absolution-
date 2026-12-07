@@ -30,6 +30,7 @@ const fakeAdb = [
   'cmd="$1"; shift',
   'run_script() {',
   '  script="$1"',
+  '  [ -n "$MX_CMDS" ] && echo "$script" >> "$MX_CMDS"',
   '  case "$script" in',
   '    *"uiautomator dump"*)',
   '      if [ -f "$MX_SPARSE_FLAG" ]; then cat "$MX_SPARSE"; else cat "$MX_SCREEN"; fi;;',
@@ -100,13 +101,16 @@ const agentSrv = http.createServer((req, res) => {
     if (op === 'current') return reply({ ok: true, ms: 4, pkg: 'com.fastlane.app' });
     if (op === 'battery') return reply({ ok: true, ms: 3, pct: 71 });
     if (op === 'app') return reply({ ok: true, ms: 9 });
+    if (op === 'resolve') return reply({ ok: true, ms: 3, pkg: 'com.fastlane.browser' });
+    if (op === 'url') return reply({ ok: true, ms: 12 });
     return deny();
   });
 });
 agentSrv.listen(AGENT_PORT, '127.0.0.1');
 
 // 3) talk MCP over stdio
-const proc = spawn('python3', ['-u', PY], { env: { ...process.env, HOME: tmp, PATH: tmp + ':' + process.env.PATH, MX_SCREEN: path.join(tmp, 'screen.xml'), MX_SPARSE: path.join(tmp, 'sparse.xml'), MX_SPARSE_FLAG: path.join(tmp, 'sparse-now') }, stdio: ['pipe', 'pipe', 'pipe'] });
+const MX_CMDS = path.join(tmp, 'adb-cmds.log');
+const proc = spawn('python3', ['-u', PY], { env: { ...process.env, HOME: tmp, PATH: tmp + ':' + process.env.PATH, MX_SCREEN: path.join(tmp, 'screen.xml'), MX_SPARSE: path.join(tmp, 'sparse.xml'), MX_SPARSE_FLAG: path.join(tmp, 'sparse-now'), MX_CMDS }, stdio: ['pipe', 'pipe', 'pipe'] });
 const send = (m) => proc.stdin.write(JSON.stringify(m) + '\n');
 const lines = [];
 proc.stdout.on('data', (d) => String(d).split('\n').filter((l) => l.trim()).forEach((l) => lines.push(JSON.parse(l))));
@@ -146,6 +150,10 @@ const call = async (name, args = {}) => {
   const lab = await call('speed_test');
   ok(lab.includes('SPEED LAB') && lab.includes('agent service is ON') && lab.includes('battery 71%'), 'speed_test reports the comparison + native extras → ' + lab.split('\n')[1]);
   ok(agentHits > 0, 'the fake service actually received calls (' + agentHits + ')');
+  const fastSearch = await call('google_search', { query: 'minecraft' });
+  ok(fastSearch.includes("Results for 'minecraft'") && fastSearch.includes('com.fastlane.browser') && fastSearch.includes('[a11y'),
+      'google_search opens the DEFAULT browser explicitly (no chooser) via the service → ' + fastSearch.split('\n')[0]);
+  ok(!fs.readFileSync(MX_CMDS, 'utf8').includes('WEB_SEARCH'), 'no WEB_SEARCH intent while the service is on (that was the chooser bug)');
 
   // --- kill the service: every tool falls back to adb with no crash ---
   await new Promise((res) => agentSrv.close(res));
@@ -193,7 +201,7 @@ const call = async (name, args = {}) => {
   ok(unknown.includes('pm') || unknown.includes('no installed package') || unknown.includes("matches 'definitelynotinstalled'"), 'open_app of a missing app suggests packages instead of failing blindly');
 
   const search = await call('google_search', { query: 'minecraft' });
-  ok(search.includes("Results for 'minecraft'") && search.includes('[C]'), 'google_search: one call opens + searches + returns the results screen');
+  ok(search.includes("Results for 'minecraft'") && search.includes('[C]'), 'google_search (adb fallback): one call opens + searches + returns the results screen');
   const emptyQ = await call('google_search', { query: '   ' });
   ok(emptyQ.toUpperCase().includes('ERROR'), 'google_search rejects an empty query');
 

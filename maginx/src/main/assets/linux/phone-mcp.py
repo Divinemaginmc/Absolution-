@@ -21,7 +21,9 @@ CONF = os.path.join(HOME, ".maginx", "phone.json")
 DUMP = "/sdcard/mx_screen.xml"
 
 KEYCODES = {"home": "3", "back": "4", "enter": "66", "tab": "61", "vol_up": "24", "vol_down": "25", "power": "26"}
-DUMP_CMD = "uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP
+DUMP_PLAIN = "uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP
+# --compressed skips insignificant nodes: a faster dump AND fewer lines to parse.
+DUMP_CMD = "uiautomator dump --compressed " + DUMP + " >/dev/null 2>&1; cat " + DUMP
 ALIASES = {
     "google": "com.google.android.googlequicksearchbox", "instagram": "com.instagram.android",
     "whatsapp": "com.whatsapp", "youtube": "com.google.android.youtube", "chrome": "com.android.chrome",
@@ -341,7 +343,14 @@ def raw_lines():
     r = agent("screen")
     if r and r.get("lines"):
         return r["lines"].split("\n"), ms_tag(r)
-    return xml_to_lines(sh(DUMP_CMD)) or [], "[adb]"
+    return adb_lines(), "[adb]"
+
+def adb_lines():
+    """The uiautomator dump (compressed when the ROM allows, plain when it doesn't) → lines."""
+    lines = xml_to_lines(sh(DUMP_CMD))
+    if lines is None:
+        lines = xml_to_lines(sh(DUMP_PLAIN))
+    return lines or []
 
 def find_label(label):
     """A visible label on the CURRENT screen → (score, (x, y), shown) or None. Exact-ish matches win."""
@@ -402,17 +411,47 @@ def t_open_app(a):
     # screen, and taps planned against a splash are random clicks.
     return read_screen_text()
 
+_browser = None
+
+def default_browser():
+    """The user's default browser package (a11y resolve first, one adb query otherwise), cached."""
+    global _browser
+    if _browser:
+        return _browser
+    r = agent("resolve")
+    pkg = str(r.get("pkg") or "") if r else ""
+    if not pkg:
+        out = sh("cmd package resolve-activity --brief -a android.intent.action.VIEW -d https://www.google.com 2>/dev/null | tail -1", timeout=10)
+        cand = out.strip().split("/")[0].strip()
+        if cand and "." in cand and " " not in cand and not cand.startswith("priority"):
+            pkg = cand
+    if pkg:
+        _browser = pkg
+    return pkg
+
 def t_google_search(a):
-    """The whole search flow in ONE call (one round-trip): opens Google with the query already typed."""
+    """The whole search flow in ONE call: the results screen opens directly — no 'open with' chooser
+    (the WEB_SEARCH intent caused exactly that on phones without a default search app)."""
     q = str(a.get("query") or "").strip()[:120]
     if not q:
         return "ERROR: query is required."
-    xml = sh("am start -a android.intent.action.WEB_SEARCH --es query " + json.dumps(q) +
-             "; sleep 1.2; uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP)
-    out = parse_screen(xml)
+    url = "https://www.google.com/search?q=" + quote(q)
+    pkg = default_browser()
+    tag = ""
+    r = agent("url", {"uri": url, "pkg": pkg} if pkg else {"uri": url})
+    if r:
+        tag = ms_tag(r)
+    else:
+        tag = "[adb]"
+        if pkg:
+            sh("am start -a android.intent.action.VIEW -d " + json.dumps(url) + " -p " + pkg)
+        else:
+            sh("am start -a android.intent.action.WEB_SEARCH --es query " + json.dumps(q))
+        time.sleep(1.0)
+    out = read_screen_text()
     if "Could not read" in out or "no readable text" in out:
         return out + "\n(The results may still be loading — wait_seconds 2, then read_screen.)"
-    return "Results for '" + q + "':\n" + out
+    return "Results for '" + q + "' (opened " + (pkg or "search") + " " + tag + "):\n" + out
 
 DEEP_SEARCH = {
     "youtube": lambda q: "android.intent.action.VIEW -d 'https://www.youtube.com/results?search_query=" + quote(q) + "'",
@@ -432,8 +471,16 @@ def t_app_search(a):
     if mk is None:
         return ("ERROR: no search shortcut for '" + app + "'. Known: youtube, maps, play (Google uses google_search); "
                 "for anything else use run_task with open + tap_text steps.")
-    sh("am start -a " + mk(quote(q)))
-    time.sleep(1.2)
+    intent = mk(quote(q))
+    tag = ""
+    if intent.startswith("android.intent.action.VIEW -d 'http"):
+        # An https deep link can go straight through the a11y service (Android picks the right app, no adb).
+        uri = intent.split(" -d '")[1].rstrip("'")
+        r = agent("url", {"uri": uri})
+        tag = ms_tag(r) if r else ""
+    if not tag:
+        sh("am start -a " + intent)
+        time.sleep(1.2)
     out = read_screen_text()
     if "Could not read" in out or "still loading" in out:
         return out + "\n(The results may still be loading — wait_seconds 2, then read_screen.)"
