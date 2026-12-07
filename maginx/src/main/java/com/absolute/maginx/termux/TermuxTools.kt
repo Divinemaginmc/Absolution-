@@ -174,6 +174,76 @@ object TermuxTools {
             "maps|play store|google\\b|\\bdm\\b|\\bdms\\b|direct message|my phone|my screen|this phone)"
     )
 
+    // ------------------------------------------------------------------ Direct Tasks (a real user's speed)
+
+    /** A known phone ask compiled into ONE tool call: zero AI thinking before the phone moves. */
+    data class DirectTask(val tool: String, val argsJson: String, val label: String)
+
+    private fun esc(s: String): String = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+    private fun step(action: String, fields: List<Pair<String, String>> = emptyList()): String =
+        "{" + esc("action") + ":" + esc(action) + fields.joinToString("") { "," + esc(it.first) + ":" + esc(it.second) } + "}"
+    private fun stepsJson(steps: List<String>): String = "[" + steps.joinToString(",") + "]"
+
+    private val TAIL_CUT = Regex("(?i)\\s*[;,]?\\s*(?:\\b(?:then|and)\\b|,|;)\\s*(?:tell|say|read|check|what|see|summar|give|show|report|open|search|go)\\b.*$")
+    private val OPEN_ONLY = Regex("^(?:open|launch|start|go to)\\s+([a-z][a-z .'-]{0,22})$")
+    private val SEARCHISH = Regex("(?i)(search(?: for| up| in)?|look up|find|play|google)")
+
+    /**
+     * Compiles a known ask into one Direct Task (tool + arguments), or null when it isn't a known flow (the normal
+     * AI loop handles it). This is what removes the thinking between steps: "Open Google, search for Minecraft" is
+     * ONE google_search call; "Open Instagram and check my DMs" is ONE run_task flow.
+     */
+    fun directTask(text: String): DirectTask? {
+        val t = text.trim()
+        if (t.length > 140 || !PHONE_ASK.containsMatchIn(t)) return null
+        val low = t.lowercase()
+
+        // Inbox reads: open the app, wait until the inbox is really there, tap it, read — one call.
+        if (Regex("(?i)instagram|insta\\b").containsMatchIn(low) && Regex("(?i)\\b(dm|dms|direct|inbox|messages?)\\b").containsMatchIn(low)) {
+            return DirectTask(
+                "run_task", stepsJson(listOf(
+                    step("open", listOf("app" to "instagram")),
+                    step("wait_text", listOf("label" to "messages", "timeout" to "6")),
+                    step("tap_text", listOf("label" to "messages")),
+                    step("wait", listOf("seconds" to "1")),
+                    step("read")
+                )), "Instagram DMs"
+            )
+        }
+        if (low.contains("whatsapp") && Regex("(?i)\\b(dm|dms|message|messages|chat|chats|inbox)\\b").containsMatchIn(low)) {
+            return DirectTask(
+                "run_task", stepsJson(listOf(
+                    step("open", listOf("app" to "whatsapp")),
+                    step("wait", listOf("seconds" to "1.5")),
+                    step("read")
+                )), "WhatsApp chats"
+            )
+        }
+
+        // In-app searches with a query: strip the trailing "and tell me…" and jump straight to the results.
+        // The LAST verb wins ("open google, search for x" → the search, not the open).
+        val m = SEARCHISH.findAll(low).lastOrNull()
+        if (m != null) {
+            var q = t.substring(m.range.last + 1).trim()
+            q = TAIL_CUT.replace(q, "").trim().trim('"', '\'', '?', '.', '!', ' ')
+            q = q.replace(Regex("^(?i)(for|up|in|on|about)\\s+"), "").trim()
+            if (q.length >= 2) {
+                if (low.contains("youtube")) return DirectTask("app_search", "{\"app\":\"youtube\",\"query\":${esc(q)}}", "YouTube search")
+                if (Regex("(?i)\\bmaps\\b").containsMatchIn(low)) return DirectTask("app_search", "{\"app\":\"maps\",\"query\":${esc(q)}}", "Maps search")
+                if (Regex("(?i)(play store|play\\b)").containsMatchIn(low)) return DirectTask("app_search", "{\"app\":\"play\",\"query\":${esc(q)}}", "Play Store search")
+                if (Regex("(?i)google|web|chrome").containsMatchIn(low)) return DirectTask("google_search", "{\"query\":${esc(q)}}", "Google search")
+            }
+        }
+
+        // A plain "open <app>".
+        val open = OPEN_ONLY.find(TAIL_CUT.replace(t, "").trim().lowercase())
+        if (open != null) {
+            val name = open.groupValues[1].trim().replace(Regex("\\s+app$"), "").trim()
+            if (name.isNotBlank()) return DirectTask("open_app", "{\"app\":${esc(name)}}", "Open " + name)
+        }
+        return null
+    }
+
     private fun cleanTitle(t: String): String = unescape(t).replace(Regex("\\s+"), " ").trim()
         .substringBefore("|").substringBefore("–").substringBefore(" - ").trim()
 

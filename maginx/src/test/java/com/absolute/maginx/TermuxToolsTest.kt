@@ -182,4 +182,30 @@ class TermuxToolsTest {
         assertFalse("no app/screen target → not a phone task", rx.containsMatchIn("check the weather tomorrow"))
         assertFalse("plain web research is not a phone task", rx.containsMatchIn("search the web for termux"))
     }
+
+    @Test
+    fun directTasksCompileKnownAsks() {
+        val google = TermuxTools.directTask("Open Google, search for Minecraft, and tell me what you see")!!
+        assertEquals("google_search", google.tool)
+        assertTrue(google.argsJson.contains("\"query\":\"Minecraft\""))
+        assertFalse("no trailing clause in the query", google.argsJson.contains("tell me"))
+
+        val yt = TermuxTools.directTask("Open youtube and search lofi beats")!!
+        assertEquals("app_search", yt.tool)
+        assertTrue(yt.argsJson.contains("\"app\":\"youtube\"") && yt.argsJson.contains("lofi beats"))
+
+        val ig = TermuxTools.directTask("Open Instagram and check my DMs")!!
+        assertEquals("run_task", ig.tool)
+        assertTrue(ig.argsJson.contains("run_task") || ig.argsJson.contains("\"action\":\"open\""))
+        assertTrue(ig.argsJson.contains("\"label\":\"messages\"") && ig.argsJson.contains("\"action\":\"read\""))
+
+        val open = TermuxTools.directTask("Open spotify")!!
+        assertEquals("open_app", open.tool)
+        assertTrue(open.argsJson.contains("spotify"))
+
+        // Not a known flow (no app target), or too long/weird → the AI loop handles it.
+        assertTrue(TermuxTools.directTask("check the weather tomorrow") == null)
+        assertTrue(TermuxTools.directTask("what is instagram") == null)
+        assertTrue(TermuxTools.directTask("search the web for termux") == null)
+    }
 }

@@ -25,35 +25,52 @@ fs.writeFileSync(path.join(tmp, 'screen.xml'), SCREEN_XML);
 // A half-drawn screen (an app still animating): served once, then the real screen (tests the loading guard).
 const SPARSE_XML = '<?xml version="1.0"?><hierarchy rotation="0"><node index="0" text="" content-desc="" bounds="[0,0][1080,2400]"><node text="Home" content-desc="" clickable="true" bounds="[0,2200][200,2400]"/></node></hierarchy>';
 fs.writeFileSync(path.join(tmp, 'sparse.xml'), SPARSE_XML);
-const fakeAdb = `#!/bin/sh
-cmd="$1"; shift
-case "$cmd" in
-  devices) echo "List of devices attached"; echo -e "127.0.0.1:4444\\tdevice";;
-  connect) echo "connected to $1";;
-  disconnect) ;;
-  shell)
-    script="$*"
-    case "$script" in
-      *"uiautomator dump"*)
-        if [ -f "$MX_SPARSE_FLAG" ]; then cat "$MX_SPARSE"; else cat "$MX_SCREEN"; fi;;
-      *wm\\ size*) echo "Physical size: 1080x2400";;
-      *"ime list"*) echo "com.android.adbkeyboard";;
-      *ADB_INPUT_B64*) ;;
-      *am\\ start*) echo "Starting: Intent { act=android.intent.action.WEB_SEARCH }";;
-      *monkey*) case "$script" in
-        *definitelynotinstalled*) echo "No activities found to run";;
-        *) echo "Events injected: 1";;
-      esac;;
-      *"pm list packages"*) case "$script" in
-        *definitelynotinstalled*) ;;
-        *) echo "package:com.instagram.android"; echo "package:com.whatsapp";;
-      esac;;
-      *"dumpsys window"*) echo "mCurrentFocus=Window{123 com.instagram.android/com.instagram.mainactivity}";;
-      *dumpsys\\ notification*) echo "android.title=Ana: hey!!";;
-      *) ;;
-    esac;;
-  *) ;;
-esac`;
+const fakeAdb = [
+  '#!/bin/sh',
+  'cmd="$1"; shift',
+  'run_script() {',
+  '  script="$1"',
+  '  case "$script" in',
+  '    *"uiautomator dump"*)',
+  '      if [ -f "$MX_SPARSE_FLAG" ]; then cat "$MX_SPARSE"; else cat "$MX_SCREEN"; fi;;',
+  '    *wm\\ size*) echo "Physical size: 1080x2400";;',
+  '    *"ime list"*) echo "com.android.adbkeyboard";;',
+  '    *ADB_INPUT_B64*) ;;',
+  '    *am\\ start*) echo "Starting: Intent { act=android.intent.action.WEB_SEARCH }";;',
+  '    *monkey*) case "$script" in',
+  '      *definitelynotinstalled*) echo "No activities found to run";;',
+  '      *) echo "Events injected: 1";;',
+  '    esac;;',
+  '    *"pm list packages"*) case "$script" in',
+  '      *definitelynotinstalled*) ;;',
+  '      *) echo "package:com.instagram.android"; echo "package:com.whatsapp";;',
+  '    esac;;',
+  '    *"dumpsys window"*) echo "mCurrentFocus=Window{123 com.instagram.android/com.instagram.mainactivity}";;',
+  '    *dumpsys\\ notification*) echo "android.title=Ana: hey!!";;',
+  '    *) ;;',
+  '  esac',
+  '}',
+  'case "$cmd" in',
+  '  devices) echo "List of devices attached"; echo -e "127.0.0.1:4444\\tdevice";;',
+  '  connect) echo "connected to $1";;',
+  '  disconnect) ;;',
+  '  shell)',
+  '    if [ $# -eq 0 ]; then',
+  '      # Persistent-shell mode (MAGIN X Session): one long-lived shell. Each line is',
+  '      # "<script>; echo MXZ<pid>:<rc>" — run the script part, echo the marker back with the real rc.',
+  '      while IFS= read -r line; do',
+  '        mark="${line##*; echo MXZ}"',
+  '        mark="${mark%%:*}"',
+  '        cmdline="${line%; echo MXZ*}"',
+  '        run_script "$cmdline"',
+  '        echo "MXZ$mark:$?"',
+  '      done',
+  '      exit 0',
+  '    fi',
+  '    run_script "$*";;',
+  '  *) ;;',
+  'esac'
+].join('\n');
 fs.writeFileSync(path.join(tmp, 'adb'), fakeAdb);
 fs.chmodSync(path.join(tmp, 'adb'), 0o755);
 
@@ -90,8 +107,8 @@ const call = async (name, args = {}) => {
   send({ jsonrpc: '2.0', id: listId, method: 'tools/list' });
   const list = await byId(listId);
   const names = (list.result.tools || []).map((t) => t.name);
-  ok(names.length === 13, 'tools/list has 13 tools → ' + names.join(', '));
-  ok(names.includes('read_screen') && names.includes('tap_screen') && names.includes('tap_label') && names.includes('google_search') && names.includes('type_message') && names.includes('phone_stop'), 'the Look/Act/Type/STOP tools exist');
+  ok(names.length === 16, 'tools/list has 16 tools → ' + names.join(', '));
+  ok(names.includes('read_screen') && names.includes('tap_screen') && names.includes('tap_label') && names.includes('run_task') && names.includes('wait_for_text') && names.includes('app_search') && names.includes('google_search') && names.includes('type_message') && names.includes('phone_stop'), 'the Look/Act/Type/run_task/STOP tools exist');
   const screenTool = list.result.tools.find((t) => t.name === 'tap_screen');
   ok(screenTool && screenTool.inputSchema.required.includes('x') && screenTool.inputSchema.required.includes('y'), 'tap_screen requires x and y');
 
@@ -137,6 +154,32 @@ const call = async (name, args = {}) => {
 
   const focus = await call('current_app');
   ok(focus.includes('com.instagram.android'), 'current_app reports the focused app');
+
+  const flow = await call('run_task', { steps: [
+    { action: 'open', app: 'instagram' },
+    { action: 'wait_text', label: 'search', timeout: 2 },
+    { action: 'tap_text', label: 'search' },
+    { action: 'read' },
+  ] });
+  ok(flow.includes('1. open: OK') && flow.includes('2. wait_text: OK') && flow.includes('3. tap_text: OK') && flow.includes('4. read: OK') && flow.includes('FINAL SCREEN'), 'run_task: a whole flow runs in ONE call → ' + flow.split('\n').slice(0, 3).join(' | '));
+  const stopFail = await call('run_task', { steps: [
+    { action: 'open', app: 'instagram' },
+    { action: 'wait_text', label: 'zzz-nope', timeout: 1 },
+    { action: 'tap_text', label: 'search' },
+  ] });
+  ok(stopFail.includes("FAIL — 'zzz-nope' never appeared") && !stopFail.includes('3. tap_text'), 'run_task stops at the first failure and names it honestly');
+  const badSteps = await call('run_task', { steps: [{ action: 'teleport' }] });
+  ok(badSteps.includes("FAIL — unknown action 'teleport'"), 'run_task rejects unknown actions');
+
+  const yt = await call('app_search', { app: 'youtube', query: 'minecraft' });
+  ok(yt.includes("Results for 'minecraft' in youtube") && yt.includes('[C]'), 'app_search: youtube deep link to results in one call');
+  const noSearch = await call('app_search', { app: 'tiktok', query: 'x' });
+  ok(noSearch.toUpperCase().includes('ERROR') && noSearch.includes('run_task'), 'app_search is honest about apps without search deep links');
+
+  const appeared = await call('wait_for_text', { label: 'search', timeout: 2 });
+  ok(appeared.includes("Found 'search' at (420,150)"), 'wait_for_text reports where the label appeared');
+  const never = await call('wait_for_text', { label: 'zzz-nope', timeout: 1 });
+  ok(never.includes('never appeared within 1.0s') && never.includes('[C]'), 'wait_for_text timeouts are honest and show the real screen');
 
   const stop = await call('phone_stop');
   ok(stop.includes('Disconnected'), 'phone_stop is the emergency brake');

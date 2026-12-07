@@ -8,10 +8,12 @@ import base64
 import json
 import os
 import re
+import select
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+from urllib.parse import quote
 
 HOME = os.path.expanduser("~")
 CONF = os.path.join(HOME, ".maginx", "phone.json")
@@ -83,10 +85,68 @@ def ensure():
     return None
 
 def sh(script, timeout=25):
-    """One adb shell round-trip with the whole script (fast: a single connection per action)."""
-    out = run(["adb", "shell", script], timeout=timeout)
+    """One round-trip with the whole script over the PERSISTENT shell (a real user's phone responds instantly —
+    ~3 ms transport instead of ~60+ ms for a fresh adb spawn). Falls back to a one-shot adb call on anything
+    suspicious (timeout, broken pipe), so a stale stream can never poison an answer."""
+    got = session.ask(script, timeout)
+    out = got[0] if got is not None else run(["adb", "shell", script], timeout=timeout)
     lost(out)
     return out
+
+class Session:
+    """One long-lived `adb shell` with a marker protocol. Multi-line scripts are never sent through it."""
+    def __init__(self):
+        self.p = None
+
+    def _start(self):
+        try:
+            self.p = subprocess.Popen(["adb", "shell"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT)
+        except Exception:
+            self.p = None
+
+    def ask(self, script, timeout=25):
+        if "\n" in script:
+            return None
+        if self.p is None or self.p.poll() is not None:
+            self._start()
+        if self.p is None:
+            return None
+        mark = "MXZ%d" % (os.getpid() % 899989 + 10)
+        try:
+            self.p.stdin.write((script + "; echo " + mark + ":$?\n").encode())
+            self.p.stdin.flush()
+        except Exception:
+            self.kill()
+            return None
+        buf = b""
+        end = time.time() + timeout
+        while time.time() < end:
+            r, _, _ = select.select([self.p.stdout], [], [], 0.25)
+            if not r:
+                continue
+            chunk = os.read(self.p.stdout.fileno(), 65536)
+            if not chunk:
+                break
+            buf += chunk
+            text = buf.decode("utf-8", "replace")
+            i = text.rfind(mark + ":")
+            if i >= 0:
+                j = text.find("\n", i)
+                if j >= 0:
+                    return text[:i].rstrip("\r"), text[i + len(mark) + 1:j].strip()
+        self.kill()
+        return None
+
+    def kill(self):
+        if self.p:
+            try:
+                self.p.kill()
+            except Exception:
+                pass
+        self.p = None
+
+session = Session()
 
 # ------------------------------------------------------------------ screen reading
 
@@ -211,19 +271,64 @@ def wait_focus(pkg, timeout=4.0):
         time.sleep(0.3)
     return False
 
-def t_open_app(a):
-    name = str(a.get("app") or "").strip()
-    if not name:
-        return "ERROR: app (package or common name) is required."
+def find_label(label):
+    """A visible label on the CURRENT screen → (score, (x, y), shown) or None. Exact-ish matches win."""
+    label = (label or "").strip().lower()
+    if not label:
+        return None
+    try:
+        root = ET.fromstring(sh(DUMP_CMD))
+    except Exception:
+        return None
+    best = None
+    for n in root.iter("node"):
+        text = (n.get("text") or "").strip()
+        desc = (n.get("content-desc") or "").strip()
+        hay = (text or desc).strip().lower()
+        if not hay:
+            continue
+        m = re.match(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", n.get("bounds") or "")
+        if not m:
+            continue
+        exact = hay == label or hay.startswith(label) or hay.endswith(label)
+        if not exact and label not in hay:
+            continue
+        score = 0 if exact else 1
+        c = ((int(m.group(1)) + int(m.group(3))) // 2, (int(m.group(2)) + int(m.group(4))) // 2)
+        if best is None or score < best[0]:
+            best = (score, c, (text or desc)[:40])
+    return best
+
+def wait_for_text(label, timeout=6.0):
+    """Polls until a label appears (or the cap, max 8 s) — replaces blind sleeps."""
+    end = time.time() + min(max(timeout, 1.0), 8.0)
+    while time.time() < end:
+        best = find_label(label)
+        if best:
+            return best
+        time.sleep(0.5)
+    return None
+
+def open_app_core(name):
+    """Launch an app and wait for it to be focused → (ok, note)."""
     pkg = ALIASES.get(name.lower(), name)
     out = sh("monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1 2>&1 | tail -1")
     if "No activities found" in out or "Error" in out:
         hits = sh("pm list packages | grep -i " + json.dumps(name.lower().replace("'", "")))
         if hits:
-            return "Couldn't open " + pkg + ". Packages matching '" + name + "':\n" + hits[:400] + \
+            return False, "Couldn't open " + pkg + ". Packages matching '" + name + "':\n" + hits[:400] + \
                 "\nCall open_app again with the full package name."
-        return "Couldn't open " + pkg + " and no installed package matches '" + name + "'."
+        return False, "Couldn't open " + pkg + " and no installed package matches '" + name + "'."
     wait_focus(pkg)
+    return True, pkg
+
+def t_open_app(a):
+    name = str(a.get("app") or "").strip()
+    if not name:
+        return "ERROR: app (package or common name) is required."
+    ok, note = open_app_core(name)
+    if not ok:
+        return note
     # Re-dump until something is actually drawn (max ~2 s): focus flips on while the app is still a splash
     # screen, and taps planned against a splash are random clicks.
     return read_screen_text()
@@ -240,38 +345,125 @@ def t_google_search(a):
         return out + "\n(The results may still be loading — wait_seconds 2, then read_screen.)"
     return "Results for '" + q + "':\n" + out
 
-def t_tap_label(a):
-    """Taps a visible text or button by its label (what the AI saw on screen), not by guessed coordinates."""
-    label = str(a.get("label") or "").strip().lower()
+DEEP_SEARCH = {
+    "youtube": lambda q: "android.intent.action.VIEW -d 'https://www.youtube.com/results?search_query=" + quote(q) + "'",
+    "maps": lambda q: "android.intent.action.VIEW -d 'geo:0,0?q=" + quote(q) + "'",
+    "play": lambda q: "android.intent.action.VIEW -d 'market://search?q=" + quote(q) + "'",
+}
+
+def t_app_search(a):
+    """Search INSIDE a known app the way a user's link would jump there: one intent, results on screen."""
+    app = str(a.get("app") or "").strip().lower()
+    q = str(a.get("query") or "").strip()[:120]
+    if not app or not q:
+        return "ERROR: app and query are required."
+    if app in ("google", "chrome", "browser", "web"):
+        return t_google_search({"query": q})
+    mk = DEEP_SEARCH.get(app)
+    if mk is None:
+        return ("ERROR: no search shortcut for '" + app + "'. Known: youtube, maps, play (Google uses google_search); "
+                "for anything else use run_task with open + tap_text steps.")
+    sh("am start -a " + mk(quote(q)))
+    time.sleep(1.2)
+    out = read_screen_text()
+    if "Could not read" in out or "still loading" in out:
+        return out + "\n(The results may still be loading — wait_seconds 2, then read_screen.)"
+    return "Results for '" + q + "' in " + app + ":\n" + out
+
+def t_wait_for_text(a):
+    """Waits until a label appears on screen (honest timeout: says so, shows the real screen)."""
+    label = str(a.get("label") or "").strip()
     if not label:
         return "ERROR: label is required."
-    xml = sh(DUMP_CMD)
     try:
-        root = ET.fromstring(xml)
+        t = float(a.get("timeout", 6))
     except Exception:
-        return "Could not read the screen; nothing tapped. wait_seconds 1, read_screen, and try again."
-    best = None
-    for n in root.iter("node"):
-        text = (n.get("text") or "").strip()
-        desc = (n.get("content-desc") or "").strip()
-        hay = (text or desc).strip().lower()
-        if not hay:
-            continue
-        m = re.match(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", n.get("bounds") or "")
-        if not m:
-            continue
-        exact = hay == label or hay.startswith(label) or hay.endswith(label)
-        if not exact and label not in hay:
-            continue
-        score = 0 if exact else 1
-        center = ((int(m.group(1)) + int(m.group(3))) // 2, (int(m.group(2)) + int(m.group(4))) // 2)
-        if best is None or score < best[0]:
-            best = (score, center, (text or desc)[:40])
+        t = 6
+    best = wait_for_text(label, t)
     if best is None:
-        return "Nothing called '" + label + "' is on screen. Here is what IS on screen now:\n" + parse_screen(xml)
+        return "'" + label + "' never appeared within " + str(t) + "s. The screen right now:\n" + read_screen_text()
+    return "Found '" + label + "' at (" + str(best[1][0]) + "," + str(best[1][1]) + ")."
+
+def t_tap_label(a):
+    """Taps a visible text or button BY ITS LABEL (what the AI saw on screen), not by guessed coordinates."""
+    label = str(a.get("label") or "").strip()
+    if not label:
+        return "ERROR: label is required."
+    best = find_label(label)
+    if best is None:
+        return "Nothing called '" + label + "' is on screen. Here is what IS on screen now:\n" + parse_screen(sh(DUMP_CMD))
     x, y = best[1]
-    xml2 = sh("input tap " + str(x) + " " + str(y) + "; uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP)
+    xml2 = sh("input tap " + str(x) + " " + str(y) + "; " + DUMP_CMD)
     return "Tapped '" + (best[2] or label) + "' (" + str(x) + "," + str(y) + ").\n" + parse_screen(xml2)
+
+STEP_ACTIONS = "open, deep, tap_text, type, key, wait_text, wait, read"
+
+def step_deep(uri):
+    u = str(uri or "").strip()
+    if not u or " " in u or not (u.startswith("http") or "://" in u):
+        return False, "deep needs a clean URI (no spaces)"
+    sh("am start -a android.intent.action.VIEW -d " + json.dumps(u))
+    time.sleep(1.0)
+    return True, "opened " + u[:80]
+
+def t_run_task(a):
+    """The real-user fast path: ONE call runs a whole small flow (open -> wait for it -> tap -> read), with no AI
+    thinking between steps. Steps are tiny dicts; it stops at the first failure unless continue_on_error=true."""
+    steps = a.get("steps")
+    if not isinstance(steps, list) or not steps or len(steps) > 10:
+        return "ERROR: steps must be a list of 1-10 step objects. Actions: " + STEP_ACTIONS
+    results = []
+    for i, s in enumerate(steps):
+        if not isinstance(s, dict):
+            return "ERROR: step " + str(i + 1) + " is not an object."
+        act = str(s.get("action") or "").strip().lower()
+        ok, out = True, ""
+        try:
+            if act == "open":
+                ok, out = open_app_core(str(s.get("app") or ""))
+            elif act == "deep":
+                ok, out = step_deep(s.get("uri"))
+            elif act == "tap_text":
+                best = find_label(str(s.get("label") or ""))
+                if best is None:
+                    ok, out = False, "'" + str(s.get("label")) + "' is not on screen"
+                else:
+                    x, y = best[1]
+                    sh("input tap " + str(x) + " " + str(y))
+                    ok, out = True, "tapped '" + (best[2] or s.get("label")) + "' (" + str(x) + "," + str(y) + ")"
+            elif act == "type":
+                type_text(str(s.get("text") or "")[:2000])
+                if s.get("send"):
+                    sh("input keyevent 66")
+                ok, out = True, "typed " + str(len(str(s.get("text") or ""))) + " chars"
+            elif act == "key":
+                key = str(s.get("key") or "back").lower()
+                code = KEYCODES.get(key)
+                ok, out = (True, "pressed " + key) if code else (False, "unknown key (use " + ", ".join(KEYCODES) + ")")
+                if code:
+                    sh("input keyevent " + code)
+            elif act == "wait_text":
+                best = wait_for_text(str(s.get("label") or ""), float(s.get("timeout", 6)))
+                ok, out = (True, "saw '" + str(s.get("label")) + "'") if best else \
+                    (False, "'" + str(s.get("label")) + "' never appeared")
+            elif act == "wait":
+                try:
+                    t = float(s.get("seconds", 1))
+                except Exception:
+                    t = 1
+                time.sleep(max(0.2, min(t, 5)))
+                ok, out = True, "waited"
+            elif act == "read":
+                out = read_screen_text()
+            else:
+                ok, out = False, "unknown action '" + act + "' (use " + STEP_ACTIONS + ")"
+        except Exception as e:
+            ok, out = False, str(e)[:150]
+        results.append(str(i + 1) + ". " + act + ": " + ("OK — " if ok else "FAIL — ") + str(out).split("\n")[0][:120])
+        if not ok and a.get("continue_on_error") is not True:
+            break
+    results.append("FINAL SCREEN:\n" + read_screen_text())
+    return "\n".join(results)[:3000]
 
 def t_find_app(a):
     q = str(a.get("keyword") or "").strip().lower().replace("'", "")
@@ -299,6 +491,7 @@ def t_read_notifications(a):
     return (out[:1000]) if out else "No notifications (or none readable)."
 
 def t_phone_stop(a):
+    session.kill()
     run(["adb", "disconnect"], timeout=8)
     return "Disconnected adb. Nothing is controlling the phone now; tap Connect in the Phone tab to resume."
 
@@ -329,6 +522,19 @@ TOOLS = [
     ("tap_label", "Taps a visible text or button BY ITS LABEL, e.g. label \"Messages\" — use this instead of "
         "tap_screen whenever the last screen showed the label, it can't miss. Returns the fresh screen.",
      t_tap_label, {"type": "object", "properties": {"label": {"type": "string"}}, "required": ["label"]}),
+    ("run_task", "FASTEST PATH — runs a WHOLE small flow in one call with no thinking between steps, like a user "
+        "doing it: steps like [{\"action\":\"open\",\"app\":\"instagram\"},{\"action\":\"wait_text\",\"label\":\"Messages\"},"
+        "{\"action\":\"tap_text\",\"label\":\"Messages\"},{\"action\":\"read\"}]. Actions: " + STEP_ACTIONS +
+        ". Stops at the first failure and reports exactly which step failed.",
+     t_run_task, {"type": "object", "properties": {"steps": {"type": "array"}, "continue_on_error": {"type": "boolean"}},
+         "required": ["steps"]}),
+    ("wait_for_text", "Waits until a label appears on screen (max 8 s) instead of blind guessing. Honest on timeout.",
+     t_wait_for_text, {"type": "object", "properties": {"label": {"type": "string"}, "timeout": {"type": "number"}},
+         "required": ["label"]}),
+    ("app_search", "Search INSIDE a known app in one call (deep link straight to the results): youtube, maps, play. "
+        "Google/chrome/web route to google_search.",
+     t_app_search, {"type": "object", "properties": {"app": {"type": "string"}, "query": {"type": "string"}},
+         "required": ["app", "query"]}),
     ("find_app", "Finds an app's package name by keyword (for open_app).", t_find_app,
      {"type": "object", "properties": {"keyword": {"type": "string"}}, "required": ["keyword"]}),
     ("current_app", "Which app and screen is in front right now.", t_current_app,

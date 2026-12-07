@@ -99,6 +99,10 @@ private const val PHONE_ACT_RULES =
         "app shows: if you didn't call a tool this turn, nothing happened on the phone and any \"results\" you write are " +
         "fiction. Report only what real tool results say. SPEED RULES: think at most a few words between tool calls — " +
         "act, don't deliberate; call the next tool immediately after each result; write the full answer only at the end. " +
+        "FASTEST PATH: for any multi-step flow (open an app then search / tap / read), call run_task ONCE with the whole " +
+        "step list (open, wait_text, tap_text, type, key, read) instead of one tool per step — it runs like a user doing " +
+        "it, no pauses. Use app_search for YouTube/Maps/Play searches and google_search for web searches: each is the " +
+        "whole flow in one call. " +
         "COORDINATE DISCIPLINE: tap only labels (tap_label) or coordinates that appear in your LAST tool result — a tap " +
         "from memory or a guess is a random click on the owner's phone. If a result says the screen is loading, empty or " +
         "half-drawn, call wait_seconds 1 then read_screen — never tap. If a tap landed somewhere unexpected, press_key " +
@@ -1717,16 +1721,60 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             hedgeMs = hedge
                         )
                     }
-                    var out = agentPass(withRules, if (phoneLive) 1_500L else com.absolute.maginx.ai.Pace.hedgeMs(pace))                    // The answer described phone actions but no tool ran → it was invented. One forced retry, unhedged.
-                    if (phoneLive && out.tools.isEmpty() && com.absolute.maginx.termux.TermuxTools.PHONE_ASK.containsMatchIn(user.text)) {
-                        status = "Doing it for real on the phone…"
-                        out = agentPass(withRules + ChatEngine.Msg("system", PHONE_REAL_NUDGE), 60_000L)
+                    // REAL-USER SPEED: a known ask ("open Google and search x", "check my Instagram DMs", "open spotify")
+                    // compiles to ONE phone tool call that runs immediately — zero engine thinking before the phone
+                    // moves. The engine only writes the final answer from the real result. Anything unknown (or a
+                    // direct call that failed) falls through to the normal tool loop below, unchanged.
+                    val direct = if (phoneLive) com.absolute.maginx.termux.TermuxTools.directTask(user.text) else null
+                    var directResult: ChatEngine.Result? = null
+                    if (direct != null) {
+                        val dt = exposed.firstOrNull { it.fn == direct.tool }
+                        val chip = ToolUse(dt?.plugin?.name ?: direct.tool, dt?.plugin?.icon ?: "⚡", dt?.tool?.name ?: direct.tool, direct.label, "", true, -1L)
+                        used = listOf(chip)
+                        updateMsg(threadId, reply.id) { it.copy(tools = used) }
+                        status = direct.label + "…"
+                        val started = System.currentTimeMillis()
+                        val dres = withContext(Dispatchers.IO) {
+                            withTimeoutOrNull(110_000L) {
+                                runCatching { h.call(direct.tool, direct.argsJson, exposed).second }.getOrElse { e ->
+                                    ToolResult(direct.tool + " failed: " + (e.message ?: e.javaClass.simpleName), true)
+                                }
+                            }
+                        } ?: ToolResult(direct.tool + " didn't finish within 110 seconds.", true)
+                        used = listOf(chip.copy(result = dres.text.take(600), ok = !dres.isError, ms = System.currentTimeMillis() - started))
+                        updateMsg(threadId, reply.id) { it.copy(tools = used) }
+                        if (dres.isError) {
+                            // The direct shot failed (adb asleep, app missing…) → the normal agent loop repairs it.
+                            status = "Retrying with the agent…"
+                        } else {
+                            status = "Reading the screen…"
+                            val ask = "The user asked: \"${user.text}\"\n\nYou already DID it with one " + direct.tool +
+                                " call. This is the REAL result — trust it, never invent anything outside it:\n\n" + dres.text +
+                                "\n\nAnswer the user now in 1–3 short sentences: what happened and what is on screen. " +
+                                "If the result shows a step failed, say exactly which step failed and offer the next step."
+                            val fin = engine.complete(
+                                listOf(ChatEngine.Msg("system", system), ChatEngine.Msg("user", ask)),
+                                temperature, pin, false,
+                                hedgeMs = if (phoneLive) 1_500L else Pace.hedgeMs(pace), onDelta = live
+                            )
+                            pluginsTick++
+                            // Every engine hedged out → answer from the real tool result itself, never invented.
+                            directResult = fin ?: ChatEngine.Result(dres.text.take(1200), "", "phone", 0L)
+                        }
                     }
-                    used = out.tools
-                    toolPics = out.images
-                    if (toolPics.isNotEmpty()) refreshLibrary()
-                    pluginsTick++
-                    out.result
+                    if (direct == null || directResult == null) {
+                        var out = agentPass(withRules, if (phoneLive) 1_500L else com.absolute.maginx.ai.Pace.hedgeMs(pace))                    // The answer described phone actions but no tool ran → it was invented. One forced retry, unhedged.
+                        if (phoneLive && out.tools.isEmpty() && com.absolute.maginx.termux.TermuxTools.PHONE_ASK.containsMatchIn(user.text)) {
+                            status = "Doing it for real on the phone…"
+                            out = agentPass(withRules + ChatEngine.Msg("system", PHONE_REAL_NUDGE), 60_000L)
+                        }
+                        used = out.tools
+                        toolPics = out.images
+                        if (toolPics.isNotEmpty()) refreshLibrary()
+                        pluginsTick++
+                        directResult = out.result
+                    }
+                    directResult
                 } else engine.complete(msgs, temperature, pin, useDeep, hedgeMs = Pace.hedgeMs(pace), onDelta = live)
                 // A canned "I'm sorry, but I can't help with that." is an engine's own filter, not MAGIN X: ask other
                 // engines, with the question framed as the lesson (never in a crisis, where the safety override rules).
