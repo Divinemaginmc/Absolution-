@@ -14,6 +14,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 from urllib.parse import quote
+import urllib.request
 
 HOME = os.path.expanduser("~")
 CONF = os.path.join(HOME, ".maginx", "phone.json")
@@ -52,6 +53,31 @@ def load_port():
             return str(json.load(f).get("port") or "")
     except Exception:
         return ""
+
+# ------------------------------------------------------------------ the in-app fast path (Agent Service)
+# MAGIN X itself runs an AccessibilityService behind a localhost HTTP door (127.0.0.1:8766, shared secret from
+# phone.json). It reads the UI tree and dispatches gestures in MILLISECONDS — no adb spawn, no uiautomator dump.
+# Every action tries this first and falls back to adb automatically when it's off (secure screens, no toggle yet).
+
+def agent(op, data=None, timeout=3):
+    """One call into the app's Agent Service → dict, or None when unavailable (then adb handles it)."""
+    try:
+        with open(CONF) as f:
+            conf = json.load(f)
+        k, p = conf.get("agent_key"), conf.get("agent_port")
+        if not k or not p:
+            return None
+        req = urllib.request.Request(
+            "http://127.0.0.1:%d/%s" % (int(p), op),
+            data=json.dumps(data or {}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-MX-Key": str(k)})
+        r = json.loads(urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "replace"))
+        return r if r.get("ok") else None
+    except Exception:
+        return None
+
+def ms_tag(r):
+    return "[a11y %dms]" % int(r.get("ms", 0)) if r else "[adb]"
 
 def device_lines():
     out = run(["adb", "devices"])
@@ -150,12 +176,14 @@ session = Session()
 
 # ------------------------------------------------------------------ screen reading
 
-def parse_screen(xml_text, cap=60):
+LINE_RX = re.compile(r"^\[([TC])\] '(.*)' \((-?\d+),(-?\d+)\)$")
+
+def xml_to_lines(xml_text, cap=60):
+    """The uiautomator XML → the same [T]/[C] 'label' (x,y) lines the Agent Service produces."""
     try:
         root = ET.fromstring(xml_text)
     except Exception:
-        return ("Could not read the screen (the system refused the dump). wait_seconds 1 and read_screen again — "
-                "do NOT tap guessed coordinates.")
+        return None
     out = []
     for n in root.iter("node"):
         text = (n.get("text") or "").strip()
@@ -173,28 +201,55 @@ def parse_screen(xml_text, cap=60):
         out.append("[" + tag + "] '" + label + "' (" + str(x) + "," + str(y) + ")")
         if len(out) >= cap:
             break
-    if not out:
+    return out
+
+def finish_lines(lines):
+    """The shared post-processing: caps + the loud half-drawn-screen warning (taps here are random clicks)."""
+    lines = (lines or [])[:60]
+    if not lines:
         return ("(the screen has no readable text — it may be an image, a lock screen, or still loading; "
                 "wait_seconds 1 and read_screen again — do NOT tap guessed coordinates)")
-    if len(out) < 3:
-        # A half-drawn screen (the app is still animating): taps here are random clicks. Say so, loudly.
-        out.append("(the screen looks half-drawn or still loading: wait_seconds 1 and read_screen again — "
-                   "do NOT tap guessed coordinates)")
-    return "\n".join(out)[:1400]
+    if len(lines) < 3:
+        lines.append("(the screen looks half-drawn or still loading: wait_seconds 1 and read_screen again — "
+                     "do NOT tap guessed coordinates)")
+    return "\n".join(lines)[:1400]
+
+def parse_screen(xml_text, cap=60):
+    if xml_text is None:
+        return ("Could not read the screen (the system refused the dump). wait_seconds 1 and read_screen again — "
+                "do NOT tap guessed coordinates.")
+    return finish_lines(xml_to_lines(xml_text, cap))
 
 def read_screen_text():
-    """Dump + parse; an empty or half-drawn screen (the app is still animating) gets one re-dump before it's
-    returned, so the AI never plans taps against a splash screen (that was the 30 s of random clicking)."""
-    text = ""
-    for i in range(2):
+    """The screen, readable: the a11y fast path first, an empty/half-drawn screen gets one more try (the app is
+    still animating), so the AI never plans taps against a splash screen (that was the 30 s of random clicking).
+    Every answer carries its path+time tag, so the user sees which path each step took."""
+    lines, via = raw_lines()
+    text = finish_lines(lines)
+    junk = "still loading" in text or "no readable text" in text or "Could not read" in text
+    if via == "[adb]" and junk:
+        time.sleep(0.7)
         text = parse_screen(sh(DUMP_CMD))
-        lines = text.count("\n") + 1
-        junk = "still loading" in text or "Could not read" in text
-        if lines >= 3 and not junk:
-            return text
-        if i == 0:
-            time.sleep(0.7)
-    return text
+        via = "[adb re-dump]"
+    elif junk and via != "[adb]":
+        # Secure screen or empty a11y tree → the adb dump is the honest second opinion.
+        text = parse_screen(sh(DUMP_CMD))
+    return text + "\n(via " + via + ")"
+
+def tap_xy(x, y):
+    """One tap on the fastest path; returns (ok, path tag)."""
+    r = agent("tap", {"x": int(x), "y": int(y)})
+    if r:
+        return True, ms_tag(r)
+    sh("input tap " + str(int(x)) + " " + str(int(y)))
+    return True, "[adb]"
+
+def swipe_xy(x1, y1, x2, y2, ms):
+    r = agent("swipe", {"x1": int(x1), "y1": int(y1), "x2": int(x2), "y2": int(y2), "ms": int(ms)})
+    if r:
+        return True, ms_tag(r)
+    sh("input swipe " + " ".join(str(int(v)) for v in (x1, y1, x2, y2, int(ms))))
+    return True, "[adb]"
 
 def screen_size():
     """Cached: the screen doesn't change size mid-session, and a spare adb spawn costs half a second."""
@@ -220,18 +275,16 @@ def t_read_screen(a):
 def t_tap_screen(a):
     w, h = screen_size()
     x, y = clamp(a.get("x"), 0, w), clamp(a.get("y"), 0, h)
-    # act + fresh screen in ONE adb round-trip (fast)
-    xml = sh("input tap " + str(x) + " " + str(y) + "; uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP)
-    return parse_screen(xml)
+    ok, tag = tap_xy(x, y)
+    return ("Tapped (" + str(x) + "," + str(y) + ") " + tag + "\n" + read_screen_text()) if ok else "Tap failed."
 
 def t_swipe_screen(a):
     w, h = screen_size()
     x1, y1 = clamp(a.get("x1"), 0, w), clamp(a.get("y1"), 0, h)
     x2, y2 = clamp(a.get("x2"), 0, w), clamp(a.get("y2"), 0, h)
     ms = clamp(a.get("ms", 300), 50, 3000)
-    xml = sh("input swipe " + " ".join(str(v) for v in (x1, y1, x2, y2, ms)) +
-             "; uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP)
-    return parse_screen(xml)
+    ok, tag = swipe_xy(x1, y1, x2, y2, ms)
+    return ("Swiped " + tag + "\n" + read_screen_text()) if ok else "Swipe failed."
 
 def type_text(text):
     global _kb
@@ -248,19 +301,31 @@ def t_type_message(a):
     text = str(a.get("text") or "")[:2000]
     if not text:
         return "ERROR: text is required."
-    type_text(text)
+    r = agent("type", {"text": text})
+    if not r:
+        # No editable focus (or service off): ADBKeyBoard types into whatever is focused.
+        type_text(text)
+        tag = "[adb keyboard]"
+    else:
+        tag = ms_tag(r)
     if a.get("send"):
-        sh("input keyevent 66")
-    xml = sh("uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP)
-    return parse_screen(xml)
+        press_keycode(66)
+    return "Typed " + str(len(text)) + " chars " + tag + "\n" + read_screen_text()
+
+def press_keycode(code):
+    """Global keys through the service (ms), everything else through adb keyevent."""
+    if code in (3, 4, 187) and agent("key", {"code": int(code)}):
+        return "[a11y]"
+    sh("input keyevent " + str(code))
+    return "[adb]"
 
 def t_press_key(a):
     key = str(a.get("key") or "back").lower()
     code = KEYCODES.get(key)
     if not code:
         return "ERROR: key must be one of " + ", ".join(KEYCODES)
-    xml = sh("input keyevent " + code + "; uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP)
-    return parse_screen(xml)
+    tag = press_keycode(int(code))
+    return "Pressed " + key + " " + tag + "\n" + read_screen_text()
 
 def wait_focus(pkg, timeout=4.0):
     """Polls the focused window instead of a fixed sleep: returns as soon as the app is up (usually <1 s)."""
@@ -271,32 +336,33 @@ def wait_focus(pkg, timeout=4.0):
         time.sleep(0.3)
     return False
 
+def raw_lines():
+    """The CURRENT screen as raw lines: the a11y fast path first (ms), the adb dump when it's off."""
+    r = agent("screen")
+    if r and r.get("lines"):
+        return r["lines"].split("\n"), ms_tag(r)
+    return xml_to_lines(sh(DUMP_CMD)) or [], "[adb]"
+
 def find_label(label):
     """A visible label on the CURRENT screen → (score, (x, y), shown) or None. Exact-ish matches win."""
     label = (label or "").strip().lower()
     if not label:
         return None
-    try:
-        root = ET.fromstring(sh(DUMP_CMD))
-    except Exception:
-        return None
     best = None
-    for n in root.iter("node"):
-        text = (n.get("text") or "").strip()
-        desc = (n.get("content-desc") or "").strip()
-        hay = (text or desc).strip().lower()
-        if not hay:
-            continue
-        m = re.match(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", n.get("bounds") or "")
+    for line in raw_lines()[0]:
+        m = LINE_RX.match(line.strip())
         if not m:
+            continue
+        hay = m.group(2).strip().lower()
+        if not hay:
             continue
         exact = hay == label or hay.startswith(label) or hay.endswith(label)
         if not exact and label not in hay:
             continue
         score = 0 if exact else 1
-        c = ((int(m.group(1)) + int(m.group(3))) // 2, (int(m.group(2)) + int(m.group(4))) // 2)
+        c = (int(m.group(3)), int(m.group(4)))
         if best is None or score < best[0]:
-            best = (score, c, (text or desc)[:40])
+            best = (score, c, m.group(2)[:40])
     return best
 
 def wait_for_text(label, timeout=6.0):
@@ -310,8 +376,11 @@ def wait_for_text(label, timeout=6.0):
     return None
 
 def open_app_core(name):
-    """Launch an app and wait for it to be focused → (ok, note)."""
+    """Launch an app and wait for it to be focused → (ok, note). The a11y launch (real intent) first, adb second."""
     pkg = ALIASES.get(name.lower(), name)
+    if agent("app", {"pkg": pkg}):
+        wait_focus(pkg)
+        return True, pkg
     out = sh("monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1 2>&1 | tail -1")
     if "No activities found" in out or "Error" in out:
         hits = sh("pm list packages | grep -i " + json.dumps(name.lower().replace("'", "")))
@@ -391,10 +460,10 @@ def t_tap_label(a):
         return "ERROR: label is required."
     best = find_label(label)
     if best is None:
-        return "Nothing called '" + label + "' is on screen. Here is what IS on screen now:\n" + parse_screen(sh(DUMP_CMD))
+        return "Nothing called '" + label + "' is on screen. Here is what IS on screen now:\n" + read_screen_text()
     x, y = best[1]
-    xml2 = sh("input tap " + str(x) + " " + str(y) + "; " + DUMP_CMD)
-    return "Tapped '" + (best[2] or label) + "' (" + str(x) + "," + str(y) + ").\n" + parse_screen(xml2)
+    ok, tag = tap_xy(x, y)
+    return "Tapped '" + (best[2] or label) + "' (" + str(x) + "," + str(y) + ") " + tag + ".\n" + read_screen_text()
 
 STEP_ACTIONS = "open, deep, tap_text, type, key, wait_text, wait, read"
 
@@ -429,19 +498,22 @@ def t_run_task(a):
                     ok, out = False, "'" + str(s.get("label")) + "' is not on screen"
                 else:
                     x, y = best[1]
-                    sh("input tap " + str(x) + " " + str(y))
-                    ok, out = True, "tapped '" + (best[2] or s.get("label")) + "' (" + str(x) + "," + str(y) + ")"
+                    _, tag = tap_xy(x, y)
+                    ok, out = True, "tapped '" + (best[2] or s.get("label")) + "' (" + str(x) + "," + str(y) + ") " + tag
             elif act == "type":
-                type_text(str(s.get("text") or "")[:2000])
+                text = str(s.get("text") or "")[:2000]
+                r = agent("type", {"text": text})
+                if not r:
+                    type_text(text)
                 if s.get("send"):
-                    sh("input keyevent 66")
-                ok, out = True, "typed " + str(len(str(s.get("text") or ""))) + " chars"
+                    press_keycode(66)
+                ok, out = True, "typed " + str(len(text)) + " chars" + (" [a11y]" if r else " [adb]")
             elif act == "key":
                 key = str(s.get("key") or "back").lower()
                 code = KEYCODES.get(key)
                 ok, out = (True, "pressed " + key) if code else (False, "unknown key (use " + ", ".join(KEYCODES) + ")")
                 if code:
-                    sh("input keyevent " + code)
+                    press_keycode(int(code))
             elif act == "wait_text":
                 best = wait_for_text(str(s.get("label") or ""), float(s.get("timeout", 6)))
                 ok, out = (True, "saw '" + str(s.get("label")) + "'") if best else \
@@ -475,8 +547,34 @@ def t_find_app(a):
     return hits[:800] or "No installed package matches '" + q + "'."
 
 def t_current_app(a):
+    r = agent("current")
+    if r and r.get("pkg"):
+        return r["pkg"] + " [a11y %dms]" % int(r.get("ms", 0))
     out = sh("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -2")
-    return out or "Couldn't tell (maybe transitioning)."
+    return (out or "Couldn't tell (maybe transitioning).") + " [adb]"
+
+def t_speed_test(a):
+    """The Speed Lab: the SAME zero-side-effect operations timed on every path, so the user can compare."""
+    rows = []
+    # 1) Read the screen: adb = one spawn + uiautomator dump; agent = the live a11y tree.
+    t0 = time.time(); xml = sh(DUMP_CMD); adb_ms = int((time.time() - t0) * 1000); adb_n = len(xml_to_lines(xml) or [])
+    r = agent("screen"); a_ms = int(r.get("ms", 0)) if r and r.get("lines") else -1; a_n = len(str(r.get("lines") or "").split("\n")) if r and r.get("lines") else 0
+    rows.append("read screen   adb " + str(adb_ms) + "ms (" + str(adb_n) + " elements) | agent " + (str(a_ms) + "ms (" + str(a_n) + ")" if a_ms >= 0 else "OFF"))
+    # 2) Find a label that never exists (pure search cost — nothing gets tapped).
+    t0 = time.time(); find_label("mx-bench-nope"); adb_ms = int((time.time() - t0) * 1000)
+    r2 = agent("tap_text", {"label": "mx-bench-nope"}); a_ms = int(r2.get("ms", 0)) if r2 is not None else -1
+    rows.append("find text     adb " + str(adb_ms) + "ms | agent " + (str(a_ms) + "ms" if a_ms >= 0 else "OFF"))
+    # 3) Current app: dumpsys round-trip vs the a11y package name.
+    t0 = time.time(); sh("dumpsys window | grep mCurrentFocus", timeout=10); adb_ms = int((time.time() - t0) * 1000)
+    r3 = agent("current"); a_ms = int(r3.get("ms", 0)) if r3 else -1
+    rows.append("current app   adb " + str(adb_ms) + "ms | agent " + (str(a_ms) + "ms" if a_ms >= 0 else "OFF"))
+    # 4) Native extras only the in-app path can do.
+    b = agent("battery")
+    rows.append("native        battery " + (str(b.get("pct")) + "%" if b and b.get("pct") is not None else "?") + " | service " + ("ON" if b or (r and r.get("lines")) else "OFF"))
+    verdict = ("VERDICT: agent service is ON — every tool used it first (ms-level), adb stays as fallback."
+               if a_ms >= 0 else
+               "VERDICT: agent service OFF — everything ran on adb. Phone tab → 'Enable Agent Service' → flip the toggle → run this again.")
+    return "SPEED LAB (same ops, zero side effects)\n" + "\n".join(rows) + "\n" + verdict
 
 def t_wait_seconds(a):
     try:
@@ -545,6 +643,9 @@ TOOLS = [
      {"type": "object", "properties": {}}),
     ("phone_stop", "EMERGENCY STOP: disconnects adb so nothing controls the phone until Connect runs again.", t_phone_stop,
      {"type": "object", "properties": {}}),
+    ("speed_test", "SPEED LAB: times the same zero-side-effect ops on every path (adb vs the in-app Agent Service) "
+        "and reports which is active. Run when the user asks about phone speed or wants to compare paths.",
+     t_speed_test, {"type": "object", "properties": {}}),
 ]
 
 # ------------------------------------------------------------------ MCP (JSON-RPC 2.0 over stdio, line-delimited)
@@ -600,4 +701,7 @@ def main():
             sys.stdout.flush()
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--bench":
+        print(t_speed_test({}))
+        sys.exit(0)
     main()

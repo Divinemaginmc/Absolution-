@@ -28,6 +28,11 @@
     </intent>
     <package android:name="com.termux" />
     <package android:name="com.termux.api" />
+    <!-- Agent Service "open <app>": the app needs to see every launcher activity to launch it with no adb. -->
+    <intent>
+      <action android:name="android.intent.action.MAIN" />
+      <category android:name="android.intent.category.LAUNCHER" />
+    </intent>
   </queries>
 
   <application
@@ -64,6 +69,21 @@
         android:name=".ReplyService"
         android:exported="false"
         android:foregroundServiceType="dataSync" />
+
+    <!-- Phone tab → "Agent Service": the fast path. Android binds this service, MAGIN X reads the UI tree and
+         dispatches taps/typing in milliseconds over localhost (the adb path is the automatic fallback). -->
+    <service
+        android:name=".agent.AgentService"
+        android:exported="true"
+        android:label="MAGIN X Agent Service"
+        android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+      <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService" />
+      </intent-filter>
+      <meta-data
+          android:name="android.accessibilityservice"
+          android:resource="@xml/agent_service" />
+    </service>
 
     <provider
         android:name="androidx.core.content.FileProvider"

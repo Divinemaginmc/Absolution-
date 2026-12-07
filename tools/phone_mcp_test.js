@@ -74,8 +74,39 @@ const fakeAdb = [
 fs.writeFileSync(path.join(tmp, 'adb'), fakeAdb);
 fs.chmodSync(path.join(tmp, 'adb'), 0o755);
 
-// 2) talk MCP over stdio
-const proc = spawn('python3', ['-u', PY], { env: { ...process.env, PATH: tmp + ':' + process.env.PATH, MX_SCREEN: path.join(tmp, 'screen.xml'), MX_SPARSE: path.join(tmp, 'sparse.xml'), MX_SPARSE_FLAG: path.join(tmp, 'sparse-now') }, stdio: ['pipe', 'pipe', 'pipe'] });
+// 2) the fake in-app Agent Service (the fast path): a tiny HTTP server on 127.0.0.1:8766 with the SAME
+// secret phone.json carries. Its screen content is distinctive so tests can PROVE the fast path ran.
+const AGENT_KEY = 'testkey-9182';
+const AGENT_PORT = 8766;
+fs.mkdirSync(path.join(tmp, '.maginx'), { recursive: true });
+fs.writeFileSync(path.join(tmp, '.maginx', 'phone.json'), JSON.stringify({ port: 4444, agent_port: AGENT_PORT, agent_key: AGENT_KEY }));
+const http = require('http');
+const AGENT_SCREEN = "[C] 'AgentFast' (990,120)\n[T] 'FastLane text' (500,600)\n[T] 'another row' (500,900)";
+let agentHits = 0;
+const agentSrv = http.createServer((req, res) => {
+  let body = '';
+  req.on('data', (c) => { body += c; });
+  req.on('end', () => {
+    agentHits++;
+    const deny = () => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: false, error: 'nope' })); };
+    if (req.headers['x-mx-key'] !== AGENT_KEY) return deny();
+    const reply = (o) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+    const op = req.url.replace(/^\//, '');
+    if (op === 'screen') return reply({ ok: true, ms: 7, lines: AGENT_SCREEN });
+    if (op === 'tap' || op === 'swipe') return reply({ ok: true, ms: 11 });
+    if (op === 'tap_text') return deny(); // never found: pure search-cost probe
+    if (op === 'type') return reply({ ok: true, ms: 5 });
+    if (op === 'key') return reply({ ok: true, ms: 6 });
+    if (op === 'current') return reply({ ok: true, ms: 4, pkg: 'com.fastlane.app' });
+    if (op === 'battery') return reply({ ok: true, ms: 3, pct: 71 });
+    if (op === 'app') return reply({ ok: true, ms: 9 });
+    return deny();
+  });
+});
+agentSrv.listen(AGENT_PORT, '127.0.0.1');
+
+// 3) talk MCP over stdio
+const proc = spawn('python3', ['-u', PY], { env: { ...process.env, HOME: tmp, PATH: tmp + ':' + process.env.PATH, MX_SCREEN: path.join(tmp, 'screen.xml'), MX_SPARSE: path.join(tmp, 'sparse.xml'), MX_SPARSE_FLAG: path.join(tmp, 'sparse-now') }, stdio: ['pipe', 'pipe', 'pipe'] });
 const send = (m) => proc.stdin.write(JSON.stringify(m) + '\n');
 const lines = [];
 proc.stdout.on('data', (d) => String(d).split('\n').filter((l) => l.trim()).forEach((l) => lines.push(JSON.parse(l))));
@@ -97,6 +128,36 @@ const call = async (name, args = {}) => {
 };
 
 (async () => {
+  await new Promise((res) => { if (agentSrv.listening) res(); else agentSrv.on('listening', res); });
+
+  // --- the Agent Service fast path: the tool answers must carry the [a11y] tag and the fake a11y content ---
+  const fast = await call('read_screen');
+  ok(fast.includes("[C] 'AgentFast' (990,120)") && fast.includes('(via [a11y'), 'read_screen uses the Agent Service (a11y tag + a11y content) → ' + fast.split('\n')[0]);
+  const fastTap = await call('tap_label', { label: 'AgentFast' });
+  ok(fastTap.includes('Tapped') && fastTap.includes('[a11y'), "tap_label finds the label and taps in milliseconds → " + fastTap.split('\n')[0]);
+  const fastType = await call('type_message', { text: 'hello fast' });
+  ok(fastType.includes('[a11y') && fastType.includes('Typed 10 chars'), 'type_message goes through the service → ' + fastType.split('\n')[0]);
+  const fastKey = await call('press_key', { key: 'back' });
+  ok(fastKey.includes('Pressed back [a11y'), 'press_key goes through the service → ' + fastKey.split('\n')[0]);
+  const fastApp = await call('open_app', { app: 'instagram' });
+  ok(fastApp.includes('[a11y') || fastApp.includes('Instagram'), 'open_app tries the a11y launch → ' + fastApp.split('\n')[0]);
+  const fastRun = await call('run_task', { steps: [{ action: 'tap_text', label: 'AgentFast' }, { action: 'read' }] });
+  ok(fastRun.includes('1. tap_text: OK') && fastRun.includes('[a11y') && fastRun.includes('2. read: OK') && fastRun.includes('FINAL SCREEN'), 'run_task rides the fast path → ' + fastRun.split('\n')[0]);
+  const lab = await call('speed_test');
+  ok(lab.includes('SPEED LAB') && lab.includes('agent service is ON') && lab.includes('battery 71%'), 'speed_test reports the comparison + native extras → ' + lab.split('\n')[1]);
+  ok(agentHits > 0, 'the fake service actually received calls (' + agentHits + ')');
+
+  // --- kill the service: every tool falls back to adb with no crash ---
+  await new Promise((res) => agentSrv.close(res));
+  const fb = await call('read_screen');
+  ok(fb.includes("[C] 'Search' (420,150)") && fb.includes('(via [adb]'), 'service down → read_screen falls back to adb');
+  const fbKey = await call('press_key', { key: 'enter' });
+  ok(fbKey.includes('Pressed enter [adb]'), 'non-global keys always take adb → ' + fbKey.split('\n')[0]);
+
+  // --- the Phone tab Speed Lab runs the same bench straight from the console ---
+  const bench = spawnSync('python3', [PY, '--bench'], { env: { ...process.env, HOME: tmp, PATH: tmp + ':' + process.env.PATH, MX_SCREEN: path.join(tmp, 'screen.xml') }, encoding: 'utf8' });
+  ok(bench.status === 0 && /read screen\s+adb \d+ms/.test(bench.stdout) && bench.stdout.includes('agent service OFF'), '--bench CLI prints the Speed Lab table (service down → honest OFF)');
+
   const initId = 1;
   send({ jsonrpc: '2.0', id: initId, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '0' } } });
   const init = await byId(initId);
@@ -107,7 +168,7 @@ const call = async (name, args = {}) => {
   send({ jsonrpc: '2.0', id: listId, method: 'tools/list' });
   const list = await byId(listId);
   const names = (list.result.tools || []).map((t) => t.name);
-  ok(names.length === 16, 'tools/list has 16 tools → ' + names.join(', '));
+  ok(names.length === 17, 'tools/list has 17 tools → ' + names.join(', '));
   ok(names.includes('read_screen') && names.includes('tap_screen') && names.includes('tap_label') && names.includes('run_task') && names.includes('wait_for_text') && names.includes('app_search') && names.includes('google_search') && names.includes('type_message') && names.includes('phone_stop'), 'the Look/Act/Type/run_task/STOP tools exist');
   const screenTool = list.result.tools.find((t) => t.name === 'tap_screen');
   ok(screenTool && screenTool.inputSchema.required.includes('x') && screenTool.inputSchema.required.includes('y'), 'tap_screen requires x and y');

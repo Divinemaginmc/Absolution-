@@ -16,9 +16,15 @@ object PhoneSetup {
     const val IME_ID = "com.android.adbkeyboard/.AdbIME"
     const val APK_API = "https://api.github.com/repos/senzhk/ADBKeyBoard/releases/latest"
     const val PORT_FILE = "~/.maginx/phone.json"
+    /** The in-app Agent Server (AgentService over localhost): the fast path phone-mcp.py tries before adb. */
+    const val AGENT_PORT = 8766
 
     /** {"port":43517} — the server re-reads this on every command, so a new port applies without a restart. */
     fun confJson(port: Int): String = "{\"port\":$port}"
+
+    /** With the fast path: the agent key lets phone-mcp.py use MAGIN X's Agent Service (localhost, no adb). */
+    fun confJson(port: Int, agentKey: String): String =
+        "{\"port\":$port,\"agent_port\":$AGENT_PORT,\"agent_key\":\"" + agentKey.replace("\"", "").replace("\\", "").take(100) + "\"}"
 
     /** adb devices → how many are actually connected (state "device"). */
     fun devices(out: String): Int = out.lines().count { it.contains('\t') && it.trim().endsWith("device") }

@@ -135,6 +135,17 @@ class TermuxToolsTest {
     }
 
     @Test
+    fun confJsonCarriesTheAgentFastPath() {
+        val ps = com.absolute.maginx.termux.PhoneSetup
+        assertEquals("{\"port\":43517}", ps.confJson(43517))
+        val j = ps.confJson(43517, "secret-key-1")
+        assertTrue(j.contains("\"port\":43517"))
+        assertTrue("agent port baked", j.contains("\"agent_port\":" + ps.AGENT_PORT))
+        assertTrue("agent key baked", j.contains("\"agent_key\":\"secret-key-1\""))
+        assertTrue("quotes and backslashes stripped from the key", !ps.confJson(1, "a\"b\\c").contains("\\"))
+    }
+
+    @Test
     fun pairAndConnectOutcomeDetection() {
         assertTrue(com.absolute.maginx.termux.PhoneSetup.pairOk("Successfully paired with 127.0.0.1:5555"))
         assertFalse(com.absolute.maginx.termux.PhoneSetup.pairOk("error: failed to pair"))

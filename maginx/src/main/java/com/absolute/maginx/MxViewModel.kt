@@ -443,6 +443,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // Declared after the fields above so they exist before the background load starts.
         viewModelScope.launch { runCatching { host() }; pluginsTick++ }
+        // The Agent Service door: localhost-only, shared-secret. Harmless when the service is off (the adb path
+        // answers everything); when it's on, phone actions run in milliseconds instead of adb round-trips.
+        viewModelScope.launch(Dispatchers.IO) { runCatching { com.absolute.maginx.agent.AgentServer.start(getApplication()) } }
     }
 
     fun setPluginsOnPref(on: Boolean) { pluginsOn = on; store.putBool("plugins_on", on) }
@@ -891,6 +894,19 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     var browserUrl by mutableStateOf<String?>(null)
 
     fun openLink(url: String) { browserUrl = url }
+
+    /** Phone tab → "Agent Service": Android's accessibility settings (one toggle, no Shizuku, no root). */
+    fun openAgentServiceSettings() {
+        runCatching {
+            getApplication<Application>().startActivity(
+                android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
+    /** The secret phone-mcp.py needs to use the Agent Service fast path (written into phone.json by Phone Setup). */
+    fun agentKey(): String = runCatching { com.absolute.maginx.agent.AgentServer.key(getApplication()) }.getOrDefault("")
 
     /** /termux opens the full-screen Termux console (App.kt turns this into a page). */
     var termuxOpen by mutableStateOf(false)

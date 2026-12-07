@@ -326,6 +326,32 @@ private fun PhoneTab(c: TermuxConsole, vm: MxViewModel, onChat: () -> Unit) {
             }
         }
 
+        SectionLabel("Agent Service — the fast path")
+        Group {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(9.dp).clip(CircleShape).background(if (c.agentOn) Good else Warn))
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    if (c.agentOn) "Agent Service is ON — screens and taps in milliseconds" else "Off — adb only (still works, just slower)",
+                    color = Mx.Text, fontSize = 13.sp, modifier = Modifier.weight(1f)
+                )
+            }
+            StepRow("5", "One Android toggle — MAGIN X reads screens and taps directly, no adb in the loop")
+            WideButton(if (c.agentOn) "Open the toggle again" else "Enable Agent Service") { vm.openAgentServiceSettings() }
+            RowDivider()
+            StepRow("⚡", "Speed Lab — time the same ops on every path, then tell MAGIN X what you saw")
+            WideButton(if (c.speedBusy) "Running…" else "Run speed test") { c.phoneSpeedTest() }
+            if (c.speedResult.isNotBlank()) {
+                Text(
+                    c.speedResult.take(900), color = Mx.Sub, fontSize = 11.sp, lineHeight = 15.sp,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
+        }
+
         SectionLabel("Use it")
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)

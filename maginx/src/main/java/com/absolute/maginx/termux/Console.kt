@@ -274,12 +274,18 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
     var pairPort by mutableStateOf("")
     var pairCode by mutableStateOf("")
     var phoneBusy by mutableStateOf(false)
+    /** The in-app Agent Service (fast path): Android's accessibility toggle, checked on the spot. */
+    var agentOn by mutableStateOf(false)
+    /** Speed Lab output: the same ops timed on every path (adb vs the Agent Service). */
+    var speedResult by mutableStateOf("")
+    var speedBusy by mutableStateOf(false)
 
     private fun phoneSet(s: String) { phoneStatus = s }
 
     /** Quick status: adb connected? helper keyboard installed? */
     fun phoneCheck() {
         if (phoneBusy) return
+        agentOn = com.absolute.maginx.agent.AgentService.live != null
         scope.launch {
             withContext(Dispatchers.IO) {
                 try {
@@ -291,7 +297,8 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                     phoneReady = adbOk
                     phoneSet(
                         when {
-                            adbOk && kbOk -> "Connected · typing ready · tell MAGIN X a task in the chat"
+                            adbOk && agentOn -> "Connected · fast agent ON · tell MAGIN X a task in the chat"
+                            adbOk && kbOk -> "Connected · typing ready · enable the Agent Service below for full speed"
                             adbOk -> "Connected · install the typing keyboard for full control"
                             else -> "Not connected — install, pair and connect below"
                         }
@@ -302,6 +309,30 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                     phoneSet("Needs the Linux running (${(e.message ?: "no connection").take(50)})")
                 }
             }
+        }
+    }
+
+    /** Speed Lab: the SAME operations timed on every path (no side effects), straight into the console. */
+    fun phoneSpeedTest() {
+        if (speedBusy || phoneBusy) return
+        tab = TAB_CONSOLE
+        speedBusy = true
+        speedResult = ""
+        append("$ python ~/.maginx/phone-mcp.py --bench")
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                try {
+                    val r = Linux.call("/run", mapOf("cmd" to "python ~/.maginx/phone-mcp.py --bench", "timeout" to 60), timeoutMs = 90_000)
+                    val out = r.str("stdout").orEmpty().trim()
+                    speedResult = out.ifBlank { "(no output — run Install everything + Connect first)" }
+                    append(speedResult.take(900))
+                } catch (e: Exception) {
+                    speedResult = "✖ Speed test failed: ${(e.message ?: "").take(120)}"
+                    append(speedResult)
+                }
+            }
+            speedBusy = false
+            agentOn = com.absolute.maginx.agent.AgentService.live != null
         }
     }
 
@@ -384,7 +415,7 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         job = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    Linux.call("/write", mapOf("path" to PhoneSetup.PORT_FILE, "content" to PhoneSetup.confJson(port.toInt())), timeoutMs = 30_000)
+                    Linux.call("/write", mapOf("path" to PhoneSetup.PORT_FILE, "content" to PhoneSetup.confJson(port.toInt(), vm.agentKey())), timeoutMs = 30_000)
                     val c = Linux.call("/run", mapOf("cmd" to PhoneSetup.connectScript(port), "timeout" to 20), timeoutMs = 30_000)
                     val out = c.str("stdout").orEmpty()
                     append("$ adb connect 127.0.0.1:$port")
