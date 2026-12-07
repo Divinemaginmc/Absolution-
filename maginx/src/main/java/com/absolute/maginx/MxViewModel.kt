@@ -97,7 +97,8 @@ private const val PHONE_ACT_RULES =
         "really control this phone. For any request about opening apps, checking DMs or messages, reading the screen, or " +
         "searching inside a phone app, your FIRST action must be a phone__ tool call. NEVER describe or imagine what an " +
         "app shows: if you didn't call a tool this turn, nothing happened on the phone and any \"results\" you write are " +
-        "fiction. Report only what real tool results say."
+        "fiction. Report only what real tool results say. SPEED RULES: think at most a few words between tool calls — " +
+        "act, don't deliberate; call the next tool immediately after each result; write the full answer only at the end."
 
 /** The forced-retry prompt after an answer described phone actions without running a single tool. */
 private const val PHONE_REAL_NUDGE =
@@ -1689,9 +1690,12 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     val phoneLive = phoneControl && exposed.any { it.fn.startsWith("phone__") }
                     val toolSystem = if (phoneLive) system + PHONE_ACT_RULES else system
                     val withRules = listOf(ChatEngine.Msg("system", toolSystem + "\n\n" + ToolText.rules(exposed))) + msgs.drop(1)
+                    // Phone tasks never run the deep tier: deep engines get 60 s per attempt before hedging, which is
+                    // exactly how a phone task once took 2 minutes. Phone actions need the fast tier.
+                    val deepNow = useDeep && !phoneLive
                     val agentPass: suspend (List<ChatEngine.Msg>, Long) -> PluginAgent.Outcome = { base, hedge ->
                         PluginAgent(engine, h).run(
-                            base, temperature, pin, useDeep, exposed,
+                            base, temperature, pin, deepNow, exposed,
                             onText = live,
                             onStatus = { s -> status = s },
                             onTools = { list ->
@@ -1709,8 +1713,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             hedgeMs = hedge
                         )
                     }
-                    var out = agentPass(withRules, if (phoneLive) 1_500L else com.absolute.maginx.ai.Pace.hedgeMs(pace))
-                    // The answer described phone actions but no tool ran → it was invented. One forced retry, unhedged.
+                    var out = agentPass(withRules, if (phoneLive) 1_500L else com.absolute.maginx.ai.Pace.hedgeMs(pace))                    // The answer described phone actions but no tool ran → it was invented. One forced retry, unhedged.
                     if (phoneLive && out.tools.isEmpty() && com.absolute.maginx.termux.TermuxTools.PHONE_ASK.containsMatchIn(user.text)) {
                         status = "Doing it for real on the phone…"
                         out = agentPass(withRules + ChatEngine.Msg("system", PHONE_REAL_NUDGE), 60_000L)

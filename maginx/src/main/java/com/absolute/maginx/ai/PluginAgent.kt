@@ -66,6 +66,7 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
             val forEngine = if (cutOld.isEmpty()) convo else convo.mapIndexed { i, m ->
                 if (i in cutOld) m.copy(content = "(earlier tool result cut to keep this fast — you already used it)") else m
             }
+            val roundStart = System.currentTimeMillis()
             val r = engine.complete(
                 forEngine, temperature, pinned, deep,
                 tools = if (withTools) specs else emptyList(),
@@ -78,6 +79,9 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
                 val th = listOf(thoughts.toString().trim(), thinking).filter { it.isNotBlank() }.joinToString("\n\n")
                 onText(text, th)
             } ?: return Outcome(null, uses, thoughts.toString().trim(), pics.toList())
+            // An engine that needed 30+ s for one round must not pin the whole task to itself: the next rounds race
+            // whoever is fast instead of being glued to the slow one (the 2-minute phone task was exactly this).
+            prefer = if (System.currentTimeMillis() - roundStart > 30_000L) null else r.gatewayId to r.model
             if (r.toolCalls.isEmpty() || !withTools) {
                 var fin: ChatEngine.Result = r
                 if (fin.text.isBlank() && uses.isNotEmpty()) {
@@ -90,7 +94,7 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
                 val th = listOf(thoughts.toString().trim(), fin.reasoning).filter { it.isNotBlank() }.joinToString("\n\n")
                 return Outcome(fin.copy(reasoning = th), uses, thoughts.toString().trim(), pics.toList())
             }
-            prefer = r.gatewayId to r.model
+            // (prefer was already updated above — a 30+ s round un-glues the slow engine instead of pinning the task to it)
             convo += ChatEngine.Msg("assistant", r.text, toolCalls = r.toolCalls, gatewayId = r.gatewayId)
             var changed = false
             for (call in r.toolCalls) {
