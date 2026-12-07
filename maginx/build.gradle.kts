@@ -14,8 +14,9 @@ android {
     minSdk = 24
     targetSdk = 36
     versionCode = System.getenv("VERSION_CODE")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
-    versionName = "1.5"
-    buildConfigField("String", "MX_LABEL", "\"MAGIN X v-1:19\"")
+    // The build number rides in versionName and About, so the user can always verify which build is really installed.
+    versionName = "1.5-" + (System.getenv("VERSION_CODE")?.toIntOrNull()?.coerceAtLeast(1) ?: 0)
+    buildConfigField("String", "MX_LABEL", "\"MAGIN X v-1.5-" + (System.getenv("VERSION_CODE")?.toIntOrNull()?.coerceAtLeast(1) ?: 0) + "\"")
   }
 
   signingConfigs {

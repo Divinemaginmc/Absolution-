@@ -514,7 +514,7 @@ jobs:
           VERSION_CODE: ${{ github.run_number }}
         run: |
           set -o pipefail
-          if ! gradle :maginx:testDebugUnitTest :maginx:assembleOptimized 2>&1 | tee maginx-build.log; then
+          if ! gradle :maginx:testDebugUnitTest :maginx:assembleOptimized --rerun-tasks --no-build-cache 2>&1 | tee maginx-build.log; then
             {
               grep -E '^e: |error:|What went wrong|FAILED' maginx-build.log | head -n 60 || true
               for f in maginx/build/test-results/testDebugUnitTest/*.xml; do
@@ -550,7 +550,26 @@ jobs:
             --min-sdk-version 24 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
             --out "$OUT" mx-aligned.apk
           "$APKSIGNER" verify --min-sdk-version 24 "$OUT"
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
+          MX_BADGING=$("$AAPT2" dump badging "$OUT" | grep -E "^package:")
+          MX_SHA=$(sha256sum "$OUT" | cut -d' ' -f1)
+          MX_SIZE=$(stat -c%s "$OUT")
+          echo "::notice title=MAGIN X badging::$MX_BADGING · sha256=$MX_SHA · $MX_SIZE bytes"
+          {
+            echo "MAGINX-build-${{ github.run_number }}.apk"
+            echo "  $MX_BADGING"
+            echo "  sha256=$MX_SHA"
+            echo "  size=$MX_SIZE bytes"
+          } > "MAGINX-build-${{ github.run_number }}-SHA256SUMS.txt"
           gh release upload "apk-build-${{ github.run_number }}" "$OUT" --clobber
+          gh release upload "apk-build-${{ github.run_number }}" "MAGINX-build-${{ github.run_number }}-SHA256SUMS.txt" --clobber
+          gh release view "apk-build-${{ github.run_number }}" --json body -q .body > mx-notes.md
+          {
+            cat mx-notes.md
+            echo ""
+            echo "**MAGIN X APK proof:** $MX_BADGING · sha256 $MX_SHA · $MX_SIZE bytes"
+          } > mx-notes-new.md
+          gh release edit "apk-build-${{ github.run_number }}" --notes-file mx-notes-new.md
           echo "::notice title=MAGIN X::Published $OUT"
 
       # Absolution Admin: owner-console connector app (WebView of absolution-app.vercel.app/admin.html).
