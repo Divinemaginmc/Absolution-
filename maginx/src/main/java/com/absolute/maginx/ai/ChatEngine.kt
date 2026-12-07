@@ -492,7 +492,8 @@ class ChatEngine(private val keyOf: (String) -> String) {
 
     private fun payload(
         model: String, messages: List<Msg>, temperature: Double, g: Gateway, deep: Boolean,
-        tools: List<Map<String, Any?>> = emptyList(), plain: Boolean = false, toolPrompt: String = ""
+        tools: List<Map<String, Any?>> = emptyList(), plain: Boolean = false, toolPrompt: String = "",
+        maxTokens: Int? = null
     ): String =
         JSONObject().apply {
             put("model", model)
@@ -543,7 +544,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
         for (attempt in 0..1) {
             val native = tools.isNotEmpty() && g.id !in noNativeTools
             val plain = tools.isNotEmpty() && !native
-            val body = payload(model, messages, temperature, g, deep, if (native) tools else emptyList(), plain, toolPrompt)
+            val body = payload(model, messages, temperature, g, deep, if (native) tools else emptyList(), plain, toolPrompt, maxTokens)
             val key = g.keyName?.let { keyOf(it) }.orEmpty()
             val rb = Request.Builder()
                 .url(urlOf(g))
