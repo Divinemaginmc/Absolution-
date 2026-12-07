@@ -29,8 +29,8 @@ object Pace {
 
     /** How long to wait for an engine's first word before racing the next one too. */
     fun hedgeMs(l: Level): Long = when (l) {
-        Level.QUICK -> 1_500L
-        Level.NORMAL -> 3_000L
+        Level.QUICK -> 1_100L
+        Level.NORMAL -> 2_200L
         Level.DEEP -> 6_000L
     }
 

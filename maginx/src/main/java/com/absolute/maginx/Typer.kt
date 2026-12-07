@@ -32,7 +32,8 @@ class Typer(private val scope: CoroutineScope, private val show: (String, String
                 if (!t.startsWith(shown)) shown = t.commonPrefixWith(shown)
                 val backlog = t.length - shown.length
                 if (backlog > 0) {
-                    var end = shown.length + minOf(backlog, maxOf(STEP_MIN, backlog / CATCH_UP))
+                    // A big burst catches up hard (a quarter of the backlog per frame), a trickle types gently.
+                    var end = shown.length + minOf(backlog, maxOf(STEP_MIN, backlog / (if (backlog > 160) 4 else CATCH_UP)))
                     // Never split an emoji (surrogate pair) or show half of a "**" bold marker.
                     if (end < t.length && Character.isLowSurrogate(t[end])) end++
                     if (end < t.length && t[end - 1] == '*' && t[end] == '*') end++

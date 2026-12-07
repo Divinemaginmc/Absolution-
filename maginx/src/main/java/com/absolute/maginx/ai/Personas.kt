@@ -452,6 +452,25 @@ object PromptBuilder {
 
     /** Web search is a tool for every personality: fresh facts, prices, people and news get searched automatically.
      *  Storyteller and Creative Director only search when asked (their pictures come from the web anyway). */
+    /** The owner's brief: never the same format twice, no template feel, human pacing. */
+    const val WRITING_RULES = "# HOW MAGIN X WRITES\n" +
+        "Write naturally, conversationally and unpredictably, like a clever human talking to a friend. " +
+        "Vary sentence lengths and opening lines - never open two paragraphs the same way and never reuse the exact same " +
+        "answer shape (same headings, same table, same closing) twice in a row. No robotic filler, no clich\u00e9 intros " +
+        "(\"Great question!\", \"In today's world...\"), no boilerplate closings. Lists and tables ONLY when the user asked " +
+        "for steps or the content is genuinely tabular - otherwise flowing prose. Emoji naturally and sparingly, where a " +
+        "human would put them. Be expressive, match the user's tone and energy, and when comparing things vary the shape: " +
+        "sometimes a tight verdict, sometimes prose, a table only when it is truly a table kind of answer."
+
+    private val storyRx = Regex("(?i)\\b(story|tale|novel|fanfic|chapter|poem|poetry|lyrics|screenplay|script|narrate|bedtime)\\b")
+    private val storyVerbRx = Regex("(?i)\\b(write|tell|create|make|start|begin|continue|give me|another)\\b")
+
+    /** A creative-writing ask (story, poem, chapter...): gets room for long output + a cover illustration. */
+    fun wantsStory(text: String): Boolean {
+        val t = text.trim()
+        return (storyRx.containsMatchIn(t) && storyVerbRx.containsMatchIn(t)) || Regex("(?i)\\bstory about\\b").containsMatchIn(t)
+    }
+
     fun wantsSearch(text: String, persona: String = ""): Boolean {
         val t = text.lowercase()
         if (persona == "story" || persona == "creative") return explicitSearch.any { t.contains(it) }

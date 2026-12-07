@@ -265,6 +265,8 @@ class ChatEngine(private val keyOf: (String) -> String) {
         hedgeMs: Long = HEDGE_MS,
         /** "gatewayId/model" pairs to skip (e.g. an engine that just gave a canned refusal). */
         avoid: Set<String> = emptySet(),
+        /** max_tokens override for this turn (a creative turn wants room for a long story). */
+        tokens: Int? = null,
         onDelta: (String, String) -> Unit
     ): Result? {
         val vision = messages.any { it.imagesB64.isNotEmpty() }
@@ -275,7 +277,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
         var seenText = ""
         var seenThinking = ""
         val first = withTimeoutOrNull(TOTAL_MS) {
-            race(cands, messages, temperature, deep, tools, toolPrompt, hedgeMs) { a, t -> seenText = a; seenThinking = t; onDelta(a, t) }
+            race(cands, messages, temperature, deep, tools, toolPrompt, hedgeMs, tokens) { a, t -> seenText = a; seenThinking = t; onDelta(a, t) }
         } ?: return seenText.takeIf { it.isNotBlank() }?.let {
             Result(it, seenThinking, "partial answer", System.currentTimeMillis() - started, partial = true)
         }
@@ -294,7 +296,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
             var piece = ""
             val ask = messages + Msg("assistant", base) + Msg("user", CONTINUE_PROMPT)
             val next = withTimeoutOrNull(CONTINUE_MS) {
-                race(more, ask, temperature, deep, emptyList(), "", hedgeMs) { a, t ->
+                race(more, ask, temperature, deep, emptyList(), "", hedgeMs, tokens) { a, t ->
                     piece = a
                     onDelta(stitchAnswer(base, a), t.ifBlank { first.reasoning })
                 }
@@ -318,6 +320,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
         tools: List<Map<String, Any?>>,
         toolPrompt: String,
         hedgeMs: Long,
+        tokens: Int?,
         onDelta: (String, String) -> Unit
     ): Result? = coroutineScope {
         val winner = AtomicInteger(-1)
@@ -326,18 +329,25 @@ class ChatEngine(private val keyOf: (String) -> String) {
         val attempts = ArrayList<Job>()
         val firstTokenMs = if (deep) FIRST_TOKEN_DEEP_MS else FIRST_TOKEN_MS
         val driver = launch {
+            // ChatGPT-instant: the two fastest lanes start AT THE SAME TIME - a dead first engine no longer
+            // burns the whole hedge before engine 2 even begins (that was a 7 s "hello"). From the third
+            // candidate on, the old cadence applies: next engine after hedgeMs or a failure.
+            val headStart = if (deep) 1 else 2
             for ((i, c) in cands.withIndex()) {
-                // An engine is answering: wait. If it then fails (no text at all), the race goes on with the next ones
-                // instead of giving up with "All free AI engines are busy".
-                while (winner.get() >= 0 && !outcome.isCompleted) events.receive()
-                if (outcome.isCompleted) break
+                if (i >= headStart) {
+                    // An engine is answering: wait. If it then fails (no text at all), the race goes on with the next ones
+                    // instead of giving up with "All free AI engines are busy".
+                    while (winner.get() >= 0 && !outcome.isCompleted) events.receive()
+                    if (outcome.isCompleted) break
+                    withTimeoutOrNull(hedgeMs) { events.receive() }
+                }
                 val (g, model) = c
                 attempts += launch {
                     val started = System.currentTimeMillis()
                     val signal = CompletableDeferred<Unit>()
                     val work = async {
                         try {
-                            stream(g, model, messages, temperature, deep, tools, toolPrompt) { a, t, calling ->
+                            stream(g, model, messages, temperature, deep, tools, toolPrompt, tokens) { a, t, calling ->
                                 if (a.isNotEmpty() || t.isNotEmpty() || calling) {
                                     winner.compareAndSet(-1, i)
                                     signal.complete(Unit)
@@ -513,7 +523,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
             })
             put("temperature", temperature)
             put("stream", true)
-            g.maxTokens?.let { put("max_tokens", it) }
+            (tokens ?: g.maxTokens)?.let { put("max_tokens", it) }
             if (g.openRouterStyle && !deep) put("reasoning", JSONObject().put("enabled", false))
         }.toString()
 
@@ -525,6 +535,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
         deep: Boolean,
         tools: List<Map<String, Any?>>,
         toolPrompt: String,
+        maxTokens: Int? = null,
         onDelta: (String, String, Boolean) -> Unit
     ): Out? = withContext(Dispatchers.IO) {
         val known = tools.mapNotNull { (it["function"] as? Map<*, *>)?.get("name") as? String }.toSet()
@@ -686,7 +697,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
         const val FIRST_TOKEN_DEEP_MS = 60_000L
         const val TOTAL_MS = 150_000L
         /** Silence mid-answer before the stream is treated as stalled (deep/thinking models get longer). */
-        const val STALL_MS = 9_000L
+        const val STALL_MS = 6_500L
         const val STALL_DEEP_MS = 18_000L
         /** How many times a cut-off answer may be continued on another engine, and how long each try may take. */
         const val MAX_CONTINUES = 2

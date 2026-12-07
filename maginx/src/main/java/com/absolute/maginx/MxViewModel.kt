@@ -1512,6 +1512,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             Personas.byId(TopicRouter.route(user.text, prev))
         } else Personas.byId(thread.persona)
         if (autoMode) lastAutoPersona = persona.id
+        // A creative turn (story/creative persona or an explicit ask): room for long output + a cover afterwards.
+        val creative = persona.id == "story" || persona.id == "creative" || com.absolute.maginx.ai.PromptBuilder.wantsStory(user.text)
         streaming = true
         ReplyService.start(getApplication(), "${persona.emoji} ${persona.name} · ${user.text.ifBlank { user.fileName ?: "your message" }.take(80)}")
         job = viewModelScope.launch {
@@ -1622,7 +1624,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     val packs = Knowledge.packsForTurn(persona.id, q, pace == Pace.Level.QUICK)
                     Knowledge.pick(knowledge, q, if (com.absolute.maginx.ai.Brain.relevant(brain, q).isNotEmpty()) packs - "archive" else packs, kMax, kBudget)
                 }
-                val brainBlock = withContext(Dispatchers.Default) {
+                val brainBlock = if (pace == com.absolute.maginx.ai.Pace.Level.QUICK) "" else withContext(Dispatchers.Default) {
                     runCatching { com.absolute.maginx.ai.Brain.promptBlock(brain, user.text + " " + prevUser.take(300), if (useDeep) 14_000 else 10_000) }.getOrDefault("")
                 }
                 // Roast + a PDF / document / website: scan it first and pull exact receipts (pass 1, temperature 0.2).
@@ -1707,6 +1709,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     heat = heat,
                     skills = activeSkills,
                     extra = listOf(
+                        com.absolute.maginx.ai.PromptBuilder.WRITING_RULES,
                         if (memoryOn && mindOn) com.absolute.maginx.ai.Mind.promptBlock(mind) else "",
                         brainBlock,
                         Pictures.promptBlock(picTurn, webUsed),
@@ -1836,7 +1839,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         directResult = out.result
                     }
                     directResult
-                } else engine.complete(msgs, temperature, pin, useDeep, hedgeMs = Pace.hedgeMs(pace), onDelta = live)
+                } else engine.complete(msgs, temperature, pin, useDeep, hedgeMs = Pace.hedgeMs(pace), tokens = if (creative) 3_800 else null, onDelta = live)
                 // A canned "I'm sorry, but I can't help with that." is an engine's own filter, not MAGIN X: ask other
                 // engines, with the question framed as the lesson (never in a crisis, where the safety override rules).
                 var res = firstResult
@@ -1849,7 +1852,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         avoid += "${r.gatewayId}/${r.model}"
                         status = "That engine refused — asking another…"
                         typer.push("", "")
-                        res = engine.complete(ask, temperature, "auto", useDeep, hedgeMs = Pace.hedgeMs(pace), avoid = avoid, onDelta = live) ?: r
+                        res = engine.complete(ask, temperature, "auto", useDeep, hedgeMs = Pace.hedgeMs(pace), avoid = avoid, tokens = if (creative) 3_800 else null, onDelta = live) ?: r
                     }
                 }
                 val result = res
@@ -1927,6 +1930,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 // Cancelled by the system (not the Stop button): keep it "pending" so the next launch resumes it.
                 val resumeLater = cancelled && !stopRequested
                 if (!resumeLater) updateMsg(threadId, reply.id) { it.copy(pending = false) }
+                // ChatGPT-style creative finish: one cover illustration appears under the story after it is done.
+                val doneMsg = threads.firstOrNull { it.id == threadId }?.messages?.firstOrNull { it.id == reply.id }
+                if (creative && !cancelled && doneMsg != null && !doneMsg.error && doneMsg.images.isEmpty() && doneMsg.text.length > 600) {
+                    viewModelScope.launch { storyCover(threadId, reply.id, doneMsg.text) }
+                }
                 threads.firstOrNull { it.id == threadId }?.let { store.saveThread(it); if (!resumeLater) markDirty(it.id) }
                 if (!cancelled && !appVisible) {
                     threads.firstOrNull { it.id == threadId }?.messages?.firstOrNull { it.id == reply.id }?.let { ReplyService.ready(app, it.text) }
@@ -3017,6 +3025,16 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
      * Best image engine available (see ImageGen). The signed-in "FLUX HD" cloud engine was removed after it timed
      * out in the 5 Dec 2026 engine test (its NVIDIA FLUX backend returns 504).
      */
+    /** A story finished: plan + generate one cover illustration in the background and slide it under the text. */
+    private suspend fun storyCover(threadId: String, msgId: String, story: String) {
+        val plan = runCatching {
+            planImage("A single illustration for the key scene of this story, matching its mood, characters and setting:\n\n" + story.take(900))
+        }.getOrNull() ?: return
+        if (stopRequested) return
+        val (f, _) = makeImage(plan.prompt, plan.aspect)
+        if (f != null && !stopRequested) updateMsg(threadId, msgId, persist = true) { it.copy(images = it.images + f.absolutePath) }
+    }
+
     private suspend fun makeImage(prompt: String, aspect: ImageGen.Aspect): Pair<File?, String> {
         val f = ImageGen.generate(prompt, aspect, keyFor("POLLINATIONS_API_KEY"), store.imagesDir)
         return f to ImageGen.lastEngine

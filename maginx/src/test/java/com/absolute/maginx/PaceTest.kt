@@ -41,7 +41,7 @@ class PaceTest {
 
     @Test
     fun hedgeAndLabel() {
-        assertEquals(1_500L, Pace.hedgeMs(Pace.Level.QUICK))
+        assertEquals(1_100L, Pace.hedgeMs(Pace.Level.QUICK))
         assertEquals(6_000L, Pace.hedgeMs(Pace.Level.DEEP))
         assertEquals("Thought for 2s", Pace.label(1_800))
         assertEquals("Thought for 1s", Pace.label(120))
