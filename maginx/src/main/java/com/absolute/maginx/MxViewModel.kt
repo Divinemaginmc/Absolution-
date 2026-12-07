@@ -913,7 +913,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Termux mode: on = every message runs on the phone's Termux (no $ prefix needed). Lights up the $ chip. */
     var termuxMode by mutableStateOf(store.bool("termux_mode", false))
-    fun setTermuxMode(v: Boolean) {
+    fun setTermuxModePref(v: Boolean) {
         termuxMode = v
         store.putBool("termux_mode", v)
         toast = if (v) "Termux mode ON — everything you type runs on your phone. Tap $ again to turn off."

@@ -110,7 +110,7 @@ fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onAsk: (String) -> Unit, 
                 item { StatusRow("deep think", if (vm.deep) "on" else "off", if (vm.deep) Mx.Ok else Mx.Faint, "longer, heavier answers") { vm.setDeepPref(!vm.deep) } }
                 item {
                     StatusRow("terminal", if (vm.termuxMode) "on — every message" else "off — $ prefix", if (vm.termuxMode) Mx.Brand else Mx.Faint, "runs on this phone's Termux") {
-                        vm.setTermuxMode(!vm.termuxMode)
+                        vm.setTermuxModePref(!vm.termuxMode)
                     }
                 }
             }

@@ -174,7 +174,7 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onVoic
                 Modifier.size(34.dp).clip(RoundedCornerShape(10.dp))
                     .border(1.dp, if (vm.termuxMode) Mx.Brand.copy(alpha = 0.75f) else Mx.Line, RoundedCornerShape(10.dp))
                     .background(if (vm.termuxMode) Mx.Brand.copy(alpha = 0.16f) else Color.Transparent)
-                    .clickable { vm.setTermuxMode(!vm.termuxMode) },
+                    .clickable { vm.setTermuxModePref(!vm.termuxMode) },
                 contentAlignment = Alignment.Center
             ) {
                 Text("$", color = if (vm.termuxMode) Mx.Brand else Mx.Sub, fontSize = 14.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
