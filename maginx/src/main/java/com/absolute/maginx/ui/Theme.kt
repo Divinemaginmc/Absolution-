@@ -99,10 +99,10 @@ fun PixelWordmark(height: Dp, modifier: Modifier = Modifier) {
     Canvas(modifier.width((height / 5f) * 34f).height(height)) {
         val p = size.height / 5f
         val gap = p * 0.14f
-        val layers = listOf(
-            Triple(Color(0xFF6E1420), Offset(p * 0.30f, p * 0.26f)),
-            Triple(Color(0xFF19C6D1).copy(alpha = 0.22f), Offset(-p * 0.22f, -p * 0.18f)),
-            Triple(Mx.Brand, Offset(0f, 0f))
+        val layers: List<Pair<Color, Offset>> = listOf(
+            Color(0xFF6E1420) to Offset(p * 0.30f, p * 0.26f),
+            Color(0xFF19C6D1).copy(alpha = 0.22f) to Offset(-p * 0.22f, -p * 0.18f),
+            Mx.Brand to Offset(0f, 0f)
         )
         var col = 0f
         for (ch in "MAGIN X") {

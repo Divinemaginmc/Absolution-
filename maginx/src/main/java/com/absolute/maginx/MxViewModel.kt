@@ -1988,7 +1988,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 var exitCode: Int? = null
                 var note: String? = null
                 while (true) {
-                    delay(600)
+                    kotlinx.coroutines.delay(600)
                     val still = withContext(Dispatchers.IO) { j.poll { ls -> out.append(ls.joinToString("\n")).append('\n') } }
                     updateMsg(threadId, reply.id) { it.copy(text = terminal()) }
                     if (!still) { exitCode = j.exit; break }
