@@ -172,7 +172,30 @@ private fun Shell(vm: MxViewModel) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Mx.Bg)) {
+    Box(Modifier.fillMaxSize().background(Mx.Bg).pointerInput(Unit) {
+        // Edge swipes (Home only), observed on the ROOT: children (buttons, lists) get their events first,
+        // and unconsumed drags bubble up here — nothing is ever blocked. (A full-screen overlay modifier
+        // would sit on top in hit-testing and eat every tap — that froze the whole UI once.)
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val startX = down.position.x
+            val edge = 36.dp.toPx()
+            val side = if (startX <= edge) "L" else if (startX >= size.width - edge) "R" else null
+            if (side == null) return@awaitEachGesture
+            var travelled = 0f
+            while (true) {
+                val e = awaitPointerEvent()
+                val change = e.changes.firstOrNull() ?: break
+                if (!change.pressed) break
+                travelled += change.positionChange().x
+                if (kotlin.math.abs(travelled) > 72f) {
+                    if (side == "L" && travelled > 0 && !menuOpen && !statusOpen) menuOpen = true
+                    if (side == "R" && travelled < 0 && !menuOpen && !statusOpen) statusOpen = true
+                    break
+                }
+            }
+        }
+    }) {
         androidx.compose.runtime.CompositionLocalProvider(LocalOpenLink provides { url: String -> vm.openLink(url) }) {
         AnimatedContent(targetState = page, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) }, label = "page") { p ->
             when (p) {
@@ -196,32 +219,6 @@ private fun Shell(vm: MxViewModel) {
                 Page.Termux -> TermuxConsoleScreen(vm, onBack = { back() }, onLinux = { go(Page.Linux) }, onChat = { home() })
             }
         }
-        }
-        // Edge swipes (Home only, never consumes: taps and list scrolls pass through untouched).
-        if (page == Page.Home) {
-            Box(
-                Modifier.fillMaxSize().pointerInput(Unit) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val startX = down.position.x
-                        val edge = 36.dp.toPx()
-                        val side = if (startX <= edge) "L" else if (startX >= size.width - edge) "R" else null
-                        if (side == null) return@awaitEachGesture
-                        var travelled = 0f
-                        while (true) {
-                            val e = awaitPointerEvent()
-                            val change = e.changes.firstOrNull() ?: break
-                            if (!change.pressed) break
-                            travelled += change.positionChange().x
-                            if (kotlin.math.abs(travelled) > 64f) {
-                                if (side == "L" && travelled > 0 && !menuOpen && !statusOpen) menuOpen = true
-                                if (side == "R" && travelled < 0 && !menuOpen && !statusOpen) statusOpen = true
-                                break
-                            }
-                        }
-                    }
-                }
-            )
         }
         // Scrim + panels: the menu slides from the left edge, the status panel from the right edge.
         if (menuOpen || statusOpen) {

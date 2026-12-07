@@ -262,39 +262,26 @@ private fun greetingFor(personaId: String, name: String): String {
 @Composable
 private fun EmptyState(persona: Persona, name: String, chatKey: String?, onPick: (String) -> Unit) {
     val greeting = remember(persona.id, chatKey, name) { greetingFor(persona.id, name) }
-    val picks = remember(persona.id, chatKey) { persona.suggestions.shuffled().take(3) }
-    Box(Modifier.fillMaxSize()) {
-        CircuitBackdrop(Modifier.fillMaxSize())
-        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-            Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                MxOrb(54.dp, glow = true)
-                Spacer(Modifier.height(16.dp))
-                Text(greeting, color = Mx.Text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-                if (persona.id != "default") {
-                    Spacer(Modifier.height(6.dp))
-                    Text("${persona.emoji}  ${persona.name} · ${persona.tagline}", color = Mx.Sub, fontSize = 13.sp, textAlign = TextAlign.Center)
-                }
-                if (persona.id == "psychoroast") {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "Analysis and humour, not therapy or a diagnosis. In a crisis, call your local emergency number.",
-                        color = Mx.Faint, fontSize = 12.sp, textAlign = TextAlign.Center
-                    )
-                }
-            }
-            Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                picks.forEach { (emoji, prompt) ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(1.dp, Mx.Line, RoundedCornerShape(10.dp))
-                            .clickable { onPick(prompt) }.padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(emoji, fontSize = 15.sp)
-                        Spacer(Modifier.size(12.dp))
-                        Text(prompt, color = Mx.Sub, fontSize = 14.sp, fontFamily = FontFamily.Monospace, lineHeight = 19.sp)
-                    }
-                }
-            }
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        MxOrb(64.dp, glow = true)
+        Spacer(Modifier.height(20.dp))
+        Text(greeting, color = Mx.Text, fontSize = 23.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        if (persona.id != "default") {
+            Spacer(Modifier.height(8.dp))
+            Text("${persona.emoji}  ${persona.name} · ${persona.tagline}", color = Mx.Sub, fontSize = 13.sp, textAlign = TextAlign.Center)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("swipe ←  chats ·  status →", color = Mx.Faint, fontSize = 11.sp, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center)
+        if (persona.id == "psychoroast") {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Analysis and humour, not therapy or a diagnosis. In a crisis, call your local emergency number.",
+                color = Mx.Faint, fontSize = 12.sp, textAlign = TextAlign.Center
+            )
         }
     }
 }

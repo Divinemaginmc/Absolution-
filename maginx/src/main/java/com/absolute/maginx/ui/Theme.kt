@@ -63,36 +63,56 @@ fun MxTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, typography = type, content = content)
 }
 
-/** Our own mark: a black orb with a white ring and a four-colour spark (never OpenAI's logo). */
+/**
+ * The MAGIN X mark: a terminal-prompt badge — rounded dark square, brand-red ring, a ">" chevron and a teal
+ * cursor underscore. Reads as "command shell" and is uniquely ours (never a generic orb, never another AI's logo).
+ */
 @Composable
 fun MxOrb(size: Dp, modifier: Modifier = Modifier, glow: Boolean = false) {
     Canvas(modifier.size(size)) {
         val r = this.size.minDimension / 2f
         val c = Offset(this.size.width / 2f, this.size.height / 2f)
+        val w = this.size.width
+        val inset = r * 0.16f
         if (glow) {
             drawCircle(
-                Brush.radialGradient(listOf(Color(0x552F7CF6), Color.Transparent), center = c, radius = r * 1.0f),
+                Brush.radialGradient(listOf(Color(0x40FF4757), Color.Transparent), center = c, radius = r),
                 radius = r, center = c
             )
         }
-        drawCircle(Color(0xFF0B0B0B), radius = r * 0.86f, center = c)
-        drawCircle(Color.White, radius = r * 0.80f, center = c, style = Stroke(width = r * 0.09f))
-        val spark = Path().apply {
-            val s = r * 0.48f
-            moveTo(c.x, c.y - s)
-            quadraticBezierTo(c.x + s * 0.12f, c.y - s * 0.12f, c.x + s, c.y)
-            quadraticBezierTo(c.x + s * 0.12f, c.y + s * 0.12f, c.x, c.y + s)
-            quadraticBezierTo(c.x - s * 0.12f, c.y + s * 0.12f, c.x - s, c.y)
-            quadraticBezierTo(c.x - s * 0.12f, c.y - s * 0.12f, c.x, c.y - s)
-            close()
-        }
-        drawPath(
-            spark,
-            Brush.linearGradient(
-                listOf(Color(0xFF4F8BFF), Color(0xFFB36BFF), Color(0xFFFF6B8B), Color(0xFFFFC24F)),
-                start = Offset(c.x - r * 0.5f, c.y - r * 0.5f),
-                end = Offset(c.x + r * 0.5f, c.y + r * 0.5f)
-            )
+        drawRoundRect(
+            Color(0xFF0B0B0B),
+            topLeft = Offset(inset, inset),
+            size = androidx.compose.ui.geometry.Size(w - inset * 2, w - inset * 2),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(r * 0.42f, r * 0.42f)
+        )
+        drawRoundRect(
+            Color(0xFFFF4757),
+            topLeft = Offset(inset, inset),
+            size = androidx.compose.ui.geometry.Size(w - inset * 2, w - inset * 2),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(r * 0.42f, r * 0.42f),
+            style = Stroke(width = r * 0.085f)
+        )
+        val s = r * 0.52f
+        // the ">" chevron
+        drawLine(
+            Color(0xFFFF4757),
+            start = Offset(c.x - s * 0.62f, c.y - s * 0.58f),
+            end = Offset(c.x - s * 0.08f, c.y),
+            strokeWidth = r * 0.11f
+        )
+        drawLine(
+            Color(0xFFFF4757),
+            start = Offset(c.x - s * 0.08f, c.y),
+            end = Offset(c.x - s * 0.62f, c.y + s * 0.58f),
+            strokeWidth = r * 0.11f
+        )
+        // the cursor underscore
+        drawLine(
+            Color(0xFF19C6D1),
+            start = Offset(c.x + s * 0.12f, c.y + s * 0.58f),
+            end = Offset(c.x + s * 0.68f, c.y + s * 0.58f),
+            strokeWidth = r * 0.11f
         )
     }
 }
