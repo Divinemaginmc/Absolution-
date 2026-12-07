@@ -294,6 +294,10 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                     adbOk = PhoneSetup.devices(d.str("stdout").orEmpty()) > 0
                     val ime = Linux.call("/run", mapOf("cmd" to "ime list -s", "timeout" to 15), timeoutMs = 25_000, l = l)
                     kbOk = PhoneSetup.hasKeyboard(ime.str("stdout").orEmpty())
+                    // The toggle flipped off again? With adb up, quietly clear the restriction so it sticks.
+                    if (adbOk && !agentOn) runCatching {
+                        Linux.call("/run", mapOf("cmd" to PhoneSetup.restrictFixScript(), "timeout" to 15), timeoutMs = 25_000, l = l)
+                    }
                     phoneReady = adbOk
                     phoneSet(
                         when {
@@ -309,6 +313,38 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                     phoneSet("Needs the Linux running (${(e.message ?: "no connection").take(50)})")
                 }
             }
+        }
+    }
+
+    /** The Agent Service toggle flipped off again (Android re-locks it after every app update): clear the
+     * restricted-settings flag over the adb link, so the toggle sticks — the ashell command, in-app. */
+    fun phoneAgentFix() {
+        if (phoneBusy || speedBusy) return
+        tab = TAB_CONSOLE
+        append("$ ${PhoneSetup.restrictFixScript()}")
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                try {
+                    val l = Linux.ensure()
+                    val d = Linux.call("/run", mapOf("cmd" to "adb devices", "timeout" to 15), timeoutMs = 25_000, l = l)
+                    if (PhoneSetup.devices(d.str("stdout").orEmpty()) == 0) {
+                        append("✖ adb isn't connected — tap Connect first (the fix rides the wireless-debugging link)")
+                    } else {
+                        val fix = Linux.call("/run", mapOf("cmd" to PhoneSetup.restrictFixScript(), "timeout" to 15), timeoutMs = 25_000, l = l)
+                        val out = fix.str("stdout").orEmpty()
+                        append(out.ifBlank { "(no output)" })
+                        if (PhoneSetup.restrictOk(out)) {
+                            append("✓ restriction cleared — flip the Agent Service toggle now (it stays on)")
+                            vm.toast = "Cleared — now flip the toggle"
+                        } else {
+                            append("⚠ Android refused (output above). Last resort: install any MAGIN X build with adb install — that clears it for good.")
+                        }
+                    }
+                } catch (e: Exception) {
+                    append("✖ ${(e.message ?: "failed").take(120)}")
+                }
+            }
+            agentOn = com.absolute.maginx.agent.AgentService.live != null
         }
     }
 
@@ -421,6 +457,15 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                     append("$ adb connect 127.0.0.1:$port")
                     append(out.ifBlank { "(no output)" })
                     if (PhoneSetup.connectOk(out)) {
+                        // The Agent Service toggle "keeps turning off" while Android's restricted-settings flag is
+                        // denied (every in-app update re-locks it). adb (shell uid) may clear it — do it now, so the
+                        // toggle sticks without any ashell.
+                        runCatching {
+                            val fix = Linux.call("/run", mapOf("cmd" to PhoneSetup.restrictFixScript(), "timeout" to 15), timeoutMs = 25_000)
+                            val fixed = PhoneSetup.restrictOk(fix.str("stdout").orEmpty())
+                            append(if (fixed) "✓ fast-lane restriction cleared — the Agent Service toggle will stay on"
+                            else "⚠ couldn't clear the restricted-settings flag (Android refused) — the toggle may flip off again")
+                        }
                         val ime = Linux.call("/run", mapOf("cmd" to PhoneSetup.enableKeyboardScript(), "timeout" to 20), timeoutMs = 30_000)
                         kbOk = ime.str("stdout").orEmpty().contains("MX_KB_ON")
                         if (!kbOk) append("⚠ the typing keyboard isn't on yet — tap \"Install typing keyboard\", then Connect again")

@@ -146,6 +146,18 @@ class TermuxToolsTest {
     }
 
     @Test
+    fun restrictedSettingsFixParses() {
+        val ps = com.absolute.maginx.termux.PhoneSetup
+        val script = ps.restrictFixScript()
+        assertTrue(script.contains("appops set ${ps.AGENT_PKG} ${ps.RESTRICT_OP} allow"))
+        assertTrue("verify right after setting", script.contains("appops get ${ps.AGENT_PKG} ${ps.RESTRICT_OP}"))
+        assertTrue("allow = cleared", ps.restrictOk("ACCESS_RESTRICTED_SETTINGS: allow"))
+        assertTrue("no such op = nothing restricts here", ps.restrictOk("No operation ACCESS_RESTRICTED_SETTINGS"))
+        assertFalse("default/deny = still restricted", ps.restrictOk("ACCESS_RESTRICTED_SETTINGS: default"))
+        assertFalse("empty output is not success", ps.restrictOk(""))
+    }
+
+    @Test
     fun pairAndConnectOutcomeDetection() {
         assertTrue(com.absolute.maginx.termux.PhoneSetup.pairOk("Successfully paired with 127.0.0.1:5555"))
         assertFalse(com.absolute.maginx.termux.PhoneSetup.pairOk("error: failed to pair"))

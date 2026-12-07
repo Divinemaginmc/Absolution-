@@ -344,10 +344,15 @@ private fun PhoneTab(c: TermuxConsole, vm: MxViewModel, onChat: () -> Unit) {
             if (!c.agentOn) {
                 val clip = LocalClipboardManager.current
                 Text(
-                    "The toggle greyed out or refused? Android 13+ hides accessibility from apps MAGIN X installed " +
-                        "itself (\"restricted settings\"). Fix it once, no shell needed: Settings → Apps → MAGIN X → " +
-                        "tap the ⋮ menu → Allow restricted settings → come back and flip the toggle. Or run the command " +
-                        "below in any shell (ashell/Termux). Installing a build with `adb install` also clears it.",
+                    "Android turns this toggle off after every MAGIN X update — that's its \"restricted settings\" " +
+                        "rule for self-updating apps. MAGIN X can clear it over your connected adb link:",
+                    color = Mx.Faint, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
+                WideButton("Fix: keep the toggle on") { c.phoneAgentFix() }
+                Text(
+                    "Needs Connect once (the fix rides adb). Prefer it by hand? Settings → Apps → MAGIN X → ⋮ menu → " +
+                        "Allow restricted settings, or run in any shell: appops set com.absolute.maginx " +
+                        "ACCESS_RESTRICTED_SETTINGS allow.",
                     color = Mx.Faint, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                 )
                 StepRow("⌘", "appops set com.absolute.maginx ACCESS_RESTRICTED_SETTINGS allow", clip)

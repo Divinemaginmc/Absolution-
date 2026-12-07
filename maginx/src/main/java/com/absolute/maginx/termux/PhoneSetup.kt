@@ -45,6 +45,18 @@ object PhoneSetup {
     /** Enables the helper keyboard and switches to it (echo is the success marker). */
     fun enableKeyboardScript(): String = "ime enable $IME_ID >/dev/null 2>&1; ime set $IME_ID >/dev/null 2>&1; echo MX_KB_ON"
 
+    /**
+     * Android 13+ locks accessibility for apps installed by another app (in-app updates count) — the toggle
+     * "keeps turning off". Clearing ACCESS_RESTRICTED_SETTINGS over the adb link (shell uid may set appops)
+     * makes the toggle stick. Connect runs this automatically; it's idempotent.
+     */
+    const val AGENT_PKG = "com.absolute.maginx"
+    const val RESTRICT_OP = "ACCESS_RESTRICTED_SETTINGS"
+    fun restrictFixScript(): String = "appops set $AGENT_PKG $RESTRICT_OP allow; appops get $AGENT_PKG $RESTRICT_OP"
+
+    /** `appops get` output → is the restriction cleared? ("No operation" = this Android doesn't restrict at all.) */
+    fun restrictOk(out: String): Boolean = out.contains("allow") || out.contains("No operation", true)
+
     /** Types through ADBKeyBoard: base64 broadcast — spaces, quotes and emojis never break. */
     fun keyboardBroadcast(text: String): String = "am broadcast -a ADB_INPUT_B64 --es msg " + B64.encode(text.toByteArray(Charsets.UTF_8))
 
