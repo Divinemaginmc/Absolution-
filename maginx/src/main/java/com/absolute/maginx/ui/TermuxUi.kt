@@ -130,7 +130,6 @@ fun TermuxConsoleScreen(vm: MxViewModel, onBack: () -> Unit, onLinux: () -> Unit
             onLinux = onLinux,
             onExitTermux = {
                 vm.setTermuxModePref(false)
-                vm.showTermux = false
                 onChat()
             }
         )
@@ -139,7 +138,6 @@ fun TermuxConsoleScreen(vm: MxViewModel, onBack: () -> Unit, onLinux: () -> Unit
             TermuxConsole.TAB_PLUGINS -> PluginsTab(c, vm)
             TermuxConsole.TAB_PHONE -> PhoneTab(c, vm) {
                 vm.setTermuxModePref(false)
-                vm.showTermux = false
                 onChat()
             }
             else -> ConsoleTab(c, vm, onLinux)
