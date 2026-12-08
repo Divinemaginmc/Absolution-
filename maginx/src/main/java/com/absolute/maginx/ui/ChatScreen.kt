@@ -279,8 +279,13 @@ private fun EmptyState(persona: Persona, name: String, chatKey: String?) {
     // The concept art (8 Dec): a breathing blue orb, "Hey {name}," with the name lit blue,
     // "What can I help with?" under it, then the composer. Element positions unchanged -
     // the visuals caught up to the BLACK+BLUE brand.
+    // Two slow, overlapping loops = the "alive glow" from the concept art: the blob breathes while the
+    // blue bloom behind it pulses out of phase. No abrupt keyframes - Reverse tweens only.
     val breathe by rememberInfiniteTransition(label = "orb").animateFloat(
-        0.96f, 1.04f, infiniteRepeatable(tween(3200), RepeatMode.Reverse), label = "breathe"
+        0.97f, 1.03f, infiniteRepeatable(tween(4200), RepeatMode.Reverse), label = "breathe"
+    )
+    val glow by rememberInfiniteTransition(label = "orbGlow").animateFloat(
+        0.14f, 0.30f, infiniteRepeatable(tween(5200), RepeatMode.Reverse), label = "glow"
     )
     Column(
         Modifier.fillMaxSize().padding(horizontal = 28.dp),
@@ -296,7 +301,7 @@ private fun EmptyState(persona: Persona, name: String, chatKey: String?) {
                 .graphicsLayer { scaleX = breathe; scaleY = breathe }
                 .drawBehind {
                     drawCircle(
-                        Brush.radialGradient(listOf(Mx.Brand.copy(alpha = 0.26f), Color.Transparent)),
+                        Brush.radialGradient(listOf(Mx.Brand.copy(alpha = glow), Color.Transparent)),
                         radius = size.maxDimension / 2f
                     )
                 }
