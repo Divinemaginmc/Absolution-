@@ -38,6 +38,7 @@ dependencies {
   implementation("androidx.media3:media3-exoplayer:1.6.1")
   implementation("androidx.media3:media3-ui:1.6.1")
   testImplementation(libs.junit)
+  androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.junit)
   androidTestImplementation(libs.androidx.runner)
   androidTestImplementation(libs.androidx.core)
