@@ -1,18 +1,20 @@
 # MAGIN CUT — prioritized product to-do list
 
-Research and planning snapshot: 29 November 2026. All checkboxes are **remaining work**, not claims that features are finished. The order emphasizes a usable, exportable creator workflow before the larger CapCut-comparable product.
+Research and planning snapshot: 29 November 2026. Checked items describe verified work; unchecked items remain. The order emphasizes a usable, exportable creator workflow before the larger CapCut-comparable product.
 
 ## Where we are now
 
-The repository has an **unreleased, unverified foundation**: native project screens, Room project storage, video document import, a selected-clip Media3 preview, basic split/trim operations and four animated-title preview presets. Motion text currently exists only as a Compose preview overlay; it is **not exported**. Android build, unit tests, database migration and real-device behavior have not been verified in this workspace. There is no MAGIN CUT release APK yet.
+The repository has an **unreleased foundation**: native project screens, Room storage, video document import, selected-clip Media3 preview, basic split/trim operations and four animated-title preview presets. Motion text is only a Compose preview overlay; it is **not exported**. GitHub Actions built the debug and instrumentation APKs, passed 10 unit tests and three API 29 emulator tests covering launch/project reopening and database recovery/migration ([run 48097942384](https://github.com/Divinemaginmc/Absolution-/actions/runs/48097942384)). Import, playback, editing and motion preview still need emulator and physical-device verification. There is no MAGIN CUT release APK yet.
 
 ## Phase 0 — Make the foundation trustworthy
 
 **Goal:** get a build that runs on a real phone before adding more unverified features.
 
-- [ ] Run the dedicated MAGIN CUT CI workflow; fix Kotlin, Gradle, Room, Media3 and Android SDK build failures.
-- [ ] Run timeline and motion-engine unit tests; add instrumentation tests for Room migrations, saving and reopening projects.
-- [ ] Test launch, project creation, multiple video imports, clip preview, trim, split, motion titles and process recreation on real devices.
+- [x] Run the dedicated MAGIN CUT CI workflow and build the debug and instrumentation APKs.
+- [x] Run timeline and motion-engine unit tests (10 passed).
+- [x] Test launch, project create/reopen, Room close/reopen and migration on an API 29 emulator (3 passed).
+- [ ] Investigate the known non-fatal KSP 2.3.5 AWT exception without breaking the existing apps; see [upstream issue](https://github.com/google/ksp/issues/2763).
+- [ ] Test multiple video imports, clip preview, trim, split, motion titles and process recreation on emulators and physical devices.
 - [ ] Test portrait/landscape, missing media, revoked URI access, unsupported codecs, low storage and app backgrounding; show actionable errors.
 - [ ] Preserve existing apps and keep MAGIN CUT isolated. Publish a clearly labeled test APK only after the checks pass.
 

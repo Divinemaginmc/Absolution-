@@ -22,7 +22,7 @@ A native, professional multitrack Android editor, with AI-assisted editing as a 
 - During split, the right-hand clip receives copies with unchanged source-relative timing, preserving their animation phase. Editing a copied layer affects that half only.
 - Native Compose overlays are synced to player position in selected-clip preview (roughly 33 ms while playing, 150 ms while paused). This is not frame-accurate GPU compositing or export.
 - Text, preset and position are editable; duration is the original clip range at creation. Drag-to-position, per-property keyframes, individual timing and text styling controls are not yet implemented.
-- Engine unit tests are included; the Android build, migration, playback and device tests remain unverified in the current environment.
+- GitHub Actions compiled the debug app and Android test APK; 10 unit tests and 3 API 29 emulator tests passed, including launch, project reopening and database migration. Playback, title rendering and physical devices remain unverified. KSP 2.3.5 emitted a known non-fatal upstream AWT exception during CI; its shared version has not been changed.
 
 ## Subsequent milestones
 

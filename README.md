@@ -30,7 +30,7 @@ An Android AI agent and Termux-based Linux workstation:
 
 ## MAGIN CUT — in development
 
-MAGIN CUT is a separate native Kotlin/Compose Android app, aiming for a professional multitrack editing experience and eventually AI-assisted editing inspired by [this reel](https://www.instagram.com/reel/DfaKC58sBsb/). The initial slice contains Room-backed projects, SAF video import, selected-clip Media3 preview, basic midpoint split and one-second end trim, and saved animated text layers in selected-clip preview. Choose Rise, Pop, Fade or Typewriter, and a top, center or bottom position. These are implementation work in progress, not yet device-validated.
+MAGIN CUT is a separate native Kotlin/Compose Android app, aiming for a professional multitrack editing experience and eventually AI-assisted editing inspired by [this reel](https://www.instagram.com/reel/DfaKC58sBsb/). The initial slice contains Room-backed projects, SAF video import, selected-clip Media3 preview, basic midpoint split and one-second end trim, and saved animated text layers in selected-clip preview. Choose Rise, Pop, Fade or Typewriter, and a top, center or bottom position. The debug build, unit tests, and launch and storage checks pass in CI on an API 29 emulator. Media import, playback and titles are not yet verified on physical devices.
 
 **Not yet implemented:** multitrack compositing, full timeline playback, export, audio mixing, advanced text editing, GPU effects, transitions, editable keyframes, undo/redo and AI editing. Motion titles are preview-only; they cannot yet be rendered to an exported video. No MAGIN CUT APK is published by the existing release workflow. See the [engineering plan](docs/MAGIN_CUT_PLAN.md) for milestones and limitations.
 
