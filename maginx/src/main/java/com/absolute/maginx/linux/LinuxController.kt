@@ -278,20 +278,20 @@ class LinuxController(
 
     private fun bridgeConf(): String = PJson.str(mapOf("port" to Linux.TERMUX_PORT, "host" to "127.0.0.1", "secret" to secret, "root" to Termux.HOME + "/maginx"))
 
-    /** Finds the exact Termux APK for this phone's ABI on GitHub Releases and opens it in the browser. */
-    fun installTermux() = work("Finding the latest Termux…") {
-        val url = withContext(Dispatchers.IO) {
-            val r = Net.request("https://api.github.com/repos/termux/termux-app/releases/latest", headers = mapOf("Accept" to "application/vnd.github+json"), timeoutMs = 20_000)
-            if (!r.ok) throw IllegalStateException("Couldn't reach GitHub (HTTP ${r.code}). Try F-Droid instead.")
-            val assets = PJson.obj(r.body).list("assets").mapNotNull { it.asObj() }.filter { it.str("name").orEmpty().endsWith(".apk") }
-            val abis = Build.SUPPORTED_ABIS.toList()
-            val pick = abis.firstNotNullOfOrNull { abi -> assets.firstOrNull { it.str("name").orEmpty().contains(abi) } }
-                ?: assets.firstOrNull { it.str("name").orEmpty().contains("universal") }
-                ?: throw IllegalStateException("No Termux download for this phone. Try F-Droid instead.")
-            pick.str("browser_download_url") ?: throw IllegalStateException("No download link.")
+    /** Opens an official APK when the API works; otherwise opens GitHub's official release page. */
+    fun installTermux() = work("Opening Termux on GitHub…") {
+        val target = withContext(Dispatchers.IO) {
+            val response = runCatching {
+                Net.request("https://api.github.com/repos/termux/termux-app/releases/latest",
+                    headers = mapOf("Accept" to "application/vnd.github+json"), timeoutMs = 12_000)
+            }.getOrNull()
+            TermuxDownload.choose(response?.takeIf { it.ok }?.body, Build.SUPPORTED_ABIS.toList())
         }
-        if (!Updater.openUrl(app, url)) message = "Couldn't open browser. Install Termux from F-Droid instead."
-        else message = "Downloading Termux in your browser — install it, then come back here."
+        message = when {
+            !Updater.openUrl(app, target.url) -> "Couldn't open a browser. Open github.com/termux/termux-app/releases/latest yourself."
+            target.isReleasePage -> "GitHub's download lookup was unavailable. Opened the official releases page: choose Assets, then the APK for your phone (or universal)."
+            else -> "Opened the official Termux APK link in your browser. Install it, open Termux once, then return here."
+        }
     }
 
     /** Installs Node.js and the bridge inside Termux, then starts it. */

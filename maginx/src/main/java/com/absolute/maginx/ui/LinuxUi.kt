@@ -188,7 +188,7 @@ private fun TermuxSetup(vm: MxViewModel, askPermission: () -> Unit) {
     SectionLabel("Set up Termux (one time, about 3 minutes)")
     Group {
         Step(1, "Install Termux", lx.txInstalled,
-            if (lx.txInstalled) "Termux ${lx.txVersion} · from ${lx.txSource}" else "The free Linux app for Android. Get it from GitHub (MAGIN X installs it) or F-Droid. The Play Store version works too, but needs one pasted line instead of automatic setup.") {
+            if (lx.txInstalled) "Termux ${lx.txVersion} · from ${lx.txSource}" else "The free Linux app for Android. Open the GitHub download or F-Droid in your browser, then install it yourself. Keep Termux and its add-ons from the same source. The Play Store version needs a pasted setup line.") {
             if (!lx.txInstalled) {
                 SmallButton("Install from GitHub", enabled = idle) { lx.installTermux() }
                 SmallButton("F-Droid") { runCatching { uri.openUri(Termux.FDROID_URL) } }
