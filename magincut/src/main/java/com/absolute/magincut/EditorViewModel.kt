@@ -147,13 +147,14 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun splitMidpoint(clipId: String) = launchSafely {
+    fun splitAt(clipId: String, clipTimeUs: Long) = launchSafely {
         db.withTransaction {
             val clip = dao.clip(clipId) ?: return@withTransaction
             val range = SourceRange(clip.inUs, clip.outUs)
             require(range.durationUs >= 2_000) { "Clip is too short to split." }
             // Keep cuts aligned to milliseconds, the precision of Media3 clipping.
-            val offset = (range.durationUs / 2 / 1000) * 1000
+            val offset = (clipTimeUs / 1000) * 1000
+            require(offset > 0 && offset < range.durationUs) { "Move the playhead inside the clip before splitting." }
             val (left, right) = range.splitAt(offset)
             dao.shiftAfter(clip.projectId, clip.position)
             dao.updateClip(clip.copy(outUs = left.outUs))

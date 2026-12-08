@@ -4,7 +4,7 @@ Research and planning snapshot: 29 November 2026. Checked items describe verifie
 
 ## Where we are now
 
-The repository has an **unreleased foundation**: native project screens, Room storage, video document import, selected-clip Media3 preview, basic split/trim operations and four animated-title preview presets. Motion text is only a Compose preview overlay; it is **not exported**. GitHub Actions built the debug and instrumentation APKs, passed 10 unit tests and three API 29 emulator tests covering launch/project reopening and database recovery/migration ([run 48097942384](https://github.com/Divinemaginmc/Absolution-/actions/runs/48097942384)). Import, playback, editing and motion preview still need emulator and physical-device verification. There is no MAGIN CUT release APK yet.
+The repository has an **unreleased foundation**: native project screens, Room storage, video document import, selected-clip Media3 preview, basic split/trim operations and four animated-title preview presets. Motion text is only a Compose preview overlay; it is **not exported**. GitHub Actions built the debug and instrumentation APKs, passed 10 unit tests and three API 29 emulator tests covering launch/project reopening and database recovery/migration ([run 48097942384](https://github.com/Divinemaginmc/Absolution-/actions/runs/48097942384)). Import, playback, editing and motion preview still need emulator and physical-device verification. An early debug APK is available as a prerelease; no production MAGIN CUT APK exists yet.
 
 ## Phase 0 — Make the foundation trustworthy
 

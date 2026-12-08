@@ -36,6 +36,24 @@ jobs:
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager | sort -V | tail -n 1)
           yes | "$SDKMANAGER" --licenses >/dev/null || true
+      # This repository already publishes this debug-only seed in build-apk.yml.
+      # It is not a production signing key. A consistent test key allows later test APKs to update.
+      - name: Set up consistent public test signing key
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, pathlib, re
+          s = pathlib.Path('.github/workflows/build-apk.yml').read_text()
+          match = re.search(r"base64 -d <<'B64' > ci-debug-seed\.p12\s*\n(.*?)\n\s*B64", s, re.S)
+          if not match:
+              raise SystemExit('Existing public CI debug signing seed was not found')
+          pathlib.Path('cut-debug-seed.p12').write_bytes(base64.b64decode(''.join(match.group(1).split()), validate=True))
+          PY
+          mkdir -p "$HOME/.android"
+          rm -f "$HOME/.android/debug.keystore"
+          keytool -importkeystore -srckeystore cut-debug-seed.p12 -srcstoretype PKCS12 -srcstorepass android \
+            -destkeystore "$HOME/.android/debug.keystore" -deststorepass android -destkeypass android -noprompt
+          rm -f cut-debug-seed.p12
       - name: Test timeline and build debug app
         run: |
           set -o pipefail
@@ -170,11 +188,11 @@ jobs:
 
           This is a **debuggable**, experimental APK for testing the MAGIN CUT foundation. It is not the production release.
 
-          Available for testing: creating/reopening projects, importing videos, selected-clip preview, midpoint split, one-second trim and preview-only motion titles. Media import, playback and motion graphics have not yet been verified on physical devices. Use copies of your videos.
+          Available for testing: creating/reopening projects, importing videos, selected-clip playback and seeking, splitting at the playhead, one-second end trim and preview-only motion titles. Media import, playback and motion graphics have not yet been verified on physical devices. Use copies of your videos.
 
           Not available yet: exporting video, multitrack editing, effects, transitions, audio editing, AI editing and production-ready recovery.
 
-          **Important:** this test APK uses a temporary debug signing key. Future builds may not install over it; uninstalling the app deletes its projects. Keep your original media safe and do not store important work in this build.
+          **Important:** this APK uses a publicly known debug-only key, not a production signing key. The previous early test used a different temporary key, so Android may require uninstalling it first; uninstalling deletes its projects. Later tests using this same debug key should install over this version. Keep original media safe and do not store important work in this build.
 
           The build was published only after the unit and API 29 emulator checks passed. SHA256SUMS.txt contains the APK checksum.
           NOTES

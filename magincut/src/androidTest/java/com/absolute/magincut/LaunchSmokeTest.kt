@@ -19,6 +19,10 @@ class LaunchSmokeTest {
         compose.onNodeWithText("+  New project").performClick()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("EDITOR").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("EDITOR").assertIsDisplayed()
+        compose.onNodeWithText("Start with a video").assertIsDisplayed()
+        compose.onNodeWithText("+ Add video").assertIsDisplayed()
+        compose.onNodeWithText("Text").assertIsDisplayed()
+        compose.onNodeWithText("Split").assertIsDisplayed()
         compose.onNodeWithText("‹ Projects").performClick()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Untitled project").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Untitled project").performClick()
