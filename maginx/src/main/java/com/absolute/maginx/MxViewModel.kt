@@ -3597,13 +3597,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
      * Skipping ~30 tool schemas on pure conversation, banter, roasts and explanations cuts first-token latency to <1s.
      * (Agent mode always attaches all tools unconditionally.)
      */
-    private fun needsToolPass(raw: String): Boolean {
+    private suspend fun needsToolPass(raw: String): Boolean {
         val t = raw.trim()
         if (t.length < 4) return false
         if (toolIntentRx.containsMatchIn(t)) return true
         val lower = t.lowercase()
         val customNames = runCatching {
-            host().installed().map { it.name.lowercase() }.filter { it.length >= 4 }
+            (pluginHost ?: host()).installed().map { it.name.lowercase() }.filter { it.length >= 4 }
         }.getOrDefault(emptyList())
         return customNames.any { lower.contains(it) }
     }
