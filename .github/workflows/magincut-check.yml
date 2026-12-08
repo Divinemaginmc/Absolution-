@@ -37,7 +37,35 @@ jobs:
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager | sort -V | tail -n 1)
           yes | "$SDKMANAGER" --licenses >/dev/null || true
       - name: Test timeline and build debug app
-        run: gradle :magincut:testDebugUnitTest :magincut:assembleDebug
+        run: |
+          set -o pipefail
+          gradle :magincut:testDebugUnitTest :magincut:assembleDebug --rerun-tasks 2>&1 | tee magincut-ci.log
+      - name: Verify test results and surface compiler diagnostics
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          import sys
+          reports = list(Path('magincut/build/test-results/testDebugUnitTest').glob('TEST-*.xml'))
+          suites = [ET.parse(p).getroot() for p in reports]
+          tests = sum(int(s.get('tests', '0')) for s in suites)
+          failures = sum(int(s.get('failures', '0')) + int(s.get('errors', '0')) for s in suites)
+          skipped = sum(int(s.get('skipped', '0')) for s in suites)
+          print(f'::notice title=Unit tests::{tests} tests, {failures} failed, {skipped} skipped')
+          log = Path('magincut-ci.log')
+          if log.exists():
+              lines = log.read_text(errors='replace').splitlines()
+              for index, line in enumerate(lines):
+                  if 'ApplicationManager.getApplication()' in line:
+                      context = ' | '.join(lines[max(0, index - 3):min(len(lines), index + 4)])
+                      context = context.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                      print(f'::warning title=KSP diagnostic::{context[:3000]}')
+                      break
+          if not tests or failures or skipped:
+              print('::error::Unit tests must run with no failures or skipped tests.')
+              sys.exit(1)
+          PY
       - name: Save unit-test reports
         if: always()
         uses: actions/upload-artifact@v4
