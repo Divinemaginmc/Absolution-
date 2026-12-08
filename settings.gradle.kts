@@ -26,5 +26,7 @@ rootProject.name = "Absolution"
 
 include(":app")
 include(":maginx")
+// MAGIN CUT: independently installable video editor.
+include(":magincut")
 // ABSOLUTION Admin: owner-console connector app (WebView of the admin web page). Separate APK, own appId.
 include(":admin")

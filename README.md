@@ -1,69 +1,50 @@
-# Absolution
+# Absolution Suite
 
-A native YouTube-inspired dark memory vault built with Jetpack Compose, Material 3, Firebase Firestore, Google Sign-In, and Firebase AI Logic, plus an Arcade of curated, WebView-compatible HTML5 games.
+A multi-app Android repository for **Absolution**, a personal memory and entertainment app, **MAGIN X**, an AI agent and pocket Linux workstation, and **MAGIN CUT**, a native video editor in early development.
 
-## Arcade
+## The apps
 
-The Arcade (`ui/components/ArcadeDialog.kt`, data in `data/GamePixFeed.kt`) streams the **GamePix**
-catalog (16,000+ HTML5 games) straight from the public JSON feed:
+| App | Module | Status | Purpose |
+| --- | --- | --- | --- |
+| **Absolution** | `:app` | Released | AI-assisted memory vault, media, YouTube picture-in-picture and GamePix arcade. |
+| **MAGIN X** | `:maginx` | Released | Multi-provider AI assistant, tools, Termux terminal and wireless ADB phone control. |
+| **MAGIN CUT** | `:magincut` | Early foundation; not released | Native Android video editor with clip editing and preview-only animated titles in development. |
 
-```
-https://feeds.gamepix.com/v2/json?order=quality&page=1&pagination=96&sid=1
-```
+**ABSOLUTION Admin** (`:admin`) is a separate owner-console companion, not the third app.
 
-- Games are read from `data.items` (or the top-level `items` the v2 JSON Feed currently returns).
-  Fields used: `id`, `title`, `description`, `category`, `banner_image` (card thumbnail),
-  `image` (fallback icon), `url` (embed URL) and `orientation`.
-- **Load More Games** at the bottom of the grid follows `next_url`, so every page (1 → 177) can be
-  browsed. Only `https://feeds.gamepix.com/...` URLs are ever requested.
-- Category chips are built from the loaded games. The first page is cached, so the Arcade opens
-  instantly (and offline) next time; the refresh button reloads page 1.
+## Absolution
 
-### Player
+A dark, Neon Anime-themed memory vault built with Jetpack Compose and Material 3. It combines personal memories and AI with video and games:
 
-Tapping a card opens the game's embed `url` in a full-screen, responsive player with **Exit Game**
-in the top-left (next to a compact **Play Fullscreen in New Tab** button). The embed URL is GamePix's
-own iframe page, so it is loaded as the player's page and fills 100% of the screen — exactly what
-Chrome does — rather than nested inside a second iframe, which is what made games load forever.
-It also:
+- **Memory and AI:** Firebase Firestore, Google Sign-In and Firebase AI Logic, with Supabase storage.
+- **YouTube mini-player:** drag and resize the floating player, or use Android picture-in-picture outside the app.
+- **GamePix arcade:** browse a catalog of 16,000+ HTML5 games with category filters, a cached first page and a full-screen WebView player. Catalog data is loaded from the [GamePix feed](https://feeds.gamepix.com/v2/json?order=quality&page=1&pagination=96&sid=1).
 
-- waits until the player has its final full-screen size before loading (no squashed / clipped games
-  or wrong "rotate your device" screens), and re-sends `resize` / `orientationchange` on rotation;
-- uses the WebView's real Chrome version as the user agent;
-- draws under the camera cutout, shows a loading cover (thumbnail, progress %, slow-load hint,
-  "best played in portrait/landscape" hint) and a retry screen if the game can't load;
-- keeps the game running when the phone is rotated (`MainActivity` handles orientation changes).
+## MAGIN X
 
-## Video mini player & Picture-in-Picture
+An Android AI agent and Termux-based Linux workstation:
 
-- YouTube players (detail view and floating mini player) render the video at its true proportions
-  (the old 135% zoom-crop is gone).
-- The floating mini player can be dragged, resized (pinch, the corner grip, or double-tap to toggle
-  small/large) and remembers its size.
-- Leaving the app while the mini player is active (Home / recents), or tapping its PiP button, opens
-  Android's system **Picture-in-Picture** window (resizable, plays outside the app). Closing the PiP
-  window or backgrounding the app without PiP pauses the video.
+- Multi-provider AI chat, personas and tool integrations.
+- A graphical PTY terminal with OLED themes, a plugin hub and a Termux bridge.
+- Phone automation using Termux and Android wireless debugging.
 
-## Theme
+## MAGIN CUT — in development
 
-The dark "Neon Anime" theme (enum `ICHIGO_NEON`) uses an indigo night palette with cyan, magenta
-and violet neon accents and the bundled `drawable-nodpi/bg_neon_anime.jpg` wallpaper
-(Settings → Canvas Backdrop → Neon Anime Wallpaper).
+MAGIN CUT is a separate native Kotlin/Compose Android app, aiming for a professional multitrack editing experience and eventually AI-assisted editing inspired by [this reel](https://www.instagram.com/reel/DfaKC58sBsb/). The initial slice contains Room-backed projects, SAF video import, selected-clip Media3 preview, basic midpoint split and one-second end trim, and saved animated text layers in selected-clip preview. Choose Rise, Pop, Fade or Typewriter, and a top, center or bottom position. These are implementation work in progress, not yet device-validated.
 
-## Building an Installable APK on GitHub
+**Not yet implemented:** multitrack compositing, full timeline playback, export, audio mixing, advanced text editing, GPU effects, transitions, editable keyframes, undo/redo and AI editing. Motion titles are preview-only; they cannot yet be rendered to an exported video. No MAGIN CUT APK is published by the existing release workflow. See the [engineering plan](docs/MAGIN_CUT_PLAN.md) for milestones and limitations.
 
-This repository includes `.github/workflows/build-apk.yml`, which automatically runs on every push to `main` (or via **Actions -> Build & Release Absolute Magin APK -> Run workflow**):
+Build the foundation with `gradle :magincut:testDebugUnitTest :magincut:assembleDebug` using the repository's Android SDK and Gradle setup. Use test media and keep the originals; this is not production-ready software.
 
-1. Decodes `debug.keystore.base64` (or `DEBUG_KEYSTORE_BASE64` secret) into `debug.keystore` so the APK is signed properly.
-2. Runs `:app:testDebugUnitTest` and `:app:assembleOptimized` (a non-debuggable build type with debug signing; much smoother than a debuggable APK) using Gradle `9.3.1` and JDK `21`.
-3. Aligns to 16KB pages and signs with `apksigner` (v1 + v2 + v3).
-4. Publishes the ready-to-install `.apk` directly under **Releases** (avoiding GitHub Actions' `artifact.zip` wrapper).
+## Downloads and builds
 
-### How to Install on Android
-1. Push this project to your GitHub repository (e.g., `jevibeapexer/Manux`).
-2. Wait for the **Build & Release Absolute Magin APK** workflow under the **Actions** tab to finish with a green checkmark.
-3. Open your repository's **Releases** page and download `Absolution-build-<N>.apk` directly onto your Android device to install.
+Download released APKs from [GitHub Releases](https://github.com/Divinemaginmc/Absolution-/releases) or the [app website](https://absolution-app.vercel.app). See each release for its available APKs and checksums.
 
-> **Note:**
-> - If the release step reports a permission error, enable **Settings -> Actions -> General -> Workflow permissions -> Read and write permissions** in your GitHub repository.
-> - Because AI Studio omits credential files (`app/google-services.json` and `debug.keystore.base64`) when pushing to GitHub, add `GOOGLE_SERVICES_JSON` (and optionally `DEBUG_KEYSTORE_BASE64`) under **Settings -> Secrets and variables -> Actions** if you want full Google Sign-In, Firestore, and Gemini AI active in the GitHub-built APK.
+[The GitHub Actions workflow](.github/workflows/build-apk.yml) runs on pushes to `main` or `master`, or manually through **Actions → Build & Release Absolute Magin APK → Run workflow**. It uses JDK 21 and Gradle 9.3.1 to test and build the apps, signs and aligns APKs, publishes releases and updates the website catalog. The MAGIN X and Admin build steps are separate and do not block the main Absolution build if they fail.
+
+For Google Sign-In, Firestore and Gemini functionality in a GitHub build, configure the `GOOGLE_SERVICES_JSON` Actions secret when the credential file is not present. Signing depends on the workflow's configured keystore or secrets; check the workflow before changing signing configuration. If release publishing encounters a permissions error, check **Settings → Actions → General → Workflow permissions**.
+
+## More documentation
+
+- [MAGIN X engine](docs/MAGINX_ENGINE.md) · [apps](docs/MAGINX_APPS.md) · [integrations](docs/MAGINX_INTEGRATIONS.md)
+- [Website and publishing](site/README.md)

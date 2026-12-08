@@ -1,0 +1,55 @@
+name: MAGIN CUT checks
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'magincut/**'
+      - 'settings.gradle.kts'
+      - 'gradle/libs.versions.toml'
+      - '.github/workflows/magincut-check.yml'
+  push:
+    # Check feature branches too, before anything can be merged into the production app.
+    branches: ['**']
+    paths:
+      - 'magincut/**'
+      - 'settings.gradle.kts'
+      - 'gradle/libs.versions.toml'
+      - '.github/workflows/magincut-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - name: Accept Android SDK licenses
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager | sort -V | tail -n 1)
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+      - name: Test timeline and build debug app
+        run: gradle :magincut:testDebugUnitTest :magincut:assembleDebug
+      - name: Save unit-test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: magincut-unit-test-reports
+          path: magincut/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+      - name: Save debug APK for device testing
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: magincut-debug-test-apk
+          path: magincut/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
