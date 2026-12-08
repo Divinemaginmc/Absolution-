@@ -155,6 +155,76 @@ async function main() {
       ok(pstop.status === 200, '/pty/stop cleans up session');
       const ptyStats = await call('GET', '/stats');
       ok(ptyStats.status === 200 && ptyStats.json && Array.isArray(ptyStats.json.cores), '/stats returns CPU & memory snapshot');
+
+      console.log('Hot-upgrade simulation (v1.0.1 -> v1.1.0 via /write mx-bridge.new.js + $PPID swap)');
+      const upDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mx-hotup-'));
+      const dotMx = path.join(upDir, '.maginx');
+      fs.mkdirSync(dotMx, { recursive: true });
+      const upPort = 47221 + Math.floor(Math.random() * 400);
+      const upSecret = 'upsec-' + Date.now();
+      const v110Src = fs.readFileSync(path.join(__dirname, '..', 'maginx', 'src', 'main', 'assets', 'linux', 'mx-bridge.js'), 'utf8');
+      const wdSrc = fs.readFileSync(path.join(__dirname, '..', 'maginx', 'src', 'main', 'assets', 'linux', 'watchdog.sh'), 'utf8');
+      // Synthesize a legacy 1.0.1 bridge without /pty/* endpoints to prove the exact upgrade path
+      const v101Src = v110Src
+        .replace("const VERSION = '1.1.0';", "const VERSION = '1.0.1';")
+        .replace("case 'POST /pty/start': r = ptyStart(body); break;", "");
+      fs.writeFileSync(path.join(dotMx, 'mx-bridge.js'), v101Src);
+      fs.writeFileSync(path.join(dotMx, 'watchdog.sh'), wdSrc, { mode: 0o700 });
+      fs.writeFileSync(path.join(dotMx, 'bridge.json'), JSON.stringify({ port: upPort, host: '127.0.0.1', secret: upSecret, root: path.join(upDir, 'work') }));
+      const upEnv = { ...process.env, HOME: upDir, SHELL: '/bin/bash' };
+      const upChild = spawn(process.execPath, [path.join(dotMx, 'mx-bridge.js'), path.join(dotMx, 'bridge.json')], { env: upEnv, detached: true, stdio: 'ignore' });
+      upChild.unref();
+      const upCall = async (method, p, body) => {
+        const r = await fetch(`http://127.0.0.1:${upPort}${p}`, {
+          method,
+          headers: { Authorization: `Bearer ${upSecret}`, 'Content-Type': 'application/json' },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        const txt = await r.text();
+        let json = null;
+        try { json = JSON.parse(txt); } catch {}
+        return { status: r.status, json, txt };
+      };
+      try {
+        for (let i = 0; i < 20; i++) {
+          try { const h = await upCall('GET', '/health'); if (h.status === 200) break; } catch {}
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        const hOld = await upCall('GET', '/health');
+        ok(hOld.json && hOld.json.bridge === '1.0.1', 'legacy bridge starts at 1.0.1');
+        const failPty = await upCall('POST', '/pty/start', { cmd: '', cols: 80, rows: 24 });
+        ok(failPty.status === 404, 'legacy 1.0.1 returns 404 Unknown endpoint POST /pty/start');
+        await upCall('POST', '/write', { path: '~/.maginx/mx-bridge.new.js', content: v110Src });
+        await upCall('POST', '/write', { path: '~/.maginx/watchdog.sh', content: wdSrc });
+        const swapCmd =
+          'node --check "$HOME/.maginx/mx-bridge.new.js" && ' +
+          'mv -f "$HOME/.maginx/mx-bridge.new.js" "$HOME/.maginx/mx-bridge.js" && ' +
+          'chmod 600 "$HOME/.maginx/mx-bridge.js" "$HOME/.maginx/watchdog.sh" 2>/dev/null && ' +
+          'BPID=$PPID && ' +
+          '(nohup "$SHELL" -c "sleep 0.1; kill -TERM $BPID 2>/dev/null; sleep 0.25; kill -KILL $BPID 2>/dev/null; exec \\"\\$SHELL\\" \\"\\$HOME/.maginx/watchdog.sh\\"" </dev/null >/dev/null 2>&1 &) && ' +
+          'echo MX_SWAPPED';
+        const sw = await upCall('POST', '/run', { cmd: swapCmd, timeout: 15 });
+        ok(sw.json && String(sw.json.stdout || '').includes('MX_SWAPPED'), 'node --check mx-bridge.new.js + $PPID swap succeeds on Node ' + process.version);
+        let upgraded = false;
+        for (let i = 0; i < 24; i++) {
+          await new Promise((r) => setTimeout(r, 180));
+          try {
+            const hNew = await upCall('GET', '/health');
+            if (hNew.json && hNew.json.bridge === '1.1.0') { upgraded = true; break; }
+          } catch {}
+        }
+        ok(upgraded, 'hot-upgraded bridge comes back online at v1.1.0');
+        const okPty = await upCall('POST', '/pty/start', { cmd: '', cols: 80, rows: 24 });
+        ok(okPty.status === 200 && okPty.json && okPty.json.id, 'upgraded bridge serves POST /pty/start cleanly');
+        if (okPty.json && okPty.json.id) await upCall('POST', '/pty/stop', { id: okPty.json.id });
+      } finally {
+        try {
+          await upCall('POST', '/run', { cmd: 'rm -rf "$HOME/.maginx"; kill -KILL $PPID 2>/dev/null || true', timeout: 3 });
+        } catch {}
+        try { process.kill(-upChild.pid, 'SIGKILL'); } catch {}
+        await new Promise((r) => setTimeout(r, 250));
+        fs.rmSync(upDir, { recursive: true, force: true });
+      }
     }
 
     if (process.argv.includes('--npx')) {

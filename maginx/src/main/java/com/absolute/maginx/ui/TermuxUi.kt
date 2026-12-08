@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -388,8 +389,8 @@ private fun ConsoleTab(c: TermuxConsole, vm: MxViewModel, onLinux: () -> Unit) {
                 if (ptyVScroll.maxValue > 0) ptyVScroll.scrollTo(ptyVScroll.maxValue)
             }
 
-            // Hidden 1dp sentinel BasicTextField: captures soft keyboard keystrokes, Backspace, Enter, and hardware keys
-            // without predictive word-buffering, streaming straight into the PTY.
+            // Hidden sentinel BasicTextField: captures soft keyboard keystrokes, Backspace, Samsung IME Enter/Send,
+            // and hardware keys without predictive word-buffering, streaming straight into the PTY.
             BasicTextField(
                 value = sentinelField,
                 onValueChange = { next ->
@@ -411,11 +412,18 @@ private fun ConsoleTab(c: TermuxConsole, vm: MxViewModel, onLinux: () -> Unit) {
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.None,
                     autoCorrectEnabled = false,
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.None
+                    keyboardType = KeyboardType.Ascii,
+                    imeAction = ImeAction.Send
+                ),
+                keyboardActions = KeyboardActions(
+                    onSend = { c.sendKey("ENTER") },
+                    onDone = { c.sendKey("ENTER") },
+                    onGo = { c.sendKey("ENTER") },
+                    onSearch = { c.sendKey("ENTER") },
+                    onNext = { c.sendKey("ENTER") }
                 ),
                 cursorBrush = SolidColor(Color.Transparent),
-                modifier = Modifier.size(1.dp).alpha(0.01f).focusRequester(focusRequester)
+                modifier = Modifier.fillMaxWidth().height(2.dp).alpha(0.02f).focusRequester(focusRequester)
                     .onKeyEvent { ev ->
                         if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
                         when (ev.key) {
@@ -1348,40 +1356,9 @@ private fun PhoneTab(c: TermuxConsole, vm: MxViewModel, onChat: () -> Unit) {
             }
         }
 
-        SectionLabel("Agent Service — the fast path")
+        SectionLabel("Diagnostics")
         Group {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.size(9.dp).clip(CircleShape).background(if (c.agentOn) Good else Warn))
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    if (c.agentOn) "Agent Service is ON — screens and taps in milliseconds" else "Off — adb only (still works, just slower)",
-                    color = Mx.Text, fontSize = 13.sp, modifier = Modifier.weight(1f)
-                )
-            }
-            StepRow("5", "One Android toggle — MAGIN X reads screens and taps directly, no adb in the loop")
-            WideButton(if (c.agentOn) "Open the toggle again" else "Enable Agent Service") { vm.openAgentServiceSettings() }
-            if (!c.agentOn) {
-                val clip = LocalClipboardManager.current
-                Text(
-                    "Android turns this toggle off after every MAGIN X update — that's its \"restricted settings\" " +
-                        "rule for self-updating apps. MAGIN X can clear it over your connected adb link:",
-                    color = Mx.Faint, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                )
-                WideButton("Fix: keep the toggle on") { c.phoneAgentFix() }
-                Text(
-                    "Needs Connect once (the fix rides adb). Prefer it by hand? Settings → Apps → MAGIN X → ⋮ menu → " +
-                        "Allow restricted settings, or run in any shell: appops set com.absolute.maginx " +
-                        "ACCESS_RESTRICTED_SETTINGS allow.",
-                    color = Mx.Faint, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                )
-                StepRow("⌘", "appops set com.absolute.maginx ACCESS_RESTRICTED_SETTINGS allow", clip)
-                Spacer(Modifier.height(8.dp))
-            }
-            RowDivider()
-            StepRow("⚡", "Speed Lab — time the same ops on every path, then tell MAGIN X what you saw")
+            StepRow("⚡", "Speed Lab — benchmark wireless adb screen reads & taps on this phone")
             WideButton(if (c.speedBusy) "Running…" else "Run speed test") { c.phoneSpeedTest() }
             if (c.speedResult.isNotBlank()) {
                 Text(

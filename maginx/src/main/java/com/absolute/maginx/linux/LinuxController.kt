@@ -23,6 +23,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -206,81 +208,63 @@ class LinuxController(
         connectedTo(l, h)
     }
 
-    @Volatile private var upgradingBridge = false
+    private val upgradeMutex = Mutex()
 
     /**
-     * Silently upgrades `~/.maginx/mx-bridge.js` + `watchdog.sh` over the existing authenticated `/run` endpoint
-     * and hot-restarts the bridge in <1s — works automatically even on Google Play Termux with zero re-pasting.
+     * Silently upgrades `~/.maginx/mx-bridge.js` + `watchdog.sh` in ~500ms:
+     * 1) Writes `~/.maginx/mx-bridge.new.js` (`.js` extension required by Node 22 `node --check`!) + `watchdog.sh`
+     *    directly via Node's `POST /write` (`fs.writeFileSync`).
+     * 2) Atomically syntax-checks, swaps, and restarts by killing `$PPID` (the exact running `node` PID — works on
+     *    Android 14/15/16 even under `/proc` `hidepid=2` where `pkill`/`pgrep` are blocked) and exec'ing `watchdog.sh`.
      */
-    suspend fun hotUpgradeTermuxBridge(link: LinuxLink? = null): Boolean {
+    suspend fun hotUpgradeTermuxBridge(link: LinuxLink? = null): Boolean = upgradeMutex.withLock {
         val l = link ?: Linux.link ?: termuxLink()
-        if (upgradingBridge) {
-            repeat(15) {
-                delay(250)
-                val h = withContext(Dispatchers.IO) { Linux.health(l, 1_000) }
-                if (h != null && h.str("bridge") == Linux.BRIDGE_VERSION) return true
-            }
-            return false
+        val already = withContext(Dispatchers.IO) { Linux.health(l, 1_200) }
+        if (already != null && already.str("bridge") == Linux.BRIDGE_VERSION) {
+            connectedTo(l, already)
+            return@withLock true
         }
-        upgradingBridge = true
-        return try {
-            val bridgeB64 = B64.encode(asset("mx-bridge.js").toByteArray(Charsets.UTF_8))
-            val watchdogB64 = B64.encode(asset("watchdog.sh").toByteArray(Charsets.UTF_8))
-            withContext(Dispatchers.IO) {
-                val w1 = Linux.call(
-                    "/run",
-                    mapOf(
-                        "cmd" to "mkdir -p ~/.maginx && base64 -d > ~/.maginx/mx-bridge.js.new && node --check ~/.maginx/mx-bridge.js.new && mv -f ~/.maginx/mx-bridge.js.new ~/.maginx/mx-bridge.js && echo MX_BRIDGE_UPDATED",
-                        "stdin" to bridgeB64,
-                        "timeout" to 20
-                    ),
-                    timeoutMs = 25_000,
+        try {
+            val bridgeJs = asset("mx-bridge.js")
+            val watchdogSh = asset("watchdog.sh")
+            val swapped = withContext(Dispatchers.IO) {
+                Linux.call(
+                    "/write",
+                    mapOf("path" to "~/.maginx/mx-bridge.new.js", "content" to bridgeJs),
+                    timeoutMs = 15_000,
                     l = l
                 )
-                if (!w1.str("stdout").orEmpty().contains("MX_BRIDGE_UPDATED")) return@withContext false
                 runCatching {
                     Linux.call(
-                        "/run",
-                        mapOf(
-                            "cmd" to "base64 -d > ~/.maginx/watchdog.sh.new && chmod +x ~/.maginx/watchdog.sh.new && mv -f ~/.maginx/watchdog.sh.new ~/.maginx/watchdog.sh",
-                            "stdin" to watchdogB64,
-                            "timeout" to 10
-                        ),
-                        timeoutMs = 15_000,
-                        l = l
-                    )
-                }
-                // Detach a tiny restarter that closes all descriptors immediately so /run returns 200 first,
-                // then cycles mx-bridge.js (and starts watchdog.sh if it wasn't running).
-                runCatching {
-                    Linux.call(
-                        "/run",
-                        mapOf(
-                            "cmd" to "nohup sh -c 'sleep 0.2; pkill -f \"[.]maginx/mx-bridge[.]js\" 2>/dev/null || true; sleep 0.5; pgrep -f \"[.]maginx/mx-bridge[.]js\" >/dev/null 2>&1 || nohup sh ~/.maginx/watchdog.sh </dev/null >/dev/null 2>&1 &' </dev/null >/dev/null 2>&1 & echo RESTARTING",
-                            "timeout" to 8
-                        ),
+                        "/write",
+                        mapOf("path" to "~/.maginx/watchdog.sh", "content" to watchdogSh),
                         timeoutMs = 10_000,
                         l = l
                     )
                 }
-                true
-            }.let { wrote ->
-                if (!wrote) return false
-                repeat(16) {
-                    delay(280)
-                    val fresh = withContext(Dispatchers.IO) { Linux.health(l, 1_200) }
-                    if (fresh != null && fresh.str("bridge") == Linux.BRIDGE_VERSION) {
-                        store.putStr("linux_tx_bridge", Linux.BRIDGE_VERSION)
-                        connectedTo(l, fresh)
-                        return true
-                    }
-                }
-                false
+                val swapCmd =
+                    "node --check \"\$HOME/.maginx/mx-bridge.new.js\" && " +
+                        "mv -f \"\$HOME/.maginx/mx-bridge.new.js\" \"\$HOME/.maginx/mx-bridge.js\" && " +
+                        "chmod 600 \"\$HOME/.maginx/mx-bridge.js\" \"\$HOME/.maginx/watchdog.sh\" 2>/dev/null && " +
+                        "BPID=\$PPID && " +
+                        "(nohup \"\$SHELL\" -c \"sleep 0.1; kill -TERM \$BPID 2>/dev/null; sleep 0.25; kill -KILL \$BPID 2>/dev/null; exec \\\"\\\$SHELL\\\" \\\"\\\$HOME/.maginx/watchdog.sh\\\"\" </dev/null >/dev/null 2>&1 &) && " +
+                        "echo MX_SWAPPED"
+                val r = Linux.call("/run", mapOf("cmd" to swapCmd, "timeout" to 15), timeoutMs = 20_000, l = l)
+                r.str("stdout").orEmpty().contains("MX_SWAPPED")
             }
+            if (!swapped) return@withLock false
+            repeat(24) {
+                delay(200)
+                val fresh = withContext(Dispatchers.IO) { Linux.health(l, 1_200) }
+                if (fresh != null && fresh.str("bridge") == Linux.BRIDGE_VERSION) {
+                    store.putStr("linux_tx_bridge", Linux.BRIDGE_VERSION)
+                    connectedTo(l, fresh)
+                    return@withLock true
+                }
+            }
+            false
         } catch (_: Exception) {
             false
-        } finally {
-            upgradingBridge = false
         }
     }
 
@@ -294,14 +278,9 @@ class LinuxController(
 
     private fun bridgeConf(): String = PJson.str(mapOf("port" to Linux.TERMUX_PORT, "host" to "127.0.0.1", "secret" to secret, "root" to Termux.HOME + "/maginx"))
 
-    /** Downloads the latest Termux from its GitHub releases (same signing key as Termux:API from GitHub) and opens the installer. */
+    /** Finds the exact Termux APK for this phone's ABI on GitHub Releases and opens it in the browser. */
     fun installTermux() = work("Finding the latest Termux…") {
-        if (!Updater.canInstall(app)) {
-            Updater.openInstallPermission(app)
-            message = "Allow MAGIN X to install apps, then tap Install again."
-            return@work
-        }
-        val apk = withContext(Dispatchers.IO) {
+        val url = withContext(Dispatchers.IO) {
             val r = Net.request("https://api.github.com/repos/termux/termux-app/releases/latest", headers = mapOf("Accept" to "application/vnd.github+json"), timeoutMs = 20_000)
             if (!r.ok) throw IllegalStateException("Couldn't reach GitHub (HTTP ${r.code}). Try F-Droid instead.")
             val assets = PJson.obj(r.body).list("assets").mapNotNull { it.asObj() }.filter { it.str("name").orEmpty().endsWith(".apk") }
@@ -309,35 +288,10 @@ class LinuxController(
             val pick = abis.firstNotNullOfOrNull { abi -> assets.firstOrNull { it.str("name").orEmpty().contains(abi) } }
                 ?: assets.firstOrNull { it.str("name").orEmpty().contains("universal") }
                 ?: throw IllegalStateException("No Termux download for this phone. Try F-Droid instead.")
-            val url = pick.str("browser_download_url") ?: throw IllegalStateException("No download link.")
-            val want = pick.str("digest")?.removePrefix("sha256:")?.lowercase()
-            val size = (pick["size"] as? Number)?.toLong() ?: 0L
-            busy = "Downloading Termux…"
-            val f = File(File(app.filesDir, "updates").apply { mkdirs() }, "termux.apk")
-            val md = MessageDigest.getInstance("SHA-256")
-            val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
-            http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
-                if (!resp.isSuccessful) throw IllegalStateException("Download failed (HTTP ${resp.code}).")
-                val body = resp.body ?: throw IllegalStateException("Empty download.")
-                f.outputStream().buffered().use { out ->
-                    body.byteStream().use { inp ->
-                        val buf = ByteArray(64 * 1024)
-                        var got = 0L
-                        while (true) {
-                            val n = inp.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n); md.update(buf, 0, n); got += n
-                            if (size > 0) download = (got.toFloat() / size).coerceIn(0f, 1f)
-                        }
-                    }
-                }
-            }
-            val hex = md.digest().joinToString("") { "%02x".format(it) }
-            if (want != null && want.length == 64 && want != hex) { f.delete(); throw IllegalStateException("The download was damaged (fingerprint mismatch). Try again.") }
-            f
+            pick.str("browser_download_url") ?: throw IllegalStateException("No download link.")
         }
-        if (!Updater.install(app, apk)) message = "Couldn't open the installer. Install Termux from F-Droid instead."
-        else message = "Tap Install. Then come back here."
+        if (!Updater.openUrl(app, url)) message = "Couldn't open browser. Install Termux from F-Droid instead."
+        else message = "Downloading Termux in your browser — install it, then come back here."
     }
 
     /** Installs Node.js and the bridge inside Termux, then starts it. */

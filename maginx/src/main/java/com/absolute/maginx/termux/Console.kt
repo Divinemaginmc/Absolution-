@@ -305,16 +305,19 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         sess.job = scope.launch {
             try {
                 // Always start an interactive login bash shell so the session stays usable even after a command finishes;
-                // if the running Termux bridge is older (< 1.1.0 without /pty/start), silently hot-upgrade it in <1s and retry!
+                // if the running Termux bridge is older (< 1.1.0 without /pty/start), silently hot-upgrade it in ~500ms first,
+                // and fall back to interactive line-shell mode only if a remote read-only bridge cannot be upgraded!
                 withContext(Dispatchers.IO) {
                     try {
-                        sess.pty.start("", cwd)
+                        sess.pty.start("", cwd, allowLineFallback = false)
                     } catch (e: Exception) {
                         if ((e.message ?: "").contains("Unknown endpoint", ignoreCase = true)) {
                             statusLine = "⚡ Auto-upgrading Termux bridge to ${Linux.BRIDGE_VERSION}…"
-                            val ok = vm.linux.hotUpgradeTermuxBridge()
-                            if (ok) sess.pty.start("", cwd) else throw e
-                        } else throw e
+                            vm.linux.hotUpgradeTermuxBridge()
+                            sess.pty.start("", cwd, allowLineFallback = true)
+                        } else {
+                            sess.pty.start("", cwd, allowLineFallback = true)
+                        }
                     }
                     if (cmd.isNotBlank()) {
                         sess.lastCmd = cmd
@@ -322,6 +325,7 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                         sess.pty.send("$cmd\r")
                     }
                 }
+                statusLine = "● live · ${sess.title.take(40)}"
                 refreshInstalledPlugins()
                 syncActiveSnapshot()
                 while (true) {

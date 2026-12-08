@@ -66,9 +66,10 @@ class TermuxJob(val cmd: String, val color: Boolean = true, val cwd: String? = n
 }
 
 /**
- * Interactive kernel PTY session over `/pty/start`, `/pty/poll`, `/pty/input`, `/pty/stop`.
- * Feeds raw ANSI frames into [screen] (`VtScreen`) so full-screen tools (`htop`, `btm`, `claude`, `nano`, `bash`)
- * render with Termux-accurate 2D layout and accept real keystrokes (`ESC`, `TAB`, `CTRL+C`, arrows, `q`).
+ * Interactive kernel PTY session over `/pty/start`, `/pty/poll`, `/pty/input`, `/pty/stop`,
+ * with an unbreakable interactive `/proc/start` line-shell fallback if `/pty/start` is ever unavailable
+ * (e.g. a remote v1.0.x bridge or environment without Python `pty`), so typing, Backspace, `Ctrl+C`, `cd`,
+ * and colored command streaming ALWAYS work!
  */
 class TermuxPty(cols: Int = 80, rows: Int = 26) {
     val screen = TermuxTools.VtScreen(cols, rows)
@@ -81,24 +82,68 @@ class TermuxPty(cols: Int = 80, rows: Int = 26) {
     private var seq: Int = 0
     private var failedPolls = 0
 
-    fun start(cmd: String = "", cwd: String? = null) {
+    // Unbreakable interactive line-shell fallback state (used only if /pty/start is unavailable)
+    private var lineMode: Boolean = false
+    private val lineBuf = StringBuilder()
+    private val startupBuf = StringBuilder()
+    private val pendingCmds = ArrayDeque<String>()
+    private var activeJob: TermuxJob? = null
+    private var fallbackCwd: String? = null
+
+    private fun renderFallbackPrompt() {
+        val label = fallbackCwd?.substringAfterLast('/')?.ifBlank { "~" } ?: "~"
+        screen.feed("\u001B[1;32m$label\u001B[0m \u001B[1;36m$\u001B[0m ")
+    }
+
+    private fun flushStartupKeys() {
+        val queued = synchronized(startupBuf) {
+            if (startupBuf.isEmpty()) "" else { val s = startupBuf.toString(); startupBuf.setLength(0); s }
+        }
+        if (queued.isNotEmpty()) send(queued)
+    }
+
+    fun start(cmd: String = "", cwd: String? = null, allowLineFallback: Boolean = false) {
         screen.reset(screen.cols, screen.rows)
         seq = 0
         failedPolls = 0
         exit = null
+        lineMode = false
+        synchronized(lineBuf) { lineBuf.setLength(0); pendingCmds.clear() }
+        activeJob = null
+        fallbackCwd = cwd
         val req = linkedMapOf<String, Any?>(
             "cmd" to cmd,
             "cols" to screen.cols,
             "rows" to screen.rows
         )
         if (!cwd.isNullOrBlank()) req["cwd"] = cwd
-        val o = Linux.call("/pty/start", req, timeoutMs = 20_000)
-        id = o.str("id").orEmpty()
-        running = id.isNotBlank()
+        try {
+            val o = Linux.call("/pty/start", req, timeoutMs = 20_000)
+            id = o.str("id").orEmpty()
+            running = id.isNotBlank()
+            flushStartupKeys()
+        } catch (e: Linux.BridgeError) {
+            val msg = e.message.orEmpty()
+            if (allowLineFallback && (msg.contains("Unknown endpoint", ignoreCase = true) || msg.contains("pty", ignoreCase = true))) {
+                // Seamless interactive shell fallback over /proc/start + /run so the terminal NEVER dies!
+                lineMode = true
+                id = "line-shell"
+                running = true
+                if (cmd.isNotBlank()) {
+                    synchronized(lineBuf) { pendingCmds.addLast(cmd) }
+                } else {
+                    renderFallbackPrompt()
+                }
+                flushStartupKeys()
+            } else {
+                throw e
+            }
+        }
     }
 
     fun poll(): Boolean {
         if (id.isBlank()) return false
+        if (lineMode) return pollLineFallback()
         val o = try {
             Linux.call("/pty/poll", mapOf("id" to id, "since" to seq), timeoutMs = 12_000)
         } catch (e: Linux.BridgeError) {
@@ -120,24 +165,143 @@ class TermuxPty(cols: Int = 80, rows: Int = 26) {
         return running
     }
 
+    private fun pollLineFallback(): Boolean {
+        val job = activeJob
+        if (job != null) {
+            val still = job.poll { newLines ->
+                for (ln in newLines) screen.feed(ln + "\r\n")
+            }
+            if (!still) {
+                val code = job.exit ?: 0
+                activeJob = null
+                if (code != 0) {
+                    screen.feed("\u001B[31m[exit $code]\u001B[0m\r\n\u001B]777;mx_exit;$code\u0007")
+                } else {
+                    screen.feed("\u001B]777;mx_exit;0\u0007")
+                }
+                val hasMore = synchronized(lineBuf) { pendingCmds.isNotEmpty() }
+                if (!hasMore) renderFallbackPrompt()
+            }
+            return running
+        }
+        val next = synchronized(lineBuf) { if (pendingCmds.isEmpty()) null else pendingCmds.removeFirst() }
+        if (next != null) {
+            val trimmed = next.trim()
+            when {
+                trimmed.isEmpty() -> renderFallbackPrompt()
+                trimmed == "clear" || trimmed == "cls" -> {
+                    screen.reset(screen.cols, screen.rows)
+                    renderFallbackPrompt()
+                }
+                trimmed == "exit" || trimmed == "logout" -> {
+                    running = false
+                    exit = 0
+                    return false
+                }
+                trimmed == "cd" || trimmed.startsWith("cd ") -> {
+                    val r = runCatching {
+                        Linux.call("/run", mapOf("cmd" to "$trimmed && pwd", "cwd" to fallbackCwd, "timeout" to 10), timeoutMs = 12_000)
+                    }.getOrNull()
+                    val code = r?.int("exit") ?: 1
+                    if (code == 0) {
+                        val newDir = r?.str("stdout")?.trim()?.lines()?.lastOrNull()?.trim()
+                        if (!newDir.isNullOrBlank()) fallbackCwd = newDir
+                    } else {
+                        val err = r?.str("stderr")?.trim().orEmpty().ifBlank { "cd failed" }
+                        screen.feed("\u001B[31m$err\u001B[0m\r\n")
+                    }
+                    renderFallbackPrompt()
+                }
+                else -> {
+                    val j = TermuxJob(trimmed, color = true, cwd = fallbackCwd)
+                    val started = runCatching { j.start(); true }.getOrElse { err ->
+                        screen.feed("\u001B[31m✖ ${err.message}\u001B[0m\r\n")
+                        renderFallbackPrompt()
+                        false
+                    }
+                    if (started) activeJob = j
+                }
+            }
+        }
+        return running
+    }
+
     fun send(data: String) {
-        if (id.isBlank() || data.isEmpty()) return
+        if (data.isEmpty()) return
+        if (id.isBlank()) {
+            synchronized(startupBuf) { if (startupBuf.length < 4096) startupBuf.append(data) }
+            return
+        }
+        if (lineMode) {
+            sendLineFallback(data)
+            return
+        }
         runCatching { Linux.call("/pty/input", mapOf("id" to id, "data" to data), timeoutMs = 8_000) }
+    }
+
+    private fun sendLineFallback(data: String) {
+        for (ch in data) {
+            when (ch) {
+                '\u0003' -> { // Ctrl+C
+                    val j = activeJob
+                    if (j != null) {
+                        activeJob = null
+                        j.stop()
+                        screen.feed("^C\r\n")
+                        renderFallbackPrompt()
+                    } else {
+                        synchronized(lineBuf) { lineBuf.setLength(0) }
+                        screen.feed("^C\r\n")
+                        renderFallbackPrompt()
+                    }
+                }
+                '\u000C' -> { // Ctrl+L
+                    val cur = synchronized(lineBuf) { lineBuf.toString() }
+                    screen.reset(screen.cols, screen.rows)
+                    renderFallbackPrompt()
+                    if (cur.isNotEmpty()) screen.feed(cur)
+                }
+                '\u0015' -> { // Ctrl+U
+                    val len = synchronized(lineBuf) { val n = lineBuf.length; lineBuf.setLength(0); n }
+                    if (len > 0) screen.feed("\b \b".repeat(len))
+                }
+                '\u007F', '\b' -> {
+                    val removed = synchronized(lineBuf) {
+                        if (lineBuf.isNotEmpty()) { lineBuf.deleteCharAt(lineBuf.length - 1); true } else false
+                    }
+                    if (removed) screen.feed("\b \b")
+                }
+                '\r', '\n' -> {
+                    screen.feed("\r\n")
+                    val cmd = synchronized(lineBuf) { val s = lineBuf.toString(); lineBuf.setLength(0); s }
+                    synchronized(lineBuf) { pendingCmds.addLast(cmd) }
+                }
+                else -> if (ch >= ' ' || ch == '\t') {
+                    val toEcho = if (ch == '\t') "  " else ch.toString()
+                    synchronized(lineBuf) { lineBuf.append(toEcho) }
+                    screen.feed(toEcho)
+                }
+            }
+        }
     }
 
     fun resize(cols: Int, rows: Int) {
         if (cols == screen.cols && rows == screen.rows) return
-        screen.reset(cols, rows)
-        if (id.isNotBlank()) {
+        screen.resizePreserving(cols, rows)
+        if (id.isNotBlank() && !lineMode) {
             runCatching { Linux.call("/pty/input", mapOf("id" to id, "cols" to cols, "rows" to rows), timeoutMs = 8_000) }
         }
     }
 
     fun stop() {
         val cur = id
+        val wasLine = lineMode
         id = ""
         running = false
-        if (cur.isNotBlank()) runCatching { Linux.call("/pty/stop", mapOf("id" to cur), timeoutMs = 10_000) }
+        lineMode = false
+        activeJob?.stop()
+        activeJob = null
+        if (cur.isNotBlank() && !wasLine) runCatching { Linux.call("/pty/stop", mapOf("id" to cur), timeoutMs = 10_000) }
     }
 }
 

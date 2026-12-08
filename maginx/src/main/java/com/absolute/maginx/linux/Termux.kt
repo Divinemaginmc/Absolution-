@@ -51,12 +51,9 @@ object Termux {
      */
     fun canRunCommands(ctx: Context): Boolean = runCatching { ctx.packageManager.getPermissionInfo(PERMISSION, 0); true }.getOrDefault(false)
 
-    /** Opens Android's "Uninstall Termux?" dialog (falls back to Termux's app page, which has an Uninstall button). */
+    /** Opens Termux's Android App Info screen where the user can tap Uninstall (needs zero manifest permissions). */
     fun uninstall(ctx: Context) {
-        val ok = runCatching {
-            ctx.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$PKG")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
-        }.getOrDefault(false)
-        if (!ok) openSettings(ctx)
+        openSettings(ctx)
     }
 
     data class Result(val exitCode: Int, val stdout: String, val stderr: String, val err: Int, val errmsg: String) {
