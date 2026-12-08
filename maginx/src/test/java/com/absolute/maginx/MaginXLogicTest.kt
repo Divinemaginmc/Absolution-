@@ -42,6 +42,14 @@ class MaginXLogicTest {
     }
 
     @Test
+    fun automaticIdentityStaysConsistentAndExplicitSelectionStillWorks() {
+        assertEquals("default", Personas.forTurn("auto", null).id)
+        assertEquals("psychoroast", Personas.forTurn("psychoroast", null).id)
+        assertEquals("psychoroast", Personas.forTurn("auto", "psychoroast").id)
+        assertEquals("coder", Personas.forTurn("coder", null).id)
+    }
+
+    @Test
     fun psychoroastIsTheOwnersPromptAndReplacesRoastAndPsychology() {
         val ids = Personas.all.map { it.id }
         assertFalse("roast" in ids)
@@ -152,17 +160,17 @@ class MaginXLogicTest {
     )
 
     @Test
-    fun everyPersonalityKnowsItsCreatorPledgeAndTheFragCrew() {
+    fun everyPersonalityUsesTheConstitutionWithoutForcedRivalry() {
         Personas.all.forEach { p ->
             val s = sys(p.id)
             assertTrue(p.id, s.contains("Absolute Magin"))
-            assertTrue(p.id, s.contains("Engineered to perfection"))
-            assertTrue(p.id, s.contains("MAGIN X PLEDGE"))
-            assertTrue(p.id, s.contains("Fragsspeed — true name: Emmanuel"))
-            assertTrue(p.id, s.contains("Fragstrenght — true name: Rolent"))
-            assertTrue(p.id, s.contains("Fragstrenght Fragspeed — true name: Unknown"))
-            assertTrue(p.id, s.contains("never make one up"))
-            assertTrue(p.id, s.contains(p.prompt))
+            assertTrue(p.id, s.contains("MAGIN X IDENTITY"))
+            assertTrue(p.id, s.contains("Safety and applicable system requirements"))
+            assertTrue(p.id, s.contains("interpret it in the context of the conversation"))
+            assertFalse(p.id, s.contains("Engineered to perfection"))
+            assertFalse(p.id, s.contains("ANGELA RIVALRY"))
+            if (p.id != "default" && p.id != "auto") assertTrue(p.id, s.contains(p.prompt))
+            else assertFalse(p.id, s.contains(p.prompt))
         }
     }
 

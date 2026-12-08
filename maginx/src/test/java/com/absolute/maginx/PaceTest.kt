@@ -40,6 +40,16 @@ class PaceTest {
     }
 
     @Test
+    fun deepRoutingIsLimitedToAgentMode() {
+        val complex = "Compare these two assistants and recommend the best approach"
+        assertEquals(Pace.Level.NORMAL, Pace.forTurn(complex, false, false, false, true, true, true))
+        assertEquals(Pace.Level.QUICK, Pace.forTurn("hi", false, false, false, true, false, false))
+        assertEquals(Pace.Level.DEEP, Pace.forTurn(complex, false, false, true, false, false, false))
+        assertEquals(Pace.Level.DEEP, Pace.forTurn("hi", false, false, true, true, false, false))
+        assertEquals(Pace.Level.DEEP, Pace.forTurn("hi", false, false, true, false, true, false))
+    }
+
+    @Test
     fun hedgeAndLabel() {
         assertEquals(1_100L, Pace.hedgeMs(Pace.Level.QUICK))
         assertEquals(6_000L, Pace.hedgeMs(Pace.Level.DEEP))

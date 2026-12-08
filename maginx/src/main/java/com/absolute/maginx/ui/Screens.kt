@@ -595,9 +595,9 @@ internal fun CodexTab(vm: MxViewModel, onTry: (String) -> Unit, modifier: Modifi
     var webAuto by remember { mutableStateOf(vm.store.bool("web_auto", false)) }
     var query by rememberSaveable { mutableStateOf("") }
     val tick = vm.plugTick
-    val items = remember {
+    val items = remember(vm.agentMode) {
         LiveTools.plugs.map { StoreItem(it.id, it.name, it.by, it.desc, it.category, emoji = it.emoji, example = it.example) } +
-            plugins.map { StoreItem("b_" + it.key + it.name, it.name, it.by, it.desc, "Built in", icon = it.icon, builtInKey = it.key) }
+            plugins.filter { it.key != "deep" || vm.agentMode }.map { StoreItem("b_" + it.key + it.name, it.name, it.by, it.desc, "Built in", icon = it.icon, builtInKey = it.key) }
     }
     val q = query.trim().lowercase()
     val shown = items.filter { q.isEmpty() || it.name.lowercase().contains(q) || it.desc.lowercase().contains(q) || it.by.lowercase().contains(q) }
@@ -1209,8 +1209,10 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
                 if (vm.githubLogin.isNotBlank()) "Signed in as @${vm.githubLogin} · 5,000 requests an hour" else "Sign in so repo tools stop hitting GitHub's free limit"
             ) { vm.githubDialog = true }
             RowDivider()
-            ToggleRow(Icons.Outlined.Lightbulb, "Think longer by default", "Deeper reasoning, slower", vm.deep) { vm.setDeepPref(it) }
-            RowDivider()
+            if (vm.agentMode) {
+                ToggleRow(Icons.Outlined.Lightbulb, "Think longer in agent mode", "Deeper reasoning for agent tasks, slower", vm.deep) { vm.setDeepPref(it) }
+                RowDivider()
+            }
             ToggleRow(Icons.Outlined.VerifiedUser, "Ask before risky actions", "Plugins must get your OK before they send, post, delete, pay or push", vm.confirmActions) { vm.setConfirmActionsPref(it) }
             RowDivider()
             ListRow(Icons.Outlined.RecordVoiceOver, "Voice", "Human-like neural voices · tap to preview", value = if (vm.voiceChoice == "auto") "Auto" else vm.activeVoice.name) { go(Page.Voices) }

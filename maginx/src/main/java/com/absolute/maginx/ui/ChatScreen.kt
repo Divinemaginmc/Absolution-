@@ -543,10 +543,10 @@ private fun AssistantMessage(
             ResearchCard(vm, m, research, live, isLast)
             Spacer(Modifier.height(10.dp))
         }
-        if (m.reasoning.isBlank() && !live && !m.error && m.thinkMs > 0) {
+        if (m.agentTurn && m.reasoning.isBlank() && !live && !m.error && m.thinkMs > 0) {
             Text(com.absolute.maginx.ai.Pace.label(m.thinkMs), color = Mx.Faint, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))
         }
-        if (m.reasoning.isNotBlank()) {
+        if (m.agentTurn && m.reasoning.isNotBlank()) {
             Row(
                 Modifier.clip(RoundedCornerShape(10.dp)).clickable { showThink = !showThink }.padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -861,7 +861,7 @@ private fun Composer(
             if (vm.webToggle) ModeChip("🌐 Search", true) { vm.webToggle = false }
             if (vm.researchMode) ModeChip("🔬 Research", true) { vm.researchMode = false }
             if (vm.imageMode) ModeChip("🎨 Image", true) { vm.imageMode = false }
-            if (vm.deep) ModeChip("💡 Think longer", true) { vm.setDeepPref(false) }
+            if (vm.agentMode && vm.deep) ModeChip("💡 Think longer", true) { vm.setDeepPref(false) }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
@@ -949,7 +949,7 @@ private fun PlusSheet(
         PlusRow(Icons.Outlined.Image, "Create image", "Turn words into pictures", vm.imageMode) { vm.imageMode = !vm.imageMode; onDone() }
         PlusRow(Icons.Outlined.Language, "Web search", "Look it up and cite sources", vm.webToggle) { vm.webToggle = !vm.webToggle; onDone() }
         PlusRow(Icons.Outlined.Science, "Research", "YouTube Shorts, the web and real people, cross-checked", vm.researchMode) { vm.researchMode = !vm.researchMode; onDone() }
-        PlusRow(Icons.Outlined.Lightbulb, "Think longer", "Deeper reasoning, slower", vm.deep) { vm.setDeepPref(!vm.deep); onDone() }
+        if (vm.agentMode) PlusRow(Icons.Outlined.Lightbulb, "Think longer", "Deeper reasoning for agent tasks, slower", vm.deep) { vm.setDeepPref(!vm.deep); onDone() }
         PlusRow(Icons.Outlined.Psychology, "Personality", Personas.byId(vm.currentPersonaId).name, false, onPersona)
         PlusRow(Icons.Outlined.Code, "Attach GitHub repo", vm.attachedRepo?.let { "${it.first}/${it.second} · ${vm.repoState.ifBlank { "ready" }}" } ?: "Paste a link · MAGIN X reads the real code via GitMCP", vm.attachedRepo != null) { onDone(); vm.attachRepoDialog = true }
     }

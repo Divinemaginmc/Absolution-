@@ -150,6 +150,7 @@ class Store(context: Context) {
         if (m.thinkMs > 0) put("thinkMs", m.thinkMs)
         if (m.research.isNotEmpty()) put("research", m.research)
         if (m.studio.isNotEmpty()) put("studio", m.studio)
+        if (m.agentTurn) put("agentTurn", true)
         if (m.tools.isNotEmpty()) put("tools", JSONArray().apply {
             m.tools.forEach { t ->
                 put(
@@ -186,6 +187,7 @@ class Store(context: Context) {
             thinkMs = o.optLong("thinkMs", 0L),
             research = o.optString("research"),
             studio = o.optString("studio"),
+            agentTurn = o.optBoolean("agentTurn", false),
             tools = (o.optJSONArray("tools") ?: JSONArray()).let { a ->
                 (0 until a.length()).mapNotNull { i ->
                     val t = a.optJSONObject(i) ?: return@mapNotNull null

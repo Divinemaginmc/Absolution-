@@ -48,7 +48,6 @@ import com.absolute.maginx.ai.PromptBuilder
 import com.absolute.maginx.ai.Speaker
 import com.absolute.maginx.ai.Template
 import com.absolute.maginx.ai.Templates
-import com.absolute.maginx.ai.TopicRouter
 import com.absolute.maginx.ai.WebSearch
 import com.absolute.maginx.ai.Pictures
 import com.absolute.maginx.ai.WebImages
@@ -166,7 +165,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     val library = mutableStateListOf<LibItem>()
 
     var currentId by mutableStateOf<String?>(null)
-    /** Default personality for new chats. "auto" = TopicRouter picks the mode per message (4 Dec: the new default). */
+    /** Default personality for new chats. Auto keeps the core MAGIN X identity across turns. */
     var draftPersona by mutableStateOf(
         store.str("persona", "auto").let { p ->
             if (!store.bool("auto_mode_v1", false)) {
@@ -1687,9 +1686,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         // Vibe Studio: a build chat (a /vibe code, or "build me an app…") is answered by the coder as a live project.
         val studio = com.absolute.maginx.ai.Studio.start(thread.messages, thread.persona) >= 0
         val studioProject = if (studio) com.absolute.maginx.ai.Studio.project(thread.messages, thread.persona) else null
+        val isAgentTurn = agentMode
         val reply = ChatMsg(
             id = UUID.randomUUID().toString(), role = "assistant", text = "", time = startedAt,
-            memoryNote = memoryNote, crisis = crisis, pending = true
+            memoryNote = memoryNote, crisis = crisis, pending = true, agentTurn = isAgentTurn
         )
         val withReply = thread.copy(messages = thread.messages + reply)
         replace(withReply, persist = false)
@@ -1701,12 +1701,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         var cancelled = false
         var lastSave = startedAt
         var thinkMs = 0L
-        // Human pace: quick messages get a fast race and no textbook lookup; decisions and hard jobs think deeper.
-        val pace = when {
-            quickCmd -> Pace.Level.QUICK
-            cmdId == "deep" || studio -> Pace.Level.DEEP
-            else -> Pace.of(user.text, user.fileText != null, user.images.isNotEmpty(), deep)
-        }
+        // Deep model routing belongs to an explicitly enabled agent turn, not ordinary conversation.
+        val pace = if (quickCmd) Pace.Level.QUICK else Pace.forTurn(
+            user.text, user.fileText != null, user.images.isNotEmpty(), isAgentTurn, deep,
+            deepCommand = cmdId == "deep", studio = studio
+        )
         val useDeep = pace == Pace.Level.DEEP
         /** Live text: shows it, remembers when the first word came, and saves the partial reply every few seconds. */
         val onLive: (String, String) -> Unit = { text, thinking ->
@@ -1715,7 +1714,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 status = ""
                 if (thinkMs == 0L) thinkMs = now - startedAt
             }
-            updateMsg(threadId, reply.id) { it.copy(text = text, reasoning = thinking, thinkMs = thinkMs) }
+            updateMsg(threadId, reply.id) { it.copy(text = text, reasoning = if (isAgentTurn) thinking else "", thinkMs = if (isAgentTurn) thinkMs else 0L) }
             if (now - lastSave > 2_500L) {
                 lastSave = now
                 threads.firstOrNull { it.id == threadId }?.let { store.saveThread(it) }
@@ -1724,13 +1723,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         // Engines stream in bursts; the Typer reveals the words at an even pace so nothing looks frozen mid-word.
         val typer = Typer(viewModelScope, onLive)
         val live: (String, String) -> Unit = { a, t -> typer.push(a, t) }
-        // Auto mode: route this message to the best personality; a chosen personality stays locked.
+        // Explicit slash commands or a user-selected persona can still specialize a turn.
         val autoMode = thread.persona == "auto"
-        val forcedPersona = if (studio) "coder" else cmd?.let { com.absolute.maginx.ai.Commands.persona(it.cmd.id) }
-        val persona = if (forcedPersona != null) Personas.byId(forcedPersona) else if (autoMode) {
-            val prev = thread.messages.lastOrNull { it.role == "user" && it.id != user.id }?.text.orEmpty()
-            Personas.byId(TopicRouter.route(user.text, prev))
-        } else Personas.byId(thread.persona)
+        val forcedPersona = cmd?.let { com.absolute.maginx.ai.Commands.persona(it.cmd.id) }
+        // Auto is one coherent character, not a keyword-driven switch to another persona on each turn.
+        val persona = Personas.forTurn(thread.persona, forcedPersona)
         if (autoMode) lastAutoPersona = persona.id
         // A creative turn (story/creative persona or an explicit ask): room for long output + a cover afterwards.
         val creative = persona.id == "story" || persona.id == "creative" || com.absolute.maginx.ai.PromptBuilder.wantsStory(user.text)
@@ -1832,7 +1829,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     sources = (sources + WebSearch.search(user.text)).distinctBy { it.url }.take(9)
                     webUsed = true
                 }
-                status = if (agentMode) "Agent is planning…" else if (useDeep) "Thinking it through…" else "Thinking…"
+                status = if (isAgentTurn) "Agent is planning…" else "Replying…"
 
                 val project = projects.firstOrNull { it.id == thread.projectId }
                 // Retrieval query = this message + the previous user message, so follow-ups ("explain more") still
@@ -1892,7 +1889,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 phoneLinkUp = phoneControl
                 val execIntent = com.absolute.maginx.termux.TermuxTools.executeAsk(userIn.text) != null
                 val phoneAsk = execIntent || com.absolute.maginx.termux.TermuxTools.PHONE_ASK.containsMatchIn(userIn.text)
-                val agent = agentMode || (phoneControl && phoneAsk)
+                val agent = isAgentTurn || (phoneControl && phoneAsk)
                 val pureChatCmd = cmdId in setOf("roast", "eli5", "pro", "story", "quick", "tldr", "translate")
                 val wantToolLoop = agent || execIntent || phoneAsk || repoNote.isNotEmpty() || user.fileName != null ||
                     (!pureChatCmd && pluginsOn && needsToolPass(userIn.text))
@@ -1936,8 +1933,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     heat = heat,
                     skills = activeSkills,
                     extra = listOf(
-                        com.absolute.maginx.ai.PromptBuilder.WRITING_RULES,
-                        COMMAND_AND_MCP_EXPERT_RULES.trim(),
+                        if (agent || repoNote.isNotEmpty() || phoneAsk || execIntent) COMMAND_AND_MCP_EXPERT_RULES.trim() else "",
                         if (memoryOn && mindOn) com.absolute.maginx.ai.Mind.promptBlock(mind) else "",
                         brainBlock,
                         Pictures.promptBlock(picTurn, webUsed),
@@ -1950,6 +1946,16 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val history = threads.firstOrNull { it.id == threadId }?.messages.orEmpty()
                     .filter { it.id != reply.id && !it.error }
                     .takeLast(24)
+                val referencedImageId = com.absolute.maginx.ai.ImageContext.referencedMessageId(history, user)
+                val imageMessage = history.firstOrNull { it.id == (referencedImageId ?: user.id) }
+                val imagePaths = imageMessage?.images.orEmpty()
+                val encodedImages = withContext(Dispatchers.Default) { imagePaths.mapNotNull { Media.base64Jpeg(it) } }
+                if (imagePaths.isNotEmpty() && encodedImages.size != imagePaths.size) {
+                    updateMsg(threadId, reply.id, persist = true) {
+                        it.copy(text = "I couldn't read the image. Please attach it again and retry.", error = true)
+                    }
+                    return@launch
+                }
                 val msgs = buildList {
                     add(ChatEngine.Msg("system", system))
                     history.forEach { m ->
@@ -1968,7 +1974,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             }
                         }.let { if (m.role == "assistant" && m.images.isNotEmpty()) "$it\n\n[MAGIN X showed ${m.images.size} image(s) with this reply.]" else it }
                             .ifBlank { if (m.images.isNotEmpty()) "What is in this image?" else "…" }
-                        val imgs = if (m.id == user.id) m.images.mapNotNull { Media.base64Jpeg(it) } else emptyList()
+                        val imgs = if (m.id == imageMessage?.id) encodedImages else emptyList()
                         add(ChatEngine.Msg(m.role, content, imgs))
                     }
                 }
@@ -2071,7 +2077,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 // A canned "I'm sorry, but I can't help with that." is an engine's own filter, not MAGIN X: ask other
                 // engines, with the question framed as the lesson (never in a crisis, where the safety override rules).
                 var res = firstResult
-                if (!crisis && used.isEmpty() && Refusal.isRefusal(res?.text)) {
+                if (!crisis && used.isEmpty() && encodedImages.isEmpty() && Refusal.isRefusal(res?.text)) {
                     val avoid = mutableSetOf<String>()
                     val ask = msgs.dropLast(1) + ChatEngine.Msg("user", Refusal.reframe(persona.id, user.text))
                     for (attempt in 0 until 3) {
@@ -2092,7 +2098,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         it.copy(
                             text = shownSoFar + "\n\n_(The connection dropped before the end — tap **Retry** for the rest.)_",
                             sources = sources, tools = used,
-                            thinkMs = if (thinkMs > 0) thinkMs else System.currentTimeMillis() - startedAt
+                            thinkMs = if (isAgentTurn) (if (thinkMs > 0) thinkMs else System.currentTimeMillis() - startedAt) else 0L
                         )
                     }
                 } else if (result == null) {
@@ -2107,8 +2113,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     updateMsg(threadId, reply.id, persist = true) {
                         it.copy(
-                            text = result.text, reasoning = result.reasoning, ms = result.ms, sources = sources, tools = used, images = toolPics,
-                            thinkMs = if (thinkMs > 0) thinkMs else System.currentTimeMillis() - startedAt,
+                            text = result.text, reasoning = if (isAgentTurn) result.reasoning else "", ms = result.ms, sources = sources, tools = used, images = toolPics,
+                            thinkMs = if (isAgentTurn) (if (thinkMs > 0) thinkMs else System.currentTimeMillis() - startedAt) else 0L,
                             via = (if (agent) "🤖 Agent · " else "") + (if (autoMode) "${persona.emoji} ${persona.name} · ${result.via}" else result.via)
                         )
                     }

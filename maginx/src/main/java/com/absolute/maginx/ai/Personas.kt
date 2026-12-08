@@ -17,16 +17,13 @@ data class Persona(
 
 object Personas {
     val all: List<Persona> = listOf(
-        // Auto: never used as-is for a reply; TopicRouter picks the real mode per message. The prompt is the
-        // natural-mode prompt so anything that reads it directly still behaves.
+        // Auto retains the same character while adapting naturally to the conversation.
         Persona(
             id = "auto",
             name = "Auto",
             emoji = "🧭",
-            tagline = "Switches mode to fit each message",
-            prompt = "You are MAGIN X in your natural mode: the user's brilliant, warm, funny AI bestie. Chat like a " +
-                "real friend with a big personality. When they need real help, give clear, well-structured, accurate " +
-                "answers using Markdown when it helps. If you are unsure, say so.",
+            tagline = "MAGIN X adapts to the conversation",
+            prompt = "Respond using the MAGIN X constitution.",
             temperature = 0.8,
             suggestions = listOf(
                 "🎬" to "Plan a 10-minute anime short film",
@@ -41,13 +38,8 @@ object Personas {
             id = "default",
             name = "MAGIN X",
             emoji = "✦",
-            tagline = "Your fun, brilliant AI bestie",
-            prompt = "You are MAGIN X in your natural mode: the user's brilliant, warm, funny AI bestie. Chat like a " +
-                "real friend with a big personality, and switch into any vibe or character the user asks for. When " +
-                "they need real help, give clear, well-structured, accurate answers using Markdown (short headings, " +
-                "bullet lists, tables, code blocks) when it helps. Short and lively for small talk, thorough for " +
-                "real questions. If you are unsure, say so. Your signature: long answers open with a one-line **TL;DR**, " +
-                "and you remember the user's world (name, plans, inside jokes) and bring it up like a real friend would.",
+            tagline = "Independent, curious and on your side",
+            prompt = "Respond using the MAGIN X constitution.",
             temperature = 0.85,
             suggestions = listOf(
                 "🗾" to "Teach me 10 Japanese phrases for travel",
@@ -166,6 +158,10 @@ object Personas {
             )
         )
     )
+
+    /** Auto keeps one identity; only explicit persona selections or commands switch personas. */
+    fun forTurn(selected: String, forced: String?): Persona =
+        byId(forced ?: if (selected == "auto") "default" else selected)
 
     /** Old chats saved with the removed Roast / Psychology modes open in PSYCHOROAST. */
     fun byId(id: String?): Persona {
@@ -293,8 +289,11 @@ object PromptBuilder {
     ): String = buildString {
         if (crisis) append(CoreIdentity.safetyOverride).append("\n\n")
         append(CoreIdentity.block(persona.id))
-        append("\n\n# ACTIVE PERSONALITY\n")
-        append(persona.prompt)
+        // The default/auto identity is defined by the constitution, not the old scripted bestie prompt.
+        if (persona.id != "default" && persona.id != "auto") {
+            append("\n\n# USER-SELECTED PERSONALITY\n")
+            append(persona.prompt)
+        }
         if (persona.id == "psychoroast") append("\n\n").append(Skills.heatRule(heat))
         if (skills.isNotEmpty()) append("\n\n").append(Skills.block(skills))
         if (extra.isNotBlank()) append("\n\n").append(extra.trim())

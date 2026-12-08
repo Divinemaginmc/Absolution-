@@ -47,7 +47,9 @@ data class ChatMsg(
     /** Research mode: the plan card, its steps and the videos / threads / pages found (JSON of Research.State), empty = none. */
     val research: String = "",
     /** Vibe Studio: "restore:<message id>" = this reply restored that version of the app (see ai/Studio). */
-    val studio: String = ""
+    val studio: String = "",
+    /** Captured when sent; later mode changes must not expose normal-chat reasoning. */
+    val agentTurn: Boolean = false
 )
 
 data class ChatThread(

@@ -27,6 +27,15 @@ object Pace {
         return Level.NORMAL
     }
 
+    /** Ordinary chat never automatically escalates to the deep tier, even with an old saved preference.
+     * Providers may still do their own internal reasoning or take longer to respond. */
+    fun forTurn(text: String, hasFile: Boolean, hasImages: Boolean, agentMode: Boolean,
+                deepPref: Boolean, deepCommand: Boolean, studio: Boolean): Level {
+        if (agentMode && (deepCommand || studio)) return Level.DEEP
+        val chosen = of(text, hasFile, hasImages, agentMode && deepPref)
+        return if (!agentMode && chosen == Level.DEEP) Level.NORMAL else chosen
+    }
+
     /** How long to wait for an engine's first word before racing the next one too. */
     fun hedgeMs(l: Level): Long = when (l) {
         Level.QUICK -> 1_100L

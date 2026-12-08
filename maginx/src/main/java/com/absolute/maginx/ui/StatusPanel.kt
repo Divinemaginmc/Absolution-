@@ -139,7 +139,7 @@ fun StatusPanel(
                         vm.toast = if (vm.agentMode) "Agent mode: jobs run step by step until done." else "Chat mode"
                     }
                 }
-                item { StatusRow("deep think", if (vm.deep) "on" else "off", if (vm.deep) Mx.Ok else Mx.Faint, "longer, heavier answers") { vm.setDeepPref(!vm.deep) } }
+                if (vm.agentMode) item { StatusRow("agent thinking", if (vm.deep) "on" else "off", if (vm.deep) Mx.Ok else Mx.Faint, "longer agent tasks") { vm.setDeepPref(!vm.deep) } }
                 item {
                     StatusRow(
                         "terminal ($)",

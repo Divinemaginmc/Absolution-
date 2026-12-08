@@ -1,0 +1,14 @@
+# MAGIN X personality and conversation — review
+
+The user's [human-centred constitution](MAGIN_X_HUMAN_CENTRED_PERSONALITY_CONSTITUTION.md) is the source for the compact high-priority identity in `CoreIdentity`. The whole document is preserved as a reference rather than sent in full on each request. Safety, privacy and honesty remain higher priority. The protected PSYCHOROAST prompt constants are untouched; explicitly selected personalities and slash commands are still available.
+
+## Changes to review
+
+- Auto chat uses one MAGIN X identity instead of keyword-driven character switching. The prompt encourages independent judgment, warmth, context-sensitive humour, humility, honest correction and no invented emotions or superiority. Old scripted bestie/forced rivalry text and the global mobile-writing and MCP expert scripts are no longer injected into every ordinary chat.
+- Chat uses the fast/normal routing tier, even if an old “Think longer” preference is saved. The deeper tier and its UI controls are available in agent mode. Normal chat no longer records/displays the reasoning stream for new replies; old chat data is not deleted. Provider-side internal reasoning and actual latency are outside the app's complete control.
+- The vision prompt asks the model to answer the user's question in conversational context and ignore unrelated phone status details unless relevant. If a recent follow-up explicitly mentions an image/photo/screenshot, the app includes the most recent user image from the last six prior messages, if there is no new image. This sends that image again to the selected vision service; unrelated follow-ups do not automatically resend it. If an image cannot be decoded, the app reports an error rather than silently pretending it was sent. The image-context heuristic will miss indirect references such as “what about it?”; attach the image again in that case.
+- Pollinations remains a direct text-chat fallback. It is **not** declared as a vision gateway in the phone's direct fallback list. Pollinations also appears independently in image-generation fallbacks; no provider was removed as a result of this investigation. The optional cloud router can use an administrator-configured upstream, so its actual provider cannot be inferred from this code alone. Model choice or image quality could affect an answer, but the cause of the reported response has not been established.
+
+## Verification
+
+Unit tests cover identity prompt composition and priority, explicit personality selection, chat versus agent routing, and recent image-reference selection. They do not establish actual personality quality, provider compliance, screenshot understanding, latency, or real-device operation. Test these with the user's actual examples and compare model outputs before making claims about improvement.
