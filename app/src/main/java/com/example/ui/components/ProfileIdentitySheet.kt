@@ -353,7 +353,7 @@ fun ProfileIdentitySheet(
                                     value = handleInput,
                                     onValueChange = { handleInput = it },
                                     singleLine = true,
-                                    label = { Text("Shinobi Handle") },
+                                    label = { Text("@handle (unique)") },
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedTextColor = ObsidianPrimaryText,
                                         unfocusedTextColor = ObsidianPrimaryText,
@@ -365,8 +365,8 @@ fun ProfileIdentitySheet(
                                 Button(
                                     onClick = {
                                         triggerHapticPulse(context, 12L)
+                                        // The view model checks the name is free first and toasts the result.
                                         onUpdateShinobiHandle(handleInput)
-                                        emitToast("Updated Shinobi Handle")
                                     },
                                     shape = nexusCutShape(7.dp),
                                     colors = ButtonDefaults.buttonColors(

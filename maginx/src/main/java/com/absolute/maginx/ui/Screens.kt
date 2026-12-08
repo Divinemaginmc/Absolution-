@@ -4,7 +4,6 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -41,6 +39,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -61,6 +60,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Person
@@ -127,8 +127,6 @@ sealed class Page {
     object Owner : Page()
     object Images : Page()
     object Library : Page()
-    object Saved : Page()
-    object Prompts : Page()
     object Customize : Page()
     object Plugins : Page()
     object Explore : Page()
@@ -141,15 +139,14 @@ sealed class Page {
     object Connect : Page()
     object Voice : Page()
     object Voices : Page()
+    object Linux : Page()
+    object Termux : Page()
 }
 
 // =========================================================================== Images
 
 /** Friendly titles for the key editor dialog. */
 private val KEY_LABELS = mapOf(
-    "HF_TOKEN" to "Hugging Face token",
-    "CLOUDFLARE_API_TOKEN" to "Cloudflare API token",
-    "CLOUDFLARE_ACCOUNT_ID" to "Cloudflare account ID",
     "OPENROUTER_API_KEY" to "OpenRouter key"
 )
 
@@ -170,7 +167,7 @@ fun ImagesScreen(vm: MxViewModel, onBack: () -> Unit, onImage: (String) -> Unit)
         pendingEdit = null
         detail = null
     }
-    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) Media.importPhoto(ctx, uri, vm.store.photosDir)?.let { startEdit(it.absolutePath) } else pendingEdit = null
     }
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -275,10 +272,7 @@ fun ImagesScreen(vm: MxViewModel, onBack: () -> Unit, onImage: (String) -> Unit)
                 startAspect = aspect,
                 busy = vm.imageBusy,
                 onAddToPrompt = { text -> prompt = text; detail = null },
-                onChoosePhoto = { ins ->
-                    pendingEdit = ins
-                    pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                },
+                onChoosePhoto = { ins -> pendingEdit = ins; pickPhoto.launch("image/*") },
                 onTakePhoto = { ins ->
                     pendingEdit = ins
                     val f = File(vm.store.photosDir, "cam_${System.currentTimeMillis()}.jpg")
@@ -403,7 +397,7 @@ private fun ImageActions(vm: MxViewModel, path: String, onRegenerate: () -> Unit
             Toast.makeText(ctx, if (ok) "Saved to Pictures/MAGIN X" else "Saved in Library", Toast.LENGTH_SHORT).show()
         }
         Chip("↻ Regenerate", onClick = onRegenerate)
-        Chip("Share") { val f = File(path); Media.share(ctx, f, Media.imageMime(f)) }
+        Chip("Share") { Media.share(ctx, File(path), "image/jpeg") }
     }
 }
 
@@ -477,11 +471,7 @@ fun LibraryScreen(vm: MxViewModel, onBack: () -> Unit, onImage: (String) -> Unit
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("Share") },
                                 leadingIcon = { Icon(Icons.Outlined.Share, null) },
-                                onClick = {
-                                    menu = false
-                                    val f = File(item.path)
-                                    Media.share(ctx, f, if (item.kind == "image") Media.imageMime(f) else "*/*")
-                                }
+                                onClick = { menu = false; Media.share(ctx, File(item.path), if (item.kind == "image") "image/jpeg" else "*/*") }
                             )
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("Delete", color = Mx.Danger) },
@@ -501,19 +491,27 @@ fun LibraryScreen(vm: MxViewModel, onBack: () -> Unit, onImage: (String) -> Unit
 @Composable
 fun CustomizeScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
     val persona = Personas.byId(vm.store.str("persona", "default"))
-    Column(Modifier.fillMaxSize().background(Mx.Bg).navigationBarsPadding().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().background(Mx.Bg).verticalScroll(rememberScrollState())) {
         PageBar("Customize", onBack)
         Spacer(Modifier.height(8.dp))
         Group {
             ListRow(Icons.Outlined.Extension, "Plugins", "Web search, images, voice and more") { go(Page.Plugins) }
             RowDivider()
-            ListRow(Icons.Outlined.Memory, "Memory", if (vm.memoryOn) "On · ${vm.memories.size} saved" else "Off") { go(Page.Memory) }
+            if (com.absolute.maginx.linux.LinuxRules.config.anyTier()) {
+                ListRow(
+                    Icons.Outlined.Code, "Linux",
+                    if (vm.linux.connected) "Connected · terminal, npm, npx for the AI"
+                    else if (vm.linux.tier.isBlank()) "Give the AI a terminal: npm, npx, Python" else "Set up · not connected"
+                ) { go(Page.Linux) }
+                RowDivider()
+            }
+            ListRow(Icons.Outlined.Memory, "Memory", if (vm.memoryOn) "On · ${vm.memories.size} saved" + (if (!vm.mind.isEmpty) " · knows you" else "") else "Off") { go(Page.Memory) }
             RowDivider()
             ListRow(Icons.Outlined.Psychology, "Personality", "${persona.emoji} ${persona.name}") { go(Page.Personality) }
             RowDivider()
             ListRow(Icons.Outlined.Person, "Custom instructions", vm.aboutName.ifBlank { "Tell MAGIN X about you" }) { go(Page.Instructions) }
             RowDivider()
-            ListRow(Icons.Outlined.Hub, "Connect", "AI engines & your own keys") { go(Page.Connect) }
+            ListRow(Icons.Outlined.Hub, "Connect", "AI engine & your own router") { go(Page.Connect) }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -573,13 +571,13 @@ private data class Plugin(val icon: ImageVector, val name: String, val by: Strin
 
 private val plugins = listOf(
     Plugin(Icons.Outlined.Language, "Web Search", "MAGIN X", "Looks things up live and cites sources.", "web"),
-    Plugin(Icons.Outlined.Image, "Image Creator", "Pollinations", "Draw anything (type /image or \"draw a …\"), or attach a photo and say \"turn this into anime\".", "image"),
+    Plugin(Icons.Outlined.Image, "Image Creator", "MAGIN X", "Draw anything (type /image or \"draw a …\"), or attach a photo and say \"turn this into anime\".", "image"),
     Plugin(Icons.AutoMirrored.Outlined.VolumeUp, "Voice Replies", "Neural voices", "Reads every answer out loud in your chosen voice.", "voice"),
     Plugin(Icons.Outlined.Memory, "Memory", "MAGIN X", "Learns your name, city and favourites automatically, plus anything you say \"Remember…\".", "memory"),
-    Plugin(Icons.Outlined.Lightbulb, "Think Longer", "Reasoning models", "Slower, deeper answers for hard problems.", "deep"),
+    Plugin(Icons.Outlined.Lightbulb, "Think Longer", "MAGIN X", "Slower, deeper answers for hard problems.", "deep"),
     Plugin(Icons.Outlined.Mic, "Dictation", "Android", "Talk instead of typing with the mic.", "always"),
     Plugin(Icons.AutoMirrored.Outlined.InsertDriveFile, "File Reader", "MAGIN X", "Attach text, code or CSV files and ask about them.", "always"),
-    Plugin(Icons.Outlined.AutoAwesome, "Vision", "Gemini · Kilo · LLM7", "Send photos and ask what's in them.", "always")
+    Plugin(Icons.Outlined.AutoAwesome, "Vision", "MAGIN X", "Send photos and ask what's in them.", "always")
 )
 
 /** One row in the plugin store: either a live-data plugin (LiveTools) or a built-in feature. */
@@ -588,8 +586,12 @@ private data class StoreItem(
     val emoji: String? = null, val icon: ImageVector? = null, val example: String? = null, val builtInKey: String? = null
 )
 
+/**
+ * Codex: the keyword tools (weather, crypto, dictionary...) and built-in features. They run by themselves when a message
+ * matches, before the AI answers. Real plugins (tools the AI calls) live in the other tabs of the plugin store.
+ */
 @Composable
-fun PluginsScreen(vm: MxViewModel, onBack: () -> Unit, onTry: (String) -> Unit = {}) {
+internal fun CodexTab(vm: MxViewModel, onTry: (String) -> Unit, modifier: Modifier = Modifier) {
     var webAuto by remember { mutableStateOf(vm.store.bool("web_auto", false)) }
     var query by rememberSaveable { mutableStateOf("") }
     val tick = vm.plugTick
@@ -609,15 +611,14 @@ fun PluginsScreen(vm: MxViewModel, onBack: () -> Unit, onTry: (String) -> Unit =
     }
     val installed = items.count { it.builtInKey == null && isOn(it) }
 
-    Column(Modifier.fillMaxSize().background(Mx.Bg)) {
-        PageBar("Plugins", onBack)
+    Column(modifier) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f).navigationBarsPadding()) {
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF1B2A4A), Color(0xFF3A1F4F)))).padding(20.dp)) {
-                    Text("Plugin store", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text("Give MAGIN X new powers. All free, no sign-up.", color = Color(0xFFCFD8FF), fontSize = 14.sp)
+                    Text("Codex", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("Instant skills: live data and built-in features. All free, no sign-up.", color = Color(0xFFCFD8FF), fontSize = 14.sp)
                     Spacer(Modifier.height(8.dp))
-                    Text("$installed live plugins on · they switch on by themselves when your message needs them", color = Color(0xFFB8C4F0), fontSize = 12.sp)
+                    Text("$installed codex skills on · they switch on by themselves when your message needs them", color = Color(0xFFB8C4F0), fontSize = 12.sp)
                 }
             }
             item {
@@ -628,7 +629,7 @@ fun PluginsScreen(vm: MxViewModel, onBack: () -> Unit, onTry: (String) -> Unit =
                     Icon(Icons.Outlined.Search, null, tint = Mx.Sub, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
                     Box(Modifier.weight(1f)) {
-                        if (query.isEmpty()) Text("Search plugins", color = Mx.Sub, fontSize = 16.sp)
+                        if (query.isEmpty()) Text("Search the codex", color = Mx.Sub, fontSize = 16.sp)
                         BasicTextField(
                             query, { query = it }, singleLine = true,
                             textStyle = TextStyle(color = Mx.Text, fontSize = 16.sp), cursorBrush = SolidColor(Mx.Blue),
@@ -638,7 +639,7 @@ fun PluginsScreen(vm: MxViewModel, onBack: () -> Unit, onTry: (String) -> Unit =
                 }
             }
             if (shown.isEmpty()) {
-                item { Text("No plugins match \"$query\".", color = Mx.Sub, modifier = Modifier.padding(8.dp)) }
+                item { Text("Nothing in the codex matches \"$query\".", color = Mx.Sub, modifier = Modifier.padding(8.dp)) }
             }
             shown.groupBy { it.section }.forEach { (section, list) ->
                 item(key = "h_$section") { Text(section, color = Mx.Sub, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 8.dp)) }
@@ -702,28 +703,79 @@ fun PluginsScreen(vm: MxViewModel, onBack: () -> Unit, onTry: (String) -> Unit =
 fun MemoryScreen(vm: MxViewModel, onBack: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    var confirmForget by remember { mutableStateOf(false) }
+    var editingProfile by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<com.absolute.maginx.data.Memory?>(null) }
+    val p = vm.mind
     Column(Modifier.fillMaxSize().background(Mx.Bg)) {
         PageBar("Memory", onBack) {
             RoundIcon(Icons.Outlined.Add, "Add memory", { adding = true }, bg = Color.Transparent)
         }
-        Group {
-            ToggleRow(Icons.Outlined.Memory, "Reference saved memories", "Say \"Remember that…\" in any chat", vm.memoryOn) { vm.setMemoryPref(it) }
-        }
-        SectionLabel("Saved memories (${vm.memories.size})")
-        LazyColumn(Modifier.weight(1f).navigationBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Group {
+                    ToggleRow(Icons.Outlined.Memory, "Reference saved memories", "Say \"Remember that…\" in any chat", vm.memoryOn) { vm.setMemoryPref(it) }
+                    ToggleRow(Icons.Outlined.Psychology, "Learn about me from chats", "MAGIN X keeps a profile of you and how you like answers", vm.mindOn) { vm.setMindPref(it) }
+                }
+            }
+            item { SectionLabel("What MAGIN X knows about you") }
+            item {
+                Column(
+                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Mx.Surface).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (p.isEmpty) {
+                        Text(
+                            if (vm.mindOn) "Nothing yet. Chat normally: after a few messages MAGIN X writes down who you are, what you're working on and how you like replies, the way ChatGPT's memory does."
+                            else "Learning is off. Turn on \"Learn about me from chats\" to let MAGIN X build a profile of you.",
+                            color = Mx.Sub, fontSize = 14.sp, lineHeight = 20.sp
+                        )
+                    } else {
+                        if (p.summary.isNotBlank()) Text(p.summary, color = Mx.Text, fontSize = 15.sp, lineHeight = 22.sp)
+                        MindLine("Personality", p.traits.joinToString(" · "))
+                        MindLine("How you like answers", p.style)
+                        MindLine("Interests", p.interests.joinToString(" · "))
+                        MindLine("Goals", p.goals.joinToString(" · "))
+                        MindLine("Avoid", p.avoid.joinToString(" · "))
+                        val ago = ((System.currentTimeMillis() - p.updated) / 60_000L).coerceAtLeast(0)
+                        Text(
+                            "Based on ${p.basedOn} of your messages · updated " + when {
+                                ago < 1 -> "just now"; ago < 60 -> "$ago min ago"; ago < 1440 -> "${ago / 60} h ago"; else -> "${ago / 1440} days ago"
+                            },
+                            color = Mx.Faint, fontSize = 12.sp
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Chip(if (vm.mindBusy) "Analysing…" else "Update now") { if (!vm.mindBusy) vm.learnNow() }
+                        Chip("Edit") { editingProfile = true }
+                        if (!p.isEmpty) Chip("Forget") { confirmForget = true }
+                    }
+                }
+            }
+            item { SectionLabel("Saved memories (${vm.memories.size})") }
             if (vm.memories.isEmpty()) {
-                item { Text("Nothing saved yet. Try: \"Remember that I'm learning Kotlin.\"", color = Mx.Faint, fontSize = 14.sp, modifier = Modifier.padding(4.dp)) }
+                item { Text("Nothing saved yet. Try: \"Remember that I'm learning Kotlin.\"", color = Mx.Faint, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
             }
             items(vm.memories, key = { it.id }) { m ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Mx.Surface).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Mx.Surface)
+                        .clickable { editing = m }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(m.text, color = Mx.Text, fontSize = 15.sp, modifier = Modifier.weight(1f))
                     Icon(Icons.Outlined.Delete, "Delete", tint = Mx.Sub, modifier = Modifier.size(20.dp).clickable { vm.deleteMemory(m.id) })
                 }
             }
             if (vm.memories.isNotEmpty()) {
                 item {
-                    Text("Clear all memories", color = Mx.Danger, fontSize = 15.sp, modifier = Modifier.padding(vertical = 16.dp).clickable { confirmClear = true })
+                    Text("Clear all memories", color = Mx.Danger, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp).clickable { confirmClear = true })
                 }
+            }
+            item {
+                Text(
+                    "Memory syncs to your MAGIN X account with your chats (compressed), so it comes back on a new phone or after a reset once you sign in.",
+                    color = Mx.Faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp)
+                )
             }
         }
     }
@@ -735,6 +787,55 @@ fun MemoryScreen(vm: MxViewModel, onBack: () -> Unit) {
             text = { MxField(t, { t = it }, "Something MAGIN X should remember", minLines = 2) },
             confirmButton = { TextButton(onClick = { vm.addMemory(t); adding = false }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } }
+        )
+    }
+    editing?.let { m ->
+        var t by remember(m.id) { mutableStateOf(m.text) }
+        AlertDialog(
+            onDismissRequest = { editing = null }, containerColor = Mx.Surface2,
+            title = { Text("Edit memory", color = Mx.Text) },
+            text = { MxField(t, { t = it }, "Memory", minLines = 2) },
+            confirmButton = { TextButton(onClick = { vm.editMemory(m.id, t); editing = null }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } }
+        )
+    }
+    if (editingProfile) {
+        var summary by remember { mutableStateOf(p.summary) }
+        var traits by remember { mutableStateOf(p.traits.joinToString(", ")) }
+        var styleText by remember { mutableStateOf(p.style) }
+        var interests by remember { mutableStateOf(p.interests.joinToString(", ")) }
+        var goals by remember { mutableStateOf(p.goals.joinToString(", ")) }
+        var avoid by remember { mutableStateOf(p.avoid.joinToString(", ")) }
+        fun split(v: String) = v.split(',', '·').map { it.trim() }.filter { it.isNotBlank() }
+        AlertDialog(
+            onDismissRequest = { editingProfile = false }, containerColor = Mx.Surface2,
+            title = { Text("Your profile", color = Mx.Text) },
+            text = {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item { MxField(summary, { summary = it }, "Who you are", minLines = 3) }
+                    item { MxField(traits, { traits = it }, "Personality (comma separated)") }
+                    item { MxField(styleText, { styleText = it }, "How you like answers", minLines = 2) }
+                    item { MxField(interests, { interests = it }, "Interests") }
+                    item { MxField(goals, { goals = it }, "Goals") }
+                    item { MxField(avoid, { avoid = it }, "Things to avoid") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.saveMind(p.copy(summary = summary.trim(), traits = split(traits), style = styleText.trim(), interests = split(interests), goals = split(goals), avoid = split(avoid)))
+                    editingProfile = false
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editingProfile = false }) { Text("Cancel") } }
+        )
+    }
+    if (confirmForget) {
+        AlertDialog(
+            onDismissRequest = { confirmForget = false }, containerColor = Mx.Surface2,
+            title = { Text("Forget your profile?", color = Mx.Text) },
+            text = { Text("MAGIN X will forget its analysis of you. Saved memories below stay unless you delete them.", color = Mx.Sub) },
+            confirmButton = { TextButton(onClick = { vm.forgetMind(); confirmForget = false }) { Text("Forget", color = Mx.Danger) } },
+            dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Cancel") } }
         )
     }
     if (confirmClear) {
@@ -749,12 +850,21 @@ fun MemoryScreen(vm: MxViewModel, onBack: () -> Unit) {
 }
 
 @Composable
+private fun MindLine(label: String, value: String) {
+    if (value.isBlank()) return
+    Column {
+        Text(label, color = Mx.Faint, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(value, color = Mx.Text, fontSize = 14.sp, lineHeight = 20.sp)
+    }
+}
+
+@Composable
 fun InstructionsScreen(vm: MxViewModel, onBack: () -> Unit) {
     var name by remember { mutableStateOf(vm.aboutName) }
     var work by remember { mutableStateOf(vm.aboutWork) }
     var more by remember { mutableStateOf(vm.aboutMore) }
     var style by remember { mutableStateOf(vm.style) }
-    Column(Modifier.fillMaxSize().background(Mx.Bg).navigationBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().background(Mx.Bg).imePadding()) {
         PageBar("Custom instructions", onBack) {
             TextButton(onClick = { vm.saveInstructions(name, work, more, style); onBack() }) { Text("Save", color = Mx.Blue) }
         }
@@ -773,14 +883,23 @@ fun ConnectScreen(vm: MxViewModel, onBack: () -> Unit) {
     var editing by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableIntStateOf(0) }
     var routerSetup by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(Mx.Bg).navigationBarsPadding().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().background(Mx.Bg).verticalScroll(rememberScrollState())) {
         PageBar("Connect", onBack)
         Text(
-            "MAGIN X tries free AI engines in order and shows which one answered under each reply. Pick Auto for the fastest, or pin one.",
+            "MAGIN X picks the fastest engine for every message by itself. Leave it on Auto, or connect your own AI router.",
             color = Mx.Sub, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
         )
+        // One overall result: which engines exist and which one answered stay internal.
+        val oks = vm.engineStatus.values.filter { it.startsWith("✅") }
+        val fastest = oks.mapNotNull { it.removePrefix("✅").trim().substringBefore(' ').toDoubleOrNull() }.minOrNull()
+        val summary = when {
+            vm.testingEngines -> "Checking the connection…"
+            vm.engineStatus.isEmpty() -> "⚡ Check connection"
+            fastest != null -> "✅ MAGIN X is answering · ${"%.1f".format(fastest)} s · check again"
+            else -> "❌ No answer · check your internet, then tap to retry"
+        }
         Text(
-            if (vm.testingEngines) "Testing engines…" else "⚡ Test all engines",
+            summary,
             color = if (vm.testingEngines) Mx.Sub else Color.Black, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(50))
@@ -789,41 +908,27 @@ fun ConnectScreen(vm: MxViewModel, onBack: () -> Unit) {
         )
         SectionLabel("Engine")
         Group {
-            EngineRow("Auto (recommended)", "Races the fastest free engines, first answer wins", vm.gateway == "auto", true) { vm.setGatewayPref("auto") }
-            Gateways.all.forEach { g ->
+            EngineRow("Auto (recommended)", "The fastest available engine answers, with automatic fallback", vm.gateway == "auto", true) { vm.setGatewayPref("auto") }
+            if (Gateways.cloud != null) {
                 RowDivider()
-                val ready = tick >= 0 && vm.gatewayReady(g.id)
-                val own = g.id == Gateways.OWN_ROUTER
-                val base = when {
-                    own && ready -> "Your router · ${vm.keyFor("NINEROUTER_MODEL")} · answers first in Auto"
-                    own -> "Not set up · tap to connect your 9Router"
-                    ready -> if (g.keyName == null) "Free · no key" else "Key ready"
-                    else -> "Needs a key"
-                }
-                val status = vm.engineStatus[g.id]
-                EngineRow(g.label, if (status != null) "$base · $status" else base, vm.gateway == g.id, ready) {
-                    if (own && !ready) routerSetup = true else if (ready) vm.setGatewayPref(g.id) else editing = g.keyName
-                }
+                EngineRow("MAGIN X cloud", "Always use the MAGIN X cloud engine", vm.gateway == Gateways.CLOUD, true) { vm.setGatewayPref(Gateways.CLOUD) }
             }
+            RowDivider()
+            val ownReady = tick >= 0 && vm.gatewayReady(Gateways.OWN_ROUTER)
+            EngineRow(
+                "Your router",
+                if (ownReady) "Your 9Router · answers first in Auto" else "Not set up · tap to connect your 9Router",
+                vm.gateway == Gateways.OWN_ROUTER, ownReady
+            ) { if (ownReady) vm.setGatewayPref(Gateways.OWN_ROUTER) else routerSetup = true }
         }
         SectionLabel("Your own AI router")
         Group {
             val set = tick >= 0 && vm.gatewayReady(Gateways.OWN_ROUTER)
             ListRow(
                 Icons.Outlined.Key, "9Router",
-                if (set) "Connected · ${vm.keyFor("NINEROUTER_MODEL")} at ${Gateways.routerBase(vm.keyFor("NINEROUTER_URL"))}"
+                if (set) "Connected at ${Gateways.routerBase(vm.keyFor("NINEROUTER_URL"))}"
                 else "Use the 9Router on this phone (Termux) or your PC (Tailscale)"
             ) { routerSetup = true }
-        }
-        SectionLabel("Your own keys (optional, stored only on this phone)")
-        Group {
-            listOf("GEMINI_API_KEY" to "Gemini", "OPENROUTER_API_KEY" to "OpenRouter", "GROQ_API_KEY" to "Groq", "RUNCRATE_API_KEY" to "Runcrate", "PLUGSKY_API_KEY" to "Plugsky", "POLLINATIONS_API_KEY" to "Pollinations",
-                "HF_TOKEN" to "Hugging Face", "CLOUDFLARE_API_TOKEN" to "Cloudflare token", "CLOUDFLARE_ACCOUNT_ID" to "Cloudflare account ID")
-                .forEachIndexed { i, (k, label) ->
-                    if (i > 0) RowDivider()
-                    val mine = vm.userKey(k).isNotBlank()
-                    ListRow(Icons.Outlined.Key, label, if (mine) "Your key ✓" else if (tick >= 0 && vm.keyFor(k).isNotBlank()) "Built-in key" else "Not set") { editing = k }
-                }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -931,7 +1036,7 @@ fun ProjectsScreen(vm: MxViewModel, onBack: () -> Unit, open: (String) -> Unit) 
     var creating by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Mx.Bg)) {
         PageBar("Projects", onBack) { RoundIcon(Icons.Outlined.Add, "New project", { creating = true }, bg = Color.Transparent) }
-        LazyColumn(Modifier.weight(1f).navigationBarsPadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Text(
                     "Projects keep chats, and instructions that apply to all of them, in one place.",
@@ -1009,7 +1114,7 @@ fun ProjectDetailScreen(vm: MxViewModel, id: String, onBack: () -> Unit, onOpenC
             RoundIcon(Icons.Outlined.Edit, "Edit", { editing = true }, bg = Color.Transparent)
             RoundIcon(Icons.Outlined.Delete, "Delete", { confirmDelete = true }, bg = Color.Transparent)
         }
-        LazyColumn(Modifier.weight(1f).navigationBarsPadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Mx.Blue).clickable { vm.newChat(id); onOpenChat() }.padding(14.dp),
@@ -1077,9 +1182,10 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
             vm.backupMessage = null
         }
     }
-    Column(Modifier.fillMaxSize().background(Mx.Bg).navigationBarsPadding().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().background(Mx.Bg).verticalScroll(rememberScrollState())) {
         PageBar("Settings", onBack)
         AccountHeader(vm)
+        UpdateRow(vm)
         AccountGroup(vm)
         SectionLabel("Personalization")
         Group {
@@ -1091,9 +1197,16 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
         }
         SectionLabel("Chat")
         Group {
-            ListRow(Icons.Outlined.Hub, "AI engine", if (vm.gateway == "auto") "Auto" else Gateways.byId(vm.gateway)?.label) { go(Page.Connect) }
+            ListRow(Icons.Outlined.Hub, "AI engine", Gateways.publicLabel(vm.gateway)) { go(Page.Connect) }
+            RowDivider()
+            ListRow(
+                Icons.Outlined.Code, "GitHub",
+                if (vm.githubLogin.isNotBlank()) "Signed in as @${vm.githubLogin} · 5,000 requests an hour" else "Sign in so repo tools stop hitting GitHub's free limit"
+            ) { vm.githubDialog = true }
             RowDivider()
             ToggleRow(Icons.Outlined.Lightbulb, "Think longer by default", "Deeper reasoning, slower", vm.deep) { vm.setDeepPref(it) }
+            RowDivider()
+            ToggleRow(Icons.Outlined.VerifiedUser, "Ask before risky actions", "Plugins must get your OK before they send, post, delete, pay or push", vm.confirmActions) { vm.setConfirmActionsPref(it) }
             RowDivider()
             ListRow(Icons.Outlined.RecordVoiceOver, "Voice", "Human-like neural voices · tap to preview", value = if (vm.voiceChoice == "auto") "Auto" else vm.activeVoice.name) { go(Page.Voices) }
             RowDivider()
@@ -1121,7 +1234,7 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
                 runCatching { restoreLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
             }
             RowDivider()
-            ListRow(Icons.Outlined.CloudDone, "Automatic Firestore backup", "On · chats sync automatically to your signed-in Google account", chevron = false) { vm.syncNow() }
+            ListRow(Icons.Outlined.CloudDone, "Automatic Google backup", "On · chats and settings back up to your Google account with Android backup", chevron = false) {}
         }
         SectionLabel("Data controls")
         Group {
@@ -1129,13 +1242,13 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
             RowDivider()
             ListRow(
                 Icons.Outlined.Delete, "Delete all chats",
-                "${vm.threads.size} chats" + if (vm.isSignedIn) " · removes local & cloud backup" else "",
+                "${vm.threads.size} chats on this phone" + if (vm.account != null) " · also removed from your account" else "",
                 titleColor = Mx.Danger, chevron = false
             ) { confirmClear = true }
         }
         SectionLabel("About")
         Group {
-            ListRow(Icons.Outlined.Info, BuildConfig.MX_LABEL, "Part of the Absolution family · free AI engines", chevron = false) {
+            ListRow(Icons.Outlined.Info, BuildConfig.MX_LABEL, "Part of the Absolution family", chevron = false) {
                 // Hidden owner console: tap the version 7 times.
                 if (vm.ownerToken != null) go(Page.Owner)
                 else {
@@ -1172,9 +1285,9 @@ fun ImageViewer(vm: MxViewModel, path: String, onClose: () -> Unit) {
     val ctx = LocalContext.current
     var fav by remember(path) { mutableStateOf(vm.isFavorite(path)) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black).navigationBarsPadding()) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
             AsyncImage(File(path), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 RoundIcon(Icons.Outlined.Close, "Close", onClose, bg = Color(0x88000000))
                 Spacer(Modifier.weight(1f))
                 RoundIcon(if (fav) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, "Favorite", { vm.toggleFavorite(path); fav = !fav }, bg = Color(0x88000000))
@@ -1184,7 +1297,7 @@ fun ImageViewer(vm: MxViewModel, path: String, onClose: () -> Unit) {
                     Toast.makeText(ctx, if (ok) "Saved to Pictures/MAGIN X" else "Kept in Library", Toast.LENGTH_SHORT).show()
                 }, bg = Color(0x88000000))
                 Spacer(Modifier.width(8.dp))
-                RoundIcon(Icons.Outlined.Share, "Share", { val f = File(path); Media.share(ctx, f, Media.imageMime(f)) }, bg = Color(0x88000000))
+                RoundIcon(Icons.Outlined.Share, "Share", { Media.share(ctx, File(path), "image/jpeg") }, bg = Color(0x88000000))
             }
         }
     }

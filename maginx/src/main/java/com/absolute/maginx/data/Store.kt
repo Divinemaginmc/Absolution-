@@ -82,33 +82,6 @@ class Store(context: Context) {
         putStr("memories", arr.toString())
     }
 
-    fun loadSavedPrompts(): List<SavedPrompt> = runCatching {
-        val arr = JSONArray(str("saved_prompts", "[]"))
-        (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            SavedPrompt(
-                id = o.getString("id"),
-                title = o.optString("title"),
-                body = o.optString("body"),
-                category = o.optString("category", "Custom")
-            )
-        }
-    }.getOrDefault(emptyList())
-
-    fun saveSavedPrompts(list: List<SavedPrompt>) {
-        val arr = JSONArray()
-        list.forEach { p ->
-            arr.put(
-                JSONObject()
-                    .put("id", p.id)
-                    .put("title", p.title)
-                    .put("body", p.body)
-                    .put("category", p.category)
-            )
-        }
-        putStr("saved_prompts", arr.toString())
-    }
-
     // ---------------------------------------------------------------- library
 
     fun library(): List<LibItem> {
@@ -173,7 +146,18 @@ class Store(context: Context) {
         put("error", m.error)
         put("memoryNote", m.memoryNote ?: "")
         put("crisis", m.crisis)
-        put("bookmarked", m.bookmarked)
+        if (m.pending) put("pending", true)
+        if (m.thinkMs > 0) put("thinkMs", m.thinkMs)
+        if (m.research.isNotEmpty()) put("research", m.research)
+        if (m.studio.isNotEmpty()) put("studio", m.studio)
+        if (m.tools.isNotEmpty()) put("tools", JSONArray().apply {
+            m.tools.forEach { t ->
+                put(
+                    JSONObject().put("plugin", t.plugin).put("icon", t.icon).put("tool", t.tool).put("args", t.args)
+                        .put("result", t.result).put("ok", t.ok).put("ms", t.ms)
+                )
+            }
+        })
     }
 
     private fun msgFrom(o: JSONObject): ChatMsg {
@@ -198,7 +182,19 @@ class Store(context: Context) {
             error = o.optBoolean("error"),
             memoryNote = o.optString("memoryNote").takeIf { it.isNotBlank() },
             crisis = o.optBoolean("crisis", false),
-            bookmarked = o.optBoolean("bookmarked", false)
+            pending = o.optBoolean("pending", false),
+            thinkMs = o.optLong("thinkMs", 0L),
+            research = o.optString("research"),
+            studio = o.optString("studio"),
+            tools = (o.optJSONArray("tools") ?: JSONArray()).let { a ->
+                (0 until a.length()).mapNotNull { i ->
+                    val t = a.optJSONObject(i) ?: return@mapNotNull null
+                    ToolUse(
+                        t.optString("plugin"), t.optString("icon"), t.optString("tool"), t.optString("args"),
+                        t.optString("result"), t.optBoolean("ok", true), t.optLong("ms")
+                    )
+                }
+            }
         )
     }
 }

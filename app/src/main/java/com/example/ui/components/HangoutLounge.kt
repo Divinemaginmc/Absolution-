@@ -84,11 +84,13 @@ import com.example.social.VoiceRecorder
 import com.example.ui.chat.ChatFxPrefs
 import com.example.ui.chat.ChatImpact
 import com.example.ui.chat.ChatNeon
-import com.example.ui.chat.MinecraftSounds
+import com.example.ui.chat.ChatSounds
 import com.example.ui.chat.Sfx
 import com.example.ui.theme.ChakraPetchFontFamily
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -181,7 +183,7 @@ fun HangoutLoungeBar(modifier: Modifier = Modifier, onToast: (String) -> Unit = 
                                 .border(BorderStroke(1.dp, if (on) ChatNeon.Pink else Color(0x22FFFFFF)), RoundedCornerShape(12.dp))
                                 .clickable {
                                     Lounge.play(context, st.kind, st.src, st.title)
-                                    MinecraftSounds.play(context, Sfx.AMETHYST_CHIME, 0.5f)
+                                    ChatSounds.play(context, Sfx.AMETHYST_CHIME, 0.5f)
                                 }
                                 .padding(8.dp)
                         ) {
@@ -214,8 +216,8 @@ fun HangoutLoungeBar(modifier: Modifier = Modifier, onToast: (String) -> Unit = 
                 // ── push-to-talk
                 PushToTalk(onToast)
 
-                // ── voice notes
-                VoiceNoteList()
+                // ── voice notes (long-press a note: report · mute · block)
+                VoiceNoteList(onToast)
             }
         }
     }
@@ -269,7 +271,7 @@ private fun LoungeYouTube(np: Lounge.NowPlaying, modifier: Modifier) {
                         settings.loadWithOverviewMode = false
                         val web: WebView = this
                         runCatching { CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(web, true) } }
-                        webViewClient = WebViewClient()
+                        webViewClient = com.example.util.WebViewSafety.CrashSafeClient()
                         loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "UTF-8", null)
                     }
                 },
@@ -289,8 +291,8 @@ private fun PasteToPlay(onToast: (String) -> Unit) {
         if (u.isEmpty()) return
         val yt = Lounge.youtubeId(u)
         when {
-            yt != null -> { Lounge.play(context, "yt", yt, "YouTube · $yt"); url = "" }
-            Lounge.isStreamUrl(u) -> { Lounge.play(context, "radio", u, u.substringAfter("://").take(40)); url = "" }
+            yt != null -> { Lounge.play(context, "yt", yt, "YouTube · $yt"); Lounge.lastRefusal?.let(onToast) ?: run { url = "" } }
+            Lounge.isStreamUrl(u) -> { Lounge.play(context, "radio", u, u.substringAfter("://").take(40)); Lounge.lastRefusal?.let(onToast) ?: run { url = "" } }
             else -> onToast("Paste a YouTube link or a radio stream URL")
         }
     }
@@ -368,9 +370,9 @@ private fun PushToTalk(onToast: (String) -> Unit) {
             val ok = Lounge.sendVoice(context, res.first, res.second, bass)
             res.first.delete()
             if (ok) {
-                MinecraftSounds.play(context, if (bass) Sfx.WARDEN_BOOM else Sfx.AMETHYST_CHIME, if (bass) 0.6f else 0.6f)
+                ChatSounds.play(context, if (bass) Sfx.WARDEN_BOOM else Sfx.AMETHYST_CHIME, if (bass) 0.6f else 0.6f)
                 if (bass && ChatFxPrefs.haptics(context)) ChatImpact.haptic(ChatImpact.Haptic.PULSE)
-            } else onToast("Voice note too long or failed")
+            } else onToast(Lounge.lastRefusal ?: "Voice note too long or failed")
         }
     }
     LaunchedEffect(elapsed >= Lounge.MAX_VOICE_MS) { if (recording && elapsed >= Lounge.MAX_VOICE_MS) finish(true) }
@@ -425,14 +427,14 @@ private fun PushToTalk(onToast: (String) -> Unit) {
                 .border(BorderStroke(1.dp, if (bass) Color(0xFF2EF2E2) else Color(0x22FFFFFF)), RoundedCornerShape(12.dp))
                 .clickable {
                     bass = !bass
-                    if (bass) MinecraftSounds.play(context, Sfx.WARDEN_HEARTBEAT, 0.5f)
+                    if (bass) ChatSounds.play(context, Sfx.WARDEN_HEARTBEAT, 0.5f)
                 }
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("🟦", fontSize = 14.sp)
-                Text("Warden\nDeep Bass", color = if (bass) Color(0xFF2EF2E2) else ChatNeon.TextLow, fontSize = 9.sp, fontWeight = FontWeight.Bold, lineHeight = 10.sp)
+                Text("Thrum\nDeep Bass", color = if (bass) Color(0xFF2EF2E2) else ChatNeon.TextLow, fontSize = 9.sp, fontWeight = FontWeight.Bold, lineHeight = 10.sp)
             }
         }
     }
@@ -453,10 +455,16 @@ private fun NeonWaveform(levels: List<Float>, color: Color, modifier: Modifier) 
 }
 
 @Composable
-private fun VoiceNoteList() {
+private fun VoiceNoteList(onToast: (String) -> Unit) {
     val context = LocalContext.current
-    val notes by Lounge.voiceNotes.collectAsState()
+    val scope = rememberCoroutineScope()
+    val all by Lounge.voiceNotes.collectAsState()
     val playing by Lounge.playingVoice.collectAsState()
+    val muted by com.example.engine.social.LoungeSafety.muted.collectAsState()
+    val blocked by com.example.engine.social.LoungeSafety.blocked.collectAsState()
+    val cfg by com.example.engine.ops.RemoteConfig.values.collectAsState()
+    val notes = remember(all, muted, blocked, cfg) { all.filter { com.example.engine.social.LoungeSafety.visible(it.fromId, it.id) } }
+    var menuFor by remember { mutableStateOf<String?>(null) }
     if (notes.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("RECENT VOICE NOTES", color = ChatNeon.TextLow, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
@@ -468,9 +476,34 @@ private fun VoiceNoteList() {
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(if (on) Color(0x22FF2E9A) else Color(0x10FFFFFF))
-                    .clickable { Lounge.playVoice(context, vn) }
+                    .pointerInput(vn.id) {
+                        detectTapGestures(
+                            onTap = { Lounge.playVoice(context, vn) },
+                            onLongPress = { menuFor = vn.id }
+                        )
+                    }
                     .padding(horizontal = 10.dp, vertical = 7.dp)
+                    .testTag("lounge_vn_${vn.id}")
             ) {
+                DropdownMenu(expanded = menuFor == vn.id, onDismissRequest = { menuFor = null }) {
+                    DropdownMenuItem(text = { Text("⚑ Report") }, onClick = {
+                        menuFor = null
+                        scope.launch {
+                            val err = com.example.engine.ops.Reports.submit(
+                                com.example.engine.ops.Reports.Kind.LOUNGE,
+                                target = "uid:${vn.fromId} vn:${vn.id}",
+                                body = "Lounge voice note from ${vn.fromName} (${vn.ms / 1000}s)"
+                            )
+                            onToast(err ?: "Reported. The owner will review it.")
+                        }
+                    })
+                    DropdownMenuItem(text = { Text("🔇 Mute ${vn.fromName.take(14)}") }, onClick = {
+                        menuFor = null; com.example.engine.social.LoungeSafety.mute(context, vn.fromId); onToast("Muted")
+                    })
+                    DropdownMenuItem(text = { Text("⛔ Block ${vn.fromName.take(14)}") }, onClick = {
+                        menuFor = null; com.example.engine.social.LoungeSafety.block(context, vn.fromId); onToast("Blocked")
+                    })
+                }
                 Text(if (on) "🔊" else "▶", color = Color.White, fontSize = 14.sp)
                 Spacer(Modifier.width(8.dp))
                 Text(vn.fromName.take(16), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -529,7 +562,7 @@ private fun YouTubePlaylistsRow() {
                             .border(BorderStroke(1.dp, Color(0x22FFFFFF)), RoundedCornerShape(12.dp))
                             .clickable {
                                 Lounge.play(context, "yt", "list:" + pl.id, pl.title)
-                                MinecraftSounds.play(context, Sfx.AMETHYST_CHIME, 0.5f)
+                                ChatSounds.play(context, Sfx.AMETHYST_CHIME, 0.5f)
                             }
                             .padding(6.dp)
                     ) {

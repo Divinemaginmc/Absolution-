@@ -39,8 +39,16 @@ class SettingsRepository(private val context: Context) {
         val BACKDROP_MODE = stringPreferencesKey("backdrop_mode")
         /** One-time switch of existing installs to the Nexus pink look (theme + accent + wallpaper). */
         val NEXUS_STYLE_V1 = booleanPreferencesKey("nexus_style_v1")
+        /** Absolution v-2:0: one-time switch of every install to the Deluxe Edition theme (still changeable after). */
+        val DELUXE_V2 = booleanPreferencesKey("deluxe_v2")
         /** One-time switch of existing installs to the CapCut Sky default wallpaper. */
         val CAPCUT_SKY_DEFAULT_V1 = booleanPreferencesKey("capcut_sky_default_v1")
+        /**
+         * Deluxe Glow became its own wallpaper choice. Before, the Deluxe theme silently drew its glow in place
+         * of CapCut Sky / Clean Studio, so picking those did nothing. Until this flag is saved, that old
+         * look is kept (Deluxe + sky/clean = Deluxe Glow); after it, the stored wallpaper is always honoured.
+         */
+        val DELUXE_GLOW_V1 = booleanPreferencesKey("deluxe_glow_backdrop_v1")
         val CUSTOM_BACKDROP_URI = stringPreferencesKey("custom_backdrop_uri")
         val BACKDROP_BLUR_DP = floatPreferencesKey("backdrop_blur_dp")
         val BACKDROP_DIM_ALPHA = floatPreferencesKey("backdrop_dim_alpha")
@@ -149,8 +157,11 @@ class SettingsRepository(private val context: Context) {
     // whatever was stored before (the old cyan/indigo look). The first edit persists them.
     private fun nexusApplied(prefs: Preferences) = prefs[Keys.NEXUS_STYLE_V1] == true
 
+    private fun deluxeApplied(prefs: Preferences) = prefs[Keys.DELUXE_V2] == true
+
+    // Deluxe is the default for everyone: until the one-time switch is saved, it wins over the stored theme.
     private fun effectiveThemeMode(prefs: Preferences): AppThemeMode =
-        if (nexusApplied(prefs)) AppThemeMode.fromRaw(prefs[Keys.THEME_MODE]) else AppThemeMode.ICHIGO_NEON
+        if (deluxeApplied(prefs)) AppThemeMode.fromRaw(prefs[Keys.THEME_MODE]) else AppThemeMode.DELUXE
 
     private fun effectiveAccent(prefs: Preferences): AccentPalette =
         if (nexusApplied(prefs)) AccentPalette.fromRaw(prefs[Keys.ACCENT_PALETTE]) else AccentPalette.NEXUS_PINK
@@ -159,14 +170,28 @@ class SettingsRepository(private val context: Context) {
     // over whatever was stored (a custom photo the user chose is always kept).
     private fun effectiveBackdrop(prefs: Preferences): BackdropMode {
         val stored = BackdropMode.fromRaw(prefs[Keys.BACKDROP_MODE])
+        if (prefs[Keys.DELUXE_GLOW_V1] == true) return stored
         if (stored == BackdropMode.CUSTOM_PHOTO) return stored
-        return if (prefs[Keys.CAPCUT_SKY_DEFAULT_V1] == true) stored else BackdropMode.CAPCUT_SKY
+        val legacy = if (prefs[Keys.CAPCUT_SKY_DEFAULT_V1] == true) stored else BackdropMode.CAPCUT_SKY
+        val wasGlow = effectiveThemeMode(prefs) == AppThemeMode.DELUXE &&
+            (legacy == BackdropMode.CAPCUT_SKY || legacy == BackdropMode.CLEAN_SURFACE)
+        return if (wasGlow) BackdropMode.DELUXE_GLOW else legacy
     }
 
     private fun persistNexusDefaults(prefs: androidx.datastore.preferences.core.MutablePreferences) {
+        if (prefs[Keys.DELUXE_GLOW_V1] != true) {
+            // Freeze what the user sees today before any change is applied.
+            prefs[Keys.BACKDROP_MODE] = effectiveBackdrop(prefs).name
+            prefs[Keys.CAPCUT_SKY_DEFAULT_V1] = true
+            prefs[Keys.DELUXE_GLOW_V1] = true
+        }
         if (prefs[Keys.CAPCUT_SKY_DEFAULT_V1] != true) {
             prefs[Keys.BACKDROP_MODE] = effectiveBackdrop(prefs).name
             prefs[Keys.CAPCUT_SKY_DEFAULT_V1] = true
+        }
+        if (!deluxeApplied(prefs)) {
+            prefs[Keys.THEME_MODE] = AppThemeMode.DELUXE.name
+            prefs[Keys.DELUXE_V2] = true
         }
         if (nexusApplied(prefs)) return
         prefs[Keys.THEME_MODE] = effectiveThemeMode(prefs).name
@@ -179,6 +204,7 @@ class SettingsRepository(private val context: Context) {
         context.maginSettingsDataStore.edit { prefs ->
             persistNexusDefaults(prefs)
             prefs[Keys.THEME_MODE] = mode.name
+            prefs[Keys.BACKDROP_MODE] = backdropForTheme(mode, BackdropMode.fromRaw(prefs[Keys.BACKDROP_MODE])).name
             if (mode == AppThemeMode.ICHIGO_NEON && prefs[Keys.BACKDROP_MODE] == BackdropMode.CLEAN_SURFACE.name) {
                 prefs[Keys.BACKDROP_MODE] = BackdropMode.ICHIGO_ARTWORK.name
             }
@@ -190,7 +216,12 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setBackdropMode(mode: BackdropMode) {
-        context.maginSettingsDataStore.edit { persistNexusDefaults(it); it[Keys.BACKDROP_MODE] = mode.name }
+        context.maginSettingsDataStore.edit { prefs ->
+            persistNexusDefaults(prefs)
+            prefs[Keys.BACKDROP_MODE] = mode.name
+            val theme = AppThemeMode.fromRaw(prefs[Keys.THEME_MODE])
+            themeForBackdrop(mode, theme)?.let { prefs[Keys.THEME_MODE] = it.name }
+        }
     }
 
     suspend fun setCustomBackdropUri(uri: String?) {
@@ -433,4 +464,24 @@ class SettingsRepository(private val context: Context) {
             context.maginSettingsDataStore.edit { it[Keys.ABS_UID] = clean }
         }
     }
+}
+
+/**
+ * Wallpaper ↔ theme pairing (pure, unit-tested). Picking a wallpaper always shows that wallpaper:
+ * - Deluxe Glow needs the Deluxe theme (its colours come from the Deluxe palette).
+ * - CapCut Sky is the white Absolution look, so a dark theme switches to Clean Light (dark text on white).
+ * Returns the theme to switch to, or null to keep the current one.
+ */
+internal fun themeForBackdrop(backdrop: BackdropMode, theme: AppThemeMode): AppThemeMode? = when (backdrop) {
+    BackdropMode.DELUXE_GLOW -> if (theme == AppThemeMode.DELUXE) null else AppThemeMode.DELUXE
+    BackdropMode.CAPCUT_SKY -> if (theme == AppThemeMode.CLEAN_LIGHT || theme == AppThemeMode.SYSTEM) null else AppThemeMode.CLEAN_LIGHT
+    else -> null
+}
+
+/** When the theme changes, keep the wallpaper unless it no longer fits (glow without Deluxe, white sky under Deluxe). */
+internal fun backdropForTheme(theme: AppThemeMode, backdrop: BackdropMode): BackdropMode = when {
+    theme == AppThemeMode.DELUXE && backdrop == BackdropMode.CAPCUT_SKY -> BackdropMode.DELUXE_GLOW
+    theme != AppThemeMode.DELUXE && backdrop == BackdropMode.DELUXE_GLOW ->
+        if (theme == AppThemeMode.CLEAN_LIGHT || theme == AppThemeMode.SYSTEM) BackdropMode.CAPCUT_SKY else BackdropMode.CLEAN_SURFACE
+    else -> backdrop
 }

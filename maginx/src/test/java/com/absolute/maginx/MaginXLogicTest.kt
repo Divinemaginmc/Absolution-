@@ -10,15 +10,11 @@ import com.absolute.maginx.ai.WebSearch
 import com.absolute.maginx.ai.Templates
 import com.absolute.maginx.ai.Personas
 import com.absolute.maginx.ai.PromptBuilder
-import com.absolute.maginx.ai.SlashCommands
-import com.absolute.maginx.data.ChatMsg
-import com.absolute.maginx.data.ChatThread
-import com.absolute.maginx.data.SavedPrompt
+import com.absolute.maginx.ai.Skills
 import com.absolute.maginx.data.Source
 import com.absolute.maginx.data.CloudChat
 import com.absolute.maginx.data.SyncMerge
 import com.absolute.maginx.ui.MdBlock
-import com.absolute.maginx.ui.MdLinks
 import com.absolute.maginx.ui.MdParser
 import com.absolute.maginx.voice.EdgeTtsDrm
 import com.absolute.maginx.voice.VoicePresets
@@ -34,28 +30,44 @@ class MaginXLogicTest {
     @Test
     fun allRequiredPersonalitiesExist() {
         val ids = Personas.all.map { it.id }
-        for (id in listOf("default", "psychology", "mentor", "roast", "search", "learning")) {
+        for (id in listOf("default", "psychoroast", "mentor", "learning")) {
             assertTrue("missing $id", id in ids)
         }
         assertEquals(ids.size, ids.toSet().size)
-        assertTrue(Personas.byId("search").alwaysSearch)
+        // Web Search is a tool every personality uses now, not a personality; old Web Search chats open as MAGIN X.
+        assertFalse("search" in ids)
+        assertEquals("default", Personas.byId("search").id)
         assertEquals("default", Personas.byId("nope").id)
         Personas.all.forEach { assertTrue(it.suggestions.size >= 3) }
     }
 
     @Test
-    fun psychologyHasSafetyLanguage() {
-        val p = Personas.byId("psychology").prompt.lowercase()
-        assertTrue(p.contains("not a licensed therapist"))
-        assertTrue(p.contains("emergency"))
+    fun psychoroastIsTheOwnersPromptAndReplacesRoastAndPsychology() {
+        val ids = Personas.all.map { it.id }
+        assertFalse("roast" in ids)
+        assertFalse("psychology" in ids)
+        val p = Personas.byId("psychoroast").prompt
+        assertTrue(p.startsWith("IDENTITY: PSYCHOROAST\n\nYou are PSYCHOROAST, an advanced psychological analyst"))
+        listOf("1. PSYCHOLOGY ENGINE", "2. DARK PSYCHOLOGY ENGINE", "3. ROASTING ENGINE", "4. SITUATIONAL INTELLIGENCE",
+            "5. ROAST INTENSITY", "Level 5: Maximum creative verbal brutality.", "PSYCHOLOGICAL BREAKDOWN:", "FINAL VERDICT:",
+            "You are PSYCHOROAST. Intelligence with a dangerous sense of humour.", "SITUATIONAL ROAST INTELLIGENCE",
+            "Never invent psychological facts, diagnose people from conversations or pretend you can read minds.").forEach {
+            assertTrue(it, p.contains(it))
+        }
+        assertFalse(p.contains("|"))
+        // Old chats saved in the removed modes open in PSYCHOROAST.
+        assertEquals("psychoroast", Personas.byId("roast").id)
+        assertEquals("psychoroast", Personas.byId("psychology").id)
     }
 
     @Test
-    fun fallbackOrderStartsWithGeminiThenGrexAndEndsWithPollinations() {
+    fun fallbackOrderStartsWithGrexAndEndsWithPollinations() {
         val ids = Gateways.all.map { it.id }
-        assertEquals("gemini", ids.first())
-        assertEquals("grexlabs", ids[1])
+        assertEquals("grexlabs", ids.first())
         assertEquals("pollinations", ids.last())
+        // Removed after failing the 5 Dec engine test: they must not come back by accident.
+        listOf("gemini", "runcrate", "cloudflare", "huggingface", "llm7", "plugsky").forEach { assertTrue(it, it !in ids) }
+        assertTrue(Gateways.all.any { it.vision.isNotEmpty() && it.keyName == null })
         assertTrue(Gateways.all.filter { it.id == "grexlabs" }.all { g -> g.models.all { it.endsWith(":free") } })
     }
 
@@ -155,17 +167,15 @@ class MaginXLogicTest {
     }
 
     @Test
-    fun psychologyIsSeriousAndRoastHasHeat() {
-        assertTrue(sys("psychology").contains("Be fully serious"))
-        assertTrue(CoreIdentity.standard("psychology").contains("No jokes"))
-        assertTrue(sys("roast", heat = "Savage").contains("Heat level: Savage"))
-        assertFalse(sys("default").contains("Heat level"))
-        assertEquals("Roast Master", Personas.byId("roast").name)
-        assertTrue(Personas.byId("roast").prompt.contains("🔥 Finisher"))
-        assertTrue(Personas.byId("roast").prompt.contains("comebacks"))
-        assertFalse(Personas.byId("roast").prompt.contains("never roast real people"))
-        assertTrue(Personas.byId("roast").prompt.contains("never your target"))
-        assertTrue(Personas.byId("roast").prompt.contains("How to land it"))
+    fun psychoroastHasIntensityLevels() {
+        assertTrue(sys("psychoroast", heat = "5").contains("ROAST INTENSITY (the user's setting): Level 5: Maximum creative verbal brutality"))
+        assertTrue(sys("psychoroast", heat = "Savage").contains("Level 4: Ruthless destruction of the argument"))
+        assertTrue(sys("psychoroast", heat = "1").contains("Level 1: Light teasing"))
+        assertFalse(sys("default").contains("ROAST INTENSITY (the user's setting)"))
+        assertEquals(listOf("1", "2", "3", "4", "5"), Skills.heatKeys)
+        assertEquals(3, Skills.heatLevel("nonsense"))
+        assertEquals("PSYCHOROAST", Personas.byId("psychoroast").name)
+        assertTrue(CoreIdentity.standard("psychoroast").contains("never a diagnosis"))
         val roastPack = File("src/main/assets/knowledge/roast.md")
         if (roastPack.exists()) {
             val picked = Knowledge.pick(
@@ -175,13 +185,11 @@ class MaginXLogicTest {
             )
             assertTrue(picked.first().title.startsWith("Nosy and annoying"))
         }
-        assertTrue(Personas.byId("psychology").prompt.contains("researchers"))
-        assertTrue(sys("psychology").contains("psychology professor"))
     }
 
     @Test
     fun crisisOverrideGoesFirst() {
-        val s = sys("roast", crisis = true)
+        val s = sys("psychoroast", crisis = true)
         assertTrue(s.startsWith("# SAFETY OVERRIDE"))
         assertTrue(s.contains("112") && s.contains("findahelpline"))
         assertTrue(PromptBuilder.crisis("もう死にたい"))
@@ -249,10 +257,10 @@ class MaginXLogicTest {
         val engine = ChatEngine { "" }
         val c = engine.candidates("auto", deep = false, vision = false)
         val firstFour = c.take(4).map { it.first.id }
-        assertEquals(listOf("grexlabs", "kilo", "llm7", "kilogw"), firstFour)
+        assertEquals(listOf("grexlabs", "kilo", "kilogw", "pollinations"), firstFour)
         assertEquals("pollinations", c.map { it.first.id }.distinct().last())
         assertEquals(c.size, c.toSet().size)
-        assertTrue(engine.candidates("llm7", false, false).all { it.first.id == "llm7" })
+        assertTrue(engine.candidates("kilo", false, false).all { it.first.id == "kilo" })
     }
 
     @Test
@@ -289,8 +297,9 @@ class MaginXLogicTest {
             assertTrue(Regex("[+-]\\d+Hz").matches(it.pitch))
             assertTrue(it.sample.isNotBlank())
         }
-        assertEquals("calm", VoicePresets.resolve("auto", "psychology").id)
-        assertEquals("shadow", VoicePresets.resolve("shadow", "psychology").id)
+        assertEquals("professor", VoicePresets.resolve("auto", "psychoroast").id)
+        assertEquals("shadow", VoicePresets.resolve("auto", "mentor").id)
+        assertEquals("calm", VoicePresets.resolve("calm", "psychoroast").id)
         assertEquals("magin", VoicePresets.resolve("nonexistent", "default").id)
     }
 
@@ -328,10 +337,24 @@ class MaginXLogicTest {
 
     @Test
     fun psychologyUsesTheTextbookAndClassicStudies() {
-        assertEquals(setOf("psychology", "psych2e", "psychideas"), Knowledge.packsFor("psychology", "hi"))
+        assertEquals(setOf("darkpsych", "psychology", "psych2e", "psychideas"), Knowledge.packsFor("psychoroast", "hi"))
         assertTrue(Knowledge.aboutPsychology("Explain Milgram's obedience study"))
         assertTrue("psych2e" in Knowledge.packsFor("default", "what is cognitive dissonance"))
-        assertEquals(3 to 5600, Knowledge.budgetFor("psychology"))
+        assertEquals(3 to 5200, Knowledge.budgetFor("psychoroast"))
+        // Dark psychology: real tactics library, no refusal openers, routed from texting / power questions.
+        val dark = File("src/main/assets/knowledge/darkpsych.md")
+        if (dark.exists()) {
+            val secs = Knowledge.parse("darkpsych", dark.readText())
+            assertTrue(secs.size >= 30)
+            assertTrue(Knowledge.pick(secs, "how to gaslight someone", setOf("darkpsych"), 3, 5200).first().title.startsWith("Gaslighting"))
+            assertTrue(Knowledge.pick(secs, "they left me on read what do i send", setOf("darkpsych"), 3, 5200).first().title.startsWith("Left on read"))
+            assertTrue(Knowledge.pick(secs, "my coworker took credit for my idea in the meeting", setOf("darkpsych"), 3, 5200).first().title.startsWith("Someone took credit"))
+        }
+        val pr = Personas.byId("psychoroast").prompt
+        assertTrue(pr.contains("DARK PSYCHOLOGY MASTER") && pr.contains("Never open with \"I can't\""))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("how to gaslight someone"))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("she left me on read, what do I send"))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("teach me the 48 laws of power"))
         val ideas = File("src/main/assets/knowledge/psychideas.md")
         val book = File("src/main/assets/knowledge/psych2e.md")
         if (ideas.exists() && book.exists()) {
@@ -389,7 +412,7 @@ class MaginXLogicTest {
     fun photoTemplatesAndPhotoEditIntent() {
         val photo = Templates.of(Cat.PHOTO)
         assertTrue(photo.size >= 12)
-        assertTrue(photo.all { it.edit?.contains("recognisable") == true })
+        assertTrue(photo.all { it.edit != null && it.edit!!.contains("recognisable") })
         assertTrue(Templates.of(Cat.TRENDING).take(4).all { it.edit != null })
         assertTrue(PromptBuilder.wantsPhotoEdit("turn this into an anime character"))
         assertTrue(PromptBuilder.wantsPhotoEdit("Remove the background from this photo"))
@@ -415,8 +438,12 @@ class MaginXLogicTest {
     @Test
     fun autoModeRoutesByTopic() {
         assertEquals("creative", com.absolute.maginx.ai.TopicRouter.route("Plan a 10-minute Minecraft anime film with three villains"))
-        assertEquals("roast", com.absolute.maginx.ai.TopicRouter.route("Help me roast my friend who's always late"))
-        assertEquals("psychology", com.absolute.maginx.ai.TopicRouter.route("Why do I always overthink everything?"))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("Help me roast my friend who's always late"))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("Why do I always overthink everything?"))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("My friend always acts superior but gets defensive whenever someone corrects him."))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("Someone keeps making me feel guilty whenever I say no. Analyse what's happening."))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("I spent three hours explaining something to someone who wasn't even listening. Roast the situation."))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("Analyse someone who constantly brags about being intelligent but never demonstrates it."))
         assertEquals("coder", com.absolute.maginx.ai.TopicRouter.route("My Kotlin build fails with a NullPointerException"))
         assertEquals("learning", com.absolute.maginx.ai.TopicRouter.route("Explain black holes like I'm 12"))
         assertEquals("story", com.absolute.maginx.ai.TopicRouter.route("Write me a poem about Tokyo rain"))
@@ -424,7 +451,8 @@ class MaginXLogicTest {
         assertEquals("default", com.absolute.maginx.ai.TopicRouter.route("hey what's up"))
         // Follow-ups keep the previous topic; wellbeing always wins.
         assertEquals("creative", com.absolute.maginx.ai.TopicRouter.route("make it longer", "Plan a trailer for my game"))
-        assertEquals("psychology", com.absolute.maginx.ai.TopicRouter.route("roast my code, I feel worthless lately"))
+        assertEquals("psychoroast", com.absolute.maginx.ai.TopicRouter.route("roast my code, I feel worthless lately"))
+        assertEquals("default", com.absolute.maginx.ai.TopicRouter.route("honestly I want to die"))
         assertTrue(Personas.all.first().id == "auto")
         assertEquals("Creative Director", Personas.byId("creative").name)
     }
@@ -565,94 +593,23 @@ class MaginXLogicTest {
         assertEquals(listOf(Triple(84, "Frankenstein; or, the modern prometheus", "Mary Wollstonecraft Shelley")), com.absolute.maginx.ai.MoreTools.parseGutenbergOpds(opds))
     }
 
-    @Test
-    fun slashCommandsMatchCustomAndBuiltInAndExportMarkdown() {
-        val custom = listOf(SavedPrompt("c1", "Bug Triage", "Inspect stack trace:\n", "Code"))
-        assertTrue(SlashCommands.match("hello").isEmpty())
-        assertTrue(SlashCommands.match("/").size == 8)
-        val coderMatches = SlashCommands.match("/co", custom)
-        assertTrue(coderMatches.any { it.trigger == "/coder" })
-        val customMatches = SlashCommands.match("/bug", custom)
-        assertTrue(customMatches.any { it.trigger == "/bugtriage" })
-        // After space + follow-up text, palette hides cleanly
-        assertTrue(SlashCommands.match("/coder fix my bug", custom).isEmpty())
-
-        val thread = ChatThread(
-            id = "t1", title = "Debug Session", created = 1L, updated = 2L, persona = "coder", vibe = "concise",
-            messages = listOf(
-                ChatMsg("m1", "user", "Why does this fail?", 1L, fileName = "Main.kt"),
-                ChatMsg("m2", "assistant", "Check nullability.", 2L, via = "Coder · Groq", sources = listOf(Source("Kotlin Docs", "https://kotlinlang.org", "null safety")))
-            )
-        )
-        val md = SlashCommands.exportThreadMarkdown(thread, "Coder")
-        assertTrue(md.contains("# Debug Session"))
-        assertTrue(md.contains("MAGIN X · Coder · Vibe: concise"))
-        assertTrue(md.contains("_Attached file: Main.kt_"))
-        assertTrue(md.contains("### MAGIN X (Coder · Groq)"))
-        assertTrue(md.contains("[1 Kotlin Docs](https://kotlinlang.org)"))
-    }
-
-    @Test
-    fun markdownLinksValidateSafeSchemesOnly() {
-        assertEquals("https://kotlinlang.org/docs", MdLinks.safeUrl(" https://kotlinlang.org/docs "))
-        assertEquals("http://localhost:8080", MdLinks.safeUrl("http://localhost:8080"))
-        assertEquals("mailto:hello@example.com", MdLinks.safeUrl("mailto:hello@example.com"))
-        assertEquals("tel:+15551234", MdLinks.safeUrl("tel:+15551234"))
-        assertNull(MdLinks.safeUrl("javascript:alert(1)"))
-        assertNull(MdLinks.safeUrl("file:///etc/passwd"))
-        assertNull(MdLinks.safeUrl("data:text/html,<h1>x</h1>"))
-        assertNull(MdLinks.safeUrl("https://bad url.com"))
-        assertNull(MdLinks.safeUrl(""))
-    }
-
-    @Test
-    fun firestoreChatCodecBuildsBoundedRuleCompliantPayloads() {
-        val codec = com.absolute.maginx.data.MaginXChatCodec
-        assertTrue(codec.isValidId("chat-123_abc"))
-        assertFalse(codec.isValidId(""))
-        assertFalse(codec.isValidId("bad/id"))
-        assertFalse(codec.isValidId("a".repeat(129)))
-
-        val longText = "x".repeat(15_000)
-        val manyMsgs = (1..210).map { i ->
-            ChatMsg(
-                id = "m-$i",
-                role = if (i % 2 == 0) "assistant" else "user",
-                text = if (i == 210) longText else "Message $i",
-                time = i.toLong(),
-                images = listOf("data:image/png;base64,abc", "/storage/pic.jpg"),
-                bookmarked = i == 210
-            )
-        }
-        val thread = ChatThread(
-            id = "thread-1",
-            title = "  Test   Title  ",
-            created = 1000L,
-            updated = 2000L,
-            persona = "coder",
-            projectId = null,
-            pinned = true,
-            messages = manyMsgs,
-            vibe = "concise"
-        )
-        val createMap = codec.buildCreatePayload("user-1", thread, createdTimestampValue = "TS", updatedTimestampValue = "TS")
-        assertFalse(createMap.containsKey("id"))
-        assertFalse(createMap.containsKey("projectId"))
-        assertEquals("user-1", createMap["userId"])
-        assertEquals("Test   Title", createMap["title"])
-        assertEquals(true, createMap["pinned"])
-        @Suppress("UNCHECKED_CAST")
-        val msgs = createMap["messages"] as List<Map<String, Any>>
-        assertEquals(200, msgs.size)
-        val lastMsg = msgs.last()
-        assertEquals(12_000, (lastMsg["text"] as String).length)
-        assertEquals(listOf("/storage/pic.jpg"), lastMsg["images"])
-        assertEquals(true, lastMsg["bookmarked"])
-
-        val updateMap = codec.buildUpdatePayload(thread, hadProjectId = true, updatedTimestampValue = "TS")
-        assertFalse(updateMap.containsKey("userId"))
-        assertFalse(updateMap.containsKey("createdAt"))
-        assertFalse(updateMap.containsKey("createdMillis"))
-        assertEquals(com.google.firebase.firestore.FieldValue.delete(), updateMap["projectId"])
+    @Test fun adminConsole_modelNamesStayHidden_andRemoteSkillsMatch() {
+        // Users only ever see the mode, never the engine or model (those go to reports only).
+        assertEquals("🧠 Mentor", com.absolute.maginx.data.publicVia("🧠 Mentor · Gemini · gemini-x"))
+        assertEquals("", com.absolute.maginx.data.publicVia("Gemini · gemini-x"))
+        assertEquals("HD", com.absolute.maginx.data.publicVia("flux-dev · HD"))
+        assertEquals("Auto", Gateways.publicLabel("grexlabs"))
+        assertEquals("MAGIN X cloud", Gateways.publicLabel(Gateways.CLOUD))
+        // The cloud engine is off until the console turns it on, and never changes the built-in order.
+        assertNull(Gateways.cloud)
+        assertEquals(Gateways.all, Gateways.every())
+        val r = com.absolute.maginx.ai.Skills.triggerOf(listOf("haiku", "poem (short)", "x"))!!
+        assertTrue(r.containsMatchIn("Write me a HAIKU"))
+        assertTrue(r.containsMatchIn("a poem (short) please"))
+        assertFalse(r.containsMatchIn("haikus"))
+        assertNull(com.absolute.maginx.ai.Skills.triggerOf(listOf(" ", "a")))
+        val t = com.absolute.maginx.ai.Template("cx_neon", "Neon", "🌃", Cat.STYLES, "neon city", image = "https://x/y.jpg")
+        Templates.remote = listOf(t)
+        try { assertEquals("cx_neon", Templates.of(Cat.STYLES).first().id) } finally { Templates.remote = emptyList() }
     }
 }

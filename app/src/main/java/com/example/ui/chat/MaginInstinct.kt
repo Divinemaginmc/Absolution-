@@ -45,7 +45,7 @@ object MaginInstinct {
         RefereeEvent.ARGUMENT to listOf(
             "Ooh, a duel. I've got popcorn and a referee whistle.",
             "Gloves are off. Keep it clean, gladiators.",
-            "Warden's awake. Volume down, logic up.",
+            "Thrum's awake. Volume down, logic up.",
             "This is the most entertaining thing on my servers today.",
             "Two minds, zero agreement. Classic."
         ),
@@ -53,8 +53,8 @@ object MaginInstinct {
             "The cap is so big it has its own weather system.",
             "Lie detector just filed for overtime.",
             "Source: trust me bro™.",
-            "Villager's squinting. So am I.",
-            "That story has more holes than a Minecraft cave.",
+            "Barto's squinting. So am I.",
+            "That story has more holes than Swiss cheese.",
             "Hmm. Hmmmm. Hmmmmmm."
         ),
         RefereeEvent.EMOTIONAL_SUPPORT to listOf(
@@ -65,7 +65,7 @@ object MaginInstinct {
             "You matter more than whatever's weighing on you right now."
         ),
         RefereeEvent.RESPECT to listOf(
-            "Wholesome detected. The Golem approves.",
+            "Wholesome detected. Ferro approves.",
             "Respect +100. That's how it's done.",
             "Certified good human behaviour.",
             "Rare W for kindness."
@@ -90,18 +90,19 @@ object MaginInstinct {
         fun pick(e: RefereeEvent) = comments[e]?.let { it[rnd.nextInt(it.size)] }.orEmpty()
 
         // Back-and-forth between two people with conflict words → ARGUMENT.
+        val savage = RoastMeter.score(t)
         val lastFew = recent.takeLast(5)
         val senders = lastFew.map { it.senderId }.toSet()
         val heated = lastFew.count { ARGUE.containsMatchIn(it.text) || isShouting(it.text) }
 
         return when {
-            SAD.containsMatchIn(lower) && !LAUGH.containsMatchIn(lower) ->
+            SAD.containsMatchIn(lower) && !LAUGH.containsMatchIn(lower) && savage < 0.4f ->
                 Hit(RefereeEvent.EMOTIONAL_SUPPORT, "💙 MAGIN-X GOT YOU", pick(RefereeEvent.EMOTIONAL_SUPPORT), ChatMood.CHILL, "💙")
             (ARGUE.containsMatchIn(lower) || isShouting(t)) && senders.size >= 2 && heated >= 2 ->
                 Hit(RefereeEvent.ARGUMENT, "⚔️ DUEL", pick(RefereeEvent.ARGUMENT), ChatMood.MENACE, null)
             CAP.containsMatchIn(lower) && !lower.contains("no cap") ->
                 Hit(RefereeEvent.CAP_DETECTED, "🧢 CAP DETECTED", pick(RefereeEvent.CAP_DETECTED), ChatMood.SUS, "🧢")
-            ROAST.containsMatchIn(lower) ->
+            ROAST.containsMatchIn(lower) || savage >= 0.4f ->
                 Hit(RefereeEvent.ROAST_WIN, "🔥 THAT'S HOT", pick(RefereeEvent.ROAST_WIN), ChatMood.MENACE, "🔥")
             LAUGH.containsMatchIn(lower) ->
                 Hit(RefereeEvent.HYPE_LAUGH, "😂 W HUMOR", pick(RefereeEvent.HYPE_LAUGH), ChatMood.HYPED, "😂")
@@ -157,7 +158,9 @@ object MaginInstinct {
     /** Raw per-message cues for the multi-message [VibeScanner] (no verdict, no popup). */
     data class Cues(
         val laugh: Boolean, val roast: Boolean, val argue: Boolean, val cap: Boolean, val sad: Boolean,
-        val respect: Boolean, val cool: Boolean, val shift: Boolean, val hype: Boolean, val betray: Boolean
+        val respect: Boolean, val cool: Boolean, val shift: Boolean, val hype: Boolean, val betray: Boolean,
+        /** 🔥 [RoastMeter] score 0..1 (how savage the message is, keyword-free). */
+        val savage: Float = 0f
     ) {
         val heat: Boolean get() = roast || argue
     }
@@ -168,17 +171,19 @@ object MaginInstinct {
         val t = text.trim()
         if (t.isBlank() || isImageMessage(t)) return Cues(false, false, false, false, false, false, false, false, false, false)
         val l = t.lowercase(Locale.ROOT)
+        val savage = RoastMeter.score(t)
         return Cues(
             laugh = LAUGH.containsMatchIn(l),
-            roast = ROAST.containsMatchIn(l),
+            roast = ROAST.containsMatchIn(l) || savage >= 0.4f,
             argue = ARGUE.containsMatchIn(l) || isShouting(t),
             cap = CAP.containsMatchIn(l) && !l.contains("no cap"),
-            sad = SAD.containsMatchIn(l) && !LAUGH.containsMatchIn(l),
+            sad = SAD.containsMatchIn(l) && !LAUGH.containsMatchIn(l) && savage < 0.4f,
             respect = RESPECT.containsMatchIn(l),
             cool = COOL.containsMatchIn(l),
             shift = SHIFT.containsMatchIn(l),
             hype = HYPE.containsMatchIn(l),
-            betray = BETRAY.containsMatchIn(l)
+            betray = BETRAY.containsMatchIn(l),
+            savage = savage
         )
     }
 
@@ -193,7 +198,7 @@ object MaginInstinct {
         "question_yes_no" to listOf(
             "Obviously. Was that even a question? 😏", "Absolutely not 💀", "Depends… what's in it for me?", "Yes but don't tell anyone",
             "Ask me again after you buy me food", "100%. Next question.", "Hmm let me consult my lawyer 🤔", "Short answer: yes. Long answer: YESSS",
-            "Not even in Minecraft hardcore", "Only if you go first 😤", "Let me sleep on it… ok yes", "Bro you already know 😭"
+            "Not even on hard mode", "Only if you go first 😤", "Let me sleep on it… ok yes", "Bro you already know 😭"
         ),
         "question_open" to listOf(
             "Great question. Terrible timing 😂", "Honestly? No idea, but I'll fake confidence", "Let me cook on that 🍳", "Why do you wanna know 👀",

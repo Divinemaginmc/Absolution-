@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.engine.studio.absEditable
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -406,7 +407,7 @@ fun FloatingMiniTimerBar(
         visible = timerState.isRunning || (timerState.remainingSeconds < timerState.totalDurationSeconds && timerState.remainingSeconds > 0),
         enter = fadeIn() + slideInVertically { it / 2 },
         exit = fadeOut() + slideOutVertically { it / 2 },
-        modifier = modifier
+        modifier = modifier.absEditable("timer.mini", "Mini timer")
     ) {
         Surface(
             modifier = Modifier

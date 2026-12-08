@@ -82,7 +82,7 @@ object ChatNeon {
     val XpGreen = Color(0xFF7DFF3A)
     val Danger = Color(0xFFFF4D6D)
 
-    // Minecraft-mode block colours
+    // Block-texture colours (pixel bubble textures)
     val SculkDeep = Color(0xFF07161C)
     val Sculk = Color(0xFF0D2F38)
     val SculkGlow = Color(0xFF2EF2E2)
@@ -93,7 +93,7 @@ object ChatNeon {
         get() = Brush.verticalGradient(listOf(Color(0xFF1C0A26), PlumDeep, Obsidian))
 }
 
-/** Rectangle with stepped "pixel" corners (Minecraft block look). */
+/** Rectangle with stepped "pixel" corners (retro block look). */
 class PixelCornerShape(private val step: Dp = 4.dp) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val s = with(density) { step.toPx() }.coerceAtMost(minOf(size.width, size.height) / 4f)
@@ -344,20 +344,17 @@ fun TypingDots(color: Color = ChatNeon.Cyan, dotSize: Dp = 7.dp, modifier: Modif
     }
 }
 
-/** Persisted Minecraft theme + sound toggles for chat. */
+/** Persisted sound / haptics / wallpaper toggles for chat. */
 object ChatFxPrefs {
     private const val PREFS = "absolution_chat_fx"
-    fun minecraftMode(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("minecraft", true)
-    fun setMinecraftMode(context: Context, on: Boolean) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("minecraft", on).apply()
     fun sound(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("sound", true)
     fun setSound(context: Context, on: Boolean) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("sound", on).apply()
-    /** Mob haptics: "minimal" (default — a single light tap on hits only) or off. */
+    /** Chat haptics: "minimal" (default — a single light tap on hits only) or off. */
     fun haptics(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("mob_haptics", true)
     fun setHaptics(context: Context, on: Boolean) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("mob_haptics", on).apply()
-    /** "Mob Chaos Level": 0 Chill · 1 Alive (default) · 2 Full GTA Madness. Scales how often mobs act on their own. */
-    fun mobChaos(context: Context): Int = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("mob_chaos", 1).coerceIn(0, 2)
-    fun setMobChaos(context: Context, level: Int) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("mob_chaos", level.coerceIn(0, 2)).apply()
-    fun chaosLabel(level: Int): String = when (level.coerceIn(0, 2)) { 0 -> "Chill"; 1 -> "Alive"; else -> "Full GTA Madness" }
+    /** v-2:6: Messages uses the clean white wallpaper by default; off = the app wallpaper shows through. */
+    fun whiteWallpaper(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("white_wallpaper", true)
+    fun setWhiteWallpaper(context: Context, on: Boolean) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("white_wallpaper", on).apply()
 }
 
 /** True when the message is just an image / GIF link (memes) and should render as a picture. */
@@ -368,7 +365,8 @@ fun isImageMessage(text: String): Boolean {
     if (path.endsWith(".jpg") || path.endsWith(".jpeg") || path.endsWith(".png") || path.endsWith(".webp") || path.endsWith(".gif")) return true
     if (isVideoLink(t)) return true
     val host = runCatching { android.net.Uri.parse(t).host?.lowercase() }.getOrNull() ?: return false
-    return host == "i.redd.it" || host == "i.imgur.com" || host == "i.imgflip.com" || host == "preview.redd.it"
+    return host == "i.redd.it" || host == "i.imgur.com" || host == "i.imgflip.com" || host == "preview.redd.it" ||
+        host.endsWith(".klipy.com") || host.endsWith(".giphy.com")
 }
 
 /** Direct video file link (mp4 / webm / gifv) — rendered as a poster frame with a ▶ badge. */

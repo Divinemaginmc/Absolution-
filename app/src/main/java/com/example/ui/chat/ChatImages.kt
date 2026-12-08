@@ -54,6 +54,8 @@ object ChatImages {
             // attempt 0 → small preview, 1 → original file (some preview links expire / 403)
             .data(if (attempt == 0) meme.gridUrl else meme.url)
             .size(360)
+            // Data Saver: GIF tiles stay still (first frame) until tapped.
+            .apply { if (com.example.engine.settings.MediaPrefs.dataSaver) decoderFactory(coil.decode.BitmapFactoryDecoder.Factory()) }
             .allowHardware(true)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
@@ -72,6 +74,7 @@ object ChatImages {
 
     /** Fire-and-forget warm-up of thumbnails (disk + memory) before they scroll into view. */
     fun warm(context: Context, memes: List<MemeItem>) {
+        if (com.example.engine.settings.MediaPrefs.dataSaver) return // Data Saver: no pre-loading
         val l = loader(context)
         memes.forEach { l.enqueue(thumbRequest(context, it)) }
     }

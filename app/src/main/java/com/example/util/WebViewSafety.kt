@@ -263,10 +263,26 @@ object WebViewSafety {
         }
         runCatching { webView.onPause() }
         runCatching { webView.webChromeClient = null }
-        runCatching { webView.webViewClient = WebViewClient() }
+        runCatching { webView.webViewClient = CrashSafeClient() }
         runCatching { webView.clearHistory() }
         runCatching { webView.removeAllViews() }
         runCatching { (webView.parent as? ViewGroup)?.removeView(webView) }
         runCatching { webView.destroy() }
+    }
+
+    /**
+     * A WebViewClient that survives Chromium renderer deaths. When the shared renderer is killed
+     * (OOM on low-RAM phones, GPU hiccup), EVERY WebView gets onRenderProcessGone — and if any one
+     * of them returns false, Android kills the whole app. That silently restarted Absolution on the
+     * Plus tab ("the Messages tab removes itself") with nothing in the crash log.
+     * Use this (or subclass it) for every WebView; [onGone] lets the owner rebuild if it wants.
+     */
+    open class CrashSafeClient(private val onGone: ((WebView?) -> Unit)? = null) : WebViewClient() {
+        override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+            android.util.Log.w("WebViewSafety", "renderer gone (crash=${didRenderProcessCrash(detail)}) — contained")
+            runCatching { onGone?.invoke(view) }
+            destroyWebViewSafely(view)
+            return true
+        }
     }
 }

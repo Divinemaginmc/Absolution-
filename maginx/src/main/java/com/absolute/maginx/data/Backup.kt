@@ -16,7 +16,7 @@ import java.util.zip.ZipOutputStream
 object Backup {
     private val folders = listOf("threads", "images", "photos", "library")
     private val prefKeys = listOf(
-        "memories", "projects", "persona", "heat", "about_name", "about_work", "about_more", "style", "gateway"
+        "memories", "projects", "persona", "heat", "about_name", "about_work", "about_more", "style", "gateway", "mind"
     )
 
     data class Report(val chats: Int, val files: Int)
@@ -85,7 +85,7 @@ object Backup {
         prefs?.let { p ->
             mergeList(store, "memories", p.optString("memories"))
             mergeList(store, "projects", p.optString("projects"))
-            listOf("persona", "heat", "about_name", "about_work", "about_more", "style").forEach { k ->
+            listOf("persona", "heat", "about_name", "about_work", "about_more", "style", "mind").forEach { k ->
                 val v = p.optString(k)
                 if (v.isNotBlank() && store.str(k).isBlank()) store.putStr(k, v)
             }

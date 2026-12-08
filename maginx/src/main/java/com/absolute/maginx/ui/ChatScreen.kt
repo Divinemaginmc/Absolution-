@@ -2,10 +2,9 @@ package com.absolute.maginx.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.graphics.Bitmap
 import android.speech.RecognizerIntent
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -13,87 +12,81 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.automirrored.outlined.CallSplit
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.CallSplit
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.ThumbDown
-import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Photo
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -106,35 +99,45 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import com.absolute.maginx.MxViewModel
+import com.absolute.maginx.R
 import com.absolute.maginx.ai.Persona
 import com.absolute.maginx.ai.Personas
-import com.absolute.maginx.ai.SlashCommand
-import com.absolute.maginx.ai.SlashCommands
 import com.absolute.maginx.data.ChatMsg
 import com.absolute.maginx.util.Media
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onVoice: () -> Unit, onImage: (String) -> Unit) {
+fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onVoice: () -> Unit, onImage: (String) -> Unit) {
     val ctx = LocalContext.current
     val thread = vm.current
     val messages = thread?.messages.orEmpty()
@@ -142,34 +145,17 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onVoice: () -> Unit, onImage
     var text by rememberSaveable { mutableStateOf("") }
     var showPlus by remember { mutableStateOf(false) }
     var showPersona by remember { mutableStateOf(false) }
-    var showTopMenu by remember { mutableStateOf(false) }
-    var searchOpen by rememberSaveable { mutableStateOf(false) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    var camUri by remember { mutableStateOf<Uri?>(null) }
-
-    LaunchedEffect(vm.draftInput) {
-        if (vm.draftInput.isNotEmpty()) {
-            text = vm.draftInput
-            vm.draftInput = ""
-        }
-    }
-    LaunchedEffect(vm.currentId) {
-        if (vm.currentId == null) {
-            searchOpen = false
-            searchQuery = ""
-        }
-    }
+    LaunchedEffect(vm.pluginsTick) { vm.refreshLinkChip() }
 
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (!said.isNullOrBlank()) text = if (text.isBlank()) said else "$text $said"
     }
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) Media.importPhoto(ctx, uri, vm.store.photosDir)?.let { vm.pendingPhotos.add(it.absolutePath) }
     }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val u = camUri
-        if (ok && u != null) Media.importPhoto(ctx, u, vm.store.photosDir)?.let { vm.pendingPhotos.add(it.absolutePath) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp: Bitmap? ->
+        if (bmp != null) Media.saveBitmap(bmp, vm.store.photosDir)?.let { vm.pendingPhotos.add(it.absolutePath) }
     }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -180,97 +166,46 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onVoice: () -> Unit, onImage
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Mx.Bg).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))) {
-        // ---------------------------------------------------------------- top bar
+    Column(Modifier.fillMaxSize().background(Mx.Bg).imePadding()) {
+        // ------------------------------------------------- top bar: wordmark (menu) + live chip (status)
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Pill(modifier = Modifier.testTag("menu_button"), onClick = onMenu) {
-                Icon(Icons.Outlined.Menu, "Menu", tint = Mx.Text, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.weight(1f))
-            Pill(modifier = Modifier.testTag("persona_pill"), onClick = { showPersona = true }) {
-                Text(persona.emoji, fontSize = 14.sp)
-                Text(persona.name, color = Mx.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Icon(Icons.Outlined.ExpandMore, null, tint = Mx.Sub, modifier = Modifier.size(18.dp))
-            }
-            Spacer(Modifier.weight(1f))
-            if (messages.isNotEmpty()) {
-                RoundIcon(
-                    Icons.Outlined.Search,
-                    "Search chat",
-                    {
-                        searchOpen = !searchOpen
-                        if (!searchOpen) searchQuery = ""
-                    },
-                    bg = if (searchOpen) Mx.Pill else Color.Transparent
-                )
-            }
-            RoundIcon(Icons.Outlined.EditNote, "New chat", { vm.newChat() }, bg = Color.Transparent)
-            if (messages.isNotEmpty()) {
-                Box {
-                    RoundIcon(Icons.Outlined.MoreVert, "Chat options", { showTopMenu = true }, bg = Color.Transparent)
-                    DropdownMenu(expanded = showTopMenu, onDismissRequest = { showTopMenu = false }, modifier = Modifier.background(Mx.Surface2)) {
-                        DropdownMenuItem(
-                            text = { Text("Export chat (.md)") },
-                            leadingIcon = { Icon(Icons.Outlined.Share, null) },
-                            onClick = {
-                                showTopMenu = false
-                                val md = vm.exportChatMarkdown()
-                                if (md != null) Media.shareText(ctx, md)
-                                else Toast.makeText(ctx, "Nothing to export yet.", Toast.LENGTH_SHORT).show()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(if (searchOpen) "Hide search" else "Find in chat") },
-                            leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                            onClick = {
-                                showTopMenu = false
-                                searchOpen = !searchOpen
-                                if (!searchOpen) searchQuery = ""
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
-        if (searchOpen && messages.isNotEmpty()) {
-            val q = searchQuery.trim().lowercase()
-            val hits = if (q.isEmpty()) messages.size else messages.count { it.text.lowercase().contains(q) }
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(50))
-                    .background(Mx.Surface2).padding(horizontal = 14.dp, vertical = 8.dp),
+                Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onMenu).padding(horizontal = 4.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) { PixelWordmark(17.dp) }
+            Spacer(Modifier.weight(1f))
+            // Termux mode: borderless soft ink pill matching the concept art.
+            Box(
+                Modifier.size(34.dp).clip(RoundedCornerShape(50))
+                    .background(if (vm.termuxMode) Mx.Brand.copy(alpha = 0.20f) else Color(0xFF080F1C))
+                    .clickable { vm.setTermuxModePref(!vm.termuxMode) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("$", color = if (vm.termuxMode) Mx.Brand else Mx.Sub, fontSize = 14.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.size(8.dp))
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF080F1C))
+                    .clickable(onClick = onStatus).padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Outlined.Search, null, tint = Mx.Sub, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.weight(1f)) {
-                    if (searchQuery.isEmpty()) Text("Find in this chat…", color = Mx.Sub, fontSize = 14.sp)
-                    BasicTextField(
-                        searchQuery, { searchQuery = it }, singleLine = true,
-                        textStyle = TextStyle(color = Mx.Text, fontSize = 14.sp),
-                        cursorBrush = SolidColor(Mx.Blue),
-                        modifier = Modifier.fillMaxWidth().testTag("in_chat_search_input")
-                    )
-                }
-                if (q.isNotEmpty()) {
-                    Text("$hits match${if (hits == 1) "" else "es"}", color = Mx.Sub, fontSize = 12.sp, modifier = Modifier.padding(end = 6.dp))
-                }
-                Icon(
-                    Icons.Outlined.Close, "Close search", tint = Mx.Sub,
-                    modifier = Modifier.size(20.dp).clickable { searchQuery = ""; searchOpen = false }
-                )
+                Box(Modifier.size(8.dp).clip(CircleShape).background(if (vm.phoneLinkUp) Mx.Ok else Mx.Faint))
+                Spacer(Modifier.size(8.dp))
+                Text("ADB Live", color = Mx.Sub, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
             }
+            Spacer(Modifier.size(4.dp))
+            RoundIcon(Icons.Outlined.EditNote, "New chat", { vm.newChat() }, bg = Color.Transparent, tint = Mx.Faint)
         }
 
         // ---------------------------------------------------------------- body
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (messages.isEmpty()) {
-                EmptyState(persona, vm.aboutName, vm.currentId) { prompt -> vm.send(prompt) }
+                EmptyState(persona, vm.aboutName, vm.currentId)
             } else {
-                MessageList(vm, messages, searchQuery, onImage)
+                MessageList(vm, messages, onImage)
             }
         }
 
@@ -291,8 +226,7 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onVoice: () -> Unit, onImage
             onSend = {
                 vm.send(text)
                 text = ""
-            },
-            onVoice = onVoice
+            }
         )
     }
 
@@ -300,20 +234,11 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onVoice: () -> Unit, onImage
         ModalBottomSheet(onDismissRequest = { showPlus = false }, sheetState = rememberModalBottomSheetState(), containerColor = Mx.Surface) {
             PlusSheet(
                 vm = vm,
-                onCamera = {
-                    showPlus = false
-                    val f = File(vm.store.photosDir, "cam_${System.currentTimeMillis()}.jpg")
-                    val u = runCatching { FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f) }.getOrNull()
-                    if (u != null) {
-                        camUri = u
-                        runCatching { camera.launch(u) }
-                    } else {
-                        Toast.makeText(ctx, "Camera not available", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                onPhotos = { showPlus = false; photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                onCamera = { showPlus = false; runCatching { camera.launch(null) } },
+                onPhotos = { showPlus = false; photoPicker.launch("image/*") },
                 onFiles = { showPlus = false; filePicker.launch("*/*") },
                 onPersona = { showPlus = false; showPersona = true },
+                onVoice = onVoice,
                 onDone = { showPlus = false }
             )
         }
@@ -332,8 +257,7 @@ private fun greetingFor(personaId: String, name: String): String {
     val n = name.trim().substringBefore(' ')
     val hey = if (n.isNotBlank()) "Hey $n" else "Hey"
     val options = when (personaId) {
-        "psychology" -> listOf("What would you like to understand about the mind today?", "Ask me anything about psychology.", "$hey. Which part of human behaviour are we exploring?")
-        "roast" -> listOf("Who are we roasting today? 🔥", "$hey. Name the target. 😏", "Give me a name and one detail. I'll cook. 🔥")
+        "psychoroast" -> listOf("Tell me what happened. I'll analyse it, then destroy it. 💀", "$hey. Who's behaving suspiciously today?", "Give me the situation. Psychology first, violence second. 💀")
         "learning" -> listOf("What do you want to learn today? 🎓", "$hey! Pick a topic, I'll make it click.")
         "coder" -> listOf("What are we building? 💻", "$hey. Paste the bug, let's squash it.")
         "story" -> listOf("Once upon a time… you tell me. 📖", "What world are we creating today?")
@@ -349,106 +273,192 @@ private fun greetingFor(personaId: String, name: String): String {
 }
 
 @Composable
-private fun EmptyState(persona: Persona, name: String, chatKey: String?, onPick: (String) -> Unit) {
-    val greeting = remember(persona.id, chatKey, name) { greetingFor(persona.id, name) }
-    val picks = remember(persona.id, chatKey) { persona.suggestions.shuffled().take(3) }
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            MxOrb(54.dp, glow = true)
-            Spacer(Modifier.height(16.dp))
-            Text(greeting, color = Mx.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-            if (persona.id != "default") {
-                Spacer(Modifier.height(6.dp))
-                Text("${persona.emoji}  ${persona.name} · ${persona.tagline}", color = Mx.Sub, fontSize = 14.sp, textAlign = TextAlign.Center)
-            }
-            if (persona.id == "psychology") {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Not a therapist. In a crisis, call your local emergency number.",
-                    color = Mx.Faint, fontSize = 12.sp, textAlign = TextAlign.Center
-                )
-            }
-        }
-        Column(Modifier.padding(bottom = 8.dp)) {
-            picks.forEach { (emoji, prompt) ->
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onPick(prompt) }.padding(horizontal = 6.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(emoji, fontSize = 18.sp)
-                    Spacer(Modifier.size(14.dp))
-                    Text(prompt, color = Mx.Text, fontSize = 16.sp)
+private fun EmptyState(persona: Persona, name: String, chatKey: String?) {
+    // The concept art (8 Dec): a breathing blue orb, "Hey {name}," with the name lit blue,
+    // "What can I help with?" under it, then the composer. Element positions unchanged -
+    // the visuals caught up to the BLACK+BLUE brand.
+    // Two slow, overlapping loops = the "alive glow" from the concept art: the blob breathes while the
+    // blue bloom behind it pulses out of phase. No abrupt keyframes - Reverse tweens only.
+    val breathe by rememberInfiniteTransition(label = "orb").animateFloat(
+        0.97f, 1.03f, infiniteRepeatable(tween(4200), RepeatMode.Reverse), label = "breathe"
+    )
+    val glow by rememberInfiniteTransition(label = "orbGlow").animateFloat(
+        0.14f, 0.30f, infiniteRepeatable(tween(5200), RepeatMode.Reverse), label = "glow"
+    )
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 28.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Image(
+            painterResource(R.drawable.mx_orb),
+            null,
+            Modifier
+                .align(Alignment.CenterHorizontally)
+                .fillMaxSize(0.44f)
+                .graphicsLayer { scaleX = breathe; scaleY = breathe }
+                .drawBehind {
+                    drawCircle(
+                        Brush.radialGradient(listOf(Mx.Brand.copy(alpha = glow), Color.Transparent)),
+                        radius = size.maxDimension / 2f
+                    )
                 }
+        )
+        Spacer(Modifier.height(30.dp))
+        Text(buildAnnotatedString {
+            val n = name.trim().substringBefore(' ')
+            if (n.isBlank()) append("Hey") else append("Hey ")
+            if (n.isNotBlank()) withStyle(SpanStyle(color = Mx.Brand, fontWeight = FontWeight.Bold)) { append(n) }
+            append(",")
+        }, color = Mx.Text, fontSize = 26.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(6.dp))
+        Text("What can I help with?", color = Mx.Sub, fontSize = 21.sp)
+        if (persona.id != "default") {
+            Spacer(Modifier.height(10.dp))
+            Text("${persona.emoji}  ${persona.name} · ${persona.tagline}", color = Mx.Sub, fontSize = 13.sp)
+        }
+        if (persona.id == "psychoroast") {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Analysis and humour, not therapy or a diagnosis. In a crisis, call your local emergency number.",
+                color = Mx.Faint, fontSize = 12.sp
+            )
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.AutoAwesome, null, tint = Mx.Sub, modifier = Modifier.size(13.dp))
+            Spacer(Modifier.size(6.dp))
+            Text("\$ <command> runs Termux  ·  tap MAGIN X for chats · ADB Live for status", color = Mx.Faint, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+        }
+    }
+}
+
+// The terminal is waiting: a blinking green block, exactly like the owner's mockup.
+@Composable
+private fun BlinkCursor() {
+    val on by rememberInfiniteTransition(label = "cursor").animateFloat(
+        1f, 0.06f, infiniteRepeatable(tween(560), RepeatMode.Reverse), label = "blink"
+    )
+    Box(Modifier.size(width = 13.dp, height = 24.dp).background(Mx.Brand.copy(alpha = on)))
+}
+
+// A faint circuit-board texture behind the empty home: right-angle traces with joint dots, deterministic.
+@Composable
+private fun CircuitBackdrop(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val trace = Color(0xFF2A3A4A).copy(alpha = 0.35f)
+        val rnd = kotlin.random.Random(20261207)
+        repeat(30) {
+            var x = rnd.nextFloat() * w
+            var y = rnd.nextFloat() * h
+            val path = Path()
+            path.moveTo(x, y)
+            var horizontal = rnd.nextBoolean()
+            repeat(3) {
+                val len = (0.05f + rnd.nextFloat() * 0.15f) * (if (horizontal) w else h)
+                val dir = if (rnd.nextBoolean()) 1f else -1f
+                if (horizontal) x = (x + len * dir).coerceIn(0f, w) else y = (y + len * dir).coerceIn(0f, h)
+                path.lineTo(x, y)
+                horizontal = !horizontal
             }
+            drawPath(path, trace, style = Stroke(width = 1.1f))
+            drawCircle(trace, radius = 2.6f, center = Offset(x, y))
         }
     }
 }
 
 @Composable
-private fun MessageList(vm: MxViewModel, messages: List<ChatMsg>, searchQuery: String, onImage: (String) -> Unit) {
+private fun MessageList(vm: MxViewModel, messages: List<ChatMsg>, onImage: (String) -> Unit) {
     val state = rememberLazyListState()
-    val q = searchQuery.trim().lowercase()
-    val shown = if (q.isEmpty()) messages else messages.filter { it.text.lowercase().contains(q) }
     val lastLen = messages.lastOrNull()?.text?.length ?: 0
-    LaunchedEffect(messages.size, lastLen / 80, q) {
-        if (q.isEmpty() && messages.isNotEmpty()) state.animateScrollToItem(messages.size - 1, scrollOffset = 100_000)
+    // A new message glides into view. While a reply types out, the list follows it with instant (not animated)
+    // steps, and only if you're already at the bottom: restarting an animation every few words made it stutter.
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) state.animateScrollToItem(messages.size - 1, scrollOffset = 100_000)
+    }
+    val following by androidx.compose.runtime.remember {
+        androidx.compose.runtime.derivedStateOf {
+            val info = state.layoutInfo
+            val lastSeen = info.visibleItemsInfo.lastOrNull()
+            lastSeen == null || lastSeen.index >= info.totalItemsCount - 1
+        }
+    }
+    LaunchedEffect(lastLen / 48) {
+        if (messages.isNotEmpty() && following && !state.isScrollInProgress) state.scrollToItem(messages.size - 1, scrollOffset = 100_000)
     }
     val lastAssistantId = messages.lastOrNull { it.role == "assistant" }?.id
-    if (shown.isEmpty()) {
-        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text("No messages match \"$searchQuery\".", color = Mx.Sub, fontSize = 15.sp, textAlign = TextAlign.Center)
-        }
-        return
+    // Vibe Studio: the app at every version, rebuilt from the chat (not on every streamed word).
+    val thread = vm.current
+    val persona = thread?.persona.orEmpty()
+    val studioOn = remember(messages.size, persona) { com.absolute.maginx.ai.Studio.start(messages, persona) >= 0 }
+    val project = remember(messages.size, vm.streaming, persona, studioOn) {
+        if (studioOn) com.absolute.maginx.ai.Studio.project(messages, persona) else null
     }
     LazyColumn(
         state = state,
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        items(shown, key = { it.id }) { m ->
-            if (m.role == "user") UserBubble(vm, m, onImage)
-            else AssistantMessage(vm, m, isLast = m.id == lastAssistantId, onImage = onImage)
+        itemsIndexed(messages, key = { _, m -> m.id }) { i, m ->
+            if (m.role == "user") UserBubble(vm, m, onImage, showRule = i > 0 && messages.getOrNull(i - 1)?.role != "user")
+            else {
+                // Earlier versions of the same files (for the artifact Diff tab).
+                val previous = remember(m.id, messages.size) {
+                    val idx = messages.indexOfFirst { it.id == m.id }
+                    com.absolute.maginx.ai.Artifacts.previousVersions(messages.take(maxOf(idx, 0)).filter { it.role == "assistant" && it.text.contains("```") }.map { it.text })
+                }
+                val studio = if (studioOn && thread != null) StudioInfo(thread.id, thread.title, project) else null
+                AssistantMessage(vm, m, isLast = m.id == lastAssistantId, onImage = onImage, previous = previous, studio = studio)
+            }
         }
     }
 }
 
-/** User message. Long-press: Copy / Select text / Edit message / Share prompt. */
+/** User turn: a terminal line, not a bubble. Long-press: Copy / Select text / Edit message / Share prompt. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun UserBubble(vm: MxViewModel, m: ChatMsg, onImage: (String) -> Unit) {
+private fun UserBubble(vm: MxViewModel, m: ChatMsg, onImage: (String) -> Unit, showRule: Boolean = false) {
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
     var menu by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+    Column(Modifier.fillMaxWidth()) {
+        if (showRule) { Box(Modifier.fillMaxWidth().height(1.dp).background(Mx.Line.copy(alpha = 0.45f))); Spacer(Modifier.height(12.dp)) }
         if (m.images.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 m.images.forEach { p ->
                     AsyncImage(
                         model = File(p), contentDescription = null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(120.dp).clip(RoundedCornerShape(16.dp)).clickable { onImage(p) }
+                        modifier = Modifier.size(120.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, Mx.Line, RoundedCornerShape(10.dp)).clickable { onImage(p) }
                     )
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
         }
         if (m.fileName != null) {
             FileChip(m.fileName)
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
         }
         if (m.text.isNotBlank()) {
             Box {
-                Text(
-                    m.text,
-                    color = Mx.Text,
-                    fontSize = 16.sp,
-                    lineHeight = 23.sp,
-                    modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(22.dp)).background(Mx.UserBubble)
-                        .combinedClickable(onClick = {}, onLongClick = { menu = true })
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                )
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(
+                        "you >", color = Mx.Faint, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(top = 3.dp, end = 8.dp)
+                    )
+                    Text(
+                        m.text,
+                        color = Mx.Text,
+                        fontSize = 15.sp,
+                        lineHeight = 22.sp,
+                        modifier = Modifier.weight(1f)
+                            .combinedClickable(onClick = {}, onLongClick = { menu = true })
+                    )
+                }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(Mx.Surface2)) {
                     DropdownMenuItem(text = { Text("Copy") }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) }, onClick = { menu = false; clip.setText(AnnotatedString(m.text)) })
                     DropdownMenuItem(text = { Text("Select text") }, leadingIcon = { Icon(Icons.Outlined.SelectAll, null) }, onClick = { menu = false; selecting = true })
@@ -507,8 +517,14 @@ private fun FileChip(name: String, onRemove: (() -> Unit)? = null) {
     }
 }
 
+/** This chat is a Vibe Studio build. */
+private class StudioInfo(val threadId: String, val title: String, val project: com.absolute.maginx.ai.Studio.Project?)
+
 @Composable
-private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onImage: (String) -> Unit) {
+private fun AssistantMessage(
+    vm: MxViewModel, m: ChatMsg, isLast: Boolean, onImage: (String) -> Unit, previous: Map<String, String> = emptyMap(),
+    studio: StudioInfo? = null
+) {
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
     val uri = LocalUriHandler.current
@@ -517,8 +533,37 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
     var more by remember { mutableStateOf(false) }
     var reporting by remember { mutableStateOf(false) }
     var quick by remember { mutableStateOf(false) }
+    // Research mode: the plan card / progress above the answer, citations as tappable chips, results below.
+    val research = remember(m.research) { com.absolute.maginx.ai.Research.parseState(m.research) }
+    // Studio: files live in the project card, not the chat. Sources: [1] → a small 🌐 site chip right after the claim.
+    val shown = remember(m.text, research, studio != null, m.sources) {
+        when {
+            research != null -> com.absolute.maginx.ai.Research.linkRefs(m.text, research)
+            studio != null -> com.absolute.maginx.ai.Studio.display(m.text)
+            m.sources.isNotEmpty() -> com.absolute.maginx.ai.Cite.link(m.text, m.sources)
+            else -> m.text
+        }
+    }
+    val studioVersion = studio?.project?.version(m.id)
+    val writingFile = if (studio != null && live) com.absolute.maginx.ai.Studio.writing(m.text) else null
+    val openLink = LocalOpenLink.current
 
     Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+            Text("maginx > ", color = Mx.Brand.copy(alpha = 0.9f), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            if (live && m.text.isEmpty()) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(Mx.Brand))
+                Spacer(Modifier.size(6.dp))
+                Text("working", color = Mx.Faint, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            }
+        }
+        if (research != null) {
+            ResearchCard(vm, m, research, live, isLast)
+            Spacer(Modifier.height(10.dp))
+        }
+        if (m.reasoning.isBlank() && !live && !m.error && m.thinkMs > 0) {
+            Text(com.absolute.maginx.ai.Pace.label(m.thinkMs), color = Mx.Faint, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))
+        }
         if (m.reasoning.isNotBlank()) {
             Row(
                 Modifier.clip(RoundedCornerShape(10.dp)).clickable { showThink = !showThink }.padding(vertical = 4.dp),
@@ -526,7 +571,7 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
             ) {
                 Icon(Icons.Outlined.Lightbulb, null, tint = Mx.Sub, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.size(6.dp))
-                Text(if (live && m.text.isEmpty()) "Thinking…" else "Reasoned", color = Mx.Sub, fontSize = 14.sp)
+                Text(if (live && m.text.isEmpty()) "Thinking…" else if (m.thinkMs > 0) com.absolute.maginx.ai.Pace.label(m.thinkMs) else "Reasoned", color = Mx.Sub, fontSize = 14.sp)
                 Icon(if (showThink) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = Mx.Sub, modifier = Modifier.size(18.dp))
             }
             if (showThink) {
@@ -543,7 +588,9 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
                 Text(m.memoryNote, color = Mx.Sub, fontSize = 13.sp)
             }
         }
-        if (m.text.isEmpty() && live) {
+        if (m.text.isEmpty() && live && research != null && research.stage in setOf("planning", "plan", "running")) {
+            // The research card shows what's happening; nothing else to draw yet.
+        } else if (m.text.isEmpty() && live) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PulseDot()
                 if (vm.status.isNotBlank()) {
@@ -552,7 +599,34 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
                 }
             }
         } else {
-            Markdown(m.text)
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalPicsBusy provides (live || m.id in vm.picsBusy),
+                LocalOpenImage provides onImage
+            ) {
+                if (research?.plan?.layout == "deck" && !live) ResearchDeck(shown, previous)
+                else if (shown.isNotBlank()) Markdown(shown, previous = previous)
+            }
+        }
+        if (writingFile != null) {
+            Spacer(Modifier.height(8.dp))
+            StudioWriting(writingFile)
+        }
+        if (studio != null && studioVersion != null && !live) {
+            Spacer(Modifier.height(10.dp))
+            StudioCard(vm, studio.threadId, studio.title, studio.project ?: com.absolute.maginx.ai.Studio.Project(emptyList()), studioVersion)
+        }
+        if (studio != null && isLast && !live && !m.error) {
+            val ideas = remember(m.text) { com.absolute.maginx.ai.Studio.ideas(m.text) }
+            if (ideas.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ideas.forEach { idea -> GlassChip("✨ $idea", Color(0xFF58A6FF)) { vm.send(idea) } }
+                }
+            }
+        }
+        if (research != null && research.stage == "done" && !live) {
+            Spacer(Modifier.height(12.dp))
+            ResearchResults(research)
         }
         if (m.crisis && !live) {
             Spacer(Modifier.height(12.dp))
@@ -560,17 +634,27 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
         }
         m.images.forEach { p ->
             Spacer(Modifier.height(10.dp))
-            AsyncImage(
-                model = File(p), contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(RoundedCornerShape(18.dp)).clickable { onImage(p) }
-            )
+            // Never fail silently: a missing or unreadable picture gets a visible note instead of empty space.
+            var broken by remember(p) { mutableStateOf(!File(p).let { it.isFile && it.length() > 0 }) }
+            if (broken) {
+                Text(
+                    "⚠ This image couldn't be loaded. Tap Retry to make it again.", color = Mx.Sub, fontSize = 13.sp,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Mx.Surface2).padding(12.dp)
+                )
+            } else {
+                AsyncImage(
+                    model = File(p), contentDescription = null, contentScale = ContentScale.Crop,
+                    onError = { broken = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 420.dp).clip(RoundedCornerShape(18.dp)).clickable { onImage(p) }
+                )
+            }
         }
         if (m.sources.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 m.sources.forEachIndexed { i, s ->
                     Row(
-                        Modifier.clip(RoundedCornerShape(50)).background(Mx.Surface2).clickable { runCatching { uri.openUri(s.url) } }
+                        Modifier.clip(RoundedCornerShape(50)).background(Mx.Surface2).clickable { if (openLink != null && !Links.external(s.url)) openLink(s.url) else runCatching { uri.openUri(s.url) } }
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -580,6 +664,10 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
                     }
                 }
             }
+        }
+        if (m.tools.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            AgentDrawer(m.tools)
         }
         if (m.error && isLast && !vm.streaming) {
             Spacer(Modifier.height(10.dp))
@@ -594,35 +682,20 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
         }
         if (!live && m.text.isNotBlank() && !m.error) {
             Spacer(Modifier.height(6.dp))
-            val speakingThis = vm.speaker.speaking
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SmallAction(Icons.Outlined.ContentCopy, "Copy") { clip.setText(AnnotatedString(m.text)) }
-                SmallAction(
-                    if (speakingThis) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
-                    if (speakingThis) "Stop reading" else "Read aloud",
-                    tint = if (speakingThis) Mx.Blue else Mx.Sub
-                ) { if (vm.speaker.isSpeaking()) vm.speaker.stop() else vm.speaker.speak(m.text) }
-                SmallAction(if (m.rating == 1) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Good", tint = if (m.rating == 1) Mx.Blue else Mx.Sub) { vm.rate(m.id, 1) }
-                SmallAction(if (m.rating == -1) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown, "Bad") { vm.rate(m.id, -1) }
-                SmallAction(
-                    if (m.bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                    if (m.bookmarked) "Saved" else "Save reply",
-                    tint = if (m.bookmarked) Mx.Blue else Mx.Sub
-                ) {
-                    val wasSaved = m.bookmarked
-                    vm.toggleBookmark(m.id)
-                    Toast.makeText(ctx, if (wasSaved) "Removed from Saved replies" else "Saved to Saved replies", Toast.LENGTH_SHORT).show()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val plain = when {
+                    research != null -> com.absolute.maginx.ai.Research.stripRefs(m.text)
+                    studio != null -> com.absolute.maginx.ai.Studio.display(m.text)
+                    else -> com.absolute.maginx.ai.Cite.strip(m.text, m.sources)
                 }
+                SmallAction(Icons.Outlined.ContentCopy, "Copy") { clip.setText(AnnotatedString(plain)) }
+                SmallAction(Icons.AutoMirrored.Outlined.VolumeUp, "Read aloud") { if (vm.speaker.isSpeaking()) vm.speaker.stop() else vm.speaker.speak(plain) }
+                SmallAction(if (m.rating == 1) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, "Good") { vm.rate(m.id, 1) }
+                SmallAction(if (m.rating == -1) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown, "Bad") { vm.rate(m.id, -1) }
                 if (isLast) SmallAction(Icons.Outlined.Refresh, "Regenerate") { vm.regenerate() }
                 SmallAction(Icons.Outlined.Share, "Share") {
                     val img = m.images.firstOrNull()
-                    if (img != null) {
-                        val f = File(img)
-                        Media.share(ctx, f, Media.imageMime(f))
-                    } else Media.shareText(ctx, m.text)
+                    if (img != null) Media.share(ctx, File(img), "image/jpeg") else Media.shareText(ctx, m.text)
                 }
                 // Quick tasks on this answer: one tap sends the follow-up for you.
                 Box {
@@ -651,14 +724,6 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
                             text = { Text("Search the web") }, leadingIcon = { Icon(Icons.Outlined.Language, null) },
                             enabled = !vm.streaming, onClick = { more = false; vm.regenerateAt(m.id, web = true) }
                         )
-                        listOf("coder", "roast", "mentor", "psychology", "creative").forEach { pid ->
-                            val p = Personas.byId(pid)
-                            DropdownMenuItem(
-                                text = { Text("Retry as ${p.emoji} ${p.name}") },
-                                enabled = !vm.streaming,
-                                onClick = { more = false; vm.regenerateAt(m.id, personaOverride = pid) }
-                            )
-                        }
                         DropdownMenuItem(
                             text = { Text("Report", color = Mx.Danger) }, leadingIcon = { Icon(Icons.Outlined.Flag, null, tint = Mx.Danger) },
                             onClick = { more = false; reporting = true }
@@ -668,8 +733,9 @@ private fun AssistantMessage(vm: MxViewModel, m: ChatMsg, isLast: Boolean, onIma
                 }
             }
             if (m.via.isNotBlank()) {
+                // Engine and model names stay internal (they go to reports); users see the mode only.
                 Text(
-                    m.via + if (m.ms > 0) " · ${"%.1f".format(m.ms / 1000.0)}s" else "",
+                    com.absolute.maginx.data.publicVia(m.via).ifBlank { "MAGIN X" } + if (m.ms > 0) " · ${"%.1f".format(m.ms / 1000.0)}s" else "",
                     color = Mx.Faint, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp)
                 )
             }
@@ -714,9 +780,9 @@ private fun CrisisCard() {
 }
 
 @Composable
-private fun SmallAction(icon: ImageVector, desc: String, tint: Color = Mx.Sub, onClick: () -> Unit) {
-    Box(Modifier.size(width = 44.dp, height = 48.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, desc, tint = tint, modifier = Modifier.size(19.dp))
+private fun SmallAction(icon: ImageVector, desc: String, onClick: () -> Unit) {
+    Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, desc, tint = Mx.Sub, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -736,33 +802,51 @@ private fun Composer(
     onPlus: () -> Unit,
     onPersona: () -> Unit,
     onMic: () -> Unit,
-    onSend: () -> Unit,
-    onVoice: () -> Unit
+    onSend: () -> Unit
 ) {
     val hasContent = text.isNotBlank() || vm.pendingPhotos.isNotEmpty() || vm.pendingFile != null
-    val slashMatches = remember(text, vm.savedPrompts.size) { SlashCommands.match(text, vm.savedPrompts) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
-        if (slashMatches.isNotEmpty()) {
-            SlashPalette(
-                items = slashMatches,
-                onPick = { cmd ->
-                    when (val a = cmd.action) {
-                        SlashCommand.Action.ToggleWeb -> { vm.webToggle = !vm.webToggle; onText("") }
-                        SlashCommand.Action.ToggleThink -> { vm.setDeepPref(!vm.deep); onText("") }
-                        SlashCommand.Action.ToggleImage -> { vm.imageMode = !vm.imageMode; onText("") }
-                        SlashCommand.Action.OpenVoice -> { onText(""); onVoice() }
-                        SlashCommand.Action.NewChat -> { onText(""); vm.newChat() }
-                        is SlashCommand.Action.SwitchPersona -> { vm.setPersona(a.personaId); onText(a.prefill) }
-                        is SlashCommand.Action.InsertPrompt -> onText(a.prompt)
-                    }
-                }
+    if (vm.attachRepoDialog) AttachRepoDialog(com.absolute.maginx.plugins.Catalog.parseRepo(text)?.let { "https://github.com/${it.first}/${it.second}" } ?: "", onClose = { vm.attachRepoDialog = false }) { vm.attachRepo(it) }
+    val pastedRepo = remember(text) { com.absolute.maginx.plugins.Catalog.parseRepo(text) }
+    val roastOn = persona.id == "psychoroast" || (persona.id == "auto" && vm.lastAutoPersona == "psychoroast")
+    val slashOn = text.isEmpty() && (persona.id == "coder" || (persona.id == "auto" && vm.lastAutoPersona == "coder"))
+    // Cheat codes: "/" opens the menu; a typed code shows as a chip.
+    val cheats = remember(text) { com.absolute.maginx.ai.Commands.suggest(text) }
+    val activeCode = remember(text) { com.absolute.maginx.ai.Commands.parse(text) }
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp)) {
+        // GitHub magic bar: attached repo badge, or a one-tap suggestion when a repo link is in the message
+        val repo = vm.attachedRepo
+        if (repo != null) {
+            Row(Modifier.padding(start = 10.dp, bottom = 8.dp)) {
+                RepoBadge(repo.first, repo.second, vm.repoBranch, vm.repoState) { vm.detachRepo() }
+            }
+        } else if (pastedRepo != null) {
+            Row(Modifier.padding(start = 10.dp, bottom = 8.dp)) {
+                GlassChip("🐙 Attach ${pastedRepo.first}/${pastedRepo.second} via GitMCP", Pro.Green) { vm.attachRepo(text) }
+            }
+        }
+        // GitHub's free limit was hit (or a repo is attached while signed out): one tap to sign in.
+        if (vm.githubLogin.isBlank() && (vm.githubNudge || vm.attachedRepo != null)) {
+            Row(Modifier.padding(start = 10.dp, bottom = 8.dp)) {
+                GlassChip(if (vm.githubNudge) "🔑 GitHub limit reached · Sign in for 5,000/hour" else "🔑 Sign in to GitHub · 5,000 requests/hour", Pro.Green) { vm.githubDialog = true }
+            }
+        }
+        if (roastOn) {
+            HeatBar(vm.heat, { vm.setHeatPref(it) }, Modifier.padding(start = 10.dp, bottom = 8.dp).horizontalScroll(rememberScrollState()))
+        }
+        if (cheats.isNotEmpty()) {
+            CheatMenu(cheats, onPick = { c -> onText("/" + c.id + " ") }, modifier = Modifier.padding(start = 10.dp, bottom = 8.dp))
+        }
+        if (slashOn) {
+            SlashChips(
+                onPick = { insert -> onText(insert + if (text.startsWith("/")) text.substringAfter(' ', "") else text) },
+                onAttachRepo = { vm.attachRepoDialog = true },
+                modifier = Modifier.padding(start = 10.dp, bottom = 8.dp)
             )
-            Spacer(Modifier.height(6.dp))
         }
         // attachments
         if (vm.pendingPhotos.isNotEmpty() || vm.pendingFile != null) {
             Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(start = 52.dp, bottom = 8.dp),
+                Modifier.horizontalScroll(rememberScrollState()).padding(start = 10.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -770,7 +854,7 @@ private fun Composer(
                     Box {
                         AsyncImage(File(p), null, contentScale = ContentScale.Crop, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)))
                         Box(
-                            Modifier.align(Alignment.TopEnd).padding(3.dp).size(22.dp).clip(CircleShape).background(Color.Black).clickable { vm.pendingPhotos.remove(p) },
+                            Modifier.align(Alignment.TopEnd).padding(3.dp).size(20.dp).clip(CircleShape).background(Color.Black).clickable { vm.pendingPhotos.remove(p) },
                             contentAlignment = Alignment.Center
                         ) { Icon(Icons.Outlined.Close, "Remove", tint = Color.White, modifier = Modifier.size(14.dp)) }
                     }
@@ -780,68 +864,73 @@ private fun Composer(
         }
         // mode chips (personality chip always visible)
         Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(start = 52.dp, bottom = 8.dp),
+            Modifier.horizontalScroll(rememberScrollState()).padding(start = 10.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            // Chat / Agent switch: Agent plans, uses and installs tools and keeps going until the job is done.
+            ModeChip(if (vm.agentMode) "🤖 Agent" else "💬 Chat", vm.agentMode) {
+                vm.setAgentModePref(!vm.agentMode)
+                vm.toast = if (vm.agentMode) "Agent mode: give MAGIN X a job and it works step by step until it's done." else "Chat mode"
+            }
             ModeChip("${persona.emoji} ${persona.name}", true, onPersona)
+            activeCode?.let { c -> ModeChip("${c.cmd.emoji} ${c.cmd.title} ✕", true) { onText(c.rest) } }
             val vibe = vm.current?.vibe.orEmpty()
             if (vibe.isNotBlank()) ModeChip("🎭 ${vibe.take(22)} ✕", true) { vm.clearVibe() }
             if (vm.webToggle) ModeChip("🌐 Search", true) { vm.webToggle = false }
+            if (vm.researchMode) ModeChip("🔬 Research", true) { vm.researchMode = false }
             if (vm.imageMode) ModeChip("🎨 Image", true) { vm.imageMode = false }
             if (vm.deep) ModeChip("💡 Think longer", true) { vm.setDeepPref(false) }
         }
-        Row(verticalAlignment = Alignment.Bottom) {
-            RoundIcon(Icons.Outlined.Add, "Add", onPlus, size = 48.dp, bg = Mx.Surface2)
-            Spacer(Modifier.size(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(Mx.Surface2).padding(start = 16.dp, end = 4.dp),
+                Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(50))
+                    .background(Brush.horizontalGradient(listOf(Color(0xFF0B1E3C), Color(0xFF070F1E))))
+                    .drawBehind {
+                        // the horizon glow: a soft blue halo hugging the pill, like the concept art
+                        drawRoundRect(
+                            Mx.Brand.copy(alpha = 0.14f),
+                            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                            style = Stroke(width = 14f)
+                        )
+                    }
+                    .border(1.dp, Mx.Brand.copy(alpha = 0.35f), RoundedCornerShape(50)).padding(start = 6.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.weight(1f).padding(vertical = 11.dp)) {
-                    if (text.isEmpty()) Text(if (vm.imageMode) "Describe an image" else "Ask MAGIN X or type /", color = Mx.Sub, fontSize = 16.sp)
+                Box(Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onPlus), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Add, "Add", tint = Mx.Faint, modifier = Modifier.size(20.dp))
+                }
+                if (vm.termuxMode) {
+                    Text("$ ", color = Mx.Teal, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+                } else {
+                    Icon(Icons.Outlined.AutoAwesome, null, tint = Mx.Brand, modifier = Modifier.size(20.dp).padding(3.dp))
+                    Spacer(Modifier.size(6.dp))
+                }
+                Box(Modifier.weight(1f).padding(vertical = 13.dp)) {
+                    if (text.isEmpty()) Text(
+                        when {
+                            vm.termuxMode -> "termux command…"
+                            vm.imageMode -> "Describe an image"
+                            vm.agentMode -> "Give MAGIN X a job"
+                            else -> "Ask MAGIN X or type /…"
+                        },
+                        color = Mx.Sub, fontSize = 15.sp
+                    )
                     BasicTextField(
                         value = text,
                         onValueChange = onText,
-                        textStyle = TextStyle(color = Mx.Text, fontSize = 16.sp, lineHeight = 22.sp),
-                        cursorBrush = SolidColor(Mx.Blue),
+                        textStyle = TextStyle(color = Mx.Text, fontSize = 15.sp, lineHeight = 21.sp),
+                        cursorBrush = SolidColor(Mx.Brand),
                         maxLines = 6,
-                        modifier = Modifier.fillMaxWidth().testTag("chat_input")
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-                Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onMic), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Mic, "Dictate", tint = Mx.Text, modifier = Modifier.size(22.dp))
+                when {
+                    vm.streaming -> RoundIcon(Icons.Outlined.Stop, "Stop", { vm.stop() }, size = 34.dp, bg = Color.Transparent, tint = Mx.Danger)
+                    hasContent -> RoundIcon(Icons.Outlined.ArrowUpward, "Send", onSend, size = 36.dp, bg = Mx.Brand, tint = Color.White)
+                    else -> Box(Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onMic), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Mic, "Dictate", tint = Mx.Faint, modifier = Modifier.size(18.dp))
+                    }
                 }
-            }
-            Spacer(Modifier.size(8.dp))
-            when {
-                vm.streaming -> RoundIcon(Icons.Outlined.Stop, "Stop", { vm.stop() }, size = 48.dp, bg = Color.White, tint = Color.Black)
-                hasContent -> RoundIcon(Icons.Outlined.ArrowUpward, "Send", onSend, size = 48.dp, bg = Color.White, tint = Color.Black)
-                else -> RoundIcon(Icons.Outlined.GraphicEq, "Voice mode", onVoice, size = 48.dp, bg = Mx.Blue, tint = Color.White)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SlashPalette(items: List<SlashCommand>, onPick: (SlashCommand) -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Mx.Surface)
-            .border(1.dp, Mx.Line, RoundedCornerShape(18.dp)).heightIn(max = 220.dp)
-            .verticalScroll(rememberScrollState()).padding(vertical = 4.dp)
-    ) {
-        items.forEach { cmd ->
-            Row(
-                Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
-                    .clickable { onPick(cmd) }.padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(cmd.emoji, fontSize = 18.sp)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(cmd.title, color = Mx.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text(cmd.subtitle, color = Mx.Sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Text(cmd.trigger, color = Mx.Blue, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -851,9 +940,12 @@ private fun SlashPalette(items: List<SlashCommand>, onPick: (SlashCommand) -> Un
 private fun ModeChip(label: String, on: Boolean, onClick: () -> Unit) {
     Text(
         label,
-        color = if (on) Color(0xFF9EC3FF) else Mx.Text,
-        fontSize = 13.sp,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) Color(0xFF16263F) else Mx.Surface2)
+        color = if (on) Color(0xFFD8E9FF) else Mx.Sub,
+        fontSize = 12.sp,
+        fontFamily = FontFamily.Monospace,
+        fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+        modifier = Modifier.clip(RoundedCornerShape(50))
+            .background(if (on) Mx.Brand.copy(alpha = 0.16f) else Color(0xFF080F1C))
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp)
     )
 }
@@ -865,6 +957,7 @@ private fun PlusSheet(
     onPhotos: () -> Unit,
     onFiles: () -> Unit,
     onPersona: () -> Unit,
+    onVoice: () -> Unit,
     onDone: () -> Unit
 ) {
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
@@ -874,10 +967,14 @@ private fun PlusSheet(
             PlusTile(Icons.AutoMirrored.Outlined.InsertDriveFile, "Files", Modifier.weight(1f), onFiles)
         }
         Spacer(Modifier.height(10.dp))
+        PlusRow(Icons.Outlined.GraphicEq, "Voice mode", "Talk instead of typing", false, onVoice)
+        PlusRow(Icons.Outlined.SmartToy, "Agent mode", if (vm.agentMode) "On · works step by step until the job is done" else "Plans, uses and installs tools, finishes the job", vm.agentMode) { vm.setAgentModePref(!vm.agentMode); onDone() }
         PlusRow(Icons.Outlined.Image, "Create image", "Turn words into pictures", vm.imageMode) { vm.imageMode = !vm.imageMode; onDone() }
         PlusRow(Icons.Outlined.Language, "Web search", "Look it up and cite sources", vm.webToggle) { vm.webToggle = !vm.webToggle; onDone() }
+        PlusRow(Icons.Outlined.Science, "Research", "YouTube Shorts, the web and real people, cross-checked", vm.researchMode) { vm.researchMode = !vm.researchMode; onDone() }
         PlusRow(Icons.Outlined.Lightbulb, "Think longer", "Deeper reasoning, slower", vm.deep) { vm.setDeepPref(!vm.deep); onDone() }
         PlusRow(Icons.Outlined.Psychology, "Personality", Personas.byId(vm.currentPersonaId).name, false, onPersona)
+        PlusRow(Icons.Outlined.Code, "Attach GitHub repo", vm.attachedRepo?.let { "${it.first}/${it.second} · ${vm.repoState.ifBlank { "ready" }}" } ?: "Paste a link · MAGIN X reads the real code via GitMCP", vm.attachedRepo != null) { onDone(); vm.attachRepoDialog = true }
     }
 }
 
@@ -931,17 +1028,13 @@ fun PersonaSheet(selected: String, heat: String = "", onHeat: (String) -> Unit =
                 Column(Modifier.weight(1f)) {
                     Text(p.name, color = Mx.Text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                     Text(p.tagline, color = Mx.Sub, fontSize = 13.sp)
-                    if (p.id == "psychology") Text("Supportive chat, not therapy or medical advice.", color = Mx.Faint, fontSize = 12.sp)
-                    if (p.id == "auto") Text("Recommended · Psychology, Roast, Creative, Code, Study and more, on their own", color = Mx.Faint, fontSize = 12.sp)
+                    if (p.id == "psychoroast") Text("Psychology + dark psychology + roasts · intensity 1-5", color = Mx.Faint, fontSize = 12.sp)
+                    if (p.id == "auto") Text("Recommended · PSYCHOROAST, Creative, Code, Study and more, on their own", color = Mx.Faint, fontSize = 12.sp)
                 }
                 if (on) Icon(Icons.Outlined.Check, null, tint = Mx.Blue, modifier = Modifier.size(22.dp))
             }
-            if (p.id == "roast" && on && heat.isNotBlank()) {
-                Row(Modifier.padding(start = 78.dp, top = 2.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Mild" to "🌶", "Spicy" to "🌶🌶", "Savage" to "🌶🌶🌶").forEach { (level, chilli) ->
-                        ModeChip("$chilli $level", heat == level) { onHeat(level) }
-                    }
-                }
+            if (p.id == "psychoroast" && on && heat.isNotBlank()) {
+                HeatBar(heat, onHeat, Modifier.padding(start = 78.dp, top = 2.dp, bottom = 6.dp).horizontalScroll(rememberScrollState()))
             }
         }
     }
@@ -960,3 +1053,4 @@ val QUICK_ACTIONS: List<Pair<String, String>> = listOf(
         "or better options, then give the corrected final verdict. Be honest even if the answer was mostly right.",
     "🎫 Split into tasks" to "Split your last answer into small, clear tasks (like tickets): title, what done looks like, and priority. Use a table."
 )
+

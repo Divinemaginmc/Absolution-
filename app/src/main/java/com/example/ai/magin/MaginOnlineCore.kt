@@ -184,6 +184,22 @@ object MaginOnlineCore {
         tier: MaginTier = MaginTier.FAST
     ): OnlineResult? = race(messages, tier, temperature, maxTokens, timeoutMs, onPartial = null)
 
+    /**
+     * One specific provider + model, no race. Returns null on failure / bench.
+     */
+    suspend fun direct(
+        providerId: String,
+        model: String,
+        messages: List<MaginMsg>,
+        temperature: Double = 0.9,
+        maxTokens: Int? = 80,
+        tier: MaginTier = MaginTier.FAST
+    ): String? {
+        val p = providers.firstOrNull { it.id == providerId } ?: return null
+        if ((benchedUntil[p.id] ?: 0L) > System.currentTimeMillis()) return null
+        return runCatching { stream(p, tier, model, messages, temperature, maxTokens) { } }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
     /** Racers for every healthy keyless provider that can serve [tier]. */
     fun keylessRacers(
         messages: List<MaginMsg>,

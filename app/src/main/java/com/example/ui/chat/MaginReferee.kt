@@ -173,14 +173,6 @@ class MaginRefereeController internal constructor(
         private set
     private var lastCloudAt = 0L
 
-    init {
-        runCatching {
-            scanner.restore(GtaHud.savedWanted(context, conversationId), GtaHud.savedRespect(context, conversationId))
-            GtaHud.attach(context)
-            GtaHud.update(conversationId, scanner.wanted, scanner.respect)
-        }
-    }
-
     fun toggle() {
         enabled = !enabled
         RefereePrefs.setEnabled(context, enabled)
@@ -200,8 +192,7 @@ class MaginRefereeController internal constructor(
                 recomputeElection()
                 sweepExpired()
                 delay(15_000L)
-                // ⭐ wanted level cools down slowly while the chat is chill.
-                if (scanner.tick()) pushHud()
+                scanner.tick()
             }
         }
     }
@@ -214,6 +205,8 @@ class MaginRefereeController internal constructor(
     }
 
     private fun recomputeElection() {
+        // The MAGIN-X AI channel is local-only: this phone always directs its battles.
+        if (conversationId == ChatEngine.MAGIN_CONVERSATION_ID) { isElected = enabled; return }
         val me = engine.currentUserId
         val now = System.currentTimeMillis()
         val live = heartbeats.filter { now - it.value < 45_000L }.keys.toMutableSet()
@@ -254,11 +247,17 @@ class MaginRefereeController internal constructor(
         newSinceTrigger += humanMsgs.size
         // Emotional contagion: MAGIN-X feels the room (weaker than messages aimed at it).
         humanMsgs.takeLast(3).forEach { runCatching { com.example.ai.magin.MaginEmotion.appraise(it.text, aboutMagin = false) } }
-        if (!enabled) { scanner.prime(fresh); return }
-        val beat = runCatching { scanner.feed(messages) }.getOrNull() ?: return
-        pushHud()
+        if (!enabled) {
+            scanner.prime(fresh)
+            return
+        }
+        val rawBeat = runCatching { scanner.feed(messages) }.getOrNull()
+        // 🔥 A savage roast flips the mood pill instantly (no need to wait for a full scanner beat).
+        val lastSavage = humanMsgs.maxOf { RoastMeter.score(it.text) }
+        if (lastSavage >= 0.45f) mood = ChatMood.MENACE
+        val beat = rawBeat ?: return
         mood = when {
-            beat.reading.tension >= 0.45f -> ChatMood.MENACE
+            lastSavage >= 0.45f || beat.reading.tension >= 0.45f -> ChatMood.MENACE
             beat.reading.humor >= 0.35f -> ChatMood.HYPED
             beat.reading.tension >= 0.25f -> ChatMood.SUS
             else -> ChatMood.CHILL
@@ -304,13 +303,6 @@ class MaginRefereeController internal constructor(
         }
     }
 
-    /** Mini-game wins land in [GtaHud] directly; fold them into the scanner before publishing. */
-    private fun pushHud() {
-        val extra = GtaHud.drainPendingAura()
-        if (extra != 0) scanner.addRespect(extra)
-        GtaHud.update(conversationId, scanner.wanted, scanner.respect)
-    }
-
     private fun target(messages: List<ChatMessage>, id: String) = messages.lastOrNull { it.id == id }
 
     private fun peakEvent(k: VibeScanner.PeakKind): RefereeEvent? = when (k) {
@@ -319,8 +311,8 @@ class MaginRefereeController internal constructor(
         VibeScanner.PeakKind.TEAM_UP -> RefereeEvent.RESPECT
         VibeScanner.PeakKind.SUPPORT -> RefereeEvent.EMOTIONAL_SUPPORT
         VibeScanner.PeakKind.TOPIC_SHIFT -> RefereeEvent.TOPIC_SHIFT
-        VibeScanner.PeakKind.BETRAYAL -> null // the Creeper hisses at the snake (GTA director)
-        VibeScanner.PeakKind.KNOCKOUT -> null // GTA finisher handles it
+        VibeScanner.PeakKind.BETRAYAL -> null
+        VibeScanner.PeakKind.KNOCKOUT -> null
     }
 
     private fun peakFeel(k: VibeScanner.PeakKind) = runCatching {
@@ -386,8 +378,11 @@ class MaginRefereeController internal constructor(
                 window.forEach { m -> put(JSONObject().put("id", m.id).put("sender", m.senderName).put("text", m.text.take(200))) }
             })
             .toString()
+        // 🧠 Aware of the room: the last messages + MAGIN-X's own feelings decide how savage it gets.
+        val sensitive = window.takeLast(4).any { MaginInstinct.cues(it.text).sad } || peak.kind == VibeScanner.PeakKind.SUPPORT
+        val feel = runCatching { com.example.ai.magin.MaginEmotion.roastBlock(sensitive) }.getOrDefault("")
         val messages = listOf(
-            MaginMsg("system", REFEREE_PROMPT),
+            MaginMsg("system", REFEREE_PROMPT + "\n" + feel),
             MaginMsg("user", transcript)
         )
         val raw = MaginX.askFast(messages, maxTokens = 90, temperature = 0.8, timeoutMs = 3_000L) ?: return null
@@ -425,8 +420,8 @@ class MaginRefereeController internal constructor(
         // Instant reflexes are throttled so a burst of messages doesn't strobe the screen.
         val throttled = isInstant && now - lastFxAt < 1_100L
         val ttl = 3 * 60_000L
-        // No per-message badges, banners, arrow notes or 😎 tags any more: the peak plays on the
-        // 3D stage and MAGIN-X comments once in the cheer banner. Only the topic divider stays.
+        // No per-message badges, banners, arrow notes or 😎 tags any more: MAGIN-X comments once in the
+        // cheer banner. Only the topic divider stays.
         when (v.event) {
             RefereeEvent.ARGUMENT -> if (!alreadyPlayed || wardenAwakeUntil < now) wardenAwakeUntil = now + 7_000L
             RefereeEvent.TOPIC_SHIFT -> topicDividers[v.targetMessageId] = now + ttl * 3
@@ -467,8 +462,8 @@ class MaginRefereeController internal constructor(
         /** Excited one-liners: at most one every 12 minutes per chat. */
         private const val OPINION_COOLDOWN_MS = 12 * 60_000L
         private val REFEREE_PROMPT = """
-You are MAGIN-X, the supreme AI core of the Absolution app, commentating a group chat like a GTA radio host / police scanner. A multi-message vibe scanner already detected a PEAK in the last 10 messages. You get JSON {"peak":"ROAST_EXCHANGE|HYPE_STREAK|BETRAYAL|TOPIC_SHIFT|TEAM_UP|SUPPORT|KNOCKOUT","stars":0-5,"scores":{momentum,tension,humor,loyalty},"window":[{id,sender,text}]}. Reply with ONLY one minified JSON object: {"line":"<max 16 words>","heat":<0-10>,"react":"<one emoji or empty>"}
-line rules: high-ego, razor-sharp, playful, specific to THESE messages (use names), never generic, never repeat stock phrases. stars 3-4 or ROAST_EXCHANGE/BETRAYAL: talk like a GTA police scanner ("Dispatch, we have…"). KNOCKOUT: crown the winner, roast the loser, GTA "Wasted / Mission passed" energy. HYPE_STREAK: hype the funniest person. TEAM_UP: approve the alliance. SUPPORT: a high-ego but genuinely kind pep talk. TOPIC_SHIFT: one dry witty remark about the pivot. heat 9-10 only for legendary moments.
+You are MAGIN-X, the supreme AI core of the Absolution app, commentating a group chat like a street-chaos radio host / police scanner. A multi-message vibe scanner already detected a PEAK in the last 10 messages. You get JSON {"peak":"ROAST_EXCHANGE|HYPE_STREAK|BETRAYAL|TOPIC_SHIFT|TEAM_UP|SUPPORT|KNOCKOUT","stars":0-5,"scores":{momentum,tension,humor,loyalty},"window":[{id,sender,text}]}. Reply with ONLY one minified JSON object: {"line":"<max 16 words>","heat":<0-10>,"react":"<one emoji or empty>"}
+line rules: high-ego, razor-sharp, playful, specific to THESE messages (use names), never generic, never repeat stock phrases. stars 3-4 or ROAST_EXCHANGE/BETRAYAL: talk like a street police scanner ("Dispatch, we have…"). KNOCKOUT: crown the winner, roast the loser, street "Wasted / Mission passed" energy. HYPE_STREAK: hype the funniest person. TEAM_UP: approve the alliance. SUPPORT: a high-ego but genuinely kind pep talk. TOPIC_SHIFT: one dry witty remark about the pivot. heat 9-10 only for legendary moments.
 """.trim()
     }
 }

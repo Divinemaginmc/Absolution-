@@ -5,9 +5,6 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.speech.tts.TextToSpeech
 import android.util.Log
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import com.absolute.maginx.voice.EdgeTts
 import com.absolute.maginx.voice.StreamElementsTts
 import com.absolute.maginx.voice.VoicePreset
@@ -42,10 +39,6 @@ class Speaker(context: Context, private val presetOf: () -> VoicePreset) {
     @Volatile var lastEngine: String = ""
         private set
 
-    /** Live Compose-observable speaking state for VoiceScreen and Read aloud icons. */
-    var speaking by mutableStateOf(false)
-        private set
-
     private var ttsReady = false
     private val tts: TextToSpeech = TextToSpeech(app) { status -> ttsReady = status == TextToSpeech.SUCCESS }
 
@@ -62,9 +55,8 @@ class Speaker(context: Context, private val presetOf: () -> VoicePreset) {
         val voice = if (VoicePresets.looksJapanese(text)) preset.japaneseVoice else preset.edgeVoice
         val parts = VoicePresets.chunks(text)
         if (parts.isEmpty()) return
-        speaking = true
         job = scope.launch {
-            try {
+            run {
                 var next = async(Dispatchers.IO) { synth(parts[0], voice, preset) }
                 for (i in parts.indices) {
                     val clip = next.await()
@@ -78,8 +70,6 @@ class Speaker(context: Context, private val presetOf: () -> VoicePreset) {
                     }
                     play(clip)
                 }
-            } finally {
-                speaking = false
             }
         }
     }
@@ -144,10 +134,9 @@ class Speaker(context: Context, private val presetOf: () -> VoicePreset) {
         while (runCatching { tts.isSpeaking }.getOrDefault(false)) delay(250)
     }
 
-    fun isSpeaking(): Boolean = speaking || job?.isActive == true || runCatching { tts.isSpeaking }.getOrDefault(false)
+    fun isSpeaking(): Boolean = job?.isActive == true || runCatching { tts.isSpeaking }.getOrDefault(false)
 
     fun stop() {
-        speaking = false
         job?.cancel()
         job = null
         runCatching { player?.stop() }

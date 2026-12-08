@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -76,7 +77,11 @@ fun PageBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() 
 
 @Composable
 fun SectionLabel(text: String) {
-    Text(text, color = Mx.Sub, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp))
+    Text(
+        text.lowercase(), color = Mx.Sub, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+        fontFamily = FontFamily.Monospace, letterSpacing = 2.sp,
+        modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp)
+    )
 }
 
 /** A grouped list card, like the Customize / Settings lists. */
@@ -169,12 +174,14 @@ fun TextTabs(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit, modifie
 }
 
 @Composable
-fun MxField(value: String, onChange: (String) -> Unit, label: String, minLines: Int = 1, modifier: Modifier = Modifier) {
+fun MxField(value: String, onChange: (String) -> Unit, label: String, minLines: Int = 1, modifier: Modifier = Modifier, password: Boolean = false) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
         minLines = minLines,
+        singleLine = password,
+        visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(

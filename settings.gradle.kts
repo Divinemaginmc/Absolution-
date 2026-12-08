@@ -26,3 +26,5 @@ rootProject.name = "Absolution"
 
 include(":app")
 include(":maginx")
+// ABSOLUTION Admin: owner-console connector app (WebView of the admin web page). Separate APK, own appId.
+include(":admin")

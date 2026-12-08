@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import com.example.engine.studio.absEditable
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import com.example.engine.transition.absTransition
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -64,7 +66,13 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
@@ -104,6 +112,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -144,12 +153,19 @@ import com.example.chat.MessageStatus
 import com.example.chat.MqttConnectionState
 import com.example.chat.PeerPresence
 import com.example.chat.PublicRoomInfo
+import com.example.chat.abs.AbsolutionHub
+import com.example.ui.abs.AbsolutionsPane
 import com.example.ui.chat.ChatFxPrefs
+import com.example.ui.chat.ChatGrouping
+import com.example.ui.chat.GlassChip
+import com.example.ui.chat.Msg27
+import com.example.ui.chat.StoryAvatar
+import com.example.ui.chat.messagesWallpaper
 import com.example.ui.chat.ChatImages
 import com.example.ui.chat.ChatNeon
 import com.example.ui.chat.MemePickerSheet
-import com.example.ui.chat.MinecraftFxController
-import com.example.ui.chat.MinecraftSounds
+import com.example.ui.chat.ChatLayoutController
+import com.example.ui.chat.ChatSounds
 import com.example.ui.chat.NeonAvatar
 import com.example.ui.chat.PixelCornerShape
 import com.example.ui.chat.RoleBadge
@@ -161,26 +177,14 @@ import com.example.ui.chat.isImageMessage
 import com.example.ui.chat.neonColorFor
 import com.example.ui.chat.neonGlass
 import com.example.ui.chat.previewText
-import com.example.ui.chat.rememberMinecraftFx
-import com.example.ui.chat.MobStage
-import com.example.ui.chat.MobRefereeDirector
-import com.example.ui.chat.MobDragonListener
-import com.example.ui.chat.MaginEmotionMeter
-import com.example.ui.chat.WorldDirector
-import com.example.ui.chat.WorldDirectorPill
-import com.example.ui.chat.GtaHud
-import com.example.ui.chat.GtaWantedHud
-import com.example.ui.chat.GtaMomentOverlay
-import com.example.ui.chat.gtaWastedGrade
+import com.example.ui.chat.rememberChatLayout
 import com.example.ui.chat.MaginCheerBanner
+import com.example.ui.chat.MaginEmotionMeter
 import com.example.ui.chat.AuraBoardPill
-import com.example.ui.chat.findActivity
-import com.example.ui.chat.mobKick
 import com.example.ui.chat.ArrowNote
 import com.example.ui.chat.ArrowNoteCard
 import com.example.ui.chat.MaginAiBadge
 import com.example.ui.chat.MaginAvatar
-import com.example.ui.chat.MaginRefereeOverlay
 import com.example.ui.chat.MaginThinkingPulse
 import com.example.ui.chat.MoodPill
 import com.example.ui.chat.RefereeBadge
@@ -214,13 +218,46 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val REACTION_EMOJIS = listOf("❤️", "😂", "🔥", "😮", "😢", "👍", "🐉")
-private const val SPECIAL_REACTION = "🐉"
 
 /**
  * Messages: neon-glass inbox (Direct Messages | Public Rooms) ⇄ chat room. The open conversation
  * id is hoisted so deep links (absolution://chat?user=...) and profiles can jump into a DM.
- * Includes the optional Minecraft theme (Skeleton, Warden, Ender Dragon) and sound mode.
+ * Includes chat sound mode.
  */
+/**
+ * ☁️ Light, airy neon palette for the Messages tab (sits on the CapCut Sky wallpaper).
+ * Same role names as [ChatNeon] so every surface re-themes consistently: `White` = primary ink.
+ */
+private object Sky {
+    // v-2:6 "2027": clean white paper, one accent (violet → pink), hairlines instead of outlines.
+    val Ink = Msg27.Ink
+    val OnAccent = Color.White
+    val Obsidian = Msg27.Ink
+    val Plum = Msg27.Paper
+    val PlumDeep = Color(0xFFF7F8FB)
+    val Glass = Msg27.Glass
+    val GlassStrong = Msg27.Paper
+    val GlassBorder = Msg27.Hairline
+    val Pink = Msg27.Accent2
+    val PinkSoft = Color(0xFFE0569F)
+    val Cyan = Color(0xFF6D4AFF)
+    val Violet = Msg27.Accent
+    val White = Ink
+    val TextMid = Msg27.TextMid
+    val TextLow = Msg27.TextLow
+    val XpGreen = Color(0xFF12A65A)
+    val Danger = Color(0xFFE5304F)
+    val SculkDeep = ChatNeon.SculkDeep
+    val Sculk = ChatNeon.Sculk
+    val SculkGlow = Color(0xFF00A99D)
+    val ObsidianBlock = ChatNeon.ObsidianBlock
+    val ObsidianFleck = ChatNeon.ObsidianFleck
+}
+
+/** Frosted white glass card with a soft periwinkle hairline (light counterpart of neonGlass). */
+private fun Modifier.skyGlass(shape: Shape, border: Color = Sky.GlassBorder, fill: Color = Sky.Glass): Modifier =
+    this.clip(shape).background(fill).border(BorderStroke(1.dp, border), shape)
+
 @Composable
 fun MessagesScreen(
     myChatId: String,
@@ -247,26 +284,30 @@ fun MessagesScreen(
     onRetryConnection: () -> Unit,
     onBackToHome: () -> Unit,
     onShowToast: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onDeleteMessage: (conversationId: String, messageId: String, forEveryone: Boolean) -> Unit = { _, _, _ -> },
+    reducedMotion: Boolean = false
 ) {
     val context = LocalContext.current
     var showNewChat by rememberSaveable { mutableStateOf(false) }
     var showCreateRoom by rememberSaveable { mutableStateOf(false) }
     var showBadgePicker by rememberSaveable { mutableStateOf(false) }
     var roomsTab by rememberSaveable { mutableStateOf(false) }
-    // Minecraft mode is gone: the 3D mobs are always part of the chat, styling follows the app's neon theme.
-    val minecraftMode = false
-    val mobScope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { context.findActivity()?.let { MobStage.attach(it) } }
     var soundOn by remember { mutableStateOf(ChatFxPrefs.sound(context)) }
+    var whiteWallpaper by remember { mutableStateOf(ChatFxPrefs.whiteWallpaper(context)) }
 
-    LaunchedEffect(Unit) { MinecraftSounds.init(context) }
+    LaunchedEffect(Unit) { ChatSounds.init(context) }
+    // 🏰 Absolutions (Discord-style servers): start syncing + surface their toasts.
+    LaunchedEffect(Unit) {
+        AbsolutionHub.start(context)
+        AbsolutionHub.toasts.collect { onShowToast(it) }
+    }
     val latestSound by rememberUpdatedState(soundOn)
     val sfx: (Sfx, Float) -> Unit = remember(context) {
-        { s, vol -> if (latestSound) MinecraftSounds.play(context, s, vol) }
+        { s, vol -> if (latestSound) ChatSounds.play(context, s, vol) }
     }
 
-    val fx = rememberMinecraftFx(enabled = minecraftMode && openConversationId != null)
+    val fx = rememberChatLayout()
 
     // MAGIN-X [ACTION:SOUND_ON/OFF] from the AI DM flips the chat sound toggle live.
     LaunchedEffect(Unit) {
@@ -277,40 +318,29 @@ fun MessagesScreen(
 
     val joinRoomWithFlyby: (String) -> Unit = { roomId ->
         onOpenConversation(onJoinRoom(roomId))
-        mobScope.launch {
-            delay(450)
-            MobStage.play("DRAGON_FLYBY", headerPx = fx.headerBottomPx, sound = soundOn)
-        }
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(ChatNeon.PlumDeep, ChatNeon.Obsidian, Color(0xFF07030B))))
-            .drawBehind {
-                // soft neon blooms in the corners
-                drawCircle(
-                    Brush.radialGradient(listOf(ChatNeon.Pink.copy(alpha = 0.16f), Color.Transparent), center = Offset(0f, size.height * 0.08f), radius = size.width * 0.8f),
-                    radius = size.width * 0.8f, center = Offset(0f, size.height * 0.08f)
-                )
-                drawCircle(
-                    Brush.radialGradient(listOf(ChatNeon.Cyan.copy(alpha = 0.10f), Color.Transparent), center = Offset(size.width, size.height * 0.9f), radius = size.width * 0.9f),
-                    radius = size.width * 0.9f, center = Offset(size.width, size.height * 0.9f)
-                )
-            }
+            // v-2:6: clean white wallpaper by default (chat ⋯ → Wallpaper switches to the app wallpaper).
+            .messagesWallpaper(whiteWallpaper)
     ) {
+        // Inbox ⇄ conversation: Transition Studio moments "Open chat" and "Back".
+        val chatStep = com.example.engine.transition.rememberNavStep(
+            openConversationId, com.example.engine.transition.NavStep(com.example.engine.transition.Moment.OPEN_CHAT, 1)
+        ) { _, to ->
+            if (to == null) com.example.engine.transition.NavStep(com.example.engine.transition.Moment.BACK, -1)
+            else com.example.engine.transition.NavStep(com.example.engine.transition.Moment.OPEN_CHAT, 1)
+        }
+        val chatFx = com.example.engine.transition.rememberResolvedTransition(chatStep, reducedMotion)
         AnimatedContent(
             targetState = openConversationId,
-            transitionSpec = {
-                if (targetState != null) {
-                    (slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) { it / 3 } + fadeIn(tween(200))) togetherWith fadeOut(tween(120))
-                } else {
-                    fadeIn(tween(200)) togetherWith (slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(160)))
-                }
-            },
+            transitionSpec = { com.example.engine.transition.absContentTransform(chatFx) },
             label = "messages_inbox_thread",
             modifier = Modifier.fillMaxSize()
         ) { conversationId ->
+          Box(Modifier.fillMaxSize().then(absTransition(chatFx))) {
             if (conversationId == null) {
                 ChatInbox(
                     myChatId = myChatId,
@@ -340,10 +370,13 @@ fun MessagesScreen(
                 val roomInfo = if (conversationId.startsWith("room:")) {
                     publicRooms.firstOrNull { ChatProtocol.roomConversationId(it.room.id) == conversationId }
                 } else null
+                val absServers by AbsolutionHub.servers.collectAsState()
+                val absLock = if (conversationId.startsWith("room:")) remember(absServers, conversationId) { AbsolutionHub.postLock(conversationId.removePrefix("room:")) } else null
                 ChatThread(
                     conversationId = conversationId,
                     conversation = conversation,
                     roomInfo = roomInfo,
+                    postLock = absLock,
                     myChatId = myChatId,
                     connectionState = connectionState,
                     typingName = typing[conversationId],
@@ -359,16 +392,23 @@ fun MessagesScreen(
                     onBack = { onOpenConversation(null) },
                     onShowToast = onShowToast,
                     fx = fx,
-                    minecraftMode = minecraftMode,
                     soundOn = soundOn,
                     onToggleSound = {
                         soundOn = !soundOn
                         ChatFxPrefs.setSound(context, soundOn)
-                        if (soundOn) MinecraftSounds.play(context, Sfx.XP_ORB, 0.7f)
+                        if (soundOn) ChatSounds.play(context, Sfx.XP_ORB, 0.7f)
                     },
-                    sfx = sfx
+                    sfx = sfx,
+                    onDeleteMessage = onDeleteMessage,
+                    whiteWallpaper = whiteWallpaper,
+                    onToggleWallpaper = {
+                        whiteWallpaper = !whiteWallpaper
+                        ChatFxPrefs.setWhiteWallpaper(context, whiteWallpaper)
+                        onShowToast(if (whiteWallpaper) "White wallpaper on" else "App wallpaper on")
+                    }
                 )
             }
+          }
         }
     }
 
@@ -395,10 +435,6 @@ fun MessagesScreen(
             onCreate = { name, topic ->
                 showCreateRoom = false
                 onOpenConversation(onCreateRoom(name, topic))
-                mobScope.launch {
-                    delay(450)
-                    MobStage.play("DRAGON_FLYBY", headerPx = fx.headerBottomPx, sound = soundOn)
-                }
                 onShowToast("#${ChatProtocol.normalizeId(name)} created — share it with friends!")
             }
         )
@@ -452,10 +488,20 @@ private fun ChatInbox(
     val roomUnread = roomConversations.sumOf { it.unread }
     val now = System.currentTimeMillis()
     val activePeople = remember(directory, myChatId, presence) {
+        val t = System.currentTimeMillis()
         directory.filter { it.id != myChatId }
+            .filter { u ->
+                val online = presence[u.id]?.online == true
+                val age = t - u.lastSeenMillis
+                // Ghost hygiene: nobody unseen for 30 days, and nameless default "Shadow_01" cards
+                // (old/test installs that never set a name) only while they're actually around.
+                online || (age < 30L * 24 * 3600_000L && !(u.name == "Shadow_01" && u.accountHash == null && age > 48L * 3600_000L))
+            }
             .sortedByDescending { if (presence[it.id]?.online == true) Long.MAX_VALUE else it.lastSeenMillis }
             .take(20)
     }
+    var personMenu by remember { mutableStateOf<DirectoryUser?>(null) }
+    var hiddenCount by remember { mutableStateOf(ChatEngine.get(inboxContext).hiddenPeopleCount()) }
 
     Box(modifier = Modifier.fillMaxSize().testTag("messages_inbox")) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -468,16 +514,18 @@ private fun ChatInbox(
                     .padding(start = 4.dp, end = 14.dp, top = 6.dp)
             ) {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("messages_back_home_btn")) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to Plus tab", tint = ChatNeon.White)
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to Plus tab", tint = Sky.White)
                 }
-                Text(
-                    text = "MESSAGES",
-                    color = ChatNeon.White,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 22.sp,
-                    letterSpacing = 3.sp,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Messages",
+                        color = Msg27.Ink,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 30.sp,
+                        letterSpacing = (-0.6).sp,
+                        modifier = Modifier.absEditable("msg.inbox.header", "Messages title", text = true)
+                    )
+                }
                 // 🎬 Replay the 5-minute ABSOLUTION anime trailer any time.
                 com.example.ui.cinema.WatchTrailerBadge(modifier = Modifier.padding(end = 8.dp))
                 NeonConnectionPill(state = connectionState, onRetry = onRetry)
@@ -513,8 +561,8 @@ private fun ChatInbox(
             ) { rooms ->
                 if (!rooms) {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 120.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 120.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                         modifier = Modifier.fillMaxSize().testTag("messages_conversation_list")
                     ) {
                         item(key = "magin_x_pinned") {
@@ -526,7 +574,23 @@ private fun ChatInbox(
                         }
                         if (activePeople.isNotEmpty()) {
                             item(key = "active_people") {
-                                ActivePeopleStrip(people = activePeople, presence = presence, now = now, onStartDm = onStartDm)
+                                ActivePeopleStrip(
+                                    people = activePeople, presence = presence, now = now, onStartDm = onStartDm,
+                                    onLongPress = { personMenu = it },
+                                    hiddenCount = hiddenCount,
+                                    onRestoreHidden = {
+                                        ChatEngine.get(inboxContext).unhideAllPeople()
+                                        hiddenCount = 0
+                                        onShowToast("Restored hidden people")
+                                    }
+                                )
+                            }
+                        } else if (hiddenCount > 0) {
+                            item(key = "active_people_restore") {
+                                TextButton(onClick = {
+                                    ChatEngine.get(inboxContext).unhideAllPeople()
+                                    hiddenCount = 0
+                                }) { Text("Restore $hiddenCount hidden people", color = Sky.TextLow, fontSize = 11.sp) }
                             }
                         }
                         if (dms.isEmpty()) {
@@ -538,9 +602,10 @@ private fun ChatInbox(
                                 typingName = typing[conversation.id],
                                 online = presence[conversation.targetId]?.online == true,
                                 badge = directory.firstOrNull { it.id == conversation.targetId }?.badge,
+                                onDelete = { pendingDelete = conversation },
                                 modifier = Modifier
                                     .animateItem()
-                                    .clip(PixelCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(18.dp))
                                     .combinedClickable(
                                         onClick = { onOpen(conversation.id) },
                                         onLongClick = { pendingDelete = conversation }
@@ -550,22 +615,21 @@ private fun ChatInbox(
                         }
                     }
                 } else {
-                    PublicRoomsList(
-                        publicRooms = publicRooms,
-                        roomConversations = roomConversations,
-                        typing = typing,
-                        onJoinRoom = onJoinRoom,
-                        onOpen = onOpen,
-                        onLongPress = { pendingDelete = it }
+                    // 🏰 Discord-style Absolutions (Public Rooms now live inside "Absolution HQ").
+                    AbsolutionsPane(
+                        conversations = conversations,
+                        onOpenConversation = onOpen,
+                        onStartDm = onStartDm,
+                        onShowToast = onShowToast
                     )
                 }
             }
         }
 
-        // FAB
-        Surface(
+        // FAB (the Absolutions tab has its own ＋ in the server rail)
+        if (!roomsTab) Surface(
             onClick = if (roomsTab) onCreateRoom else onNewChat,
-            shape = PixelCornerShape(6.dp),
+            shape = RoundedCornerShape(18.dp),
             color = Color.Transparent,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -576,31 +640,53 @@ private fun ChatInbox(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .background(Brush.linearGradient(listOf(ChatNeon.Pink, ChatNeon.Violet)))
+                    .background(Brush.linearGradient(listOf(Sky.Pink, Sky.Violet)))
                     .padding(horizontal = 18.dp, vertical = 14.dp)
             ) {
-                Icon(if (roomsTab) Icons.Rounded.Groups else Icons.Rounded.Add, contentDescription = null, tint = ChatNeon.White)
+                Icon(if (roomsTab) Icons.Rounded.Groups else Icons.Rounded.Add, contentDescription = null, tint = Sky.OnAccent)
                 Spacer(Modifier.width(8.dp))
-                Text(if (roomsTab) "Create Room" else "New Chat", color = ChatNeon.White, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp)
+                Text(if (roomsTab) "Create Room" else "New Chat", color = Sky.OnAccent, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp)
             }
         }
+    }
+
+    personMenu?.let { user ->
+        AlertDialog(
+            onDismissRequest = { personMenu = null },
+            containerColor = Sky.Plum,
+            titleContentColor = Sky.White,
+            textContentColor = Sky.TextMid,
+            title = { Text(user.name) },
+            text = { Text("Remove ${user.name} from “On Absolution Chat”? You can restore hidden people any time from the strip.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    ChatEngine.get(inboxContext).hidePerson(user.id)
+                    hiddenCount += 1
+                    personMenu = null
+                    onShowToast("Removed ${user.name}")
+                }) { Text("Remove", color = Sky.Danger, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { personMenu = null; onStartDm(user.id) }) { Text("Message", color = Sky.TextMid) }
+            }
+        )
     }
 
     pendingDelete?.let { conversation ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            containerColor = ChatNeon.Plum,
-            titleContentColor = ChatNeon.White,
-            textContentColor = ChatNeon.TextMid,
+            containerColor = Sky.Plum,
+            titleContentColor = Sky.White,
+            textContentColor = Sky.TextMid,
             title = { Text(if (conversation.kind == ChatKind.ROOM) "Leave room?" else "Delete chat?") },
             text = { Text("Remove “${conversation.title}” and its history from this device?") },
             confirmButton = {
                 TextButton(onClick = {
                     onDelete(conversation.id)
                     pendingDelete = null
-                }) { Text("Delete", color = ChatNeon.Danger, fontWeight = FontWeight.Bold) }
+                }) { Text("Delete", color = Sky.Danger, fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel", color = ChatNeon.TextMid) } }
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel", color = Sky.TextMid) } }
         )
     }
 }
@@ -613,29 +699,44 @@ private fun MyIdCard(
     onShowToast: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // v-2:6: the big "YOUR CHAT ID" card became a small copyable chip next to your avatar + rank badge.
     val clipboard = LocalClipboardManager.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier
             .fillMaxWidth()
-            .neonGlass(PixelCornerShape(6.dp), border = ChatNeon.Pink.copy(alpha = 0.45f))
-            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
             .testTag("messages_my_id_card")
+            .absEditable("messages.idcard", "Messages ID card")
     ) {
-        NeonAvatar(name = myChatId.ifBlank { "me" }, size = 40.dp, online = true)
-        Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text("YOUR CHAT ID", color = ChatNeon.PinkSoft, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
+        StoryAvatar(name = myChatId.ifBlank { "me" }, size = 34.dp, online = true, hasNew = false)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Msg27.PaperTint)
+                .border(1.dp, Msg27.Hairline, RoundedCornerShape(50))
+                .clickable {
+                    if (myChatId.isNotBlank()) {
+                        clipboard.setText(AnnotatedString(myChatId))
+                        onShowToast("Chat ID copied: $myChatId")
+                    }
+                }
+                .padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 6.dp)
+                .testTag("messages_copy_id_btn")
+        ) {
             Text(
                 text = myChatId.ifBlank { "setting up…" },
-                color = ChatNeon.White,
+                color = Msg27.TextMid,
                 fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("messages_my_id")
+                modifier = Modifier.widthIn(max = 170.dp).testTag("messages_my_id")
             )
+            Spacer(Modifier.width(6.dp))
+            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy chat ID", tint = Msg27.TextLow, modifier = Modifier.size(14.dp))
         }
         Surface(
             onClick = onPickBadge,
@@ -643,20 +744,9 @@ private fun MyIdCard(
             color = Color.Transparent,
             modifier = Modifier.testTag("messages_badge_btn")
         ) {
-            Box(modifier = Modifier.padding(6.dp)) {
-                if (myBadge != null) RoleBadge(myBadge) else Text("+ Badge", color = ChatNeon.TextMid, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Box(modifier = Modifier.padding(4.dp)) {
+                if (myBadge != null) RoleBadge(myBadge) else Text("+ Badge", color = Msg27.TextLow, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
-        }
-        IconButton(
-            onClick = {
-                if (myChatId.isNotBlank()) {
-                    clipboard.setText(AnnotatedString(myChatId))
-                    onShowToast("Chat ID copied: $myChatId")
-                }
-            },
-            modifier = Modifier.testTag("messages_copy_id_btn")
-        ) {
-            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy chat ID", tint = ChatNeon.Cyan, modifier = Modifier.size(19.dp))
         }
     }
 }
@@ -672,10 +762,12 @@ private fun NeonSegmentedTabs(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .neonGlass(RoundedCornerShape(50))
+            .height(42.dp)
+            .clip(RoundedCornerShape(50))
+            .background(Msg27.PaperTint)
             .padding(4.dp)
             .testTag("messages_segmented_tabs")
+            .absEditable("messages.tabs", "Messages tabs")
     ) {
         val half = maxWidth / 2
         val indicatorX by animateDpAsState(
@@ -688,12 +780,13 @@ private fun NeonSegmentedTabs(
                 .offset(x = indicatorX)
                 .width(half)
                 .fillMaxSize()
+                .shadow(2.dp, RoundedCornerShape(50), clip = false)
                 .clip(RoundedCornerShape(50))
-                .background(Brush.horizontalGradient(listOf(ChatNeon.Pink.copy(alpha = 0.85f), ChatNeon.Violet.copy(alpha = 0.85f))))
+                .background(Color.White)
         )
         Row(modifier = Modifier.fillMaxSize()) {
             SegmentLabel("Direct Messages", selected = !roomsSelected, badge = dmBadge, onClick = { onSelect(false) }, modifier = Modifier.weight(1f).testTag("messages_tab_dm"))
-            SegmentLabel("Public Rooms", selected = roomsSelected, badge = roomBadge, onClick = { onSelect(true) }, modifier = Modifier.weight(1f).testTag("messages_tab_rooms"))
+            SegmentLabel("Absolutions", selected = roomsSelected, badge = roomBadge, onClick = { onSelect(true) }, modifier = Modifier.weight(1f).testTag("messages_tab_rooms"))
         }
     }
 }
@@ -710,19 +803,19 @@ private fun SegmentLabel(text: String, selected: Boolean, badge: Int, onClick: (
     ) {
         Text(
             text,
-            color = if (selected) ChatNeon.White else ChatNeon.TextLow,
-            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+            color = if (selected) Msg27.Ink else Sky.TextLow,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             fontSize = 13.sp
         )
         if (badge > 0) {
             Spacer(Modifier.width(6.dp))
-            UnreadBadge(badge, color = if (selected) ChatNeon.White else ChatNeon.Cyan)
+            UnreadBadge(badge, color = if (selected) Msg27.Accent2 else Sky.Cyan)
         }
     }
 }
 
 @Composable
-private fun UnreadBadge(count: Int, color: Color = ChatNeon.Cyan) {
+private fun UnreadBadge(count: Int, color: Color = Sky.Cyan) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -733,19 +826,35 @@ private fun UnreadBadge(count: Int, color: Color = ChatNeon.Cyan) {
             .padding(horizontal = 5.dp)
             .testTag("conversation_unread_badge")
     ) {
-        Text(if (count > 99) "99+" else count.toString(), color = ChatNeon.Obsidian, fontSize = 10.sp, fontWeight = FontWeight.Black)
+        Text(if (count > 99) "99+" else count.toString(), color = if (color == Sky.OnAccent) Sky.Ink else Sky.OnAccent, fontSize = 10.sp, fontWeight = FontWeight.Black)
     }
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun ActivePeopleStrip(
     people: List<DirectoryUser>,
     presence: Map<String, PeerPresence>,
     now: Long,
-    onStartDm: (String) -> Unit
+    onStartDm: (String) -> Unit,
+    onLongPress: (DirectoryUser) -> Unit = {},
+    hiddenCount: Int = 0,
+    onRestoreHidden: () -> Unit = {}
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("ON ABSOLUTION CHAT", color = ChatNeon.TextLow, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.absEditable("chats.people", "Active people strip")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("ON ABSOLUTION CHAT", color = Sky.TextLow, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
+            Spacer(Modifier.weight(1f))
+            Text(
+                if (hiddenCount > 0) "Restore $hiddenCount" else "Hold to remove",
+                color = Sky.TextLow.copy(alpha = 0.7f),
+                fontSize = 10.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .then(if (hiddenCount > 0) Modifier.clickable { onRestoreHidden() } else Modifier)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(people, key = { "p_${it.id}" }) { user ->
                 val online = presence[user.id]?.online == true || now - user.lastSeenMillis < ChatProtocol.LIVE_WINDOW_MS
@@ -754,13 +863,13 @@ private fun ActivePeopleStrip(
                     modifier = Modifier
                         .width(62.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable { onStartDm(user.id) }
+                        .combinedClickable(onClick = { onStartDm(user.id) }, onLongClick = { onLongPress(user) })
                         .padding(vertical = 2.dp)
                         .testTag("active_person_${user.id}")
                 ) {
                     NeonAvatar(name = user.name, size = 52.dp, online = online)
                     Spacer(Modifier.height(4.dp))
-                    Text(user.name, color = ChatNeon.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                    Text(user.name, color = Sky.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -777,22 +886,22 @@ private fun EmptyInbox(onNewChat: () -> Unit) {
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(84.dp)
-                .clip(PixelCornerShape(8.dp))
-                .background(Brush.linearGradient(listOf(ChatNeon.Cyan.copy(alpha = 0.22f), ChatNeon.Pink.copy(alpha = 0.22f))))
+                .clip(RoundedCornerShape(24.dp))
+                .background(Brush.linearGradient(listOf(Sky.Cyan.copy(alpha = 0.22f), Sky.Pink.copy(alpha = 0.22f))))
         ) {
-            Icon(Icons.Rounded.Forum, contentDescription = null, tint = ChatNeon.Cyan, modifier = Modifier.size(40.dp))
+            Icon(Icons.Rounded.Forum, contentDescription = null, tint = Sky.Cyan, modifier = Modifier.size(40.dp))
         }
         Spacer(Modifier.height(16.dp))
-        Text("No direct messages yet", color = ChatNeon.White, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+        Text("No direct messages yet", color = Sky.White, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
         Spacer(Modifier.height(6.dp))
         Text(
             text = "Share your chat ID, reveal a friend's ID in Discover Users, or hop into a Public Room.",
-            color = ChatNeon.TextMid,
+            color = Sky.TextMid,
             textAlign = TextAlign.Center,
             fontSize = 14.sp
         )
         Spacer(Modifier.height(14.dp))
-        TextButton(onClick = onNewChat) { Text("Start a chat", color = ChatNeon.Pink, fontWeight = FontWeight.Bold) }
+        TextButton(onClick = onNewChat) { Text("Start a chat", color = Sky.Pink, fontWeight = FontWeight.Bold) }
     }
 }
 
@@ -802,23 +911,27 @@ private fun ConversationRow(
     typingName: String?,
     online: Boolean,
     badge: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onDelete: (() -> Unit)? = null
 ) {
     val unread = conversation.unread > 0
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
+        modifier = modifier.absEditable("msg.row", "Conversation rows")
             .fillMaxWidth()
-            .neonGlass(PixelCornerShape(6.dp), border = if (unread) ChatNeon.Cyan.copy(alpha = 0.55f) else ChatNeon.GlassBorder)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            // v-2:6: no card borders: rows on paper with a thin separator, story ring when something is new.
+            .drawBehind {
+                drawRect(Msg27.Separator, topLeft = Offset(78.dp.toPx(), size.height - 1f), size = Size(size.width - 78.dp.toPx(), 1f))
+            }
+            .padding(horizontal = 10.dp, vertical = 10.dp)
     ) {
-        NeonAvatar(name = conversation.title, size = 50.dp, online = online, isRoom = conversation.kind == ChatKind.ROOM)
+        StoryAvatar(name = conversation.title, size = 54.dp, online = online, hasNew = unread, isRoom = conversation.kind == ChatKind.ROOM)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = conversation.title,
-                    color = ChatNeon.White,
+                    color = Sky.White,
                     fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.SemiBold,
                     fontSize = 16.sp,
                     maxLines = 1,
@@ -833,7 +946,7 @@ private fun ConversationRow(
                 Text(
                     text = formatListTime(conversation.lastTimestampMillis),
                     fontSize = 11.sp,
-                    color = if (unread) ChatNeon.Cyan else ChatNeon.TextLow
+                    color = if (unread) Sky.Cyan else Sky.TextLow
                 )
             }
             Spacer(Modifier.height(3.dp))
@@ -843,7 +956,7 @@ private fun ConversationRow(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = if (conversation.kind == ChatKind.ROOM) "$typingName is typing…" else "typing…",
-                        color = ChatNeon.Cyan,
+                        color = Sky.Cyan,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
                         maxLines = 1,
@@ -863,7 +976,7 @@ private fun ConversationRow(
                     }
                     Text(
                         text = preview,
-                        color = if (unread) ChatNeon.White else ChatNeon.TextMid,
+                        color = if (unread) Sky.White else Sky.TextMid,
                         fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -876,6 +989,7 @@ private fun ConversationRow(
                 }
             }
         }
+        // (Delete moved to long-press on the row: no trash icon on every chat.)
     }
 }
 
@@ -907,7 +1021,7 @@ private fun PublicRoomsList(
             )
         }
         item(key = "rooms_header") {
-            Text("LIVE ROOMS", color = ChatNeon.TextLow, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
+            Text("LIVE ROOMS", color = Sky.TextLow, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
         }
         items(sorted, key = { "room_${it.room.id}" }) { info ->
             val convId = ChatProtocol.roomConversationId(info.room.id)
@@ -917,9 +1031,10 @@ private fun PublicRoomsList(
                 unread = conversation?.unread ?: 0,
                 typingName = typing[convId],
                 lastLine = conversation?.takeIf { it.lastText.isNotBlank() }?.let { "${if (it.lastOutgoing) "You" else it.lastSenderName}: ${previewText(it.lastText)}" },
+                onLeave = conversation?.let { c -> { onLongPress(c) } },
                 modifier = Modifier
                     .animateItem()
-                    .clip(PixelCornerShape(6.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .combinedClickable(
                         onClick = { if (conversation != null) onOpen(convId) else onJoinRoom(info.room.id) },
                         onLongClick = { conversation?.let(onLongPress) }
@@ -929,7 +1044,7 @@ private fun PublicRoomsList(
         }
         if (privateRooms.isNotEmpty()) {
             item(key = "private_header") {
-                Text("YOUR PRIVATE ROOMS", color = ChatNeon.TextLow, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp))
+                Text("YOUR PRIVATE ROOMS", color = Sky.TextLow, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 8.dp))
             }
             items(privateRooms, key = { it.id }) { conversation ->
                 ConversationRow(
@@ -937,9 +1052,10 @@ private fun PublicRoomsList(
                     typingName = typing[conversation.id],
                     online = false,
                     badge = null,
+                    onDelete = { onLongPress(conversation) },
                     modifier = Modifier
                         .animateItem()
-                        .clip(PixelCornerShape(6.dp))
+                        .clip(RoundedCornerShape(18.dp))
                         .combinedClickable(onClick = { onOpen(conversation.id) }, onLongClick = { onLongPress(conversation) })
                 )
             }
@@ -953,21 +1069,22 @@ private fun PublicRoomRow(
     unread: Int,
     typingName: String?,
     lastLine: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLeave: (() -> Unit)? = null
 ) {
     val live = info.activeCount > 0
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
+        modifier = modifier.absEditable("chats.room", "Public room rows")
             .fillMaxWidth()
-            .neonGlass(PixelCornerShape(6.dp), border = if (info.joined) ChatNeon.Pink.copy(alpha = 0.5f) else ChatNeon.GlassBorder)
+            .skyGlass(RoundedCornerShape(18.dp), border = if (info.joined) Sky.Pink.copy(alpha = 0.5f) else Sky.GlassBorder)
             .padding(horizontal = 12.dp, vertical = 11.dp)
     ) {
         NeonAvatar(name = info.room.name, size = 50.dp, online = live, isRoom = true)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("#${info.room.name}", color = ChatNeon.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text("#${info.room.name}", color = Sky.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.width(8.dp))
                 LiveCountPill(info.activeCount)
                 Spacer(Modifier.weight(1f))
@@ -978,12 +1095,12 @@ private fun PublicRoomRow(
                 typingName != null -> Row(verticalAlignment = Alignment.CenterVertically) {
                     TypingDots(dotSize = 5.dp)
                     Spacer(Modifier.width(6.dp))
-                    Text("$typingName is typing…", color = ChatNeon.Cyan, fontSize = 13.sp, maxLines = 1)
+                    Text("$typingName is typing…", color = Sky.Cyan, fontSize = 13.sp, maxLines = 1)
                 }
-                else -> Text(info.room.topic, color = ChatNeon.TextMid, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else -> Text(info.room.topic, color = Sky.TextMid, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (lastLine != null && typingName == null) {
-                Text(lastLine, color = ChatNeon.TextLow, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(lastLine, color = Sky.TextLow, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (info.activeMembers.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
@@ -992,7 +1109,7 @@ private fun PublicRoomRow(
                         NeonAvatar(name = m.name, size = 22.dp, online = false, modifier = Modifier.offset(x = (-6 * i).dp))
                     }
                     if (info.activeCount > 5) {
-                        Text("+${info.activeCount - 5}", color = ChatNeon.TextLow, fontSize = 11.sp, modifier = Modifier.offset(x = (-24).dp))
+                        Text("+${info.activeCount - 5}", color = Sky.TextLow, fontSize = 11.sp, modifier = Modifier.offset(x = (-24).dp))
                     }
                 }
             }
@@ -1000,15 +1117,20 @@ private fun PublicRoomRow(
         Spacer(Modifier.width(8.dp))
         Text(
             if (info.joined) "OPEN" else "JOIN",
-            color = if (info.joined) ChatNeon.Cyan else ChatNeon.White,
+            color = if (info.joined) Sky.Cyan else Sky.OnAccent,
             fontSize = 11.sp,
             fontWeight = FontWeight.Black,
             letterSpacing = 1.sp,
             modifier = Modifier
-                .clip(PixelCornerShape(3.dp))
-                .background(if (info.joined) ChatNeon.Cyan.copy(alpha = 0.14f) else ChatNeon.Pink)
+                .clip(RoundedCornerShape(9.dp))
+                .background(if (info.joined) Sky.Cyan.copy(alpha = 0.14f) else Sky.Pink)
                 .padding(horizontal = 10.dp, vertical = 6.dp)
         )
+        if (info.joined && onLeave != null) {
+            IconButton(onClick = onLeave, modifier = Modifier.size(36.dp).testTag("room_leave_${info.room.id}")) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Leave room", tint = Sky.TextLow, modifier = Modifier.size(19.dp))
+            }
+        }
     }
 }
 
@@ -1020,7 +1142,7 @@ private fun LiveCountPill(count: Int) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background((if (count > 0) ChatNeon.XpGreen else ChatNeon.TextLow).copy(alpha = 0.13f))
+            .background((if (count > 0) Sky.XpGreen else Sky.TextLow).copy(alpha = 0.13f))
             .padding(horizontal = 7.dp, vertical = 2.dp)
     ) {
         Box(
@@ -1028,12 +1150,12 @@ private fun LiveCountPill(count: Int) {
                 .size(6.dp)
                 .alpha(if (count > 0) a else 0.6f)
                 .clip(CircleShape)
-                .background(if (count > 0) ChatNeon.XpGreen else ChatNeon.TextLow)
+                .background(if (count > 0) Sky.XpGreen else Sky.TextLow)
         )
         Spacer(Modifier.width(4.dp))
         Text(
             if (count > 0) "$count online" else "quiet",
-            color = if (count > 0) ChatNeon.XpGreen else ChatNeon.TextLow,
+            color = if (count > 0) Sky.XpGreen else Sky.TextLow,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold
         )
@@ -1062,24 +1184,25 @@ private fun ChatThread(
     onRetry: () -> Unit,
     onBack: () -> Unit,
     onShowToast: (String) -> Unit,
-    fx: MinecraftFxController,
-    minecraftMode: Boolean,
+    fx: ChatLayoutController,
     soundOn: Boolean,
     onToggleSound: () -> Unit,
-    sfx: (Sfx, Float) -> Unit
+    sfx: (Sfx, Float) -> Unit,
+    onDeleteMessage: (conversationId: String, messageId: String, forEveryone: Boolean) -> Unit = { _, _, _ -> },
+    /** Non-null = read-only for me (📣 announcement chambers): the reason shown in the composer. */
+    postLock: String? = null,
+    whiteWallpaper: Boolean = true,
+    onToggleWallpaper: () -> Unit = {}
 ) {
     val latestMounted by rememberUpdatedState(onMounted)
     val latestUnmounted by rememberUpdatedState(onUnmounted)
     val mobHostContext = LocalContext.current
     DisposableEffect(conversationId) {
         latestMounted(conversationId)
-        // (Re)attach first: if the 3D layer was dropped (renderer reset, activity recreated) the cast comes back.
-        mobHostContext.findActivity()?.let { MobStage.attach(it) }
-        MobStage.setActive(true)
         onDispose {
             latestUnmounted(conversationId)
             fx.typing = false
-            MobStage.setActive(false)
+            com.example.voice.VoiceQueueManager.stopAll() // leaving the chat silences every voice
         }
     }
 
@@ -1098,6 +1221,7 @@ private fun ChatThread(
     var replyTo by remember(conversationId) { mutableStateOf<ChatMessage?>(null) }
     var showMemes by rememberSaveable { mutableStateOf(false) }
     var showArcade by rememberSaveable { mutableStateOf(false) }
+    var arcadeGame by rememberSaveable { mutableStateOf<String?>(null) }
     var showVault by rememberSaveable { mutableStateOf(false) }
     val title = if (conversationId == ChatEngine.MAGIN_CONVERSATION_ID) ChatEngine.MAGIN_NAME
         else conversation?.title ?: conversationId.substringAfter(':').let { if (conversationId.startsWith("room:")) "#$it" else it }
@@ -1110,18 +1234,11 @@ private fun ChatThread(
     val badgeOf = remember(directory) { directory.associate { it.id to it.badge } }
     val isOnline: (String) -> Boolean = { id -> id in activeIds || presence[id]?.online == true }
     val mentionTokens = remember(myChatId) { listOf("@$myChatId", "@everyone", "@here").filter { it.length > 1 } }
-    // 📸 AR Mob Battle (rear camera): snaps post straight into this chat.
-    com.example.ui.chat.ArBattleHost(
-        conversationId = conversationId,
-        myId = myChatId,
-        onPost = { text -> if (myChatId.isNotBlank()) onSend(conversationId, text, null) },
-        onShowToast = onShowToast
-    )
 
     // ── MAGIN-X: AI DM, live referee, @ai and ✨ AI Reply
     val threadContext = LocalContext.current
     val isMaginDm = conversationId == ChatEngine.MAGIN_CONVERSATION_ID
-    val referee = if (!isMaginDm) rememberMaginReferee(conversationId, messages) else null
+    val referee: com.example.ui.chat.MaginRefereeController? = rememberMaginReferee(conversationId, messages)
     val bubbleBounds = remember(conversationId) { HashMap<String, Rect>() }
     val maginThinking by MaginChatAgent.thinking.collectAsState()
     val maginBusy = conversationId in maginThinking
@@ -1174,21 +1291,17 @@ private fun ChatThread(
     }
     LaunchedEffect(maginBusy) { if (maginBusy) sfx(Sfx.AI_PULSE, 0.6f) }
 
-    // Event FX: incoming message → sculk wave + click (or Warden heartbeat on @mention);
-    // reactions → amethyst chime; dragon reaction → Ender Dragon flyby.
+    // Event FX: incoming message → click (or a heartbeat on @mention); reactions → chime.
     var primed by remember(conversationId) { mutableStateOf(false) }
     var lastMessageId by remember(conversationId) { mutableStateOf<String?>(null) }
     var lastReactionTotal by remember(conversationId) { mutableIntStateOf(0) }
-    var lastDragonTotal by remember(conversationId) { mutableIntStateOf(0) }
     val reactionTotal = messages.sumOf { it.reactions.size }
-    val dragonTotal = messages.sumOf { m -> m.reactions.count { it.emoji == SPECIAL_REACTION } }
     LaunchedEffect(messages) {
         val last = messages.lastOrNull()
         if (!primed) {
             if (messages.isNotEmpty() || last == null) {
                 lastMessageId = last?.id
                 lastReactionTotal = reactionTotal
-                lastDragonTotal = dragonTotal
                 delay(600)
                 primed = true
             }
@@ -1196,17 +1309,10 @@ private fun ChatThread(
         }
         if (last != null && last.id != lastMessageId) {
             lastMessageId = last.id
-            // Social tokens get their own mob moment (works for both sides).
+            // Social tokens get their own sound (works for both sides).
             com.example.social.SocialTokens.parse(last.text)?.let { tok ->
-                val side = if (last.outgoing) "right" else "left"
                 when (tok.kind) {
-                    "drop" -> {
-                        MobStage.play("CHEST_DROP", messageId = last.id, side = side, headerPx = fx.headerBottomPx, sound = soundOn, sign = "📦 VAULT DROP")
-                        sfx(Sfx.AMETHYST_CHIME, 0.9f)
-                    }
-                    "battle" -> {
-                        MobStage.play("ROAST_WIN", messageId = last.id, side = side, headerPx = fx.headerBottomPx, sound = soundOn, sign = "⚔️ ROAST BATTLE", savage = true)
-                    }
+                    "drop" -> sfx(Sfx.AMETHYST_CHIME, 0.9f)
                     "lobby" -> sfx(Sfx.LEVEL_UP, 0.6f)
                     else -> Unit
                 }
@@ -1214,36 +1320,22 @@ private fun ChatThread(
             if (!last.outgoing) {
                 val mentioned = mentionTokens.any { last.text.contains(it, ignoreCase = true) }
                 if (mentioned) ChatImpact.thump()
-                if (minecraftMode) fx.vibrate()
                 sfx(if (mentioned) Sfx.WARDEN_HEARTBEAT else Sfx.SCULK_CLICK, if (mentioned) 1f else 0.8f)
             }
         }
         if (reactionTotal > lastReactionTotal) sfx(Sfx.AMETHYST_CHIME, 0.85f)
         lastReactionTotal = reactionTotal
-        if (dragonTotal > lastDragonTotal) {
-            MobStage.play("DRAGON_FLYBY", headerPx = fx.headerBottomPx, sound = soundOn)
-        }
-        lastDragonTotal = dragonTotal
     }
 
     fun send(text: String) {
-        val clean = text.trim()
+        var clean = text.trim()
         if (clean.isEmpty() || myChatId.isBlank()) return
         aiChips = emptyList()
         aiChipsLoading = false
         chipsDismissedFor = lastIncoming?.id
         val lower = clean.lowercase()
-        if (lower == "/arcade" || lower == "/games") { showArcade = true; return }
-        if (lower == "/vault") { showVault = true; return }
-        if (lower == "/ar" || lower == "/battle" || lower == "/arbattle") { com.example.ui.chat.ArBattle.open(conversationId); return }
-        if (lower == "/trivia" || lower.startsWith("/trivia ")) {
-            if (com.example.social.ChatGames.busy(conversationId)) { onShowToast("A chat game is already running here"); return }
-            com.example.social.ChatGames.startTrivia(threadContext, conversationId)
-            sfx(Sfx.AMETHYST_CHIME, 0.8f)
-            return
-        }
-        if (lower.startsWith("/roastbattle")) {
-            if (isMaginDm) { onShowToast("Roast battles need a real opponent — use a DM or room"); return }
+        // In the MAGIN-X DM a roast battle is just a message: MAGIN-X claps back itself.
+        if (lower.startsWith("/roastbattle") && !isMaginDm) {
             if (com.example.social.ChatGames.busy(conversationId)) { onShowToast("A chat game is already running here"); return }
             val arg = clean.substringAfter(' ', "").trim().removePrefix("@").trim()
             val opponent: Pair<String, String>? = when {
@@ -1285,7 +1377,6 @@ private fun ChatThread(
             else -> onSend(conversationId, clean, replyTo)
         }
         replyTo = null
-        if (minecraftMode) fx.shoot()
         sfx(Sfx.BOW_SHOOT, 0.9f)
         scope.launch {
             delay(260)
@@ -1301,43 +1392,40 @@ private fun ChatThread(
             .onGloballyPositioned { rootTop = it.boundsInRoot().top }
             .testTag("chat_thread_$conversationId")
     ) {
-        Column(modifier = Modifier.fillMaxSize().chatImpactCamera().gtaWastedGrade().imePadding()) {
+        Column(modifier = Modifier.fillMaxSize().chatImpactCamera().imePadding()) {
             // Header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(ChatNeon.PlumDeep.copy(alpha = 0.96f), ChatNeon.PlumDeep.copy(alpha = 0.82f))))
+                    .fillMaxWidth().absEditable("chat.header", "Chat header")
+                    // v-2:6: one slim glass bar with a hairline.
+                    .background(Msg27.Glass)
                     .drawBehind {
-                        drawRect(
-                            Brush.horizontalGradient(listOf(Color.Transparent, ChatNeon.Pink.copy(alpha = 0.7f), ChatNeon.Cyan.copy(alpha = 0.7f), Color.Transparent)),
-                            topLeft = Offset(0f, size.height - 1.dp.toPx()),
-                            size = Size(size.width, 1.dp.toPx())
-                        )
+                        drawRect(Msg27.Hairline, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = Size(size.width, 1.dp.toPx()))
                     }
                     .statusBarsPadding()
                     .padding(start = 2.dp, end = 4.dp, top = 4.dp, bottom = 6.dp)
                     .onGloballyPositioned { fx.headerBottomPx = it.boundsInRoot().bottom - rootTop }
             ) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("chat_thread_back_btn")) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to inbox", tint = ChatNeon.White)
+                IconButton(onClick = onBack, modifier = Modifier.absEditable("chat.back", "Back button").testTag("chat_thread_back_btn")) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to inbox", tint = Sky.White)
                 }
                 if (isMaginDm) {
                     MaginAvatar(size = 40.dp)
                 } else {
-                    NeonAvatar(name = title, size = 40.dp, online = if (isRoom) (roomInfo?.activeCount ?: 0) > 0 else peerPresence?.online == true, isRoom = isRoom)
+                    StoryAvatar(name = title, size = 40.dp, online = if (isRoom) (roomInfo?.activeCount ?: 0) > 0 else peerPresence?.online == true, hasNew = false, isRoom = isRoom)
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = title,
-                            color = ChatNeon.White,
-                            fontWeight = FontWeight.ExtraBold,
+                            color = Sky.White,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 16.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false).testTag("chat_thread_title")
+                            modifier = Modifier.weight(1f, fill = false).absEditable("chat.title", "Chat title", text = true).testTag("chat_thread_title")
                         )
                         if (isMaginDm) {
                             Spacer(Modifier.width(6.dp))
@@ -1350,8 +1438,8 @@ private fun ChatThread(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (isMaginDm) {
                             Text(
-                                text = if (maginBusy) "MAGIN-X thinking…" else (maginCore?.tag ?: "⚡ supreme AI core") + " · by Absolute Magin",
-                                color = ChatNeon.Cyan,
+                                text = if (maginBusy) "thinking…" else (maginCore?.tag ?: "⚡ supreme AI core"),
+                                color = Sky.Cyan,
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1370,7 +1458,7 @@ private fun ChatThread(
                         }
                         Text(
                             text = subtitle,
-                            color = if (typingName != null) ChatNeon.Cyan else if (peerPresence?.online == true) ChatNeon.XpGreen else ChatNeon.TextLow,
+                            color = if (typingName != null) Sky.Cyan else if (peerPresence?.online == true) Sky.XpGreen else Sky.TextLow,
                             fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1378,41 +1466,58 @@ private fun ChatThread(
                         }
                     }
                 }
-                // 📸 AR Mob Battle: Warden, Skeleton, Dragon + Creeper fight whatever the rear camera sees.
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .padding(end = 2.dp)
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(ChatNeon.Pink.copy(alpha = 0.3f), ChatNeon.Cyan.copy(alpha = 0.3f))))
-                        .border(1.dp, ChatNeon.Cyan.copy(alpha = 0.55f), CircleShape)
-                        .clickable {
-                            sfx(Sfx.AI_PULSE, 0.6f)
-                            com.example.ui.chat.ArBattle.open(conversationId)
-                        }
-                        .testTag("chat_ar_battle_btn")
-                ) {
-                    Text("📸", fontSize = 16.sp)
-                }
+                // v-2:6: voices and wallpaper live in one ⋯ menu.
+                // The most-used one (sound) keeps its own icon.
+                val voiceCtx = LocalContext.current
+                var voicesOn by remember { mutableStateOf(com.example.voice.NeuralVoice.enabled(voiceCtx)) }
+                var moreOpen by remember { mutableStateOf(false) }
+                val speaking by com.example.voice.VoiceQueueManager.speaking.collectAsState()
                 IconButton(onClick = onToggleSound, modifier = Modifier.size(40.dp).testTag("chat_sound_toggle")) {
                     Icon(
                         if (soundOn) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
                         contentDescription = if (soundOn) "Mute chat sounds" else "Unmute chat sounds",
-                        tint = if (soundOn) ChatNeon.XpGreen else ChatNeon.TextLow
+                        tint = if (soundOn) Msg27.Ink else Sky.TextLow
                     )
+                }
+                Box {
+                    IconButton(onClick = { moreOpen = true }, modifier = Modifier.size(40.dp).testTag("chat_more_btn")) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = Msg27.Ink)
+                    }
+                    androidx.compose.material3.DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(if (!voicesOn) "🔇  Voices: off" else if (speaking != null) "🔊  Voices: speaking" else "🎙️  Voices: on") },
+                            onClick = {
+                                com.example.voice.NeuralVoice.unlock()
+                                voicesOn = com.example.voice.NeuralVoice.toggle(voiceCtx)
+                                if (!voicesOn) com.example.voice.VoiceQueueManager.stopAll()
+                            },
+                            modifier = Modifier.testTag("chat_voice_toggle")
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(if (whiteWallpaper) "🖼️  Wallpaper: white" else "🖼️  Wallpaper: app") },
+                            onClick = { moreOpen = false; onToggleWallpaper() },
+                            modifier = Modifier.testTag("chat_wallpaper_toggle")
+                        )
+                    }
                 }
                 ConnectionDot(state = connectionState, onRetry = onRetry)
             }
 
             if (referee != null) {
+                // v-2:6: one thin strip; ˄ folds it away, and it hides itself while you scroll up through history.
+                var stripOpen by rememberSaveable { mutableStateOf(true) }
+                val readingHistory by remember { derivedStateOf { listState.canScrollForward && listState.firstVisibleItemIndex > 2 } }
+                AnimatedVisibility(visible = stripOpen && !readingHistory) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(ChatNeon.PlumDeep.copy(alpha = 0.7f))
-                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                        .background(Msg27.Glass)
+                        .drawBehind { drawRect(Msg27.Hairline, topLeft = Offset(0f, size.height - 1f), size = Size(size.width, 1f)) }
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .absEditable("chat.strip", "Referee strip")
                 ) {
                     RefereePill(
                         enabled = referee.enabled,
@@ -1423,15 +1528,34 @@ private fun ChatThread(
                             sfx(if (referee.enabled) Sfx.AMETHYST_CHIME else Sfx.SCULK_CLICK, 0.7f)
                             onShowToast(if (referee.enabled) "👁️ MAGIN-X is watching this chat" else "AI Referee off")
                         },
-                        modifier = Modifier.testTag("chat_ai_referee_pill")
+                        modifier = Modifier.absEditable("chat.referee", "AI referee pill").testTag("chat_ai_referee_pill")
                     )
                     if (referee.enabled) MoodPill(mood = referee.mood)
                     MaginEmotionMeter()
                     Spacer(Modifier.width(6.dp))
                     AuraBoardPill(conversationId = conversationId)
-                    Spacer(Modifier.weight(1f))
-                    // ⚡ World & Emotion Director (replaces the old FX test dock).
-                    WorldDirectorPill()
+                    Text(
+                        "˄",
+                        color = Msg27.TextLow,
+                        fontSize = 16.sp,
+                        modifier = Modifier.clip(CircleShape).clickable { stripOpen = false }.padding(horizontal = 8.dp)
+                    )
+                }
+                }
+                if (!stripOpen) {
+                    Text(
+                        "˅ Referee · vibe",
+                        color = Msg27.TextLow,
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .align(Alignment.End)
+                            .padding(end = 10.dp, top = 2.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Msg27.Glass)
+                            .clickable { stripOpen = true }
+                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                            .testTag("chat_strip_open")
+                    )
                 }
                 // Banners removed: MAGIN-X never clouds the chat (opinions arrive as one short reply instead).
             }
@@ -1439,7 +1563,7 @@ private fun ChatThread(
             // Messages
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 10.dp, bottom = if (minecraftMode) 34.dp else 12.dp),
+                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier
                     .weight(1f)
@@ -1451,7 +1575,7 @@ private fun ChatThread(
                         Text(
                             text = if (isRoom) "Welcome to $title ✦\nMessages here are public to everyone in the room."
                             else "Say hi to $title 👋\nSwipe a message to reply · double-tap to ❤",
-                            color = ChatNeon.TextMid,
+                            color = Sky.TextMid,
                             textAlign = TextAlign.Center,
                             fontSize = 14.sp,
                             modifier = Modifier.fillMaxWidth().padding(top = 40.dp, start = 24.dp, end = 24.dp)
@@ -1467,8 +1591,8 @@ private fun ChatThread(
                                 message = row.message,
                                 isRoom = isRoom,
                                 firstInGroup = row.firstInGroup,
+                                lastInGroup = row.lastInGroup,
                                 myChatId = myChatId,
-                                minecraftMode = minecraftMode,
                                 senderOnline = isOnline(row.message.senderId),
                                 senderBadge = row.message.senderBadge ?: badgeOf[row.message.senderId],
                                 onReply = { replyTo = it },
@@ -1478,13 +1602,18 @@ private fun ChatThread(
                                 vibeTag = referee?.vibeTags?.get(row.message.senderId),
                                 arrowNote = referee?.arrowNotes?.get(row.message.id),
                                 showMaginSender = !isMaginDm,
-                                onBounds = { r -> bubbleBounds[row.message.id] = Rect(r.left, r.top - rootTop, r.right, r.bottom - rootTop) }
+                                onBounds = { r -> bubbleBounds[row.message.id] = Rect(r.left, r.top - rootTop, r.right, r.bottom - rootTop) },
+                                canUnsend = row.message.outgoing || isMaginDm,
+                                onDelete = { everyone ->
+                                    onDeleteMessage(conversationId, row.message.id, everyone)
+                                    onShowToast(if (everyone) "Deleted for everyone 🗑️" else "Deleted for you 🗑️")
+                                }
                             )
                         }
                     }
                 }
                 if (typingName != null) {
-                    item(key = "typing_indicator") { TypingBubble(name = typingName, minecraftMode = minecraftMode) }
+                    item(key = "typing_indicator") { TypingBubble(name = typingName) }
                 }
                 if (maginBusy) {
                     item(key = "magin_thinking") {
@@ -1494,13 +1623,14 @@ private fun ChatThread(
                             if (maginLive.isNullOrBlank()) MaginThinkingPulse()
                             else Text(
                                 maginLive + " ▍",
-                                color = ChatNeon.White,
-                                fontSize = 14.sp,
-                                modifier = Modifier
+                                color = Msg27.Ink,
+                                fontSize = 15.sp,
+                                lineHeight = 21.sp,
+                                modifier = if (isMaginDm) Modifier.weight(1f, fill = false)
+                                else Modifier
                                     .widthIn(max = 290.dp)
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(ChatNeon.Plum.copy(alpha = 0.88f))
-                                    .border(1.dp, ChatNeon.Cyan.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                    .background(Color(0xFFF6F3FF))
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             )
                         }
@@ -1519,8 +1649,8 @@ private fun ChatThread(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(ChatNeon.PlumDeep.copy(alpha = 0.9f))
-                        .testTag("chat_ai_reply_chips")
+                        .background(Sky.PlumDeep.copy(alpha = 0.9f))
+                        .absEditable("chat.replychips", "AI reply chips").testTag("chat_ai_reply_chips")
                 ) {
                     item(key = "chips_head") {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(top = 6.dp)) {
@@ -1531,15 +1661,15 @@ private fun ChatThread(
                     items(aiChips, key = { it }) { chip ->
                         Text(
                             text = chip,
-                            color = ChatNeon.White,
+                            color = Sky.White,
                             fontSize = 13.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .widthIn(max = 240.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(Brush.linearGradient(listOf(ChatNeon.Cyan.copy(alpha = 0.22f), ChatNeon.Violet.copy(alpha = 0.22f))))
-                                .border(1.dp, (if (aiChipsSmart) ChatNeon.Cyan else ChatNeon.PinkSoft).copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                                .background(Brush.linearGradient(listOf(Sky.Cyan.copy(alpha = 0.22f), Sky.Violet.copy(alpha = 0.22f))))
+                                .border(1.dp, (if (aiChipsSmart) Sky.Cyan else Sky.PinkSoft).copy(alpha = 0.6f), RoundedCornerShape(16.dp))
                                 .animateItem()
                                 .clickable {
                                     aiChips = emptyList()
@@ -1550,7 +1680,7 @@ private fun ChatThread(
                     }
                     item(key = "chips_close") {
                         IconButton(onClick = { chipsDismissedFor = lastIncoming?.id; aiChips = emptyList(); aiChipsLoading = false }, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Hide AI replies", tint = ChatNeon.TextMid)
+                            Icon(Icons.Rounded.Close, contentDescription = "Hide AI replies", tint = Sky.TextMid)
                         }
                     }
                 }
@@ -1568,17 +1698,17 @@ private fun ChatThread(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(ChatNeon.PlumDeep.copy(alpha = 0.94f))
+                            .background(Sky.PlumDeep.copy(alpha = 0.94f))
                             .padding(start = 14.dp, end = 4.dp, top = 6.dp)
                             .testTag("chat_reply_preview")
                     ) {
-                        Box(Modifier.width(3.dp).height(34.dp).background(ChatNeon.Pink))
+                        Box(Modifier.width(3.dp).height(34.dp).background(Sky.Pink))
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Replying to ${if (r.outgoing) "yourself" else r.senderName}", color = ChatNeon.PinkSoft, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Text(previewText(r.text), color = ChatNeon.TextMid, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Replying to ${if (r.outgoing) "yourself" else r.senderName}", color = Sky.PinkSoft, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(previewText(r.text), color = Sky.TextMid, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        IconButton(onClick = { replyTo = null }) { Icon(Icons.Rounded.Close, contentDescription = "Cancel reply", tint = ChatNeon.TextMid) }
+                        IconButton(onClick = { replyTo = null }) { Icon(Icons.Rounded.Close, contentDescription = "Cancel reply", tint = Sky.TextMid) }
                     }
                 }
             }
@@ -1609,7 +1739,7 @@ private fun ChatThread(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(ChatNeon.PlumDeep.copy(alpha = 0.94f))
+                        .background(Sky.PlumDeep.copy(alpha = 0.94f))
                         .padding(start = 12.dp, end = 4.dp, top = 6.dp)
                         .testTag("chat_clipboard_catch")
                 ) {
@@ -1618,12 +1748,12 @@ private fun ChatThread(
                         imageLoader = remember(threadContext) { ChatImages.loader(threadContext) },
                         contentDescription = "Copied image",
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, ChatNeon.Cyan.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                        modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, Sky.Cyan.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
                         if (clipUploading) "Uploading copied image…" else "📋 Send the image you copied?",
-                        color = ChatNeon.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        color = Sky.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f)
                     )
                     Text(
@@ -1631,7 +1761,7 @@ private fun ChatThread(
                         color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(ChatNeon.Cyan)
+                            .background(Sky.Cyan)
                             .clickable(enabled = !clipUploading) {
                                 val url = offer.url
                                 val uri = offer.uri
@@ -1650,45 +1780,108 @@ private fun ChatThread(
                             .padding(horizontal = 14.dp, vertical = 6.dp)
                             .testTag("chat_clipboard_send")
                     )
-                    IconButton(onClick = { clipOffer = null }) { Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = ChatNeon.TextMid) }
+                    IconButton(onClick = { clipOffer = null }) { Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = Sky.TextMid) }
                 }
             }
 
-            // Input bar
+            // Input bar (v-2:6): ＋ · one rounded glass box (memes · field · ✨) · mic ⇄ send
+            val speechLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+            ) { result ->
+                val heard = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+                if (!heard.isNullOrBlank()) {
+                    draft = if (draft.isBlank()) heard else "$draft $heard"
+                    onTyping(conversationId, true)
+                }
+            }
+            var plusOpen by remember { mutableStateOf(false) }
             Row(
                 verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxWidth().absEditable("chat.composer", "Message composer")
                     .onGloballyPositioned { fx.inputTopPx = it.boundsInRoot().top - rootTop }
-                    .background(ChatNeon.PlumDeep.copy(alpha = 0.94f))
-                    .drawBehind {
-                        drawRect(
-                            if (minecraftMode) ChatNeon.SculkGlow.copy(alpha = 0.45f) else ChatNeon.Pink.copy(alpha = 0.35f),
-                            size = Size(size.width, 1.dp.toPx())
-                        )
-                    }
+                    .background(Brush.verticalGradient(listOf(Msg27.Paper.copy(alpha = 0f), Msg27.Paper.copy(alpha = if (whiteWallpaper) 0.94f else 0.7f))))
                     .navigationBarsPadding()
                     .padding(horizontal = 8.dp, vertical = 8.dp)
             ) {
-                IconButton(
-                    onClick = { showMemes = true },
-                    modifier = Modifier.padding(bottom = 4.dp).testTag("chat_meme_btn")
-                ) {
-                    Icon(Icons.Rounded.EmojiEmotions, contentDescription = "Meme picker", tint = ChatNeon.Cyan)
-                }
-                com.example.ui.components.ArcadeInputButton(
-                    modifier = Modifier.padding(bottom = 6.dp, end = 4.dp).testTag("chat_arcade_btn"),
-                    onClick = { showArcade = true }
-                )
-                if (!isMaginDm) {
+                Box {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .padding(bottom = 6.dp)
-                            .size(40.dp)
+                            .padding(bottom = 4.dp)
+                            .size(42.dp)
                             .clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(ChatNeon.Cyan.copy(alpha = 0.25f), ChatNeon.Violet.copy(alpha = 0.25f))))
-                            .border(1.dp, ChatNeon.Cyan.copy(alpha = 0.6f), CircleShape)
+                            .background(Msg27.PaperTint)
+                            .clickable { plusOpen = true }
+                            .testTag("chat_plus_btn")
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Attach", tint = Msg27.Ink)
+                    }
+                    androidx.compose.material3.DropdownMenu(expanded = plusOpen, onDismissRequest = { plusOpen = false }) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("🎞  Memes & GIFs") },
+                            onClick = { plusOpen = false; showMemes = true }
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("🎮  Games") },
+                            onClick = { plusOpen = false; showArcade = true },
+                            modifier = Modifier.absEditable("chat.arcade", "Arcade button").testTag("chat_arcade_btn")
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Msg27.Glass)
+                        .border(1.dp, Msg27.Hairline, RoundedCornerShape(24.dp))
+                        .padding(horizontal = 2.dp)
+                ) {
+                    IconButton(
+                        onClick = { showMemes = true },
+                        modifier = Modifier.absEditable("chat.meme", "Meme button").padding(bottom = 2.dp).testTag("chat_meme_btn")
+                    ) {
+                        Icon(Icons.Rounded.EmojiEmotions, contentDescription = "Memes, GIFs and emoji", tint = Msg27.TextLow)
+                    }
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { value ->
+                            draft = value
+                            onTyping(conversationId, value.isNotBlank())
+                        },
+                        enabled = postLock == null,
+                        placeholder = { Text(if (postLock != null) postLock else if (myChatId.isBlank()) "Setting up your chat ID…" else if (isMaginDm) "Ask MAGIN-X anything" else "Message · @ai to summon", color = Sky.TextLow, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        minLines = 1,
+                        maxLines = 6,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
+                            disabledBorderColor = Color.Transparent,
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            disabledContainerColor = Color.Transparent,
+                            focusedTextColor = Msg27.Ink,
+                            unfocusedTextColor = Msg27.Ink,
+                            disabledTextColor = Msg27.TextLow,
+                            cursorColor = Msg27.Accent
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .onFocusChanged { if (it.isFocused) clipCheck++ }
+                            .absEditable("chat.input", "Message field").testTag("chat_input_field")
+                    )
+                    if (!isMaginDm) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .padding(bottom = 6.dp, end = 4.dp)
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Msg27.PaperTint)
                             .clickable {
                                 // ✨ = fresh batch (never the same six twice).
                                 if (lastIncoming == null) {
@@ -1700,189 +1893,69 @@ private fun ChatThread(
                                 }
                             }
                             .testTag("chat_ai_reply_btn")
-                    ) {
-                        Text("✨", fontSize = 18.sp)
+                        ) {
+                            Text("✨", fontSize = 16.sp)
+                        }
                     }
                 }
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { value ->
-                        draft = value
-                        onTyping(conversationId, value.isNotBlank())
-                        com.example.ui.chat.MobStage.typing(value.length)
-                    },
-                    placeholder = { Text(if (myChatId.isBlank()) "Setting up your chat ID…" else if (isMaginDm) "Ask MAGIN-X anything…" else "Message $title · @ai to summon", color = ChatNeon.TextLow, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    minLines = 1,
-                    maxLines = 6,
-                    shape = if (minecraftMode) PixelCornerShape(5.dp) else RoundedCornerShape(22.dp),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
-                    colors = neonFieldColors(if (minecraftMode) ChatNeon.SculkGlow else ChatNeon.Pink),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .onFocusChanged { if (it.isFocused) clipCheck++ }
-                        .testTag("chat_input_field")
-                )
-                Spacer(Modifier.width(8.dp))
-                val canSend = draft.isNotBlank() && myChatId.isNotBlank()
-                val sendScale by animateFloatAsStateCompat(if (canSend) 1f else 0.86f)
+                val canSend = draft.isNotBlank() && myChatId.isNotBlank() && postLock == null
+                val sendScale by animateFloatAsStateCompat(if (canSend) 1f else 0.94f)
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .padding(bottom = 2.dp)
-                        .size(50.dp)
+                        .absEditable("chat.send", "Send button").padding(bottom = 2.dp)
+                        .size(48.dp)
                         .scale(sendScale)
-                        .clip(if (minecraftMode) PixelCornerShape(6.dp) else CircleShape)
-                        .background(
-                            if (canSend) Brush.linearGradient(
-                                if (minecraftMode) listOf(ChatNeon.SculkGlow, ChatNeon.Cyan) else listOf(ChatNeon.Pink, ChatNeon.Violet)
-                            ) else Brush.linearGradient(listOf(ChatNeon.GlassStrong, ChatNeon.Glass))
-                        )
-                        .clickable(enabled = canSend) {
-                            send(draft)
-                            draft = ""
-                            onTyping(conversationId, false)
+                        .clip(CircleShape)
+                        .background(if (canSend) Msg27.MineBrush else Brush.linearGradient(listOf(Msg27.PaperTint, Msg27.PaperTint)))
+                        .clickable(enabled = postLock == null && myChatId.isNotBlank()) {
+                            if (canSend) {
+                                send(draft)
+                                draft = ""
+                                onTyping(conversationId, false)
+                            } else {
+                                // Mic: speech to text into the box (empty box = mic, text = send).
+                                runCatching {
+                                    speechLauncher.launch(
+                                        android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say your message…")
+                                    )
+                                }.onFailure { onShowToast("Speech input isn't available on this phone") }
+                            }
                         }
                         .testTag("chat_send_btn")
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send", tint = if (canSend) (if (minecraftMode) ChatNeon.Obsidian else ChatNeon.White) else ChatNeon.TextLow)
+                    if (canSend) Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(20.dp))
+                    else Icon(Icons.Rounded.Mic, contentDescription = "Speak a message", tint = Msg27.Ink)
                 }
-            }
-        }
-        if (referee != null) {
-            MobRefereeDirector(
-                controller = referee,
-                bubbleBounds = bubbleBounds,
-                rootTop = rootTop,
-                headerBottomPx = fx.headerBottomPx,
-                inputTopPx = fx.inputTopPx,
-                isOutgoing = { id -> messages.firstOrNull { it.id == id }?.outgoing == true },
-                soundOn = soundOn
-            )
-        }
-        MobDragonListener(soundOn = soundOn, headerBottomPx = fx.headerBottomPx + rootTop)
-
-        // Resident 3D cast: keep it standing exactly on the input bar (it follows the keyboard) and
-        // let it react to every new message — my bubbles take a Skeleton arrow, incoming ones send a
-        // sculk pulse to the cyber-wolf, an @mention summons the Warden.
-        val latestRootTop by rememberUpdatedState(rootTop)
-        LaunchedEffect(fx.headerBottomPx, fx.inputTopPx, rootTop, soundOn) {
-            MobStage.layout(fx.headerBottomPx + rootTop, fx.inputTopPx + rootTop, soundOn)
-        }
-        val openedAt = remember(conversationId) { android.os.SystemClock.uptimeMillis() }
-        var mobSeenId by remember(conversationId) { mutableStateOf<String?>(null) }
-        val newestMessage = messages.lastOrNull()
-        LaunchedEffect(newestMessage?.id) {
-            val m = newestMessage ?: return@LaunchedEffect
-            if (m.id == mobSeenId) return@LaunchedEffect
-            mobSeenId = m.id
-            // History loading in when the chat opens is not "a new message".
-            if (android.os.SystemClock.uptimeMillis() - openedAt < 1200L) return@LaunchedEffect
-            delay(420) // let the list scroll the bubble into place first
-            val b = bubbleBounds[m.id]?.let { Rect(it.left, it.top + latestRootTop, it.right, it.bottom + latestRootTop) }
-            val kind = when {
-                m.outgoing -> "mine"
-                mentionTokens.any { m.text.contains(it, ignoreCase = true) } -> "mention"
-                else -> "theirs"
-            }
-            val why = com.example.ui.chat.MobContext.classify(m.text, m.outgoing, isImageMessage(m.text))
-            MobStage.ping(kind, m.id, b, why)
-        }
-        // Lounge radio / YouTube playing → the Allay dances.
-        val loungeNow by com.example.social.Lounge.nowPlaying.collectAsStateWithLifecycle()
-        val loungeListening by com.example.social.Lounge.listening.collectAsStateWithLifecycle()
-        LaunchedEffect(loungeNow != null && loungeListening) { MobStage.music(loungeNow != null && loungeListening) }
-        // Living mobs stand on, sit on, jump between and mine the visible bubbles: keep them fed with
-        // the on-screen bubble rects (root px). Only real changes cross the bridge.
-        LaunchedEffect(conversationId) {
-            while (true) {
-                delay(240)
-                val top = latestRootTop
-                val headerLine = fx.headerBottomPx + top
-                val inputLine = fx.inputTopPx + top
-                if (inputLine <= headerLine + 10f) continue
-                val vis = ArrayList<Pair<String, Rect>>()
-                for ((id, r) in bubbleBounds) {
-                    val rr = Rect(r.left, r.top + top, r.right, r.bottom + top)
-                    if (rr.top >= headerLine && rr.bottom <= inputLine && rr.width > 24f && rr.height > 12f) vis.add(id to rr)
-                }
-                vis.sortBy { it.second.top }
-                MobStage.bubbles(vis.takeLast(16))
             }
         }
         ChatImpactHost()
 
-        // 🚨 GTA HUD (top-right), MAGIN-X cheer toast, WASTED / MISSION PASSED moments.
+        // MAGIN-X cheer toast under the header.
         val hudDensity = LocalDensity.current
-        val directorOpen by WorldDirector.open.collectAsStateWithLifecycle()
-        val hudOn = remember(directorOpen) { GtaHud.hudOn(threadContext) }
         val headerDp = with(hudDensity) { fx.headerBottomPx.coerceAtLeast(0f).toDp() }
-        if (referee != null && referee.enabled && hudOn) {
-            GtaWantedHud(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = headerDp + 4.dp, end = 10.dp)
-            )
-        }
         MaginCheerBanner(
             Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = headerDp + 40.dp, start = 14.dp, end = 14.dp)
         )
-        GtaMomentOverlay()
-        // Director triggers aim at the newest bubble on screen (the one before it is the "loser").
-        val directorMessages by rememberUpdatedState(messages)
-        val directorTop by rememberUpdatedState(rootTop)
-        val directorHeader by rememberUpdatedState(fx.headerBottomPx)
-        val directorInput by rememberUpdatedState(fx.inputTopPx)
-        val directorSound by rememberUpdatedState(soundOn)
-        DisposableEffect(conversationId) {
-            WorldDirector.chatTarget = {
-                val top = directorTop
-                fun rr(id: String?) = id?.let { bubbleBounds[it] }?.let { Rect(it.left, it.top + top, it.right, it.bottom + top) }
-                val shown = directorMessages.filter { it.text.isNotBlank() && bubbleBounds.containsKey(it.id) }
-                val last = shown.lastOrNull() ?: directorMessages.lastOrNull()
-                val other = shown.lastOrNull { it.id != last?.id && it.senderId != last?.senderId } ?: shown.dropLast(1).lastOrNull()
-                val h = directorHeader + top
-                val i = directorInput + top
-                WorldDirector.Target(
-                    messageId = last?.id,
-                    rect = rr(last?.id),
-                    outgoing = last?.outgoing == true,
-                    otherId = other?.id,
-                    otherRect = rr(other?.id),
-                    visibleRects = shown.takeLast(6).mapNotNull { rr(it.id) }.filter { it.bottom > h && it.top < i },
-                    headerPx = h,
-                    inputPx = i,
-                    sound = directorSound
-                )
-            }
-            onDispose {
-                WorldDirector.chatTarget = null
-                WorldDirector.hide()
-            }
-        }
 
-        // 👑 Arcade / roast-battle victory: banner + chord, COOL wolf for my win, Warden boom otherwise.
+        // 👑 Arcade / roast-battle victory: banner + chord, a cool flash for my win, a boom otherwise.
         com.example.ui.components.ArcadeVictoryBanner(conversationId) { v ->
-            val myBubble = messages.lastOrNull()?.id
             when {
                 v.iWon -> {
-                    MobStage.play("VICTORY", messageId = myBubble, headerPx = fx.headerBottomPx + rootTop, inputPx = fx.inputTopPx + rootTop, sign = "👑 +${v.payout}", aura = v.payout, sound = soundOn)
                     ChatImpact.cool()
                     if (ChatFxPrefs.haptics(threadContext)) ChatImpact.haptic(ChatImpact.Haptic.TAP)
                 }
-                v.iPlayed -> {
-                    MobStage.play("ROAST_WIN", messageId = myBubble, headerPx = fx.headerBottomPx + rootTop, inputPx = fx.inputTopPx + rootTop, sign = "👑 " + v.winnerName.take(12), savage = true, sound = soundOn)
-                    ChatImpact.wardenBoom()
-                }
-                else -> MobStage.play("COOL_VIBE", messageId = myBubble, headerPx = fx.headerBottomPx + rootTop, inputPx = fx.inputTopPx + rootTop, sign = "👑 " + v.winnerName.take(12), sound = soundOn)
+                v.iPlayed -> ChatImpact.wardenBoom()
+                else -> Unit
             }
         }
         LaunchedEffect(conversationId) {
             com.example.social.ArcadeHub.xpBursts.collect { b ->
                 if (b.conversationId != conversationId) return@collect
-                MobStage.play("XP_BURST", messageId = messages.lastOrNull()?.id, headerPx = fx.headerBottomPx + rootTop, inputPx = fx.inputTopPx + rootTop, sign = "+${b.amount} XP", sound = soundOn)
                 sfx(Sfx.XP_ORB, 1f)
                 if (b.mine) {
                     onShowToast("+${b.amount} XP 🟢")
@@ -1896,13 +1969,15 @@ private fun ChatThread(
         MemePickerSheet(
             onSend = { meme ->
                 showMemes = false
+                com.example.data.MemeFeed.registerShare(meme)
+                com.example.ai.magin.MemeCaptions.remember(meme.url, meme.title, meme.thumb)
                 send(meme.url)
             },
             onDismiss = { showMemes = false }
         )
     }
     if (showArcade) {
-        com.example.ui.components.ArcadeLauncherSheet(conversationId = conversationId, onDismiss = { showArcade = false })
+        com.example.ui.components.ArcadeLauncherSheet(conversationId = conversationId, initialGameId = arcadeGame, onDismiss = { showArcade = false; arcadeGame = null })
     }
     if (showVault) {
         com.example.ui.components.VaultSheet(
@@ -1924,24 +1999,24 @@ private fun animateFloatAsStateCompat(target: Float) =
 
 @Composable
 private fun neonFieldColors(accent: Color): TextFieldColors = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = ChatNeon.White,
-    unfocusedTextColor = ChatNeon.White,
+    focusedTextColor = Sky.White,
+    unfocusedTextColor = Sky.White,
     focusedBorderColor = accent,
-    unfocusedBorderColor = ChatNeon.GlassBorder,
-    focusedContainerColor = ChatNeon.Glass,
-    unfocusedContainerColor = ChatNeon.Glass,
+    unfocusedBorderColor = Sky.GlassBorder,
+    focusedContainerColor = Sky.Glass,
+    unfocusedContainerColor = Sky.Glass,
     cursorColor = accent,
     focusedLabelColor = accent,
-    unfocusedLabelColor = ChatNeon.TextLow,
+    unfocusedLabelColor = Sky.TextLow,
     focusedPrefixColor = accent,
-    unfocusedPrefixColor = ChatNeon.TextLow,
-    focusedSupportingTextColor = ChatNeon.TextLow,
-    unfocusedSupportingTextColor = ChatNeon.TextLow
+    unfocusedPrefixColor = Sky.TextLow,
+    focusedSupportingTextColor = Sky.TextLow,
+    unfocusedSupportingTextColor = Sky.TextLow
 )
 
 private sealed class ThreadRow(val key: String) {
     class DayHeader(val label: String) : ThreadRow("day_$label")
-    class Bubble(val message: ChatMessage, val firstInGroup: Boolean) : ThreadRow(message.id)
+    class Bubble(val message: ChatMessage, val firstInGroup: Boolean, var lastInGroup: Boolean = true) : ThreadRow(message.id)
 }
 
 private fun buildThreadRows(messages: List<ChatMessage>): List<ThreadRow> {
@@ -1957,27 +2032,23 @@ private fun buildThreadRows(messages: List<ChatMessage>): List<ThreadRow> {
             newDay = true
         }
         val prev = previous
-        val first = newDay || prev == null || prev.senderId != m.senderId || m.timestampMillis - prev.timestampMillis > 5 * 60_000L
+        val first = ChatGrouping.startsGroup(prev?.senderId, prev?.timestampMillis, m.senderId, m.timestampMillis, newDay)
         rows += ThreadRow.Bubble(m, first)
         previous = m
+    }
+    // v-2:6: one time per group: only the last bubble of a group shows it (and gets the tail corner).
+    for (i in rows.indices) {
+        val b = rows[i] as? ThreadRow.Bubble ?: continue
+        val next = rows.getOrNull(i + 1)
+        b.lastInGroup = next !is ThreadRow.Bubble || next.firstInGroup
     }
     return rows
 }
 
 @Composable
 private fun DayChip(label: String) {
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Text(
-            text = label.uppercase(Locale.getDefault()),
-            color = ChatNeon.TextMid,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 1.2.sp,
-            modifier = Modifier
-                .padding(vertical = 8.dp)
-                .neonGlass(RoundedCornerShape(50))
-                .padding(horizontal = 12.dp, vertical = 4.dp)
-        )
+    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+        GlassChip(label)
     }
 }
 
@@ -1988,7 +2059,7 @@ private fun MessageBubble(
     isRoom: Boolean,
     firstInGroup: Boolean,
     myChatId: String,
-    minecraftMode: Boolean,
+    lastInGroup: Boolean = true,
     senderOnline: Boolean,
     senderBadge: String?,
     onReply: (ChatMessage) -> Unit,
@@ -1999,9 +2070,40 @@ private fun MessageBubble(
     vibeTag: VibeTag? = null,
     arrowNote: ArrowNote? = null,
     showMaginSender: Boolean = true,
-    onBounds: (Rect) -> Unit = {}
+    onBounds: (Rect) -> Unit = {},
+    canUnsend: Boolean = false,
+    onDelete: ((forEveryone: Boolean) -> Unit)? = null
 ) {
     val outgoing = message.outgoing
+    var confirmDelete by remember { mutableStateOf(false) }
+    if (confirmDelete && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            containerColor = Sky.Plum,
+            titleContentColor = Sky.White,
+            textContentColor = Sky.TextMid,
+            title = { Text("Delete message?") },
+            text = {
+                Text(
+                    if (canUnsend) "Delete for everyone removes it from every phone in this chat and from your synced history."
+                    else "This removes the message from this phone only."
+                )
+            },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    if (canUnsend) {
+                        TextButton(onClick = { confirmDelete = false; onDelete(true) }, modifier = Modifier.testTag("delete_for_everyone_btn")) {
+                            Text("Delete for everyone", color = Sky.Danger, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    TextButton(onClick = { confirmDelete = false; onDelete(false) }, modifier = Modifier.testTag("delete_for_me_btn")) {
+                        Text("Delete for me", color = Sky.Danger)
+                    }
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = Sky.TextMid) } }
+        )
+    }
     val isMagin = message.senderId == ChatEngine.MAGIN_ID && !outgoing
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
@@ -2027,10 +2129,11 @@ private fun MessageBubble(
         if (entrance.value < 1f) entrance.animateTo(1f, spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMediumLow))
     }
 
+    // v-2:6: 20 dp corners, small tail corner on the last bubble of a group, no borders.
+    val maginPlain = isMagin && !showMaginSender && token == null
     val shape: Shape = when {
-        minecraftMode -> PixelCornerShape(5.dp)
-        outgoing -> RoundedCornerShape(topStart = 18.dp, topEnd = if (firstInGroup) 4.dp else 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
-        else -> RoundedCornerShape(topStart = if (firstInGroup) 4.dp else 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+        outgoing -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = if (lastInGroup) 6.dp else 20.dp)
+        else -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = if (lastInGroup) 6.dp else 20.dp, bottomEnd = 20.dp)
     }
 
     Box(
@@ -2044,7 +2147,7 @@ private fun MessageBubble(
             Icon(
                 Icons.AutoMirrored.Rounded.Reply,
                 contentDescription = null,
-                tint = ChatNeon.Cyan.copy(alpha = progress),
+                tint = Sky.Cyan.copy(alpha = progress),
                 modifier = Modifier
                     .align(if (outgoing) Alignment.CenterEnd else Alignment.CenterStart)
                     .padding(horizontal = 10.dp)
@@ -2087,10 +2190,10 @@ private fun MessageBubble(
                 }
                 Spacer(Modifier.width(6.dp))
             }
-            Column(horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start, modifier = Modifier.widthIn(max = 290.dp)) {
+            Column(horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start, modifier = Modifier.widthIn(max = if (maginPlain) 640.dp else 290.dp)) {
                 if (showSender) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)) {
-                        Text(message.senderName, color = if (isMagin) ChatNeon.Cyan else neonColorFor(message.senderName), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(message.senderName, color = if (isMagin) Sky.Cyan else neonColorFor(message.senderName), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                         if (isMagin) {
                             Spacer(Modifier.width(5.dp))
                             MaginAiBadge()
@@ -2108,14 +2211,17 @@ private fun MessageBubble(
                     Box(
                         modifier = Modifier
                             .onGloballyPositioned { onBounds(it.boundsInRoot()) }
-                            .mobKick(message.id)
-                            .then(if (isMagin && token == null) Modifier.maginGlow(shape) else Modifier)
+                            .absEditable(if (isMagin) "chat.bubble.magin" else if (outgoing) "chat.bubble.out" else "chat.bubble.in", if (isMagin) "MAGIN bubbles" else if (outgoing) "My bubbles" else "Their bubbles")
+                            .then(if (isMagin && token == null && !maginPlain) Modifier.maginGlow(shape) else Modifier)
+                            // Theirs: frosted white with a soft shadow (opaque, so the shadow never shows through).
+                            .then(if (!outgoing && !isMagin && token == null && !image) Modifier.shadow(1.5.dp, shape, clip = false, ambientColor = Color(0x220F172A), spotColor = Color(0x220F172A)) else Modifier)
                             .clip(shape)
                             .then(
                                 when {
                                     token != null -> Modifier
+                                    maginPlain -> Modifier
                                     isMagin -> maginBubbleBackground(shape)
-                                    else -> bubbleBackground(outgoing, minecraftMode, message.id, shape, skinId)
+                                    else -> bubbleBackground(outgoing, message.id, shape, skinId)
                                 }
                             )
                             .combinedClickable(
@@ -2135,10 +2241,10 @@ private fun MessageBubble(
                     ) {
                         Column(modifier = Modifier.padding(start = if (image) 0.dp else 12.dp, end = if (image) 0.dp else 10.dp, top = if (image) 0.dp else 7.dp, bottom = 6.dp)) {
                             if (message.replyToId != null) {
-                                ReplyQuote(name = message.replyToName ?: "message", text = message.replyToText.orEmpty(), outgoing = outgoing, minecraftMode = minecraftMode)
+                                ReplyQuote(name = message.replyToName ?: "message", text = message.replyToText.orEmpty(), outgoing = outgoing)
                                 Spacer(Modifier.height(5.dp))
                             }
-                            val textColor = bubbleTextColor(outgoing, minecraftMode)
+                            val textColor = bubbleTextColor(outgoing)
                             if (token != null) {
                                 com.example.ui.components.SocialTokenCard(
                                     conversationId = message.conversationId,
@@ -2150,9 +2256,9 @@ private fun MessageBubble(
                             } else if (image) {
                                 ChatImage(url = message.text.trim())
                             } else {
-                                Text(text = message.text, color = textColor, fontSize = 15.sp, lineHeight = 20.sp)
+                                Text(text = remember(message.text) { com.example.ui.chat.ChatMarkdown.render(message.text) }, color = textColor, fontSize = 15.sp, lineHeight = 20.sp)
                             }
-                            Row(
+                            if (lastInGroup) Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.align(Alignment.End).padding(end = if (image) 6.dp else 0.dp, top = 2.dp)
                             ) {
@@ -2177,6 +2283,10 @@ private fun MessageBubble(
                             properties = PopupProperties(focusable = true)
                         ) {
                             ReactionPicker(
+                                onDelete = if (onDelete == null) null else ({
+                                    showPicker = false
+                                    confirmDelete = true
+                                }),
                                 selected = myReaction,
                                 onPick = { emoji ->
                                     showPicker = false
@@ -2245,14 +2355,13 @@ private fun MessageBubble(
     }
 }
 
-private fun bubbleTextColor(outgoing: Boolean, minecraftMode: Boolean): Color = when {
-    minecraftMode -> ChatNeon.White
-    outgoing -> ChatNeon.White
-    else -> ChatNeon.White
+private fun bubbleTextColor(outgoing: Boolean): Color = when {
+    outgoing -> Sky.OnAccent
+    else -> Sky.White
 }
 
-/** Bubble fill: neon gradient / glass normally; sculk & obsidian blocks with pixel corners in Minecraft mode. */
-private fun bubbleBackground(outgoing: Boolean, minecraftMode: Boolean, seed: String, shape: Shape, skinId: String = "nexus"): Modifier = when {
+/** Bubble fill: the unlocked bubble skin for my own bubbles, otherwise the neon gradient / white. */
+private fun bubbleBackground(outgoing: Boolean, seed: String, shape: Shape, skinId: String = "nexus"): Modifier = when {
     // Unlocked bubble skin (Settings → Skins) wins over the theme for my own bubbles.
     outgoing && skinId != "nexus" -> com.example.social.Skins.bubbleSkin(skinId).let { sk ->
         Modifier
@@ -2263,21 +2372,11 @@ private fun bubbleBackground(outgoing: Boolean, minecraftMode: Boolean, seed: St
                 if (skinId == "obsidian" || skinId == "netherite") drawBlockTexture(seed, sk.border.copy(alpha = 0.14f))
             }
     }
-    minecraftMode && outgoing -> Modifier
-        .background(Brush.verticalGradient(listOf(ChatNeon.Sculk, ChatNeon.SculkDeep)))
-        .border(BorderStroke(1.5.dp, ChatNeon.SculkGlow.copy(alpha = 0.75f)), shape)
-        .drawBehind { drawBlockTexture(seed, ChatNeon.SculkGlow.copy(alpha = 0.16f)) }
-    minecraftMode -> Modifier
-        .background(ChatNeon.ObsidianBlock)
-        .border(BorderStroke(1.5.dp, ChatNeon.ObsidianFleck), shape)
-        .drawBehind { drawBlockTexture(seed, ChatNeon.ObsidianFleck.copy(alpha = 0.55f)) }
-    outgoing -> Modifier.background(Brush.linearGradient(listOf(ChatNeon.Pink.copy(alpha = 0.92f), ChatNeon.Violet.copy(alpha = 0.88f))))
-    else -> Modifier
-        .background(ChatNeon.GlassStrong)
-        .border(BorderStroke(0.8.dp, ChatNeon.GlassBorder), shape)
+    outgoing -> Modifier.background(Msg27.MineBrush)
+    else -> Modifier.background(Color.White)
 }
 
-/** Deterministic pixel flecks so each block bubble looks like a textured Minecraft block. */
+/** Deterministic pixel flecks for the obsidian / netherite bubble skins. */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBlockTexture(seed: String, color: Color) {
     val px = 4.dp.toPx()
     var h = seed.hashCode()
@@ -2294,18 +2393,18 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBlockTexture(se
 }
 
 @Composable
-private fun ReplyQuote(name: String, text: String, outgoing: Boolean, minecraftMode: Boolean) {
+private fun ReplyQuote(name: String, text: String, outgoing: Boolean) {
     Row(
         modifier = Modifier
-            .clip(if (minecraftMode) PixelCornerShape(3.dp) else RoundedCornerShape(8.dp))
-            .background(Color.Black.copy(alpha = if (outgoing) 0.22f else 0.28f))
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (outgoing) Color.Black.copy(alpha = 0.16f) else Sky.Cyan.copy(alpha = 0.10f))
             .padding(end = 8.dp)
             .heightIn(min = 34.dp)
     ) {
-        Box(Modifier.width(3.dp).height(38.dp).background(if (minecraftMode) ChatNeon.SculkGlow else ChatNeon.Cyan))
+        Box(Modifier.width(3.dp).height(38.dp).background(Sky.Cyan))
         Column(modifier = Modifier.padding(start = 7.dp, top = 3.dp, bottom = 3.dp)) {
-            Text(name, color = if (minecraftMode) ChatNeon.SculkGlow else ChatNeon.Cyan, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-            Text(previewText(text), color = ChatNeon.White.copy(alpha = 0.8f), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(name, color = Sky.Cyan, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            Text(previewText(text), color = if (outgoing) Sky.OnAccent.copy(alpha = 0.85f) else Sky.TextMid, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -2317,19 +2416,19 @@ private fun ChatImage(url: String) {
     // Strict sanitizer: &amp; decoded, .gifv → .gif, no Referer, mp4 → inline muted looping video.
     val src = remember(url) { com.example.ui.chat.MediaSanitizer.clean(url) }
     val video = remember(src) { com.example.ui.chat.MediaSanitizer.isVideo(src) }
-    var loaded by remember(url) { mutableStateOf(false) }
-    var failed by remember(url) { mutableStateOf(false) }
+    var retry by remember(url) { mutableIntStateOf(0) }
+    var loaded by remember(url, retry) { mutableStateOf(false) }
+    var failed by remember(url, retry) { mutableStateOf(false) }
     if (failed) {
-        // Failed media hides itself; a small imgflip fallback chip takes its place.
-        val fallback = remember(url) { com.example.ui.chat.MediaSanitizer.fallbackFor(url) }
+        // Never a dark box: a "tap to retry" card takes its place (v-2:2 meme fix).
         Text(
-            "🖼️ Media unavailable · open imgflip",
-            color = ChatNeon.Cyan,
+            "🖼️ Couldn't load this picture · tap to retry",
+            color = Sky.Cyan,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier
                 .clip(RoundedCornerShape(10.dp))
-                .clickable { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(fallback)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                .clickable { retry++ }
                 .padding(horizontal = 10.dp, vertical = 8.dp)
                 .testTag("chat_media_fallback")
         )
@@ -2341,7 +2440,18 @@ private fun ChatImage(url: String) {
             .heightIn(min = if (loaded) 0.dp else 160.dp)
             .clip(RoundedCornerShape(12.dp))
     ) {
-        if (video) {
+        // v-2:2: videos never auto-play: a ▶ card first, the clip starts only after a tap.
+        var tappedPlay by remember(src) { mutableStateOf(false) }
+        if (video && !tappedPlay) {
+            LaunchedEffect(src) { loaded = true }
+            Box(
+                Modifier.width(240.dp).height(160.dp)
+                    .background(Color(0xFF101018))
+                    .clickable { loaded = false; tappedPlay = true }
+                    .testTag("chat_video_tap_to_play"),
+                contentAlignment = Alignment.Center
+            ) { Text("▶  Tap to play", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+        } else if (video) {
             com.example.ui.chat.InlineLoopVideo(
                 url = src,
                 onError = { failed = true },
@@ -2350,8 +2460,9 @@ private fun ChatImage(url: String) {
             )
         } else {
             AsyncImage(
-                model = remember(src) {
+                model = remember(src, retry) {
                     ImageRequest.Builder(context).data(src).crossfade(120).apply {
+                        if (retry > 0) memoryCachePolicy(coil.request.CachePolicy.WRITE_ONLY)
                         com.example.ui.chat.MediaSanitizer.HEADERS.forEach { (k, v) -> setHeader(k, v) }
                     }.build()
                 },
@@ -2391,7 +2502,7 @@ private fun HeartPop(trigger: Int, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ReactionPicker(selected: String?, onPick: (String) -> Unit, onReply: () -> Unit, onCopy: () -> Unit, onVault: (() -> Unit)? = null, onShareCard: (() -> Unit)? = null) {
+private fun ReactionPicker(selected: String?, onPick: (String) -> Unit, onReply: () -> Unit, onCopy: () -> Unit, onVault: (() -> Unit)? = null, onShareCard: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) {
     val appear = remember { Animatable(0.4f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium)) }
     Row(
@@ -2403,8 +2514,8 @@ private fun ReactionPicker(selected: String?, onPick: (String) -> Unit, onReply:
                 alpha = appear.value.coerceIn(0f, 1f)
             }
             .clip(RoundedCornerShape(50))
-            .background(ChatNeon.Plum)
-            .border(BorderStroke(1.dp, Brush.horizontalGradient(listOf(ChatNeon.Pink, ChatNeon.Cyan))), RoundedCornerShape(50))
+            .background(Sky.Plum)
+            .border(BorderStroke(1.dp, Brush.horizontalGradient(listOf(Sky.Pink, Sky.Cyan))), RoundedCornerShape(50))
             .padding(horizontal = 6.dp, vertical = 4.dp)
             .testTag("chat_reaction_picker")
     ) {
@@ -2414,18 +2525,18 @@ private fun ReactionPicker(selected: String?, onPick: (String) -> Unit, onReply:
                 fontSize = 24.sp,
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(if (emoji == selected) ChatNeon.Pink.copy(alpha = 0.3f) else Color.Transparent)
+                    .background(if (emoji == selected) Sky.Pink.copy(alpha = 0.3f) else Color.Transparent)
                     .clickable { onPick(emoji) }
                     .padding(5.dp)
                     .testTag("reaction_$emoji")
             )
         }
-        Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(24.dp).background(ChatNeon.GlassBorder))
+        Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(24.dp).background(Sky.GlassBorder))
         IconButton(onClick = onReply, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.AutoMirrored.Rounded.Reply, contentDescription = "Reply", tint = ChatNeon.Cyan, modifier = Modifier.size(20.dp))
+            Icon(Icons.AutoMirrored.Rounded.Reply, contentDescription = "Reply", tint = Sky.Cyan, modifier = Modifier.size(20.dp))
         }
         IconButton(onClick = onCopy, modifier = Modifier.size(34.dp)) {
-            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = ChatNeon.TextMid, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = Sky.TextMid, modifier = Modifier.size(18.dp))
         }
         if (onVault != null) {
             Text(
@@ -2441,6 +2552,11 @@ private fun ReactionPicker(selected: String?, onPick: (String) -> Unit, onReply:
                 modifier = Modifier.clip(CircleShape).clickable(onClick = onShareCard).padding(6.dp).testTag("reaction_share_card")
             )
         }
+        if (onDelete != null) {
+            IconButton(onClick = onDelete, modifier = Modifier.size(36.dp).testTag("reaction_delete")) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete message", tint = Sky.Danger, modifier = Modifier.size(20.dp))
+            }
+        }
     }
 }
 
@@ -2454,8 +2570,8 @@ private fun ReactionChips(message: ChatMessage, myChatId: String, onToggle: (Str
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(if (mine) ChatNeon.Pink.copy(alpha = 0.28f) else ChatNeon.Plum)
-                    .border(BorderStroke(1.dp, if (mine) ChatNeon.Pink else ChatNeon.GlassBorder), RoundedCornerShape(50))
+                    .background(if (mine) Sky.Pink.copy(alpha = 0.28f) else Sky.Plum)
+                    .border(BorderStroke(1.dp, if (mine) Sky.Pink else Sky.GlassBorder), RoundedCornerShape(50))
                     .clickable { onToggle(emoji) }
                     .padding(horizontal = 7.dp, vertical = 2.dp)
                     .testTag("reaction_chip_$emoji")
@@ -2463,7 +2579,7 @@ private fun ReactionChips(message: ChatMessage, myChatId: String, onToggle: (Str
                 Text(emoji, fontSize = 13.sp)
                 if (list.size > 1) {
                     Spacer(Modifier.width(3.dp))
-                    Text(list.size.toString(), color = ChatNeon.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(list.size.toString(), color = Sky.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -2478,9 +2594,9 @@ private fun StatusTick(status: MessageStatus, onBubble: Boolean) {
         MessageStatus.DELIVERED -> Icons.Rounded.DoneAll to "Delivered"
     }
     val tint = when {
-        status == MessageStatus.DELIVERED -> ChatNeon.Cyan
-        onBubble -> ChatNeon.White.copy(alpha = 0.7f)
-        else -> ChatNeon.TextLow
+        status == MessageStatus.DELIVERED -> Sky.Cyan
+        onBubble -> Sky.OnAccent.copy(alpha = 0.75f)
+        else -> Sky.TextLow
     }
     Icon(
         imageVector = icon,
@@ -2491,22 +2607,22 @@ private fun StatusTick(status: MessageStatus, onBubble: Boolean) {
 }
 
 @Composable
-private fun TypingBubble(name: String, minecraftMode: Boolean) {
+private fun TypingBubble(name: String) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp).testTag("chat_typing_indicator")) {
         NeonAvatar(name = name, size = 28.dp, online = true)
         Spacer(Modifier.width(6.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .clip(if (minecraftMode) PixelCornerShape(4.dp) else RoundedCornerShape(16.dp))
-                .background(if (minecraftMode) ChatNeon.ObsidianBlock else ChatNeon.GlassStrong)
-                .border(BorderStroke(1.dp, if (minecraftMode) ChatNeon.SculkGlow.copy(alpha = 0.5f) else ChatNeon.Cyan.copy(alpha = 0.35f)), if (minecraftMode) PixelCornerShape(4.dp) else RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .background(Sky.GlassStrong)
+                .border(BorderStroke(1.dp, Sky.Cyan.copy(alpha = 0.35f)), RoundedCornerShape(16.dp))
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
-            TypingDots(color = if (minecraftMode) ChatNeon.SculkGlow else ChatNeon.Cyan)
+            TypingDots(color = Sky.Cyan)
         }
         Spacer(Modifier.width(8.dp))
-        Text("$name is typing…", color = ChatNeon.TextLow, fontSize = 12.sp)
+        Text("$name is typing…", color = Sky.TextLow, fontSize = 12.sp)
     }
 }
 
@@ -2515,9 +2631,9 @@ private fun TypingBubble(name: String, minecraftMode: Boolean) {
 @Composable
 private fun NeonConnectionPill(state: MqttConnectionState, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     val (label, color) = when (state) {
-        MqttConnectionState.CONNECTED -> "LIVE" to ChatNeon.XpGreen
+        MqttConnectionState.CONNECTED -> "LIVE" to Sky.XpGreen
         MqttConnectionState.CONNECTING -> "LINKING" to Color(0xFFFFC233)
-        MqttConnectionState.OFFLINE -> "OFFLINE" to ChatNeon.Danger
+        MqttConnectionState.OFFLINE -> "OFFLINE" to Sky.Danger
     }
     val pulse = rememberInfiniteTransition(label = "conn_pulse")
     val dotAlpha by pulse.animateFloat(
@@ -2545,9 +2661,9 @@ private fun NeonConnectionPill(state: MqttConnectionState, onRetry: () -> Unit, 
 @Composable
 private fun ConnectionDot(state: MqttConnectionState, onRetry: () -> Unit) {
     val color = when (state) {
-        MqttConnectionState.CONNECTED -> ChatNeon.XpGreen
+        MqttConnectionState.CONNECTED -> Sky.XpGreen
         MqttConnectionState.CONNECTING -> Color(0xFFFFC233)
-        MqttConnectionState.OFFLINE -> ChatNeon.Danger
+        MqttConnectionState.OFFLINE -> Sky.Danger
     }
     Box(
         contentAlignment = Alignment.Center,
@@ -2588,15 +2704,15 @@ private fun NewChatSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = ChatNeon.PlumDeep,
-        contentColor = ChatNeon.White,
+        containerColor = Sky.PlumDeep,
+        contentColor = Sky.White,
         dragHandle = {
             Box(
                 Modifier
                     .padding(top = 10.dp, bottom = 6.dp)
                     .size(width = 44.dp, height = 4.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(Brush.horizontalGradient(listOf(ChatNeon.Pink, ChatNeon.Cyan)))
+                    .background(Brush.horizontalGradient(listOf(Sky.Pink, Sky.Cyan)))
             )
         }
     ) {
@@ -2608,7 +2724,7 @@ private fun NewChatSheet(
                 .imePadding()
                 .testTag("new_chat_sheet")
         ) {
-            Text("NEW CHAT", color = ChatNeon.White, fontWeight = FontWeight.Black, fontSize = 20.sp, letterSpacing = 2.sp)
+            Text("NEW CHAT", color = Sky.White, fontWeight = FontWeight.Black, fontSize = 20.sp, letterSpacing = 2.sp)
             Spacer(Modifier.height(12.dp))
             NeonSegmentedTabs(
                 roomsSelected = roomMode,
@@ -2623,7 +2739,7 @@ private fun NewChatSheet(
                 singleLine = true,
                 label = { Text(if (roomMode) "Room name (e.g. general)" else "Search people or paste an abs_… ID") },
                 prefix = { Text(if (roomMode) "#" else "@") },
-                leadingIcon = { Icon(if (roomMode) Icons.Rounded.Groups else Icons.Rounded.Search, contentDescription = null, tint = ChatNeon.Cyan) },
+                leadingIcon = { Icon(if (roomMode) Icons.Rounded.Groups else Icons.Rounded.Search, contentDescription = null, tint = Sky.Cyan) },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { if (valid) if (roomMode) onJoinRoom(normalized) else onStartDm(normalized) }),
                 isError = isSelf,
@@ -2636,8 +2752,8 @@ private fun NewChatSheet(
                         }
                     )
                 },
-                shape = PixelCornerShape(5.dp),
-                colors = neonFieldColors(ChatNeon.Pink),
+                shape = RoundedCornerShape(15.dp),
+                colors = neonFieldColors(Sky.Pink),
                 modifier = Modifier.fillMaxWidth().testTag("new_chat_input")
             )
             Spacer(Modifier.height(8.dp))
@@ -2646,23 +2762,23 @@ private fun NewChatSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
-                    .clip(PixelCornerShape(5.dp))
+                    .clip(RoundedCornerShape(15.dp))
                     .background(
-                        if (valid) Brush.horizontalGradient(listOf(ChatNeon.Pink, ChatNeon.Violet))
-                        else Brush.horizontalGradient(listOf(ChatNeon.GlassStrong, ChatNeon.Glass))
+                        if (valid) Brush.horizontalGradient(listOf(Sky.Pink, Sky.Violet))
+                        else Brush.horizontalGradient(listOf(Sky.GlassStrong, Sky.Glass))
                     )
                     .clickable(enabled = valid) { if (roomMode) onJoinRoom(normalized) else onStartDm(normalized) }
                     .testTag("new_chat_start_btn")
             ) {
                 Text(
                     if (roomMode) "Join #${normalized.ifBlank { "room" }}" else "Message @${normalized.ifBlank { "…" }}",
-                    color = if (valid) ChatNeon.White else ChatNeon.TextLow,
+                    color = if (valid) Sky.OnAccent else Sky.TextLow,
                     fontWeight = FontWeight.ExtraBold
                 )
             }
             if (!roomMode && people.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                Text("PEOPLE ON CHAT", color = ChatNeon.TextLow, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
+                Text("PEOPLE ON CHAT", color = Sky.TextLow, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
                 Spacer(Modifier.height(6.dp))
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -2675,8 +2791,8 @@ private fun NewChatSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(PixelCornerShape(5.dp))
-                                .neonGlass(PixelCornerShape(5.dp))
+                                .clip(RoundedCornerShape(15.dp))
+                                .skyGlass(RoundedCornerShape(15.dp))
                                 .clickable { onStartDm(user.id) }
                                 .padding(horizontal = 10.dp, vertical = 8.dp)
                                 .testTag("new_chat_person_${user.id}")
@@ -2685,15 +2801,15 @@ private fun NewChatSheet(
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(user.name, color = ChatNeon.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                    Text(user.name, color = Sky.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                                     user.badge?.let {
                                         Spacer(Modifier.width(6.dp))
                                         RoleBadge(it)
                                     }
                                 }
-                                Text(user.id, color = ChatNeon.TextLow, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                                Text(user.id, color = Sky.TextLow, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                             }
-                            Text(if (online) "online" else formatListTime(user.lastSeenMillis), color = if (online) ChatNeon.XpGreen else ChatNeon.TextLow, fontSize = 11.sp)
+                            Text(if (online) "online" else formatListTime(user.lastSeenMillis), color = if (online) Sky.XpGreen else Sky.TextLow, fontSize = 11.sp)
                         }
                     }
                 }
@@ -2713,10 +2829,10 @@ private fun CreateRoomDialog(existing: Set<String>, onDismiss: () -> Unit, onCre
     val valid = id.length >= 2
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = ChatNeon.Plum,
-        titleContentColor = ChatNeon.White,
-        textContentColor = ChatNeon.TextMid,
-        icon = { Icon(Icons.Rounded.Groups, contentDescription = null, tint = ChatNeon.Pink) },
+        containerColor = Sky.Plum,
+        titleContentColor = Sky.White,
+        textContentColor = Sky.TextMid,
+        icon = { Icon(Icons.Rounded.Groups, contentDescription = null, tint = Sky.Pink) },
         title = { Text("Create a Public Room", fontWeight = FontWeight.ExtraBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2727,8 +2843,8 @@ private fun CreateRoomDialog(existing: Set<String>, onDismiss: () -> Unit, onCre
                     label = { Text("Room name") },
                     prefix = { Text("#") },
                     supportingText = { Text(if (exists) "#$id already exists — you'll join it." else "Everyone can find and join it in Public Rooms.") },
-                    colors = neonFieldColors(ChatNeon.Pink),
-                    shape = PixelCornerShape(5.dp),
+                    colors = neonFieldColors(Sky.Pink),
+                    shape = RoundedCornerShape(15.dp),
                     modifier = Modifier.fillMaxWidth().testTag("create_room_name")
                 )
                 OutlinedTextField(
@@ -2736,18 +2852,18 @@ private fun CreateRoomDialog(existing: Set<String>, onDismiss: () -> Unit, onCre
                     onValueChange = { topic = it.take(120) },
                     label = { Text("Topic (optional)") },
                     maxLines = 3,
-                    colors = neonFieldColors(ChatNeon.Cyan),
-                    shape = PixelCornerShape(5.dp),
+                    colors = neonFieldColors(Sky.Cyan),
+                    shape = RoundedCornerShape(15.dp),
                     modifier = Modifier.fillMaxWidth().testTag("create_room_topic")
                 )
             }
         },
         confirmButton = {
             TextButton(enabled = valid, onClick = { onCreate(id, topic) }, modifier = Modifier.testTag("create_room_confirm")) {
-                Text(if (exists) "Join" else "Create", color = if (valid) ChatNeon.Pink else ChatNeon.TextLow, fontWeight = FontWeight.ExtraBold)
+                Text(if (exists) "Join" else "Create", color = if (valid) Sky.Pink else Sky.TextLow, fontWeight = FontWeight.ExtraBold)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = ChatNeon.TextMid) } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Sky.TextMid) } }
     )
 }
 
@@ -2755,9 +2871,9 @@ private fun CreateRoomDialog(existing: Set<String>, onDismiss: () -> Unit, onCre
 private fun BadgePickerDialog(current: String?, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = ChatNeon.Plum,
-        titleContentColor = ChatNeon.White,
-        textContentColor = ChatNeon.TextMid,
+        containerColor = Sky.Plum,
+        titleContentColor = Sky.White,
+        textContentColor = Sky.TextMid,
         title = { Text("Your role badge", fontWeight = FontWeight.ExtraBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2768,8 +2884,8 @@ private fun BadgePickerDialog(current: String?, onDismiss: () -> Unit, onPick: (
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (badge == current) ChatNeon.Pink.copy(alpha = 0.22f) else Color.Transparent)
-                                    .border(BorderStroke(1.dp, if (badge == current) ChatNeon.Pink else ChatNeon.GlassBorder), RoundedCornerShape(8.dp))
+                                    .background(if (badge == current) Sky.Pink.copy(alpha = 0.22f) else Color.Transparent)
+                                    .border(BorderStroke(1.dp, if (badge == current) Sky.Pink else Sky.GlassBorder), RoundedCornerShape(8.dp))
                                     .clickable { onPick(badge) }
                                     .padding(8.dp)
                                     .testTag("badge_option_$badge")
@@ -2779,8 +2895,8 @@ private fun BadgePickerDialog(current: String?, onDismiss: () -> Unit, onPick: (
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onPick(null) }) { Text("No badge", color = ChatNeon.TextMid) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close", color = ChatNeon.Pink, fontWeight = FontWeight.Bold) } }
+        confirmButton = { TextButton(onClick = { onPick(null) }) { Text("No badge", color = Sky.TextMid) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close", color = Sky.Pink, fontWeight = FontWeight.Bold) } }
     )
 }
 
@@ -2822,7 +2938,7 @@ private fun formatListTime(millis: Long): String {
 /** Glowing neon-cyan aura behind a MAGIN-X bubble. */
 private fun Modifier.maginGlow(shape: Shape): Modifier = this.drawBehind {
     drawRoundRect(
-        Brush.radialGradient(listOf(ChatNeon.Cyan.copy(alpha = 0.28f), Color.Transparent), center = center, radius = size.maxDimension * 0.75f),
+        Brush.radialGradient(listOf(Sky.Cyan.copy(alpha = 0.10f), Color.Transparent), center = center, radius = size.maxDimension * 0.75f),
         topLeft = Offset(-10f, -10f),
         size = Size(size.width + 20f, size.height + 20f),
         cornerRadius = androidx.compose.ui.geometry.CornerRadius(40f)
@@ -2830,8 +2946,9 @@ private fun Modifier.maginGlow(shape: Shape): Modifier = this.drawBehind {
 }
 
 private fun maginBubbleBackground(shape: Shape): Modifier = Modifier
-    .background(Brush.linearGradient(listOf(Color(0xFF06303A), Color(0xFF0E1F3A), Color(0xFF1C0F3A))))
-    .border(1.2.dp, Brush.linearGradient(listOf(ChatNeon.Cyan, ChatNeon.Violet, ChatNeon.Cyan.copy(alpha = 0.6f))), shape)
+    // v-2:6: MAGIN-X in group chats = a slim lavender glass card (no neon outline).
+    .background(Brush.linearGradient(listOf(Color(0xFFF6F3FF), Color(0xFFFFF5FA))))
+    .border(1.dp, Msg27.Hairline, shape)
 
 /** Pinned MAGIN-X DM at the top of Direct Messages. */
 @Composable
@@ -2841,11 +2958,10 @@ private fun MaginPinnedRow(conversation: Conversation?, onClick: () -> Unit, mod
     val unread = (conversation?.unread ?: 0) > 0
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
+        modifier = modifier.absEditable("chats.magin", "MAGIN pinned row")
             .fillMaxWidth()
-            .clip(PixelCornerShape(6.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF062B36).copy(alpha = 0.92f), Color(0xFF1A0B33).copy(alpha = 0.92f))))
-            .border(1.dp, ChatNeon.Cyan.copy(alpha = glow), PixelCornerShape(6.dp))
+            .clip(RoundedCornerShape(20.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFFF4F0FF), Color(0xFFFFF0F7).copy(alpha = 0.9f + 0.1f * glow))))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
@@ -2853,14 +2969,14 @@ private fun MaginPinnedRow(conversation: Conversation?, onClick: () -> Unit, mod
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("MAGIN-X", color = ChatNeon.Cyan, fontWeight = FontWeight.Black, fontSize = 16.sp, letterSpacing = 1.sp)
+                Text("MAGIN-X", color = Msg27.Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Spacer(Modifier.width(6.dp))
                 MaginAiBadge()
                 Spacer(Modifier.width(6.dp))
                 Text("📌", fontSize = 11.sp)
                 Spacer(Modifier.weight(1f))
                 if (conversation != null && conversation.lastTimestampMillis > 0L) {
-                    Text(formatListTime(conversation.lastTimestampMillis), fontSize = 11.sp, color = ChatNeon.TextLow)
+                    Text(formatListTime(conversation.lastTimestampMillis), fontSize = 11.sp, color = Sky.TextLow)
                 }
             }
             Spacer(Modifier.height(3.dp))
@@ -2868,7 +2984,7 @@ private fun MaginPinnedRow(conversation: Conversation?, onClick: () -> Unit, mod
                 ?: "Supreme AI core · roasts, answers, memes. Tap to talk."
             Text(
                 text = if (conversation?.lastOutgoing == true) "You: $preview" else preview,
-                color = if (unread) ChatNeon.White else ChatNeon.TextMid,
+                color = if (unread) Sky.White else Sky.TextMid,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

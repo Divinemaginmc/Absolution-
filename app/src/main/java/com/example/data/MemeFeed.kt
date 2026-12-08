@@ -2,30 +2,30 @@ package com.example.data
 
 import android.content.Context
 import android.util.Log
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
+import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.random.Random
 
 /**
- * One meme, GIF, or picture that can be sent to a chat.
- * [thumb] is a lightweight preview used by the grid — the full [url] is sent when tapped.
+ * One meme image / GIF / sticker that can be sent to a chat.
+ * [thumb] = small preview for the grid; [url] = the exact file that gets SENT (what you saw, at a
+ * bubble-friendly size, on the provider's own stable media host). [aspect] = width / height.
+ * [slug]/[kind] identify KLIPY items for the share trigger (KLIPY integration requirement).
  */
 data class MemeItem(
     val url: String,
@@ -33,571 +33,467 @@ data class MemeItem(
     val source: String,
     val thumb: String? = null,
     val aspect: Float? = null,
-    val score: Int = 0,
-    val createdUtc: Long = 0L
+    val slug: String? = null,
+    val kind: String? = null
 ) {
     val isGif: Boolean get() = url.substringBefore('?').lowercase().endsWith(".gif")
     val gridUrl: String get() = thumb ?: url
 }
 
-enum class MemeCategory(val label: String, val subreddit: String, val googleHint: String) {
-    TRENDING("Trending", "memes", "funny trending memes"),
-    CLASSICS("Classics", "AdviceAnimals", "classic reaction memes"),
-    GAMING("Gaming", "gamingmemes", "gaming memes"),
-    ANIME("Anime", "animemes", "anime memes"),
-    DANK("Dank", "dankmemes", "dank memes"),
-    WHOLESOME("Wholesome", "wholesomememes", "wholesome memes")
-}
-
-enum class NonMemeCategory(val label: String, val query: String) {
-    TRENDING("Trending", "aesthetic reaction gif"),
-    GIFS("Reaction GIFs", "reaction gif"),
-    ANIME_ART("Anime Art", "anime aesthetic art"),
-    GAMING("Gaming", "gaming wallpaper art"),
-    AESTHETIC("Aesthetic", "neon cyberpunk aesthetic"),
-    NATURE("Photography", "cinematic nature photography")
-}
-
-enum class MemeSortMode(val label: String) {
-    RELEVANCE("Best"),
-    TOP("Top"),
-    NEW("Newest"),
-    GIFS_FIRST("GIFs"),
-    SHUFFLE("Shuffle")
+/**
+ * Picker tabs. Each tab shows ONE provider (KLIPY rule: its content stays in a dedicated grid, not
+ * blended with other sources). If the main provider is down / rate-limited on the first page, the
+ * tab switches to its backup provider for the whole session of that tab.
+ */
+enum class MemeCategory(val label: String) {
+    TRENDING("GIFs"),
+    MEMES("Memes"),
+    REACTIONS("Reactions"),
+    ANIME("Anime"),
+    GAMING("Gaming"),
+    STICKERS("Stickers"),
+    CLASSICS("Classics"),
+    GIPHY("GIPHY")
 }
 
 /**
- * Keyless meme + image + GIF feed powered by Google Images, Bing Images, Reddit, Openverse,
- * meme-api, and Imgflip. Supports both Meme Mode and Non-Meme Mode plus sorting & pagination.
+ * ⚑ LANDMARK Media engine · meme/GIF feed (v-2:2, Reddit removed).
+ * Sources: KLIPY (main, free key) → GIPHY (backup, free beta key) → Imgflip templates + Openverse
+ * (no key). Requests come from the phone, media loads straight from the provider's media hosts
+ * (no re-hosting), results keep the provider's order, and the picker shows "Search KLIPY" /
+ * "Powered by GIPHY". Paging is per tab and per provider: "the end" only shows when the provider
+ * itself says there is nothing more (never after a few empty or failed calls). Responses are cached
+ * 30 min (memory + disk) because the free keys allow ~100 calls an hour.
  */
 object MemeFeed {
     private const val TAG = "MemeFeed"
     private const val UA =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+    private const val CACHE_MS = 30 * 60_000L
+    private const val PER_PAGE = 30
+    /** Biggest GIF we send into a bubble; larger ones fall back to the next smaller rendition. */
+    private const val MAX_SEND_BYTES = 2_500_000L
 
+    /** Hosts whose media we load / send. Anything else is rejected (Core Net allowlist rule). */
+    val MEDIA_HOSTS = setOf(
+        "static.klipy.com", "static1.klipy.com", "static2.klipy.com",
+        "media.giphy.com", "media0.giphy.com", "media1.giphy.com", "media2.giphy.com", "media3.giphy.com", "media4.giphy.com", "i.giphy.com",
+        "i.imgflip.com", "api.openverse.org", "upload.wikimedia.org"
+    )
+
+    /** Shared turbo client: many parallel connections per media host. */
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .dispatcher(Dispatcher().apply { maxRequests = 64; maxRequestsPerHost = 20 })
             .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(7, TimeUnit.SECONDS)
-            .callTimeout(10, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(9, TimeUnit.SECONDS)
+            .callTimeout(12, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
+            .addInterceptor(com.example.core.net.NetGuard.interceptor(strict = false)) // KLIPY/GIPHY budgets
             .build()
     }
 
+    private val klipyKey: String get() = runCatching { BuildConfig.KLIPY_API_KEY }.getOrDefault("").trim().takeUnless { it.endsWith("_DEFAULT_VALUE") }.orEmpty()
+    private val giphyKey: String get() = runCatching { BuildConfig.GIPHY_API_KEY }.getOrDefault("").trim().takeUnless { it.endsWith("_DEFAULT_VALUE") }.orEmpty()
+
     @Volatile private var cacheDir: File? = null
+    @Volatile private var customerId: String = ""
     private val memory = ConcurrentHashMap<MemeCategory, List<MemeItem>>()
-    private val afterByCategory = ConcurrentHashMap<MemeCategory, String>()
-    private val pageCounter = ConcurrentHashMap<MemeCategory, AtomicInteger>()
+    private val responseCache = ConcurrentHashMap<String, Pair<Long, String>>()
+
+    /** Per-tab paging: which provider the tab uses now, its next page token, and whether it's done. */
+    private data class Paging(var provider: String? = null, var next: Int = 0, var done: Boolean = false)
+    private val paging = ConcurrentHashMap<MemeCategory, Paging>()
 
     fun attach(context: Context) {
         if (cacheDir == null) cacheDir = File(context.applicationContext.cacheDir, "meme_feed").apply { mkdirs() }
+        if (customerId.isBlank()) {
+            val prefs = context.applicationContext.getSharedPreferences("meme_feed", Context.MODE_PRIVATE)
+            customerId = prefs.getString("cid", null) ?: UUID.randomUUID().toString().replace("-", "").also {
+                prefs.edit().putString("cid", it).apply()
+            }
+        }
     }
 
     fun isDirectImage(url: String?): Boolean {
-        if (url.isNullOrBlank() || !url.startsWith("http")) return false
+        if (url.isNullOrBlank() || !url.startsWith("https://")) return false
         val path = url.substringBefore('?').lowercase()
         return path.endsWith(".jpg") || path.endsWith(".jpeg") || path.endsWith(".png") ||
             path.endsWith(".webp") || path.endsWith(".gif")
     }
 
-    private fun get(url: String, accept: String = "application/json"): String? {
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", UA)
-            .header("Accept", accept)
-            .header("Accept-Language", "en-US,en;q=0.9")
-            .build()
-        return runCatching {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    Log.d(TAG, "HTTP ${response.code} for $url")
-                    null
-                } else {
-                    response.body?.string()
-                }
-            }
-        }.getOrNull()
+    /** Which attribution the picker must show for a tab / search. */
+    fun attributionFor(category: MemeCategory): String? = when (paging[category]?.provider ?: primaryOf(category)) {
+        "klipy" -> "Search KLIPY"
+        "giphy" -> "Powered by GIPHY"
+        "imgflip" -> "Templates: Imgflip"
+        "openverse" -> "Openverse (CC)"
+        else -> null
     }
 
-    // ------------------------------------------------------------------ instant cache
+    /** True once the provider of [category] said there's nothing more (the only way "end" shows). */
+    fun exhausted(category: MemeCategory): Boolean = paging[category]?.done == true
 
+    // ------------------------------------------------------------------ HTTP + 30-min cache
+
+    private fun cacheKey(url: String): String = MessageDigest.getInstance("SHA-1").digest(url.toByteArray())
+        .joinToString("") { "%02x".format(it) }
+
+    /** GET with a 30-minute memory+disk cache. Null = network/HTTP failure (NOT "no results"). */
+    private fun get(url: String, cache: Boolean = true): String? {
+        val now = System.currentTimeMillis()
+        if (cache) {
+            responseCache[url]?.let { (t, body) -> if (now - t < CACHE_MS) return body }
+            val f = cacheDir?.let { File(it, "r_" + cacheKey(url)) }
+            if (f != null && f.exists() && now - f.lastModified() < CACHE_MS) {
+                runCatching { f.readText() }.getOrNull()?.let { responseCache[url] = f.lastModified() to it; return it }
+            }
+        }
+        return runCatching {
+            val request = Request.Builder().url(url).header("User-Agent", UA).header("Accept", "application/json").build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.d(TAG, "HTTP ${response.code} for ${url.substringBefore('?').replace(klipyKey.ifBlank { "\u0000" }, "KEY")}")
+                    return@use null
+                }
+                response.body?.string()
+            }
+        }.getOrNull()?.also { body ->
+            if (cache) {
+                responseCache[url] = now to body
+                cacheDir?.let { runCatching { File(it, "r_" + cacheKey(url)).writeText(body) } }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ instant on-screen cache
+
+    /** Items already known for a tab (memory → disk). Shown the instant the picker opens. */
     fun cached(category: MemeCategory): List<MemeItem> {
         memory[category]?.let { if (it.isNotEmpty()) return it }
-        val file = cacheDir?.let { File(it, "${category.name.lowercase()}.json") } ?: return emptyList()
+        val file = cacheDir?.let { File(it, "${category.name.lowercase()}_v2.json") } ?: return emptyList()
         if (!file.exists()) return emptyList()
-        return runCatching {
-            val arr = JSONArray(file.readText())
-            (0 until arr.length()).mapNotNull { i ->
-                val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                MemeItem(
-                    url = o.optString("u"),
-                    title = o.optString("t"),
-                    source = o.optString("s"),
-                    thumb = o.optString("th").takeIf { it.isNotBlank() },
-                    aspect = o.optDouble("a", Double.NaN).takeIf { !it.isNaN() }?.toFloat(),
-                    score = o.optInt("sc", 0),
-                    createdUtc = o.optLong("ts", 0L)
-                ).takeIf { isDirectImage(it.url) }
-            }
-        }.getOrDefault(emptyList()).also { if (it.isNotEmpty()) memory[category] = it }
+        return runCatching { fromJson(JSONArray(file.readText())) }.getOrDefault(emptyList())
+            .also { if (it.isNotEmpty()) memory[category] = it }
     }
 
     private fun remember(category: MemeCategory, items: List<MemeItem>) {
         if (items.isEmpty()) return
         memory[category] = items
-        val file = cacheDir?.let { File(it, "${category.name.lowercase()}.json") } ?: return
-        runCatching {
-            val arr = JSONArray()
-            items.take(60).forEach { m ->
-                arr.put(JSONObject().apply {
-                    put("u", m.url); put("t", m.title); put("s", m.source)
-                    m.thumb?.let { put("th", it) }
-                    m.aspect?.let { put("a", it.toDouble()) }
-                    if (m.score != 0) put("sc", m.score)
-                    if (m.createdUtc != 0L) put("ts", m.createdUtc)
-                })
-            }
-            file.writeText(arr.toString())
+        val file = cacheDir?.let { File(it, "${category.name.lowercase()}_v2.json") } ?: return
+        runCatching { file.writeText(toJson(items.take(60)).toString()) }
+    }
+
+    private fun toJson(items: List<MemeItem>): JSONArray = JSONArray().apply {
+        items.forEach { m ->
+            put(JSONObject().apply {
+                put("u", m.url); put("t", m.title); put("s", m.source)
+                m.thumb?.let { put("th", it) }
+                m.aspect?.let { put("a", it.toDouble()) }
+                m.slug?.let { put("sl", it) }
+                m.kind?.let { put("k", it) }
+            })
         }
     }
 
-    // ------------------------------------------------------------------ Google & Bing Images
-
-    private fun buildImageQuery(
-        rawQuery: String,
-        nonMemeMode: Boolean,
-        sortMode: MemeSortMode,
-        page: Int,
-        refreshSeed: Int
-    ): String {
-        val base = rawQuery.trim()
-        val gifSuffix = if (sortMode == MemeSortMode.GIFS_FIRST && !base.contains("gif", ignoreCase = true)) " gif" else ""
-        if (nonMemeMode) {
-            val modifiers = listOf("", "hd", "aesthetic", "art", "wallpaper")
-            val mod = if (page > 1 || refreshSeed > 0) modifiers[(page - 1 + refreshSeed).mod(modifiers.size)] else ""
-            return listOf(base, gifSuffix.trim(), mod).filter { it.isNotBlank() }.joinToString(" ")
-        }
-        val memeModifiers = listOf("meme", "funny meme", "reaction meme", "trending meme", "meme template")
-        val hasMemeWord = base.contains("meme", ignoreCase = true)
-        val mod = if (hasMemeWord) "" else memeModifiers[(page - 1 + refreshSeed).mod(memeModifiers.size)]
-        val newHint = if (sortMode == MemeSortMode.NEW) "new" else ""
-        return listOf(base, mod, gifSuffix.trim(), newHint).filter { it.isNotBlank() }.joinToString(" ")
+    private fun fromJson(arr: JSONArray): List<MemeItem> = (0 until arr.length()).mapNotNull { i ->
+        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+        MemeItem(
+            url = o.optString("u"), title = o.optString("t"), source = o.optString("s"),
+            thumb = o.optString("th").takeIf { it.isNotBlank() },
+            aspect = o.optDouble("a", Double.NaN).takeIf { !it.isNaN() }?.toFloat(),
+            slug = o.optString("sl").takeIf { it.isNotBlank() },
+            kind = o.optString("k").takeIf { it.isNotBlank() }
+        ).takeIf { isDirectImage(it.url) && hostAllowed(it.url) }
     }
 
-    private fun isBadScrapedAsset(url: String): Boolean {
-        val lower = url.lowercase()
-        return lower.isBlank() ||
-            !lower.startsWith("http") ||
-            lower.contains("google.com") ||
-            lower.contains("gstatic.com") ||
-            lower.contains("googleapis.com") ||
-            lower.contains("googleusercontent.com") ||
-            lower.contains("bing.com") ||
-            lower.contains("microsoft.com") ||
-            lower.contains("schema.org") ||
-            lower.contains("favicon") ||
-            lower.contains("sprite") ||
-            lower.contains("/logo") ||
-            lower.endsWith(".svg")
+    fun hostAllowed(url: String): Boolean {
+        val host = runCatching { java.net.URI(url).host?.lowercase() }.getOrNull() ?: return false
+        return host in MEDIA_HOSTS
     }
 
-    private fun fetchGoogleImages(
-        query: String,
-        nonMemeMode: Boolean,
-        sortMode: MemeSortMode,
-        page: Int,
-        refreshSeed: Int
-    ): List<MemeItem> {
-        val searchText = buildImageQuery(query, nonMemeMode, sortMode, page, refreshSeed)
-        val encoded = URLEncoder.encode(searchText, "UTF-8")
-        val ijn = (page - 1).coerceAtLeast(0)
-        val tbs = if (sortMode == MemeSortMode.GIFS_FIRST) "&tbs=itp:animated" else ""
-        val html = get(
-            url = "https://www.google.com/search?tbm=isch&q=$encoded&safe=active&ijn=$ijn$tbs",
-            accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
-        ) ?: return emptyList()
+    // ------------------------------------------------------------------ providers
 
-        val regex = Regex("""https://[^"'\s<>\\]+\.(?:jpg|jpeg|png|webp|gif)(?:\?[^"'\s<>\\]*)?""", RegexOption.IGNORE_CASE)
-        val seen = LinkedHashSet<String>()
-        regex.findAll(html).forEach { match ->
-            val raw = match.value
-                .replace("\\u003d", "=")
-                .replace("\\u0026", "&")
-                .replace("\\/", "/")
-            if (!isBadScrapedAsset(raw) && seen.size < 30) {
-                seen += raw
-            }
+    /** Result of one provider page: null items = provider failed (try backup), hasNext = more pages. */
+    internal data class ProviderPage(val items: List<MemeItem>?, val hasNext: Boolean)
+
+    private val locale: String get() = Locale.getDefault().country.lowercase().ifBlank { "ke" }
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    /** KLIPY: kind = gifs | memes | stickers; query null = trending. Page numbers start at 1. */
+    private fun klipy(kind: String, query: String?, page: Int): ProviderPage {
+        val key = klipyKey
+        // Remote kill switch (Owner Console → Control): a broken provider fails over to its backup.
+        if (key.isBlank() || !com.example.engine.ops.RemoteConfig.bool("gif.klipy", true)) return ProviderPage(null, false)
+        val base = "https://api.klipy.com/api/v1/$key/$kind"
+        val common = "page=$page&per_page=$PER_PAGE&customer_id=$customerId&locale=$locale&content_filter=high"
+        val url = if (query.isNullOrBlank()) "$base/trending?$common" else "$base/search?$common&q=${enc(query.take(60))}"
+        val body = get(url) ?: return ProviderPage(null, false)
+        return parseKlipy(body, kind)
+    }
+
+    internal fun parseKlipy(body: String, kind: String): ProviderPage = runCatching {
+        val root = JSONObject(body)
+        if (!root.optBoolean("result", true)) return ProviderPage(null, false)
+        val data = root.optJSONObject("data") ?: return ProviderPage(null, false)
+        val arr = data.optJSONArray("data") ?: JSONArray()
+        val items = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { klipyItem(it, kind) } }
+        ProviderPage(items, data.optBoolean("has_next", false))
+    }.getOrElse { ProviderPage(null, false) }
+
+    private fun klipyItem(o: JSONObject, kind: String): MemeItem? {
+        if (o.optString("type") == "ad") return null
+        val file = o.optJSONObject("file") ?: return null
+        fun rendition(size: String, fmt: String): Triple<String, Float?, Long>? {
+            val r = file.optJSONObject(size)?.optJSONObject(fmt) ?: return null
+            val u = r.optString("url").takeIf { isDirectImage(it) && hostAllowed(it) } ?: return null
+            val w = r.optInt("width"); val h = r.optInt("height")
+            return Triple(u, if (w > 0 && h > 0) w.toFloat() / h else null, r.optLong("size", 0L))
         }
-        return seen.mapIndexed { idx, imgUrl ->
+        val animated = kind != "memes"
+        val send = if (animated) {
+            // Data Saver (Settings → Media & Data): HD off → the small rendition first.
+            (if (com.example.engine.settings.MediaPrefs.dataSaver) listOf("sm", "md") else listOf("md", "hd", "sm"))
+                .firstNotNullOfOrNull { s -> rendition(s, "gif")?.takeIf { it.third in 1..MAX_SEND_BYTES } }
+                ?: rendition("sm", "gif") ?: rendition("md", "webp") ?: rendition("sm", "webp")
+        } else {
+            listOf("md", "hd", "sm").firstNotNullOfOrNull { s -> rendition(s, "jpg") ?: rendition(s, "webp") ?: rendition(s, "png") ?: rendition(s, "gif") }
+        } ?: return null
+        val thumb = rendition("sm", "webp") ?: rendition("sm", "gif") ?: rendition("sm", "jpg") ?: rendition("xs", "gif")
+        return MemeItem(
+            url = send.first,
+            title = o.optString("title"),
+            source = "KLIPY",
+            thumb = thumb?.first,
+            aspect = send.second ?: thumb?.second,
+            slug = o.optString("slug").takeIf { it.isNotBlank() },
+            kind = kind
+        )
+    }
+
+    /** GIPHY: kind = gifs | stickers; query null = trending. [offset] in items (max 499 / 4999). */
+    private fun giphy(kind: String, query: String?, offset: Int): ProviderPage {
+        val key = giphyKey
+        if (!com.example.engine.ops.RemoteConfig.bool("gif.giphy", true)) return ProviderPage(null, false)
+        if (key.isBlank()) return ProviderPage(null, false)
+        val base = "https://api.giphy.com/v1/$kind"
+        val common = "api_key=$key&limit=$PER_PAGE&offset=$offset&rating=pg&customer_id=$customerId&bundle=messaging_non_clips"
+        val url = if (query.isNullOrBlank()) "$base/trending?$common" else "$base/search?$common&q=${enc(query.take(50))}&lang=en"
+        val body = get(url) ?: return ProviderPage(null, false)
+        return parseGiphy(body, kind, offset, isSearch = !query.isNullOrBlank())
+    }
+
+    internal fun parseGiphy(body: String, kind: String, offset: Int, isSearch: Boolean = false): ProviderPage = runCatching {
+        val root = JSONObject(body)
+        val arr = root.optJSONArray("data") ?: return ProviderPage(null, false)
+        val items = (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val images = o.optJSONObject("images") ?: return@mapNotNull null
+            fun img(name: String, field: String = "url"): String? =
+                images.optJSONObject(name)?.optString(field)?.takeIf { isDirectImage(it) && hostAllowed(it) }
+            val send = (if (com.example.engine.settings.MediaPrefs.dataSaver) img("fixed_width") else null)
+                ?: img("downsized") ?: img("fixed_width") ?: img("original") ?: return@mapNotNull null
+            val fw = images.optJSONObject("fixed_width")
+            val w = fw?.optString("width")?.toIntOrNull() ?: 0
+            val h = fw?.optString("height")?.toIntOrNull() ?: 0
             MemeItem(
-                url = imgUrl,
-                title = query.trim().ifBlank { searchText },
-                source = "Google",
-                score = 500 - idx
+                url = send,
+                title = o.optString("title"),
+                source = "GIPHY",
+                thumb = img("fixed_width", "webp") ?: img("fixed_width"),
+                aspect = if (w > 0 && h > 0) w.toFloat() / h else null,
+                kind = kind
             )
         }
+        val pg = root.optJSONObject("pagination")
+        val total = pg?.optInt("total_count", 0) ?: 0
+        val count = pg?.optInt("count", arr.length()) ?: arr.length()
+        val maxOffset = if (isSearch) 4999 else 499
+        ProviderPage(items, count > 0 && offset + count < total && offset + count <= maxOffset)
+    }.getOrElse { ProviderPage(null, false) }
+
+    /** Imgflip's ~100 classic templates (no key, one page). */
+    private fun imgflip(query: String?): ProviderPage = runCatching {
+        if (!com.example.engine.ops.RemoteConfig.bool("gif.imgflip", true)) return ProviderPage(null, false)
+        val body = get("https://api.imgflip.com/get_memes") ?: return ProviderPage(null, false)
+        val memes = JSONObject(body).optJSONObject("data")?.optJSONArray("memes") ?: return ProviderPage(null, false)
+        val words = query.orEmpty().lowercase().split(' ').filter { it.length > 1 }
+        val items = (0 until memes.length()).mapNotNull { i ->
+            val m = memes.optJSONObject(i) ?: return@mapNotNull null
+            val name = m.optString("name")
+            val url = m.optString("url")
+            if (!isDirectImage(url) || !hostAllowed(url)) return@mapNotNull null
+            if (words.isNotEmpty() && words.none { name.lowercase().contains(it) }) return@mapNotNull null
+            val w = m.optInt("width"); val h = m.optInt("height")
+            MemeItem(url, name, "Imgflip", aspect = if (w > 0 && h > 0) w.toFloat() / h else null)
+        }
+        ProviderPage(items, false)
+    }.getOrElse { ProviderPage(null, false) }
+
+    /** Openverse (CC-licensed, keyless, mature content filtered). Thumbs come from api.openverse.org. */
+    private fun openverse(query: String, page: Int): ProviderPage = runCatching {
+        val body = get("https://api.openverse.org/v1/images/?q=${enc(query.trim().take(80))}&page_size=20&page=$page&mature=false")
+            ?: return ProviderPage(null, false)
+        val root = JSONObject(body)
+        val results = root.optJSONArray("results") ?: return ProviderPage(null, false)
+        val items = (0 until results.length()).mapNotNull { i ->
+            val o = results.optJSONObject(i) ?: return@mapNotNull null
+            if (o.optBoolean("mature", false)) return@mapNotNull null
+            // Send Openverse's own thumbnail proxy (stable host) — the original can live anywhere.
+            val thumb = o.optString("thumbnail").takeIf { it.startsWith("https://api.openverse.org/") } ?: return@mapNotNull null
+            val w = o.optInt("width"); val h = o.optInt("height")
+            MemeItem(if (isDirectImage(thumb)) thumb else "$thumb#.jpg", o.optString("title"), "Openverse", thumb, if (w > 0 && h > 0) w.toFloat() / h else null)
+        }.filter { isDirectImage(it.url) }
+        ProviderPage(items, page < root.optInt("page_count", 1).coerceAtMost(5))
+    }.getOrElse { ProviderPage(null, false) }
+
+    // ------------------------------------------------------------------ tab feeds
+
+    private fun primaryOf(c: MemeCategory): String = when (c) {
+        MemeCategory.CLASSICS -> "imgflip"
+        MemeCategory.GIPHY -> "giphy"
+        else -> "klipy"
     }
 
-    private fun fetchBingImages(
-        query: String,
-        nonMemeMode: Boolean,
-        sortMode: MemeSortMode,
-        page: Int,
-        refreshSeed: Int
-    ): List<MemeItem> {
-        val searchText = buildImageQuery(query, nonMemeMode, sortMode, page + 1, refreshSeed)
-        val encoded = URLEncoder.encode(searchText, "UTF-8")
-        val first = ((page - 1).coerceAtLeast(0) * 24 + refreshSeed * 7) + 1
-        val qft = if (sortMode == MemeSortMode.GIFS_FIRST) "&qft=+filterui:photo-animatedgif" else ""
-        val html = get(
-            url = "https://www.bing.com/images/async?q=$encoded&first=$first&count=28&adlt=moderate$qft",
-            accept = "text/html,application/xhtml+xml,*/*;q=0.8"
-        ) ?: return emptyList()
-
-        val seen = LinkedHashSet<String>()
-        val murlRegex = Regex("""murl(?:&quot;|")?\s*:\s*(?:&quot;|")?(https?://[^"&]+)(?:&quot;|")""", RegexOption.IGNORE_CASE)
-        murlRegex.findAll(html).forEach { match ->
-            val raw = match.groupValues.getOrNull(1)
-                ?.replace("\\/", "/")
-                ?.replace("&amp;", "&")
-                ?.trim()
-                .orEmpty()
-            if (!isBadScrapedAsset(raw) && isDirectImage(raw) && seen.size < 28) {
-                seen += raw
-            }
-        }
-        return seen.mapIndexed { idx, imgUrl ->
-            MemeItem(
-                url = imgUrl,
-                title = query.trim().ifBlank { searchText },
-                source = "Bing",
-                score = 450 - idx
-            )
-        }
+    private fun backupOf(c: MemeCategory): String? = when (c) {
+        MemeCategory.MEMES -> "imgflip"
+        MemeCategory.CLASSICS, MemeCategory.GIPHY -> null
+        else -> "giphy"
     }
 
-    // ------------------------------------------------------------------ Reddit / API helpers
-
-    private fun redditThumb(d: JSONObject): Pair<String?, Float?> {
-        val image = d.optJSONObject("preview")?.optJSONArray("images")?.optJSONObject(0) ?: return null to null
-        val source = image.optJSONObject("source")
-        val aspect = source?.let {
-            val w = it.optInt("width"); val h = it.optInt("height")
-            if (w > 0 && h > 0) w.toFloat() / h else null
-        }
-        val res = image.optJSONArray("resolutions")
-        var best: String? = null
-        if (res != null) {
-            for (i in 0 until res.length()) {
-                val r = res.optJSONObject(i) ?: continue
-                val u = r.optString("url").replace("&amp;", "&")
-                if (u.isBlank()) continue
-                best = u
-                if (r.optInt("width") >= 300) break
-            }
-        }
-        return best to aspect
+    private fun tabQuery(c: MemeCategory): String? = when (c) {
+        MemeCategory.REACTIONS -> "reaction"
+        MemeCategory.ANIME -> "anime"
+        MemeCategory.GAMING -> "gaming"
+        else -> null
     }
 
-    private fun parseRedditListing(body: String, fallbackSub: String): Pair<List<MemeItem>, String?> {
-        val data = JSONObject(body).optJSONObject("data") ?: return emptyList<MemeItem>() to null
-        val children = data.optJSONArray("children") ?: return emptyList<MemeItem>() to null
-        val items = (0 until children.length()).mapNotNull { i ->
-            val d = children.optJSONObject(i)?.optJSONObject("data") ?: return@mapNotNull null
-            if (d.optBoolean("over_18", false) || d.optBoolean("stickied", false)) return@mapNotNull null
-            val url = d.optString("url_overridden_by_dest").ifBlank { d.optString("url") }
-            if (!isDirectImage(url)) return@mapNotNull null
-            val (thumb, aspect) = redditThumb(d)
-            MemeItem(
-                url = url,
-                title = d.optString("title"),
-                source = "r/${d.optString("subreddit", fallbackSub)}",
-                thumb = thumb,
-                aspect = aspect,
-                score = d.optInt("score", 0),
-                createdUtc = d.optLong("created_utc", 0L)
-            )
-        }
-        return items to data.optString("after").takeIf { it.isNotBlank() && it != "null" }
+    private fun klipyKind(c: MemeCategory) = when (c) { MemeCategory.MEMES -> "memes"; MemeCategory.STICKERS -> "stickers"; else -> "gifs" }
+    private fun giphyKind(c: MemeCategory) = if (c == MemeCategory.STICKERS) "stickers" else "gifs"
+
+    private fun fetch(provider: String, c: MemeCategory, query: String?, next: Int): ProviderPage = when (provider) {
+        "klipy" -> klipy(klipyKind(c), query, next.coerceAtLeast(1))
+        "giphy" -> giphy(giphyKind(c), query, next)
+        "imgflip" -> imgflip(query)
+        "openverse" -> openverse(query ?: c.label, next.coerceAtLeast(1))
+        else -> ProviderPage(null, false)
     }
 
-    private suspend fun <T> firstNonEmpty(timeoutMs: Long, sources: List<suspend () -> List<T>>): List<T> = coroutineScope {
-        val winner = CompletableDeferred<List<T>>()
-        val left = AtomicInteger(sources.size)
-        val jobs = sources.map { src ->
-            launch(Dispatchers.IO) {
-                val r = runCatching { src() }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
-                if (r.isNotEmpty()) winner.complete(r)
-                if (left.decrementAndGet() == 0) winner.complete(emptyList())
-            }
-        }
-        val res = withTimeoutOrNull(timeoutMs) { winner.await() } ?: emptyList()
-        jobs.forEach { it.cancel() }
-        res
-    }
-
-    private fun interleaveAndDedup(batches: List<List<MemeItem>>): List<MemeItem> {
-        val seen = HashSet<String>()
-        val out = mutableListOf<MemeItem>()
-        val maxLen = batches.maxOfOrNull { it.size } ?: 0
-        for (i in 0 until maxLen) {
-            for (batch in batches) {
-                if (i < batch.size) {
-                    val item = batch[i]
-                    if (seen.add(item.url)) out += item
-                }
-            }
-        }
-        return out
-    }
-
-    fun sortItems(items: List<MemeItem>, sortMode: MemeSortMode, seed: Int = 0): List<MemeItem> = when (sortMode) {
-        MemeSortMode.RELEVANCE -> items
-        MemeSortMode.TOP -> items.sortedWith(
-            compareByDescending<MemeItem> { it.score }
-                .thenByDescending { it.source == "Google" }
-                .thenByDescending { it.aspect != null }
-        )
-        MemeSortMode.NEW -> items.sortedWith(
-            compareByDescending<MemeItem> { it.createdUtc }
-                .thenByDescending { it.source == "Google" }
-        )
-        MemeSortMode.GIFS_FIRST -> items.sortedWith(
-            compareByDescending<MemeItem> { it.isGif }
-                .thenByDescending { it.source == "Google" }
-                .thenByDescending { it.score }
-        )
-        MemeSortMode.SHUFFLE -> items.shuffled(Random(System.currentTimeMillis() + seed * 31L))
-    }
-
-    // ------------------------------------------------------------------ Unified Google + Multi-Source Discovery
-
-    data class SearchPage(val items: List<MemeItem>, val after: String?, val fromFallback: Boolean = false)
+    private fun firstToken(provider: String) = if (provider == "giphy") 0 else 1
+    private fun advance(provider: String, next: Int, got: Int) = if (provider == "giphy") next + got else next + 1
 
     /**
-     * Unified discovery for [MemePickerSheet]:
-     * Fetches directly from Google Images + Bing Images + Reddit/Openverse/meme-api in parallel,
-     * honors [nonMemeMode] (pure image/GIF search without forcing "meme"), and sorts via [sortMode].
+     * Next page of a tab. Empty list + [exhausted] false = network trouble (the picker offers
+     * Retry); [exhausted] true = the provider has no more pages.
      */
-    suspend fun discover(
-        query: String,
-        memeCategory: MemeCategory,
-        nonMemeCategory: NonMemeCategory,
-        nonMemeMode: Boolean,
-        sortMode: MemeSortMode,
-        page: Int,
-        refreshSeed: Int,
-        redditAfter: String?
-    ): SearchPage = withContext(Dispatchers.IO) {
-        val trimmed = query.trim()
-        val effectiveQuery = when {
-            trimmed.isNotBlank() -> trimmed
-            nonMemeMode -> nonMemeCategory.query
-            else -> memeCategory.googleHint
-        }
-
-        val redditSort = when (sortMode) {
-            MemeSortMode.TOP -> "top"
-            MemeSortMode.NEW -> "new"
-            else -> "relevance"
-        }
-
-        var nextAfter: String? = null
-        val googleJob = async { fetchGoogleImages(effectiveQuery, nonMemeMode, sortMode, page, refreshSeed) }
-        val bingJob = async { fetchBingImages(effectiveQuery, nonMemeMode, sortMode, page, refreshSeed) }
-        val thirdJob = async {
-            when {
-                trimmed.isNotBlank() || nonMemeMode -> {
-                    val qSuffix = if (!nonMemeMode && !trimmed.contains("meme", ignoreCase = true)) "$effectiveQuery meme" else effectiveQuery
-                    val q = URLEncoder.encode(qSuffix.take(80), "UTF-8")
-                    val afterParam = redditAfter?.let { "&after=" + URLEncoder.encode(it, "UTF-8") }.orEmpty()
-                    val redditBody = get("https://www.reddit.com/search.json?q=$q&type=link&sort=$redditSort&limit=40&raw_json=1&include_over_18=off$afterParam")
-                    val redditItems = if (redditBody != null) {
-                        val (parsed, next) = parseRedditListing(redditBody, "")
-                        if (parsed.isNotEmpty()) nextAfter = next
-                        parsed
-                    } else emptyList()
-                    if (redditItems.isNotEmpty() || !nonMemeMode) redditItems else openverse(effectiveQuery, page)
-                }
-                else -> {
-                    val subSort = when (sortMode) {
-                        MemeSortMode.TOP -> "top"
-                        MemeSortMode.NEW -> "new"
-                        else -> "hot"
-                    }
-                    val afterParam = redditAfter?.let { "&after=" + URLEncoder.encode(it, "UTF-8") }.orEmpty()
-                    val body = get("https://www.reddit.com/r/${memeCategory.subreddit}/$subSort.json?t=week&limit=40&raw_json=1$afterParam")
-                    val redditItems = if (body != null) {
-                        val (parsed, next) = parseRedditListing(body, memeCategory.subreddit)
-                        if (parsed.isNotEmpty()) nextAfter = next
-                        parsed
-                    } else emptyList()
-                    if (redditItems.isNotEmpty()) redditItems else fetchMemeApi(memeCategory, 30)
-                }
+    suspend fun category(category: MemeCategory, @Suppress("UNUSED_PARAMETER") count: Int = PER_PAGE): List<MemeItem> = withContext(Dispatchers.IO) {
+        val p = paging.getOrPut(category) { Paging() }
+        if (p.done) return@withContext emptyList()
+        val provider = p.provider ?: primaryOf(category)
+        val next = if (p.provider == null) firstToken(provider) else p.next
+        var page = fetch(provider, category, tabQuery(category), next)
+        var used = provider
+        var usedNext = next
+        if (page.items == null && p.provider == null) {
+            // First page failed → switch the whole tab to its backup provider (never blended).
+            backupOf(category)?.let { b ->
+                used = b; usedNext = firstToken(b)
+                page = fetch(b, category, tabQuery(category), usedNext)
             }
         }
-
-        val results = withTimeoutOrNull(8_500L) {
-            val g = runCatching { googleJob.await() }.getOrDefault(emptyList())
-            val b = runCatching { bingJob.await() }.getOrDefault(emptyList())
-            val t = runCatching { thirdJob.await() }.getOrDefault(emptyList())
-            interleaveAndDedup(listOf(g, b, t))
-        }.orEmpty()
-
-        if (results.isNotEmpty()) {
-            if (trimmed.isBlank() && !nonMemeMode && page == 1) {
-                remember(memeCategory, results)
-            }
-            return@withContext SearchPage(
-                items = sortItems(results, sortMode, refreshSeed),
-                after = nextAfter ?: "page_${page + 1}",
-                fromFallback = false
-            )
-        }
-
-        if (!nonMemeMode && page == 1) {
-            val fallback = imgflip(effectiveQuery)
-            if (fallback.isNotEmpty()) {
-                return@withContext SearchPage(sortItems(fallback, sortMode, refreshSeed), null, fromFallback = true)
-            }
-        }
-        SearchPage(emptyList(), null, fromFallback = true)
-    }
-
-    // ------------------------------------------------------------------ Existing API compatibility
-
-    private fun fetchMemeApi(category: MemeCategory, count: Int): List<MemeItem> {
-        val body = get("https://meme-api.com/gimme/${category.subreddit}/$count") ?: return emptyList()
-        val memes = JSONObject(body).optJSONArray("memes") ?: return emptyList()
-        return (0 until memes.length()).mapNotNull { i ->
-            val m = memes.optJSONObject(i) ?: return@mapNotNull null
-            val url = m.optString("url")
-            if (m.optBoolean("nsfw", false) || !isDirectImage(url)) return@mapNotNull null
-            val previews = m.optJSONArray("preview")
-            val thumb = previews?.let { p ->
-                if (p.length() == 0) null else p.optString(minOf(2, p.length() - 1)).takeIf { it.startsWith("http") }
-            }
-            MemeItem(url, m.optString("title"), "r/${m.optString("subreddit", category.subreddit)}", thumb, score = m.optInt("ups", 0))
-        }
-    }
-
-    suspend fun category(category: MemeCategory, count: Int = 50): List<MemeItem> = withContext(Dispatchers.IO) {
-        val page = pageCounter.getOrPut(category) { AtomicInteger(0) }.getAndIncrement()
-        val after = afterByCategory[category]
-        val afterParam = if (page > 0 && after != null) "&after=" + URLEncoder.encode(after, "UTF-8") else ""
-        val redditHosts: List<suspend () -> List<MemeItem>> = listOf("https://www.reddit.com", "https://old.reddit.com").map { host ->
-            suspend {
-                val body = get("$host/r/${category.subreddit}/hot.json?limit=50&raw_json=1$afterParam")
-                if (body == null) emptyList() else {
-                    val (items, next) = parseRedditListing(body, category.subreddit)
-                    if (next != null && items.isNotEmpty()) afterByCategory[category] = next
-                    items
-                }
-            }
-        }
-        val memeApi: suspend () -> List<MemeItem> = { fetchMemeApi(category, count) }
-        val googleSrc: suspend () -> List<MemeItem> = {
-            fetchGoogleImages(category.googleHint, nonMemeMode = false, sortMode = MemeSortMode.RELEVANCE, page = page + 1, refreshSeed = 0)
-        }
-        val result = firstNonEmpty(7_000L, redditHosts + listOf(googleSrc, memeApi))
-        if (page == 0) remember(category, result)
-        result
+        val items = page.items ?: return@withContext emptyList()
+        p.provider = used
+        p.next = advance(used, usedNext, items.size)
+        p.done = !page.hasNext
+        if (usedNext == firstToken(used)) remember(category, items)
+        items
     }
 
     fun resetPaging(category: MemeCategory) {
-        pageCounter[category]?.set(0)
-        afterByCategory.remove(category)
+        paging.remove(category)
     }
 
+    @Volatile private var prefetchedAt = 0L
+
+    /** Warms the first page of [category] and its thumbnails (called when a chat opens). */
     suspend fun prefetch(category: MemeCategory = MemeCategory.TRENDING, warm: (List<MemeItem>) -> Unit) {
+        if (com.example.engine.settings.MediaPrefs.dataSaver) return // Data Saver: no pre-loading
         val have = cached(category)
         if (have.isNotEmpty()) warm(have.take(18))
         if (System.currentTimeMillis() - prefetchedAt < 180_000L && have.isNotEmpty()) return
         prefetchedAt = System.currentTimeMillis()
+        resetPaging(category)
         val fresh = category(category)
         resetPaging(category)
         if (fresh.isNotEmpty()) warm(fresh.take(18))
     }
 
-    @Volatile private var prefetchedAt = 0L
+    // ------------------------------------------------------------------ search
 
-    suspend fun search(query: String, after: String?): SearchPage = withContext(Dispatchers.IO) {
-        val q = URLEncoder.encode("$query meme", "UTF-8")
-        val afterParam = after?.let { "&after=" + URLEncoder.encode(it, "UTF-8") }.orEmpty()
-        var nextAfter: String? = null
-        val sources = listOf("https://www.reddit.com", "https://old.reddit.com").map { host ->
-            suspend {
-                val body = get("$host/search.json?q=$q&type=link&limit=50&raw_json=1&include_over_18=off$afterParam")
-                if (body == null) emptyList<MemeItem>() else {
-                    val (items, next) = parseRedditListing(body, "")
-                    if (items.isNotEmpty()) nextAfter = next
-                    items
-                }
-            }
-        } + listOf(suspend { fetchGoogleImages(query, nonMemeMode = false, sortMode = MemeSortMode.RELEVANCE, page = 1, refreshSeed = 0) })
-        val items = firstNonEmpty(9_000L, sources)
-        if (items.isNotEmpty()) return@withContext SearchPage(items, nextAfter)
-        if (after != null) return@withContext SearchPage(emptyList(), null, fromFallback = true)
-        SearchPage(imgflip(query), null, fromFallback = true)
+    /** [after] = "provider:next" token; null = first page. [fromFallback] = a backup provider answered. */
+    data class SearchPage(val items: List<MemeItem>, val after: String?, val fromFallback: Boolean = false, val attribution: String? = null)
+
+    private fun attributionOf(provider: String) = when (provider) {
+        "klipy" -> "Search KLIPY"; "giphy" -> "Powered by GIPHY"; "imgflip" -> "Templates: Imgflip"; else -> "Openverse (CC)"
     }
 
-    /** General picture search for MAGIN-X's `[ACTION:IMAGE:<q>]`. */
+    /** Live search in the current tab's provider, then its backups. Paginated with [after]. */
+    suspend fun search(query: String, after: String?, category: MemeCategory = MemeCategory.TRENDING): SearchPage = withContext(Dispatchers.IO) {
+        val q = query.trim()
+        if (q.isBlank()) return@withContext SearchPage(emptyList(), null)
+        if (after != null) {
+            val provider = after.substringBefore(':')
+            val next = after.substringAfter(':').toIntOrNull() ?: return@withContext SearchPage(emptyList(), null)
+            val page = fetch(provider, category, q, next)
+            val items = page.items ?: return@withContext SearchPage(emptyList(), after) // keep token → Retry works
+            return@withContext SearchPage(items, if (page.hasNext) "$provider:${advance(provider, next, items.size)}" else null,
+                provider != primaryOf(category), attributionOf(provider))
+        }
+        val chain = buildList {
+            add(primaryOf(category))
+            backupOf(category)?.let { add(it) }
+            if ("giphy" !in this && category != MemeCategory.CLASSICS) add("giphy")
+            add("openverse")
+            add("imgflip")
+        }.distinct()
+        for ((i, provider) in chain.withIndex()) {
+            val start = firstToken(provider)
+            val page = fetch(provider, category, q, start)
+            val items = page.items ?: continue
+            if (items.isEmpty() && i < chain.lastIndex) continue
+            return@withContext SearchPage(items, if (page.hasNext) "$provider:${advance(provider, start, items.size)}" else null,
+                i > 0, attributionOf(provider))
+        }
+        SearchPage(emptyList(), null, true)
+    }
+
+    /** Picture search for MAGIN-X's `[ACTION:IMAGE:<q>]`: KLIPY memes → GIPHY → Openverse → Imgflip. */
     suspend fun imageSearch(query: String): List<MemeItem> = withContext(Dispatchers.IO) {
-        val q = URLEncoder.encode(query.trim().take(80), "UTF-8")
-        val sources = listOf("https://www.reddit.com", "https://old.reddit.com").map { host ->
-            suspend {
-                val body = get("$host/search.json?q=$q&type=link&sort=relevance&limit=40&raw_json=1&include_over_18=off")
-                val children = body?.let { JSONObject(it).optJSONObject("data")?.optJSONArray("children") }
-                if (children == null) emptyList<MemeItem>() else (0 until children.length()).mapNotNull { i ->
-                    val d = children.optJSONObject(i)?.optJSONObject("data") ?: return@mapNotNull null
-                    if (d.optBoolean("over_18", true)) return@mapNotNull null
-                    val url = d.optString("url_overridden_by_dest").ifBlank { d.optString("url") }
-                    if (!isDirectImage(url)) return@mapNotNull null
-                    val (thumb, aspect) = redditThumb(d)
-                    d.optInt("score", 0) to MemeItem(url, d.optString("title"), "r/${d.optString("subreddit")}", thumb, aspect)
-                }.sortedByDescending { it.first }.map { it.second }
+        val q = query.trim().take(80)
+        if (q.isBlank()) return@withContext emptyList()
+        klipy("memes", q, 1).items?.takeIf { it.isNotEmpty() }
+            ?: klipy("gifs", q, 1).items?.takeIf { it.isNotEmpty() }
+            ?: giphy("gifs", q, 0).items?.takeIf { it.isNotEmpty() }
+            ?: openverse(q, 1).items?.takeIf { it.isNotEmpty() }
+            ?: imgflip(q).items.orEmpty()
+    }
+
+    /** KLIPY share trigger (integration requirement): fire-and-forget when a KLIPY item is sent. */
+    fun registerShare(item: MemeItem) {
+        val slug = item.slug ?: return
+        val kind = item.kind ?: return
+        if (item.source != "KLIPY" || klipyKey.isBlank()) return
+        Thread {
+            runCatching {
+                val body = JSONObject().put("customer_id", customerId).toString().toRequestBody("application/json".toMediaType())
+                val req = Request.Builder().url("https://api.klipy.com/api/v1/$klipyKey/$kind/share/${enc(slug)}")
+                    .post(body).header("User-Agent", UA).build()
+                client.newCall(req).execute().close()
             }
-        }
-        val items = firstNonEmpty(9_000L, sources + listOf(
-            suspend { fetchGoogleImages(query, nonMemeMode = true, sortMode = MemeSortMode.RELEVANCE, page = 1, refreshSeed = 0) },
-            suspend { openverse(query, 1) }
-        ))
-        if (items.isNotEmpty()) items else search(query, null).items
+        }.apply { isDaemon = true }.start()
     }
 
-    private fun openverse(query: String, page: Int = 1): List<MemeItem> = runCatching {
-        val q = URLEncoder.encode(query.trim().take(80), "UTF-8")
-        val body = get("https://api.openverse.org/v1/images/?q=$q&page=$page&page_size=30&mature=false") ?: return@runCatching emptyList()
-        val results = JSONObject(body).optJSONArray("results") ?: return@runCatching emptyList()
-        (0 until results.length()).mapNotNull { i ->
-            val o = results.optJSONObject(i) ?: return@mapNotNull null
-            if (o.optBoolean("mature", false)) return@mapNotNull null
-            val url = o.optString("url")
-            if (!url.startsWith("https://")) return@mapNotNull null
-            val w = o.optInt("width"); val h = o.optInt("height")
-            MemeItem(url, o.optString("title"), "Openverse", o.optString("thumbnail").takeIf { it.startsWith("https://") }, if (w > 0 && h > 0) w.toFloat() / h else null)
-        }
-    }.getOrDefault(emptyList())
-
-    private fun imgflip(query: String): List<MemeItem> = runCatching {
-        val body = get("https://api.imgflip.com/get_memes") ?: return@runCatching emptyList()
-        val memes = JSONObject(body).optJSONObject("data")?.optJSONArray("memes") ?: return@runCatching emptyList()
-        val words = query.lowercase().split(' ').filter { it.length > 1 }
-        (0 until memes.length()).mapNotNull { i ->
-            val m = memes.optJSONObject(i) ?: return@mapNotNull null
-            val name = m.optString("name")
-            val url = m.optString("url")
-            if (!isDirectImage(url)) return@mapNotNull null
-            if (words.isNotEmpty() && words.none { name.lowercase().contains(it) }) return@mapNotNull null
-            val w = m.optInt("width"); val h = m.optInt("height")
-            MemeItem(url, name, "Imgflip", aspect = if (w > 0 && h > 0) w.toFloat() / h else null)
-        }
-    }.getOrDefault(emptyList())
-
-    fun googleSearchUrl(query: String, nonMemeMode: Boolean = false): String {
-        val q = if (nonMemeMode) query.trim() else "${query.trim()} meme"
-        return "https://www.google.com/search?tbm=isch&q=" + URLEncoder.encode(q, "UTF-8")
-    }
+    fun googleSearchUrl(query: String): String =
+        "https://www.google.com/search?tbm=isch&q=" + URLEncoder.encode("$query meme", "UTF-8")
 }

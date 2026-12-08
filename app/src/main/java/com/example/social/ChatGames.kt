@@ -214,7 +214,7 @@ object ChatGames {
                 }
                 val (wid, wname, lname) = if (aWins) Triple(meId, meName, opponentName) else Triple(opponentId, opponentName, meName)
                 val line = parsed?.optString("line")?.replace(Regex("\\[ACTION:[^\\]]*\\]"), "")?.trim()?.takeIf { it.length > 8 }
-                    ?: "$wname cooked. $lname brought a butter knife to a Warden fight."
+                    ?: "$wname cooked. $lname brought a butter knife to a Thrum fight."
                 engine.sendAsMagin(conversationId, "🏆 ROAST BATTLE VERDICT: $wname wins (+150 Aura)\n$line")
                 ArcadeHub.publishResult(
                     context, conversationId, "roastbattle", wid, wname, 150,

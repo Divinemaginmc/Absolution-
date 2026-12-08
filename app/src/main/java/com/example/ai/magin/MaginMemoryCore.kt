@@ -23,15 +23,27 @@ object MaginMemoryCore {
     private const val KEY = "magin_ai_memory"
     private const val MAX_FACTS = 60
 
+    private const val KEY_REV = "magin_ai_memory_rev"
+
     private var prefs: SharedPreferences? = null
     private val _facts = MutableStateFlow<List<MemoryFact>>(emptyList())
     val facts: StateFlow<List<MemoryFact>> = _facts.asStateFlow()
+
+    /**
+     * Revision of the local memory (epoch ms of the last local change). The encrypted cloud copy
+     * ([MaginMemoryCloud]) keeps the same number: newest revision wins, so deletes sync too.
+     */
+    @Volatile var rev: Long = 0L
+        private set
 
     fun init(context: Context) {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs = p
         _facts.value = decode(p.getString(KEY, null))
+        rev = p.getLong(KEY_REV, 0L)
+        // Installs from before cloud sync: give existing facts a revision so they get backed up.
+        if (rev == 0L && _facts.value.isNotEmpty()) rev = 1L
     }
 
     fun add(text: String, key: String? = null): MemoryFact? {
@@ -146,8 +158,17 @@ object MaginMemoryCore {
     // ------------------------------------------------------------------ storage
 
     private fun save(list: List<MemoryFact>) {
+        rev = maxOf(System.currentTimeMillis(), rev + 1)
         _facts.value = list
-        prefs?.edit()?.putString(KEY, encode(list))?.apply()
+        prefs?.edit()?.putString(KEY, encode(list))?.putLong(KEY_REV, rev)?.apply()
+    }
+
+    /** Cloud copy is newer: adopt it wholesale (keeps the cloud's revision, so it doesn't bounce back up). */
+    fun replaceFromCloud(arr: JSONArray, cloudRev: Long) {
+        val list = decode(arr.toString()).takeLast(MAX_FACTS)
+        rev = cloudRev
+        _facts.value = list
+        prefs?.edit()?.putString(KEY, encode(list))?.putLong(KEY_REV, cloudRev)?.apply()
     }
 
     private fun encode(list: List<MemoryFact>): String = JSONArray().apply {

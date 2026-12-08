@@ -47,12 +47,16 @@ data class GamePixPage(
 
 object GamePixFeed {
 
+    /** Our GamePix publisher id (property L2161 - absolution). Plays are credited to this sid. */
+    const val SID = "L2161"
+
     /** First page of the GamePix feed, ordered by quality, 96 games per page. */
-    const val FIRST_PAGE_URL = "https://feeds.gamepix.com/v2/json?order=quality&page=1&pagination=96&sid=1"
+    const val FIRST_PAGE_URL = "https://feeds.gamepix.com/v2/json?order=quality&page=1&pagination=96&sid=$SID"
 
     private const val FEED_HOST = "feeds.gamepix.com"
     private const val PREFS = "arcade_gamepix"
-    private const val KEY_FIRST_PAGE = "first_page_json"
+    // Keyed by sid so a page cached under the old placeholder sid (=1) is never reused.
+    private const val KEY_FIRST_PAGE = "first_page_json_$SID"
 
     /** The last successfully downloaded first page, so the Arcade opens instantly / offline. */
     fun cachedFirstPage(context: Context): GamePixPage? {

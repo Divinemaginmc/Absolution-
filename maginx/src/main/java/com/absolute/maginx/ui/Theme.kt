@@ -1,22 +1,28 @@
 package com.absolute.maginx.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.absolute.maginx.R
 
 object Mx {
     val Bg = Color(0xFF000000)
@@ -31,6 +37,11 @@ object Mx {
     val BlueSoft = Color(0xFF1E3A66)
     val Danger = Color(0xFFFF6B6B)
     val UserBubble = Color(0xFF2F2F2F)
+    // MAGIN X is strip BLACK + BLUE - the owner's call. Ok (live dots) and the cyan glitch ghost are
+    // the only colours outside the family.
+    val Brand = Color(0xFF2F7CF6)
+    val Teal = Color(0xFF2F7CF6)
+    val Ok = Color(0xFF34C759)
 }
 
 private val scheme = darkColorScheme(
@@ -59,36 +70,55 @@ fun MxTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, typography = type, content = content)
 }
 
-/** Our own mark: a black orb with a white ring and a four-colour spark (never OpenAI's logo). */
+/** MAGIN X's face — the anime terminal boy the owner picked. Used on splash, welcome and voice mode. */
 @Composable
-fun MxOrb(size: Dp, modifier: Modifier = Modifier, glow: Boolean = false) {
-    Canvas(modifier.size(size)) {
-        val r = this.size.minDimension / 2f
-        val c = Offset(this.size.width / 2f, this.size.height / 2f)
-        if (glow) {
-            drawCircle(
-                Brush.radialGradient(listOf(Color(0x552F7CF6), Color.Transparent), center = c, radius = r * 1.0f),
-                radius = r, center = c
-            )
-        }
-        drawCircle(Color(0xFF0B0B0B), radius = r * 0.86f, center = c)
-        drawCircle(Color.White, radius = r * 0.80f, center = c, style = Stroke(width = r * 0.09f))
-        val spark = Path().apply {
-            val s = r * 0.48f
-            moveTo(c.x, c.y - s)
-            quadraticTo(c.x + s * 0.12f, c.y - s * 0.12f, c.x + s, c.y)
-            quadraticTo(c.x + s * 0.12f, c.y + s * 0.12f, c.x, c.y + s)
-            quadraticTo(c.x - s * 0.12f, c.y + s * 0.12f, c.x - s, c.y)
-            quadraticTo(c.x - s * 0.12f, c.y - s * 0.12f, c.x, c.y - s)
-            close()
-        }
-        drawPath(
-            spark,
-            Brush.linearGradient(
-                listOf(Color(0xFF4F8BFF), Color(0xFFB36BFF), Color(0xFFFF6B8B), Color(0xFFFFC24F)),
-                start = Offset(c.x - r * 0.5f, c.y - r * 0.5f),
-                end = Offset(c.x + r * 0.5f, c.y + r * 0.5f)
-            )
+fun MxFace(size: Dp, modifier: Modifier = Modifier) {
+    Image(
+        painter = painterResource(R.drawable.mx_face),
+        contentDescription = "MAGIN X",
+        modifier = modifier.size(size).clip(CircleShape),
+        contentScale = ContentScale.Crop
+    )
+}
+
+private val PIXELS: Map<Char, List<String>> = mapOf(
+    'M' to listOf("X...X", "XX.XX", "X.X.X", "X...X", "X...X"),
+    'A' to listOf(".XXX.", "X...X", "XXXXX", "X...X", "X...X"),
+    'G' to listOf(".XXXX", "X....", "X..XX", "X...X", ".XXX."),
+    'I' to listOf("XXX", ".X.", ".X.", ".X.", "XXX"),
+    'N' to listOf("X...X", "XX..X", "X.X.X", "X..XX", "X...X"),
+    ' ' to listOf("..", "..", "..", "..", ".."),
+    'X' to listOf("X...X", ".X.X.", "..X..", ".X.X.", "X...X")
+)
+
+/**
+ * The wordmark, hand-drawn as a pixel font (no font asset needed): blocky red glyphs with a dark-red
+ * echo and a cyan ghost — the glitch look the owner drew. ~34 columns wide, 5 tall.
+ */
+@Composable
+fun PixelWordmark(height: Dp, modifier: Modifier = Modifier) {
+    Canvas(modifier.width((height / 5f) * 34f).height(height)) {
+        val p = size.height / 5f
+        val gap = p * 0.14f
+        val layers: List<Pair<Color, Offset>> = listOf(
+            Color(0xFF12275A) to Offset(p * 0.30f, p * 0.26f),
+            Color(0xFF19C6D1).copy(alpha = 0.22f) to Offset(-p * 0.22f, -p * 0.18f),
+            Mx.Brand to Offset(0f, 0f)
         )
+        var col = 0f
+        for (ch in "MAGIN X") {
+            val rows = PIXELS[ch] ?: continue
+            for ((r, row) in rows.withIndex()) for ((c, cell) in row.withIndex()) {
+                if (cell != 'X') continue
+                for ((color, off) in layers) {
+                    drawRect(
+                        color,
+                        topLeft = Offset((col + c) * p + off.x, r * p + off.y),
+                        size = Size(p - gap, p - gap)
+                    )
+                }
+            }
+            col += rows[0].length + 1
+        }
     }
 }

@@ -273,6 +273,11 @@ class RecallViewModel(
         chatEngine?.closeThread(conversationId)
     }
 
+    fun deleteChatMessage(conversationId: String, messageId: String, forEveryone: Boolean) {
+        val eng = chatEngine ?: return
+        if (forEveryone) eng.unsendMessage(conversationId, messageId) else eng.deleteMessageForMe(conversationId, messageId)
+    }
+
     fun deleteChat(conversationId: String) {
         chatEngine?.deleteConversation(conversationId)
     }
@@ -335,6 +340,60 @@ class RecallViewModel(
 
     private val _assistantState = MutableStateFlow<AssistantUiState>(AssistantUiState.Idle)
     val assistantState: StateFlow<AssistantUiState> = _assistantState.asStateFlow()
+
+    // ───────────────────────────────────────── MAGIN-X threads (v-2:5, engine: ai/magin/MaginThreadSession)
+    private val maginThreads = com.example.ai.magin.MaginThreadSession(
+        scope = viewModelScope,
+        store = appContext?.let { com.example.ai.magin.MaginThreadStore(java.io.File(it.filesDir, "magin_threads")) },
+        messages = _assistantMessages,
+        isBusy = { _assistantState.value is AssistantUiState.Loading || _assistantState.value is AssistantUiState.Streaming },
+        titler = { q ->
+            com.example.ai.magin.MaginOnlineCore.complete(
+                messages = listOf(
+                    com.example.ai.magin.MaginMsg(
+                        "system",
+                        "Write a 2 to 5 word title for a chat that starts with the user's message. " +
+                            "Reply with the title only: no quotes, no emoji, no full stop."
+                    ),
+                    com.example.ai.magin.MaginMsg("user", q.take(400))
+                ),
+                temperature = 0.3,
+                maxTokens = 16,
+                timeoutMs = 6_000L
+            )?.text
+        }
+    ).also { it.start() }
+    val maginThreadList: StateFlow<List<com.example.ai.magin.MaginThread>> = maginThreads.threads
+    val currentMaginThreadId: StateFlow<String?> = maginThreads.currentThreadId
+    val pendingDeletedMaginThread: StateFlow<com.example.ai.magin.MaginThread?> = maginThreads.pendingDelete
+
+    fun newMaginThread(): Boolean = maginThreads.newThread()
+    fun openMaginThread(id: String): Boolean = maginThreads.open(id)
+    fun renameMaginThread(id: String, title: String) = maginThreads.rename(id, title)
+    fun toggleMaginThreadPin(id: String) = maginThreads.togglePin(id)
+    fun deleteMaginThread(id: String): Boolean = maginThreads.delete(id)
+    fun undoDeleteMaginThread() = maginThreads.undoDelete()
+    suspend fun maginThreadTranscript(id: String): String = maginThreads.transcript(id)
+    suspend fun searchMaginThreads(query: String): List<com.example.ai.magin.MaginThread> = maginThreads.search(query)
+
+    /** 👍 / 👎 under a MAGIN-X answer (tapping the same one again clears it). */
+    fun setAssistantFeedback(messageId: String, value: Int) {
+        _assistantMessages.value = _assistantMessages.value.map {
+            if (it.id == messageId) it.copy(feedback = if (it.feedback == value) 0 else value) else it
+        }
+    }
+
+    /** Regenerate: drops the last answer and asks the last question again (text questions only). */
+    fun regenerateLastAnswer(context: Context? = null) {
+        if (_assistantState.value is AssistantUiState.Loading || _assistantState.value is AssistantUiState.Streaming) return
+        val msgs = _assistantMessages.value
+        val idx = com.example.ai.magin.MaginThreadLogic.lastUserIndex(msgs)
+        if (idx < 0) return
+        val q = msgs[idx].text
+        if (q.startsWith("[Photo attached]")) return
+        _assistantMessages.value = msgs.take(idx)
+        askAssistant(q, null, context)
+    }
 
     val activeAiModelLabel: StateFlow<String> = aiService.activeModelLabel
 
@@ -485,7 +544,10 @@ class RecallViewModel(
             memoriesState.collect { state ->
                 if (state is UiState.Success) {
                     val result = aiService.generateBriefingText(state.data)
-                    result.onSuccess { _briefingText.value = it }
+                    result.onSuccess { text ->
+                        _briefingText.value = text
+                        appContext?.let { c -> runCatching { com.example.engine.planner.MorningBriefing.saveSnapshot(c, text) } }
+                    }
                 }
             }
         }
@@ -661,20 +723,40 @@ class RecallViewModel(
     }
 
     private fun startReminderMonitor() {
+        // v-2:2 Planner: real Android alarms (ring with the app closed, survive reboots).
+        viewModelScope.launch {
+            memoriesState.collect { st ->
+                val ctx = appContext ?: return@collect
+                val list = (st as? UiState.Success)?.data ?: return@collect
+                // ✓ Done taps from reminder notifications while the app was closed.
+                val done = com.example.engine.planner.ReminderScheduler.takePendingDone(ctx)
+                if (done.isNotEmpty()) list.filter { it.id in done && it.statusEnum != MemoryStatus.COMPLETED }.forEach { setStatus(it, MemoryStatus.COMPLETED) }
+                val reminders = list.mapNotNull { item ->
+                    val at = item.snoozedUntilMillis ?: item.reminderAtMillis
+                    if (item.statusEnum == MemoryStatus.ACTIVE && at != null && item.id !in done)
+                        com.example.engine.planner.ReminderScheduler.Reminder(item.id, item.title, item.content.take(120), at) else null
+                }
+                runCatching { com.example.engine.planner.ReminderScheduler.sync(ctx, reminders, settings.value.alarmSound.name) }
+            }
+        }
         viewModelScope.launch {
             delay(1_500L)
             while (true) {
                 val list = (memoriesState.value as? UiState.Success)?.data.orEmpty()
                 val now = System.currentTimeMillis()
+                val ctx0 = appContext
                 val due = list.filter { item ->
                     val effectiveDueAt = item.snoozedUntilMillis ?: item.reminderAtMillis
                     item.statusEnum == MemoryStatus.ACTIVE &&
                         effectiveDueAt != null &&
                         effectiveDueAt <= now &&
-                        !notifiedReminderIds.contains(item.id)
+                        !notifiedReminderIds.contains(item.id) &&
+                        // Saved "fired" keys: an old reminder never rings again after a restart.
+                        (ctx0 == null || !com.example.engine.planner.ReminderScheduler.wasFired(ctx0, item.id, effectiveDueAt))
                 }
                 due.forEach { item ->
                     notifiedReminderIds.add(item.id)
+                    ctx0?.let { com.example.engine.planner.ReminderScheduler.markFired(it, item.id, item.snoozedUntilMillis ?: item.reminderAtMillis ?: 0L) }
                     enqueueToast("Overdue reminder: ${item.title}")
                     appContext?.let { ctx ->
                         NotificationHelper.showTaskReminderNotification(
@@ -1934,7 +2016,8 @@ class RecallViewModel(
             absUid = _absUid.value.ifBlank { null },
             shinobiHandle = s.shinobiHandle,
             displayName = userProfile.value?.displayName ?: s.guestDisplayName,
-            avatarUri = userProfile.value?.avatarUri ?: s.guestAvatarUri
+            avatarUri = userProfile.value?.avatarUri ?: s.guestAvatarUri,
+            handleKey = appContext?.let { runCatching { com.example.engine.identity.Handles.key(it) }.getOrNull() }
         )
         return VaultBackupCodec.exportVaultJson(
             memories = mems,
@@ -1987,6 +2070,7 @@ class RecallViewModel(
                         settingsRepository.setAbsUid(it)
                         _absUid.value = it
                     }
+                    appContext?.let { com.example.engine.identity.Handles.restoreKey(it, idBackup.handleKey) }
                     idBackup.shinobiHandle?.let { settingsRepository.setShinobiHandle(it) }
                     if (!idBackup.displayName.isNullOrBlank() || !idBackup.avatarUri.isNullOrBlank()) {
                         settingsRepository.updateGuestProfile(
@@ -2242,7 +2326,10 @@ class RecallViewModel(
         val currentMemories = (memoriesState.value as? UiState.Success)?.data ?: emptyList()
         viewModelScope.launch {
             val result = aiService.generateBriefingText(currentMemories)
-            result.onSuccess { _briefingText.value = it }
+            result.onSuccess { text ->
+                _briefingText.value = text
+                appContext?.let { c -> runCatching { com.example.engine.planner.MorningBriefing.saveSnapshot(c, text) } }
+            }
         }
     }
 
@@ -2445,7 +2532,9 @@ class RecallViewModel(
                 }
 
                 if (finalAnswer.isNotBlank()) {
-                    val parsed = MaginActions.parse(finalAnswer)
+                    val parsed0 = MaginActions.parse(finalAnswer)
+                    // Intent gate: only run app actions the user actually asked for.
+                    val parsed = parsed0.copy(actions = com.example.ai.magin.MaginIntentGate.filter(parsed0.actions, question))
                     val imageQuery = parsed.actions.filterIsInstance<MaginAction.Image>().firstOrNull()?.query
                     val replyId = UUID.randomUUID().toString()
                     val chips = parsed.actions.mapNotNull { actionChip(it) }
@@ -2561,8 +2650,9 @@ class RecallViewModel(
         }
     }
 
+    /** v-2:5: "reset" now starts a new MAGIN-X thread; the old chat stays in the threads drawer. */
     fun resetAssistantChat() {
-        _assistantMessages.value = emptyList()
+        maginThreads.newThread(force = true)
         _assistantState.value = AssistantUiState.Idle
     }
 
@@ -2570,11 +2660,11 @@ class RecallViewModel(
 
     private fun actionChip(action: MaginAction): String? = when (action) {
         is MaginAction.Theme -> when (action.kind) {
-            MaginAction.ThemeKind.SCULK -> "🟦 Sculk theme"
+            MaginAction.ThemeKind.SCULK -> "🟦 Echo-moss theme"
             MaginAction.ThemeKind.CYBER -> "💗 Cyber theme"
             MaginAction.ThemeKind.DARK -> "🌑 Dark theme"
+            MaginAction.ThemeKind.DELUXE -> "💎 Deluxe Edition"
         }
-        MaginAction.SpawnDragon -> "🐉 Dragon summoned"
         is MaginAction.Sound -> if (action.on) "🔊 Sounds on" else "🔇 Sounds off"
         MaginAction.ClearChat -> null
         is MaginAction.Image -> null
@@ -2596,6 +2686,7 @@ class RecallViewModel(
                     when (action) {
                         is MaginAction.Theme -> when (action.kind) {
                             MaginAction.ThemeKind.DARK -> settingsRepository.setThemeMode(AppThemeMode.AMOLED_BLACK)
+                            MaginAction.ThemeKind.DELUXE -> settingsRepository.setThemeMode(AppThemeMode.DELUXE)
                             MaginAction.ThemeKind.SCULK -> {
                                 settingsRepository.setThemeMode(AppThemeMode.AMOLED_BLACK)
                                 settingsRepository.setAccentPalette(AccentPalette.NEON_CYAN)
@@ -2605,7 +2696,6 @@ class RecallViewModel(
                                 settingsRepository.setAccentPalette(AccentPalette.NEXUS_PINK)
                             }
                         }
-                        MaginAction.SpawnDragon -> MaginX.emitUi(action)
                         is MaginAction.Sound -> appContext?.let { com.example.ui.chat.ChatFxPrefs.setSound(it, action.on) }
                         MaginAction.ClearChat -> {
                             delay(1_400L) // let the user read the roast first
@@ -2647,12 +2737,24 @@ class RecallViewModel(
             q.contains("animation") || q.contains("watermark") || q.contains("music") ||
             q.contains("lofi") || q.contains("lo-fi") || q.contains("auto organize") ||
             q.contains("auto-organize") || q.contains("amoled") || q.contains("ichigo") ||
+            q.contains("deluxe") || q.contains("hot magenta") || q.contains("neon night") || q.contains("electric blue") ||
             q.contains("dark") || q.contains("light")
         if (!hasIntent) return null
 
         val changes = mutableListOf<String>()
 
         when {
+            q.contains("deluxe") || q.contains("hot magenta") || q.contains("neon night") || q.contains("electric blue") -> {
+                settingsRepository.setThemeMode(AppThemeMode.DELUXE)
+                val pal = when {
+                    q.contains("neon night") -> com.example.engine.theme.AbsPalettes.NEON_NIGHT
+                    q.contains("electric blue") -> com.example.engine.theme.AbsPalettes.ELECTRIC_BLUE
+                    q.contains("hot magenta") -> com.example.engine.theme.AbsPalettes.HOT_MAGENTA
+                    else -> null
+                }
+                pal?.let { com.example.engine.theme.ThemeEngine.setPalette(it) }
+                changes += "Theme set to Deluxe Edition" + (pal?.let { " · ${it.name}" } ?: "")
+            }
             q.contains("amoled") || q.contains("oled") || q.contains("pure black") -> {
                 settingsRepository.setThemeMode(AppThemeMode.AMOLED_BLACK)
                 changes += "Theme set to AMOLED Black"
@@ -2796,12 +2898,28 @@ class RecallViewModel(
         return "Done — updated settings directly: $summary."
     }
 
-    fun updateShinobiHandle(handle: String) {
-        val clean = handle.trim().replace(Regex("\\s+"), "_").take(24)
-        if (clean.isBlank()) return
+    /**
+     * Sets my @handle only after the server confirms nobody else has it (v-2:4, unique handles).
+     * [onResult] gets null on success, or the reason to show (taken + suggestion, offline, rules).
+     */
+    fun updateShinobiHandle(handle: String, onResult: (String?) -> Unit = {}) {
+        val H = com.example.engine.identity.Handles
+        val clean = H.clean(handle)
+        H.problem(clean)?.let { enqueueToast(it); onResult(it); return }
+        val ctx = appContext ?: run { enqueueToast("Can't check names right now"); onResult("Can't check names right now"); return }
         viewModelScope.launch {
-            settingsRepository.setShinobiHandle(clean)
-            enqueueToast("Handle set to @$clean")
+            val msg: String? = when (val r = H.claim(ctx, clean, chatId)) {
+                com.example.engine.identity.Handles.Check.Yours -> {
+                    settingsRepository.setShinobiHandle(clean)
+                    null
+                }
+                is com.example.engine.identity.Handles.Check.Taken -> "@$clean is taken" + (r.suggest?.let { " — try @$it" } ?: "")
+                is com.example.engine.identity.Handles.Check.Invalid -> r.reason
+                com.example.engine.identity.Handles.Check.Busy -> "Lots of people are picking names right now. Try again in a minute."
+                else -> "No connection — names are checked online so nobody gets the same one."
+            }
+            enqueueToast(msg ?: "Handle set to @$clean")
+            onResult(msg)
         }
     }
 

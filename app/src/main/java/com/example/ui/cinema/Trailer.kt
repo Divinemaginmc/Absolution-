@@ -37,6 +37,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -60,9 +61,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.example.ui.chat.ChatImpact
 
 /**
- * 🎬 ABSOLUTION trailer — a 5-minute real-time Three.js + Web Audio anime battle
- * (`assets/trailer`). Auto-plays full-screen on first launch (gated by `abs_trailer_watched`,
- * mirrored into the page's localStorage), replayable any time from the Messages header badge.
+ * 🎬 ABSOLUTION trailer. Plays the pre-rendered 3D film (`res/raw/absolution_film.mp4` — 9:16,
+ * 60 fps, hardware-decoded, see [FilmPlayer]) full-screen on first launch (gated by
+ * `abs_trailer_watched`), replayable any time from the Messages header badge. If the film isn't
+ * bundled (or the device can't decode it) it falls back to the real-time Three.js trailer
+ * (`assets/trailer`).
  */
 object Trailer {
     enum class Mode { FIRST_LAUNCH, REPLAY }
@@ -71,6 +74,9 @@ object Trailer {
     const val KEY_WATCHED = "abs_trailer_watched"
     private const val KEY_NOTIF_ASKED = "notif_asked"
     private const val ASSET = "file:///android_asset/trailer/index.html"
+    /** Raw resource name of the bundled film (CI downloads it from the `absolution-film-v2` release). */
+    const val FILM_RES = "absolution_film"
+    const val HAPTICS_ASSET = "film/haptics.txt"
 
     var showing by mutableStateOf<Mode?>(null)
         private set
@@ -102,6 +108,39 @@ object Trailer {
         "tap" -> ChatImpact.Haptic.TAP
         else -> ChatImpact.Haptic.HIT
     }
+
+    /** Raw resource id of the bundled film, or 0 when this build doesn't include it. */
+    @SuppressLint("DiscouragedApi")
+    fun filmResId(context: Context): Int =
+        context.resources.getIdentifier(FILM_RES, "raw", context.packageName)
+
+    /** Parses "<ms> <kind>" lines (blank lines / `#` comments ignored) into time-sorted cues. */
+    fun parseHapticCues(text: String): List<Pair<Long, String>> =
+        text.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            .mapNotNull { line ->
+                val parts = line.split(Regex("\\s+"))
+                val ms = parts.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
+                ms to (parts.getOrNull(1) ?: "hit")
+            }
+            .sortedBy { it.first }
+            .toList()
+
+    /** Index of the first cue at or after [posMs] (binary search). */
+    fun firstCueAtOrAfter(cues: List<Pair<Long, String>>, posMs: Long): Int {
+        var lo = 0
+        var hi = cues.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (cues[mid].first < posMs) lo = mid + 1 else hi = mid
+        }
+        return lo
+    }
+
+    fun loadHapticCues(context: Context): List<Pair<Long, String>> = runCatching {
+        context.assets.open(HAPTICS_ASSET).bufferedReader().use { parseHapticCues(it.readText()) }
+    }.getOrDefault(emptyList())
 
     fun maybeAutoPlay(context: Context) {
         if (shouldAutoPlay(watched(context), autoChecked, showing != null)) showing = Mode.FIRST_LAUNCH
@@ -161,8 +200,18 @@ fun TrailerHost() {
             }
             onDispose { }
         }
+        // v-2:2: the film is downloaded on Wi-Fi (Cinema FilmStore); real-time trailer until then.
+        val filmUri = remember { com.example.engine.cinema.FilmStore.filmUri(context) }
+        var useFilm by remember { mutableStateOf(filmUri != null) }
         Box(Modifier.fillMaxSize().background(Color.Black).testTag("trailer_player")) {
-            AndroidView(
+            if (useFilm) {
+                FilmPlayer(
+                    uri = filmUri!!,
+                    mode = mode,
+                    onClose = { reason -> Trailer.close(context, reason) },
+                    onError = { Log.w("Trailer", "film playback failed, using real-time trailer"); useFilm = false },
+                )
+            } else AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     WebView(ctx).apply {
@@ -208,8 +257,10 @@ private class TrailerBridge(private val app: Context) {
     @JavascriptInterface
     fun done(reason: String?) { main.post { Trailer.close(app, reason ?: "done") } }
 
+    /** Trailer vibrations are switched off (user request); the page may still call this harmlessly. */
     @JavascriptInterface
-    fun haptic(kind: String?) { ChatImpact.haptic(Trailer.hapticFor(kind ?: "hit")) }
+    @Suppress("UNUSED_PARAMETER")
+    fun haptic(kind: String?) = Unit
 
     @JavascriptInterface
     fun log(msg: String?) { Log.d("TrailerJS", msg ?: "") }

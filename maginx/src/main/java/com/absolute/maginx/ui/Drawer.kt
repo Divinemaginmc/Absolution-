@@ -29,9 +29,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.Archive
-import androidx.compose.material.icons.outlined.AutoFixHigh
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Unarchive
@@ -39,13 +38,13 @@ import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.AlertDialog
@@ -67,13 +66,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.absolute.maginx.MxViewModel
 import com.absolute.maginx.data.ChatThread
-import com.absolute.maginx.util.Media
 
 @Composable
 fun DrawerContent(vm: MxViewModel, go: (Page) -> Unit, close: () -> Unit) {
@@ -130,7 +129,7 @@ fun DrawerContent(vm: MxViewModel, go: (Page) -> Unit, close: () -> Unit) {
                 Icon(Icons.Outlined.Search, null, tint = Mx.Sub, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text("Search", color = Mx.Sub, fontSize = 16.sp)
+                    if (query.isEmpty()) Text("search chats", color = Mx.Sub, fontSize = 15.sp, fontFamily = FontFamily.Monospace)
                     BasicTextField(
                         query, { query = it }, singleLine = true,
                         textStyle = TextStyle(color = Mx.Text, fontSize = 16.sp), cursorBrush = SolidColor(Mx.Blue),
@@ -140,36 +139,17 @@ fun DrawerContent(vm: MxViewModel, go: (Page) -> Unit, close: () -> Unit) {
             }
             LazyColumn(Modifier.weight(1f)) {
                 if (q.isEmpty()) {
-                    val savedCount = vm.bookmarkedMessages().size
-                    val promptCount = vm.savedPrompts.size
+                    item { Header("workspace") }
+                    item { DrawerItem(Icons.Outlined.EditNote, "New chat") { vm.newChat(); close() } }
                     item { DrawerItem(Icons.Outlined.Image, "Images") { go(Page.Images) } }
                     item { DrawerItem(Icons.Outlined.Apps, "Library") { go(Page.Library) } }
-                    item {
-                        DrawerItem(
-                            Icons.Outlined.BookmarkBorder,
-                            "Saved replies",
-                            badge = savedCount.takeIf { it > 0 }?.toString()
-                        ) { go(Page.Saved) }
-                    }
-                    item {
-                        DrawerItem(
-                            Icons.Outlined.AutoFixHigh,
-                            "Prompts",
-                            badge = promptCount.takeIf { it > 0 }?.toString()
-                        ) { go(Page.Prompts) }
-                    }
                     item { DrawerItem(Icons.Outlined.Tune, "Customize") { go(Page.Customize) } }
                     item { DrawerItem(Icons.Outlined.Folder, "Projects") { go(Page.Projects) } }
-                    item { DrawerItem(Icons.Outlined.Explore, "Explore") { go(Page.Explore) } }
                     item { DrawerItem(Icons.Outlined.Extension, "Plugins") { go(Page.Plugins) } }
-                    if (vm.projects.isNotEmpty()) {
-                        item { Header("Projects") }
-                        items(vm.projects, key = { "p" + it.id }) { p ->
-                            DrawerItem(null, "${p.emoji}  ${p.name}") { go(Page.ProjectDetail(p.id)) }
-                        }
-                    }
+                    item { Header("system") }
+                    item { DrawerItem(Icons.Outlined.Lock, "Owner console") { go(Page.Owner) } }
                 }
-                item { Header(if (showArchived) "Archived" else if (q.isEmpty()) "Chats" else "Results") }
+                item { Header(if (showArchived) "archived" else if (q.isEmpty()) "chats" else "results") }
                 if (chats.isEmpty()) {
                     item {
                         Text(
@@ -186,11 +166,6 @@ fun DrawerContent(vm: MxViewModel, go: (Page) -> Unit, close: () -> Unit) {
                         onRename = { renaming = t },
                         onPin = { vm.togglePin(t.id) },
                         onMove = { moving = t },
-                        onExport = {
-                            val md = vm.exportChatMarkdown(t)
-                            if (md != null) Media.shareText(ctx, md)
-                            else Toast.makeText(ctx, "Nothing to export yet.", Toast.LENGTH_SHORT).show()
-                        },
                         onArchive = {
                             vm.toggleArchive(t.id)
                             Toast.makeText(ctx, if (t.archived) "Chat restored" else "Chat archived", Toast.LENGTH_SHORT).show()
@@ -231,7 +206,7 @@ fun DrawerContent(vm: MxViewModel, go: (Page) -> Unit, close: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val name = vm.aboutName.ifBlank { "You" }
-                    Box(Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF6E56CF)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(34.dp).clip(CircleShape).background(Mx.Brand.copy(alpha = 0.85f)), contentAlignment = Alignment.Center) {
                         Text(name.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.width(10.dp))
@@ -303,7 +278,10 @@ private fun Modifier.combinedClickableCompat(onClick: () -> Unit): Modifier = th
 
 @Composable
 private fun Header(text: String) {
-    Text(text, color = Mx.Sub, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp))
+    Text(
+        text, color = Mx.Sub, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
+        letterSpacing = 2.sp, modifier = Modifier.padding(start = 22.dp, top = 18.dp, bottom = 4.dp)
+    )
 }
 
 @Composable
@@ -313,12 +291,12 @@ private fun DrawerItem(icon: ImageVector?, label: String, badge: String? = null,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Icon(icon, null, tint = Mx.Text, modifier = Modifier.size(22.dp))
+            Icon(icon, null, tint = Mx.Sub, modifier = Modifier.size(21.dp))
             Spacer(Modifier.width(14.dp))
         }
-        Text(label, color = Mx.Text, fontSize = 16.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = Mx.Text, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (badge != null) {
-            Text(badge, color = Mx.Sub, fontSize = 11.sp, modifier = Modifier.clip(RoundedCornerShape(50)).background(Mx.Pill).padding(horizontal = 8.dp, vertical = 3.dp))
+            Text(badge, color = Mx.Sub, fontSize = 10.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.clip(RoundedCornerShape(50)).background(Mx.Pill).padding(horizontal = 8.dp, vertical = 3.dp))
         }
     }
 }
@@ -332,7 +310,6 @@ private fun ChatRow(
     onRename: () -> Unit,
     onPin: () -> Unit,
     onMove: () -> Unit,
-    onExport: () -> Unit,
     onArchive: () -> Unit,
     onLock: () -> Unit,
     onDelete: () -> Unit
@@ -355,9 +332,6 @@ private fun ChatRow(
             if (!t.archived) DropdownMenuItem(text = { Text(if (t.pinned) "Unpin" else "Pin") }, leadingIcon = { Icon(Icons.Outlined.PushPin, null) }, onClick = { menu = false; onPin() })
             DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null) }, onClick = { menu = false; onRename() })
             DropdownMenuItem(text = { Text("Add to project") }, leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) }, onClick = { menu = false; onMove() })
-            if (!t.locked && t.messages.isNotEmpty()) {
-                DropdownMenuItem(text = { Text("Export .md") }, leadingIcon = { Icon(Icons.Outlined.Share, null) }, onClick = { menu = false; onExport() })
-            }
             DropdownMenuItem(
                 text = { Text(if (t.archived) "Unarchive" else "Archive") },
                 leadingIcon = { Icon(if (t.archived) Icons.Outlined.Unarchive else Icons.Outlined.Archive, null) },

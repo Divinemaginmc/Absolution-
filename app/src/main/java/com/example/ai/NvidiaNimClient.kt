@@ -241,6 +241,36 @@ class NvidiaNimClient(
         null
     }
 
+    /**
+     * One request to one specific model ([preferred] first if the live catalog has it, else the
+     * client's own fast ranking). Used by the brain router for MAGIN-X — rate limited there.
+     */
+    suspend fun chatWithModel(
+        preferred: List<String>,
+        messages: List<NvidiaChatMessage>,
+        temperature: Double = 0.8,
+        maxTokens: Int = 120
+    ): NvidiaChatResult? = withContext(Dispatchers.IO) {
+        if (!hasConfiguredKey()) return@withContext null
+        val key = apiKeyProvider().trim()
+        val catalog = runCatching { fetchAvailableModels() }.getOrDefault(emptyList())
+        val picks = (preferred.filter { it in catalog } + resolveCandidateModels(requiresVision = false, fast = true))
+            .distinct().take(3)
+        for (modelId in picks) {
+            currentCoroutineContext().ensureActive()
+            when (ensureVerified(key, modelId)) {
+                Probe.UNAUTHORIZED -> return@withContext null
+                Probe.FAILED -> { markModelFailed(modelId); continue }
+                Probe.OK -> Unit
+            }
+            val attempt = executeChatAttempt(key, modelId, messages, false, temperature, maxTokens, preferStreaming = false, onPartialText = {})
+            if (attempt.unauthorized) return@withContext null
+            if (attempt.content != null) return@withContext NvidiaChatResult(modelId, attempt.content)
+            markModelFailed(modelId)
+        }
+        null
+    }
+
     suspend fun completeJson(
         systemPrompt: String,
         userPrompt: String
@@ -429,6 +459,10 @@ class NvidiaNimClient(
             }
 
             val url = URL("${baseUrl.trimEnd('/')}/chat/completions")
+            // v-2:2 Core Net: per-API budget (NVIDIA). The base URL is user-configurable, so no host block here.
+            com.example.core.net.NetGuard.apiFor(url.host)?.let { api ->
+                if (!com.example.core.net.NetGuard.take(api)) return AttemptOutcome(errorSummary = "Budget for ${api.wire} is spent for now")
+            }
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true

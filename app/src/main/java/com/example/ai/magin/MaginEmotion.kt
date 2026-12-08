@@ -194,6 +194,25 @@ object MaginEmotion {
         }
     }
 
+    /**
+     * 🔥 How hard a roast may hit right now, from MAGIN-X's live feelings (the room's mood leaks in
+     * through [appraise]). [sensitive] = someone is sad / the topic is serious → always gentle.
+     */
+    fun roastBlock(sensitive: Boolean = false): String {
+        val s = currentSnapshot()
+        if (sensitive || s.levels.getValue(Emotion.SADNESS) > 0.45f) {
+            return "[ROAST LEVEL: OFF] Someone may be hurting. No roasting at all: be warm, kind and supportive."
+        }
+        val tier = when {
+            s.savage >= 0.72f -> "SAVAGE: brutal, surgical, creative, quotable. Hit the argument or the flex, never real pain, identity, looks or family."
+            s.savage >= 0.5f -> "SHARP: a confident, witty roast with a smirk."
+            s.savage >= 0.3f -> "PLAYFUL: light teasing, friendly."
+            else -> "SOFT: warm and kind, tease very gently if at all."
+        }
+        return "[ROAST LEVEL from your feelings: ${s.feeling.lowercase(Locale.US)} ${s.feelingEmoji}, ${s.moodLabel.lowercase(Locale.US)}] $tier " +
+            "Only roast when the moment invites it (a flex, cap, a roast battle, a bad take); otherwise just react smartly."
+    }
+
     fun currentSnapshot(): Snapshot {
         synchronized(this) { decayLocked(System.currentTimeMillis()) }
         publish()

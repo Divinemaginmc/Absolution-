@@ -229,6 +229,7 @@ class ChatStore(context: Context, dbName: String = DB_NAME) :
     /** Inserts a message; returns false if a message with the same id already exists (dedup). */
     @Synchronized
     fun insertMessage(message: ChatMessage): Boolean {
+        if (isTombstoned(message.id)) return false // deleted for me / unsent: never resurrect
         val values = ContentValues().apply {
             put("id", message.id)
             put("conversation_id", message.conversationId)
@@ -255,6 +256,43 @@ class ChatStore(context: Context, dbName: String = DB_NAME) :
         if (n > 0) db.delete("reactions", "message_id = ?", arrayOf(id))
         return n > 0
     }
+
+    // ---------------------------------------------------------------- deletions (tombstones)
+
+    @Volatile private var tombstonesReady = false
+
+    private fun ensureTombstones(db: SQLiteDatabase) {
+        if (tombstonesReady) return
+        db.execSQL("CREATE TABLE IF NOT EXISTS deleted_messages (id TEXT PRIMARY KEY, ts INTEGER NOT NULL)")
+        tombstonesReady = true
+    }
+
+    @Synchronized
+    fun isTombstoned(id: String): Boolean {
+        val db = writableDatabase
+        ensureTombstones(db)
+        return db.rawQuery("SELECT 1 FROM deleted_messages WHERE id = ? LIMIT 1", arrayOf(id)).use { it.moveToFirst() }
+    }
+
+    /** Deletes a message and remembers it, so mesh restores / MQTT redelivery never bring it back. */
+    @Synchronized
+    fun tombstoneMessage(conversationId: String, id: String): Boolean {
+        val db = writableDatabase
+        ensureTombstones(db)
+        db.insertWithOnConflict(
+            "deleted_messages", null,
+            ContentValues().apply { put("id", id); put("ts", System.currentTimeMillis()) },
+            SQLiteDatabase.CONFLICT_REPLACE
+        )
+        return deleteMessage(conversationId, id)
+    }
+
+    /** Who sent [id] (null when unknown). Used to verify "delete for everyone" requests. */
+    @Synchronized
+    fun messageSender(id: String): String? =
+        readableDatabase.rawQuery("SELECT sender_id FROM messages WHERE id = ? LIMIT 1", arrayOf(id)).use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
 
     @Synchronized
     fun hasMessage(id: String): Boolean =

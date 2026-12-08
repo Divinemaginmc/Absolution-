@@ -34,7 +34,7 @@ import java.util.concurrent.TimeUnit
  * Strict media sanitizer. Every chat image / GIF / video URL goes through [clean] before it is loaded:
  *  - HTML entities decoded (`&amp;` → `&`, plus `&#38;`, `&quot;`, `&#x2F;` …), common in Reddit / imgur links
  *  - `.gifv` → `.gif` (imgur serves the real GIF at the same path)
- *  - `.mp4` / `.webm` / `.m4v` / `.mov` render as an inline video: autoplay, loop, muted, plays inline
+ *  - `.mp4` / `.webm` / `.m4v` / `.mov` render as an inline video: tap to play (v-2:2: no auto-play), loop, muted
  *  - no-referrer: media requests never carry a `Referer` header, the equivalent of referrerPolicy="no-referrer"
  *    (hotlink-protected hosts like imgur / reddit reject requests that do)
  *  - failed images hide themselves and fall back to an imgflip link ([fallbackFor])
@@ -160,8 +160,8 @@ object MediaSanitizer {
      * permanent) first, with litterbox (72 h) as backup. Returns the public URL or null.
      */
     suspend fun upload(context: Context, uri: Uri, mime: String?): String? = withContext(Dispatchers.IO) {
-        val bytes = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() ?: return@withContext null
-        if (bytes.isEmpty() || bytes.size > 20 * 1024 * 1024) return@withContext null
+        val raw = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() ?: return@withContext null
+        if (raw.isEmpty() || raw.size > 20 * 1024 * 1024) return@withContext null
         val type = (mime ?: "image/png").takeIf { it.startsWith("image/") } ?: "image/png"
         val ext = when {
             type.contains("gif") -> "gif"
@@ -169,6 +169,9 @@ object MediaSanitizer {
             type.contains("jpeg") || type.contains("jpg") -> "jpg"
             else -> "png"
         }
+        // v-2:2 Media privacy: location (GPS/XMP) removed before the photo goes public (Settings → Media & Data).
+        com.example.engine.settings.MediaPrefs.init(context)
+        val bytes = if (com.example.engine.settings.MediaPrefs.stripLocation) com.example.engine.media.MediaPrivacy.stripLocation(context, raw, ext) else raw
         val hosts = listOf(
             "https://catbox.moe/user/api.php" to null,
             "https://litterbox.catbox.moe/resources/internals/api.php" to "72h"
@@ -191,7 +194,7 @@ object MediaSanitizer {
 }
 
 /**
- * Inline chat video: autoplay, loop, muted, plays inline (TextureView, so it scrolls and clips
+ * Inline chat video: starts when shown — callers show it only after a tap (no auto-play) — loop, muted (TextureView, so it scrolls and clips
  * smoothly inside the bubble list). [onError] lets the caller hide it / fall back.
  */
 @Composable

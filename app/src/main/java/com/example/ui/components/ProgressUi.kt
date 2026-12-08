@@ -51,11 +51,11 @@ private val XpGreenDeep = Color(0xFF2E8A10)
 private val XpTrack = Color(0xFF14240C)
 
 /**
- * Minecraft-style experience bar: 18 segments, bright green fill, level number floating above
+ * Experience bar: 18 segments, bright green fill, level number floating above
  * the middle in outlined green (like the vanilla HUD). Levels 1–100.
  */
 @Composable
-fun MinecraftXpBar(xp: Int, modifier: Modifier = Modifier, height: Dp = 10.dp, showNumbers: Boolean = true) {
+fun XpBar(xp: Int, modifier: Modifier = Modifier, height: Dp = 10.dp, showNumbers: Boolean = true) {
     val level = XpLedger.levelFor(xp)
     val target = XpLedger.progressFor(xp)
     val p by animateFloatAsState(target, tween(700), label = "xp")
@@ -95,7 +95,7 @@ fun MinecraftXpBar(xp: Int, modifier: Modifier = Modifier, height: Dp = 10.dp, s
 @Composable
 fun MyXpBar(modifier: Modifier = Modifier) {
     val xp by XpLedger.xp.collectAsState()
-    MinecraftXpBar(xp, modifier)
+    XpBar(xp, modifier)
 }
 
 /** Settings → 🟢 Progression & Skins: XP bar, lifetime Aura, bubble skins, Skeleton arrow colours. */
@@ -121,7 +121,7 @@ fun ProgressSkinsCard() {
             Text("🟢 PROGRESSION & SKINS", color = XpGreen, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp, modifier = Modifier.weight(1f))
             Text("✨ $aura Aura", color = Color(0xFFFFD24D), fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
-        MinecraftXpBar(xp, Modifier.fillMaxWidth())
+        XpBar(xp, Modifier.fillMaxWidth())
         Text("XP comes from chatting, roast wins, trivia, arcade matches and Aura. Higher levels unlock skins.", color = Color(0xFFB7A6C8), fontSize = 12.sp)
 
         Text("Chat bubble skin", color = Color(0xFFF4ECFA), fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -156,7 +156,7 @@ fun ProgressSkinsCard() {
             }
         }
 
-        Text("Skeleton arrow colour", color = Color(0xFFF4ECFA), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text("Rattles arrow colour", color = Color(0xFFF4ECFA), fontSize = 13.sp, fontWeight = FontWeight.Bold)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(Skins.ARROWS, key = { it.id }) { a ->
                 val unlocked = level >= a.unlockLevel
@@ -172,7 +172,6 @@ fun ProgressSkinsCard() {
                         .border(BorderStroke(if (on) 1.6.dp else 1.dp, if (on) col else Color(0x22FFFFFF)), RoundedCornerShape(14.dp))
                         .clickable(enabled = unlocked) {
                             Skins.setArrow(context, a.id)
-                            com.example.ui.chat.MobStage.setArrowColor(a.hex)
                         }
                         .padding(8.dp)
                 ) {

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.engine.studio.absEditable
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -166,7 +167,7 @@ fun DailyTaskProgressCard(
                 MaterialTheme.colorScheme.outlineVariant
             }
         ),
-        modifier = modifier
+        modifier = modifier.absEditable("card.dailygoal", "Daily goal card")
             .fillMaxWidth()
             .then(
                 if (stats.isAchieved) {

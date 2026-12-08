@@ -6,6 +6,12 @@ import android.util.Base64
 import android.util.Log
 import com.absolute.maginx.data.Source
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -14,6 +20,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -29,8 +36,8 @@ private val http: OkHttpClient = OkHttpClient.Builder()
 private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
 /**
- * Free, keyless web search: live DuckDuckGo web results (the HTML endpoint), DuckDuckGo Instant Answers and
- * Wikipedia full-text search. If DuckDuckGo refuses (rate limit or captcha) the other two still answer.
+ * Free, keyless web search: live DuckDuckGo web results (the HTML endpoint), DuckDuckGo Instant Answers,
+ * Wikipedia full-text search, Tavily (keyless mode) and Context.dev. If one refuses, the others still answer.
  */
 object WebSearch {
     private val tagRx = Regex("<[^>]+>")
@@ -59,7 +66,59 @@ object WebSearch {
         .take(max)
         .toList()
 
+    /** JSON POST helper for the keyless search APIs; null on any failure. */
+    private fun postJson(url: String, body: JSONObject, headers: Map<String, String> = emptyMap()): JSONObject? = runCatching {
+        val b = Request.Builder().url(url).header("User-Agent", "MAGIN-X/1.2 (Android)")
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+        headers.forEach { (k, v) -> b.header(k, v) }
+        http.newCall(b.build()).execute().use { r -> if (r.isSuccessful) JSONObject(r.body?.string().orEmpty()) else null }
+    }.getOrNull()
+
+    /** Tavily web search in keyless mode (no account): ranked results plus a short answer. */
+    fun tavily(query: String): List<Source> {
+        val o = postJson("https://api.tavily.com/search", JSONObject().put("query", query).put("max_results", 5).put("include_answer", true),
+            mapOf("X-Tavily-Access-Mode" to "keyless")) ?: return emptyList()
+        val out = mutableListOf<Source>()
+        val answer = o.optString("answer")
+        if (answer.isNotBlank() && answer != "null") out += Source("Answer (Tavily)", "https://tavily.com/", answer)
+        val arr = o.optJSONArray("results") ?: return out
+        for (i in 0 until arr.length()) {
+            val r = arr.optJSONObject(i) ?: continue
+            val url = r.optString("url")
+            if (url.startsWith("http")) out += Source(r.optString("title").ifBlank { url }.take(90), url, r.optString("content").take(600))
+        }
+        return out
+    }
+
+    /** Context.dev web search (keyless): fresh results with titles and descriptions. */
+    fun contextDev(query: String): List<Source> {
+        val arr = postJson("https://api.context.dev/v1/web/search", JSONObject().put("query", query))?.optJSONArray("results") ?: return emptyList()
+        val out = mutableListOf<Source>()
+        for (i in 0 until minOf(arr.length(), 5)) {
+            val r = arr.optJSONObject(i) ?: continue
+            val url = r.optString("url")
+            if (url.startsWith("http")) out += Source(r.optString("title").ifBlank { url }.take(90), url, r.optString("description").take(600))
+        }
+        return out
+    }
+
+    /**
+     * All engines at once (tested 5 Dec 2026): DuckDuckGo HTML + Instant Answers, Wikipedia, Tavily keyless and
+     * Context.dev. Results are merged in that order, so a refusal from any one of them never empties the answer.
+     */
     suspend fun search(query: String): List<Source> = withContext(Dispatchers.IO) {
+        val jobs = listOf(
+            async { ddgHtml(query) }, async { ddgInstant(query) }, async { tavily(query) }, async { contextDev(query) }, async { wiki(query) }
+        )
+        val lists = jobs.map { runCatching { it.await() }.getOrDefault(emptyList()) }
+        // Interleave so every engine gets a voice in the top 8.
+        val out = mutableListOf<Source>()
+        val depth = lists.maxOfOrNull { it.size } ?: 0
+        for (i in 0 until depth) lists.forEach { l -> if (i < l.size) out += l[i] }
+        out.distinctBy { it.url }.take(8)
+    }
+
+    private fun ddgHtml(query: String): List<Source> {
         val out = mutableListOf<Source>()
         runCatching {
             val req = Request.Builder()
@@ -69,6 +128,11 @@ object WebSearch {
                 .build()
             http.newCall(req).execute().use { r -> if (r.isSuccessful) out += parseDdgHtml(r.body?.string().orEmpty(), 5) }
         }.onFailure { Log.d("MaginX", "ddg html: ${it.message}") }
+        return out
+    }
+
+    private fun ddgInstant(query: String): List<Source> {
+        val out = mutableListOf<Source>()
         runCatching {
             val req = Request.Builder()
                 .url("https://api.duckduckgo.com/?q=${enc(query)}&format=json&no_html=1&skip_disambig=1")
@@ -93,6 +157,11 @@ object WebSearch {
                 }
             }
         }.onFailure { Log.d("MaginX", "ddg: ${it.message}") }
+        return out
+    }
+
+    private fun wiki(query: String): List<Source> {
+        val out = mutableListOf<Source>()
         runCatching {
             val req = Request.Builder()
                 .url("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&utf8=1&srlimit=4&srsearch=${enc(query)}")
@@ -110,14 +179,17 @@ object WebSearch {
                 }
             }
         }.onFailure { Log.d("MaginX", "wiki: ${it.message}") }
-        out.distinctBy { it.url }.take(8)
+        return out
     }
 }
 
 /**
- * Image generation, best first: Pollinations FLUX (our key, then the public endpoint) -> Pollinations MAI image models
- * (our key) -> Cloudflare Workers AI FLUX schnell (owner's token) -> AI Horde (free, keyless, community GPUs; slower)
- * -> one more FLUX try. Saves a JPEG.
+ * Image generation, best first. Only engines that passed the 5 Dec 2026 engine test (tools/engine_test.py) are used:
+ * The owner's ladder (8 Dec 2026): Cloudflare Workers AI FLUX on the owner's account first, NVIDIA NIM FLUX
+ * second, then AICreate FLUX (free, keyless) / FLUX.2 klein (our Pollinations key) / the public FLUX.1 schnell
+ * Hugging Face Space. The WATERMARKED public image.pollinations.ai endpoint is DEAD LAST - below AI Horde -
+ * by the owner's order, because its pictures are bad.
+ * [lastEngine] says which one answered.
  */
 object ImageGen {
     data class Aspect(val label: String, val w: Int, val h: Int)
@@ -140,47 +212,165 @@ object ImageGen {
             if (!r.isSuccessful || !type.startsWith("image")) return@use null
             val bytes = r.body?.bytes() ?: return@use null
             if (bytes.size < 2_000) return@use null
+            // Only keep bytes Android can actually draw, so the chat never says "here's your image" over an empty space.
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@use null
             out.parentFile?.mkdirs()
             out.writeBytes(bytes)
             out
         }
     }.onFailure { Log.d("MaginX", "image: ${it.message}") }.getOrNull()
 
+    /** The absolute last resort: the public endpoint (watermarks every picture - the owner banned it from the race). */
     private fun urls(prompt: String, w: Int, h: Int, seed: Long, key: String): List<Pair<String, String>> {
         val p = enc(prompt.take(900))
         return buildList {
-            if (key.isNotBlank()) add("https://gen.pollinations.ai/image/$p?model=flux&width=$w&height=$h&seed=$seed&nologo=true" to key)
             add("https://image.pollinations.ai/prompt/$p?model=flux&width=$w&height=$h&seed=$seed&nologo=true" to "")
         }
     }
 
-    /** [cf] = Cloudflare (api token, account id); blank values skip that step. */
-    suspend fun generate(prompt: String, aspect: Aspect, key: String, outDir: File, cf: Pair<String, String> = "" to ""): File? = withContext(Dispatchers.IO) {
+    /** Which engine made the last [generate] picture, for the "via" line. */
+    @Volatile var lastEngine: String = ""
+
+    /** Text-to-image models on gen.pollinations.ai (our key), best first. */
+    val GEN_MODELS = listOf("black-forest-labs/flux.2-klein-4b", "tongyi-mai/z-image-turbo", "microsoft/mai-image-2.7-flash")
+    const val AICREATE_MCP = "https://aicreate.com/api/mcp"
+    const val HF_FLUX_SPACE = "https://black-forest-labs-flux-1-schnell.hf.space"
+
+    /**
+     * Strict owner ladder:
+     * 1. Cloudflare Workers AI FLUX (server-side proxy in [MxViewModel.makeImage], or direct if owner set local keys)
+     * 2. NVIDIA NIM FLUX (server-side proxy #2, or direct if owner set local key)
+     * 3. Free watermark-free FLUX engines (AICreate MCP + Hugging Face FLUX.1-schnell)
+     * 4. AI Horde community Stable Diffusion
+     * 5. Pollinations (keyed gen.pollinations.ai, then public image.pollinations.ai) — STRICTLY DEAD LAST.
+     */
+    suspend fun generate(
+        prompt: String, aspect: Aspect, key: String, outDir: File,
+        cfAccount: String = "", cfToken: String = "", nvKey: String = ""
+    ): File? = withContext(Dispatchers.IO) {
         val seed = (System.currentTimeMillis() % 1_000_000L)
-        for ((url, k) in urls(prompt, aspect.w, aspect.h, seed, key)) {
-            fetch(url, k, File(outDir, "mx_${System.currentTimeMillis()}.jpg"))?.let { return@withContext it }
+        if (cfAccount.isNotBlank() && cfToken.isNotBlank()) {
+            cloudflare(prompt, aspect, cfAccount, cfToken, outDir)?.let { lastEngine = "Cloudflare FLUX"; return@withContext it }
         }
-        if (key.isNotBlank()) generateMai(prompt, aspect, key, outDir)?.let { return@withContext it }
-        if (cf.first.isNotBlank() && cf.second.isNotBlank()) cloudflare(prompt, cf.first, cf.second, outDir)?.let { return@withContext it }
-        horde(prompt, aspect, outDir)?.let { return@withContext it }
-        for ((url, k) in urls(prompt, aspect.w, aspect.h, seed + 1, key)) {
-            fetch(url, k, File(outDir, "mx_${System.currentTimeMillis()}.jpg"))?.let { return@withContext it }
+        if (nvKey.isNotBlank()) {
+            nvidia(prompt, aspect, nvKey, outDir)?.let { lastEngine = "NVIDIA FLUX"; return@withContext it }
+        }
+        val cleanFree = buildList<suspend () -> Pair<File, String>?> {
+            add { aicreate(prompt, aspect, outDir)?.let { it to "AICreate · FLUX" } }
+            add { hfSpace(prompt, aspect, outDir)?.let { it to "FLUX.1 schnell" } }
+        }
+        firstOf(cleanFree, ROUND1_MS)?.let { (f, name) -> lastEngine = name; return@withContext f }
+        horde(prompt, aspect, outDir)?.let { lastEngine = "AI Horde"; return@withContext it }
+        // Dead last by the owner's order: Pollinations (keyed first, watermarked public endpoint absolute last).
+        if (key.isNotBlank()) generateGen(prompt, aspect, key, outDir, GEN_MODELS)?.let { (f, m) -> lastEngine = m; return@withContext f }
+        for ((url, k) in urls(prompt, aspect.w, aspect.h, seed, key)) {
+            fetch(url, k, newFile(outDir))?.let { lastEngine = "Pollinations"; return@withContext it }
         }
         null
     }
+
+    /** Validates and writes raw image bytes (PNG/JPEG/WebP) as a clean JPEG in [outDir]. */
+    fun saveBytes(bytes: ByteArray?, outDir: File): File? = saveJpeg(bytes, outDir)
+
+    /** Cloudflare Workers AI FLUX.1-schnell on the owner's account: JSON in, base64 JPEG out. */
+    private fun cfSize(a: Aspect): Pair<Int, Int> = when (a.w to a.h) {
+        1344 to 768 -> 1024 to 576
+        768 to 1344 -> 576 to 1024
+        896 to 1120 -> 768 to 768
+        else -> 1024 to 1024
+    }
+
+    private fun cloudflare(prompt: String, aspect: Aspect, account: String, token: String, outDir: File): File? = runCatching {
+        val (w, h) = cfSize(aspect)
+        val body = JSONObject().put("prompt", prompt.take(2048)).put("width", w).put("height", h)
+        val req = Request.Builder()
+            .url("https://api.cloudflare.com/client/v4/accounts/$account/ai/run/@cf/black-forest-labs/flux-1-schnell")
+            .header("Authorization", "Bearer $token").header("User-Agent", "MAGIN-X/1.5 (Android)")
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        imageHttp.newCall(req).execute().use { r ->
+            val txt = r.body?.string().orEmpty()
+            if (!r.isSuccessful) { Log.d("MaginX", "cf flux: ${r.code} ${txt.take(200)}"); return@use null }
+            val o = JSONObject(txt)
+            if (!o.optBoolean("success")) { Log.d("MaginX", "cf flux: ${txt.take(200)}"); return@use null }
+            val b64 = o.optJSONObject("result")?.optString("image").orEmpty()
+            saveJpeg(Base64.decode(b64, Base64.DEFAULT), outDir)
+        }
+    }.onFailure { Log.d("MaginX", "cf flux: ${it.message}") }.getOrNull()
+
+    /** NVIDIA NIM FLUX.1-schnell (the second backup): OpenAI-ish images call, artifacts[].base64 out. */
+    private fun nvidia(prompt: String, aspect: Aspect, key: String, outDir: File): File? = runCatching {
+        val w = ((aspect.w.coerceAtMost(1024) / 16) * 16).coerceAtLeast(256)
+        val h = ((aspect.h.coerceAtMost(1024) / 16) * 16).coerceAtLeast(256)
+        val body = JSONObject().put("prompt", prompt.take(3000)).put("width", w).put("height", h).put("steps", 4)
+        val req = Request.Builder().url("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell")
+            .header("Authorization", "Bearer $key").header("User-Agent", "MAGIN-X/1.5 (Android)")
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        imageHttp.newCall(req).execute().use { r ->
+            val txt = r.body?.string().orEmpty()
+            if (!r.isSuccessful) { Log.d("MaginX", "nim flux: ${r.code} ${txt.take(200)}"); return@use null }
+            val b64 = JSONObject(txt).optJSONArray("artifacts")?.optJSONObject(0)?.optString("base64").orEmpty()
+            saveJpeg(Base64.decode(b64, Base64.DEFAULT), outDir)
+        }
+    }.onFailure { Log.d("MaginX", "nim flux: ${it.message}") }.getOrNull()
+
+    private const val ROUND1_MS = 75_000L
+    private val racers = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Unique name: engines racing in parallel can finish in the same millisecond. */
+    private fun newFile(outDir: File): File = File(outDir, "mx_${System.currentTimeMillis()}_${(1000..9999).random()}.jpg")
+
+    /**
+     * Runs [tries] in parallel and returns the first non-null result. Pictures that finish after the winner (or
+     * after [timeoutMs]) are deleted so they don't pile up in the library.
+     */
+    private suspend fun firstOf(tries: List<suspend () -> Pair<File, String>?>, timeoutMs: Long): Pair<File, String>? {
+        if (tries.isEmpty()) return null
+        val won = CompletableDeferred<Pair<File, String>?>()
+        val left = java.util.concurrent.atomic.AtomicInteger(tries.size)
+        val jobs = tries.map { t ->
+            racers.launch {
+                val r = runCatching { t() }.getOrNull()
+                if (r != null && !won.complete(r)) runCatching { r.first.delete() }
+                if (left.decrementAndGet() == 0) won.complete(null)
+            }
+        }
+        val r = withTimeoutOrNull(timeoutMs) { won.await() }
+        // Timed out: close the race, but a picture that landed at the last moment still counts.
+        val result = r ?: if (!won.complete(null)) won.await() else null
+        jobs.forEach { it.cancel() }
+        return result
+    }
+
+    /**
+     * AICreate's free MCP server (no key): generate_image runs FLUX on their GPUs and returns a base64 PNG in ~2 s.
+     * Max side 1536; we ask for the chosen shape at up to 1344 px.
+     */
+    private fun aicreate(prompt: String, aspect: Aspect, outDir: File): File? = runCatching {
+        val scale = 1344.0 / maxOf(aspect.w, aspect.h)
+        val w = ((aspect.w * scale).toInt() / 64 * 64).coerceIn(256, 1536)
+        val h = ((aspect.h * scale).toInt() / 64 * 64).coerceIn(256, 1536)
+        com.absolute.maginx.plugins.McpClient(AICREATE_MCP, transport = "streamable-http", timeoutMs = 30_000).use { c ->
+            val r = c.call("generate_image", mapOf("prompt" to prompt.take(2000), "width" to w, "height" to h), 90_000)
+            if (r.isError) { Log.d("MaginX", "aicreate: ${r.text.take(200)}"); return@use null }
+            val img = r.images.firstOrNull { it.data.isNotBlank() } ?: return@use null
+            saveJpeg(Base64.decode(img.data, Base64.DEFAULT), outDir)
+        }
+    }.onFailure { Log.d("MaginX", "aicreate: ${it.message}") }.getOrNull()
 
     private fun saveJpeg(bytes: ByteArray?, outDir: File): File? {
         if (bytes == null || bytes.size < 2_000) return null
         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
         outDir.mkdirs()
-        val out = File(outDir, "mx_${System.currentTimeMillis()}.jpg")
+        val out = newFile(outDir)
         FileOutputStream(out).use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
         return out
     }
 
-    /** Text-to-image on gen.pollinations.ai with the same non-paid MAI models used for photo edits. */
-    private fun generateMai(prompt: String, aspect: Aspect, key: String, outDir: File): File? {
-        for (model in EDIT_MODELS) {
+    /** Text-to-image on gen.pollinations.ai (OpenAI-style /v1/images/generations). Returns (file, model name). */
+    private fun generateGen(prompt: String, aspect: Aspect, key: String, outDir: File, models: List<String>): Pair<File, String>? {
+        for (model in models) {
             val f = runCatching {
                 val body = JSONObject().put("model", model).put("prompt", prompt.take(3000))
                     .put("size", "${aspect.w}x${aspect.h}").put("response_format", "b64_json").put("n", 1)
@@ -199,25 +389,34 @@ object ImageGen {
                     saveJpeg(bytes, outDir)
                 }
             }.onFailure { Log.d("MaginX", "gen $model: ${it.message}") }.getOrNull()
-            if (f != null) return f
+            if (f != null) return f to model.substringAfter('/')
         }
         return null
     }
 
-    /** Cloudflare Workers AI FLUX.1 schnell: POST /ai/run/... -> {"result":{"image":"<base64 jpeg>"}}. Square output. */
-    private fun cloudflare(prompt: String, token: String, account: String, outDir: File): File? = runCatching {
-        val body = JSONObject().put("prompt", prompt.take(2000)).put("steps", 6)
-        val req = Request.Builder()
-            .url("https://api.cloudflare.com/client/v4/accounts/$account/ai/run/@cf/black-forest-labs/flux-1-schnell")
-            .header("Authorization", "Bearer $token").header("User-Agent", "MAGIN-X/1.2 (Android)")
-            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
-        imageHttp.newCall(req).execute().use { r ->
-            val txt = r.body?.string().orEmpty()
-            if (!r.isSuccessful) { Log.d("MaginX", "cf flux: ${r.code} ${txt.take(200)}"); return@use null }
-            val b64 = JSONObject(txt).optJSONObject("result")?.optString("image").orEmpty()
-            if (b64.isBlank()) null else saveJpeg(Base64.decode(b64, Base64.DEFAULT), outDir)
+    /**
+     * The official public FLUX.1 schnell Space on Hugging Face, anonymously through the Gradio HTTP API:
+     * POST /gradio_api/call/infer {"data":[prompt, seed, randomize, w, h, steps]} -> {"event_id"}, then
+     * GET /gradio_api/call/infer/<id> streams events until "event: complete" with data [{"url": ...}, seed].
+     */
+    private fun hfSpace(prompt: String, aspect: Aspect, outDir: File): File? = runCatching {
+        val scale = 1024.0 / maxOf(aspect.w, aspect.h)
+        val w = ((aspect.w * scale).toInt() / 32 * 32).coerceIn(256, 1024)
+        val h = ((aspect.h * scale).toInt() / 32 * 32).coerceIn(256, 1024)
+        val data = JSONArray().put(prompt.take(1500)).put(0).put(true).put(w).put(h).put(4)
+        val submit = Request.Builder().url("$HF_FLUX_SPACE/gradio_api/call/infer").header("User-Agent", "MAGIN-X/1.2 (Android)")
+            .post(JSONObject().put("data", data).toString().toRequestBody("application/json".toMediaType())).build()
+        val id = imageHttp.newCall(submit).execute().use { r ->
+            if (r.isSuccessful) JSONObject(r.body?.string().orEmpty()).optString("event_id") else ""
         }
-    }.onFailure { Log.d("MaginX", "cf flux: ${it.message}") }.getOrNull()
+        if (id.isBlank()) return@runCatching null
+        val events = imageHttp.newCall(Request.Builder().url("$HF_FLUX_SPACE/gradio_api/call/infer/$id")
+            .header("Accept", "text/event-stream").build()).execute().use { it.body?.string().orEmpty() }
+        val done = events.substringAfterLast("event: complete", "")
+        if (done.isBlank()) { Log.d("MaginX", "hf space: ${events.takeLast(200)}"); return@runCatching null }
+        val url = JSONArray(done.substringAfter("data:").substringBefore("\n").trim()).optJSONObject(0)?.optString("url").orEmpty()
+        if (url.isBlank()) null else saveJpeg(imageHttp.newCall(Request.Builder().url(url).build()).execute().use { it.body?.bytes() }, outDir)
+    }.onFailure { Log.d("MaginX", "hf space: ${it.message}") }.getOrNull()
 
     private const val HORDE = "https://aihorde.net/api/v2"
     private const val HORDE_AGENT = "MAGIN-X:1.2:github.com/Divinemaginmc/Absolution-"

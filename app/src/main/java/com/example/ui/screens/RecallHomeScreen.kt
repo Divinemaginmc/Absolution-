@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import com.example.engine.studio.absEditable
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import com.example.engine.transition.absTransition
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
@@ -203,6 +205,9 @@ fun RecallHomeScreen(
     val reorganizingId by viewModel.reorganizingMemoryId.collectAsStateWithLifecycle()
     val assistantMessages by viewModel.assistantMessages.collectAsStateWithLifecycle()
     val assistantState by viewModel.assistantState.collectAsStateWithLifecycle()
+    val maginThreads by viewModel.maginThreadList.collectAsStateWithLifecycle()
+    val currentMaginThreadId by viewModel.currentMaginThreadId.collectAsStateWithLifecycle()
+    val pendingDeletedMaginThread by viewModel.pendingDeletedMaginThread.collectAsStateWithLifecycle()
     val activeAiModelLabel by viewModel.activeAiModelLabel.collectAsStateWithLifecycle()
     val actionPulse by viewModel.actionPulse.collectAsStateWithLifecycle()
     val isYouTubeLoadPending by viewModel.isYouTubeLoadPending.collectAsStateWithLifecycle()
@@ -236,8 +241,27 @@ fun RecallHomeScreen(
         wasDeviceOnline = isDeviceOnline
     }
 
-    var currentTab by rememberSaveable { mutableStateOf(RecallTab.ADD) }
-    androidx.compose.runtime.LaunchedEffect(currentTab) { com.example.core.telemetry.Telemetry.screen(currentTab.name.lowercase()) }
+    // Restore Messages after the OS / a renderer death kills the process mid-chat (low-RAM phones
+    // do this when the camera or gallery opens). Only Messages, only within 10 minutes.
+    val tabPrefs = remember { context.getSharedPreferences("absolution_shell", android.content.Context.MODE_PRIVATE) }
+    var currentTab by rememberSaveable {
+        val last = tabPrefs.getString("last_tab", null)
+        val fresh = System.currentTimeMillis() - tabPrefs.getLong("last_tab_at", 0L) < 10 * 60_000L
+        mutableStateOf(if (fresh && last == RecallTab.MESSAGES.name) RecallTab.MESSAGES else RecallTab.ADD)
+    }
+    androidx.compose.runtime.LaunchedEffect(currentTab) {
+        com.example.core.telemetry.Telemetry.screen(currentTab.name.lowercase())
+        tabPrefs.edit().putString("last_tab", currentTab.name).putLong("last_tab_at", System.currentTimeMillis()).apply()
+    }
+    // Keep the timestamp fresh while the user sits in a chat, so "10 minutes" means 10 min since last seen.
+    if (currentTab == RecallTab.MESSAGES) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(60_000L)
+                tabPrefs.edit().putLong("last_tab_at", System.currentTimeMillis()).apply()
+            }
+        }
+    }
     // MAGIN-X admin actions that need the app shell (tabs, music, reminders, sign-out).
     LaunchedEffect(Unit) {
         com.example.ai.magin.MaginX.uiEvents.collect { action ->
@@ -384,6 +408,7 @@ fun RecallHomeScreen(
     val isDarkTheme = when (settings.themeMode) {
         AppThemeMode.CLEAN_LIGHT -> false
         AppThemeMode.SYSTEM -> isSystemDark
+        AppThemeMode.DELUXE,
         AppThemeMode.ICHIGO_NEON,
         AppThemeMode.YOUTUBE_DARK,
         AppThemeMode.AMOLED_BLACK -> true
@@ -469,6 +494,13 @@ fun RecallHomeScreen(
             barRevealNonce++
         }
     }
+    // ⚑ LANDMARK: Director → app shell. The Director's Screens tool switches tabs while editing stays on.
+    LaunchedEffect(Unit) {
+        com.example.engine.studio.StudioEngine.jump.collect { name ->
+            RecallTab.entries.firstOrNull { it.name == name }?.let { showSettingsSheet = false; navigateToTab(it) }
+        }
+    }
+    LaunchedEffect(currentTab) { com.example.engine.studio.StudioEngine.reportScreen(currentTab.name) }
 
     BackHandler(enabled = currentTab != RecallTab.ADD && !isYouTubeFullscreen) {
         navigateToTab(RecallTab.ADD)
@@ -496,6 +528,7 @@ fun RecallHomeScreen(
 
     val messagesContent: @Composable () -> Unit = {
         MessagesScreen(
+            reducedMotion = settings.reducedMotion,
             myChatId = ChatProtocol.normalizeId(absUid),
             connectionState = chatConnectionState,
             conversations = chatConversations,
@@ -517,6 +550,7 @@ fun RecallHomeScreen(
             onJoinRoom = viewModel::joinChatRoom,
             onCreateRoom = viewModel::createPublicChatRoom,
             onDeleteConversation = viewModel::deleteChat,
+            onDeleteMessage = viewModel::deleteChatMessage,
             onRetryConnection = viewModel::retryChatConnection,
             onBackToHome = { navigateToTab(RecallTab.ADD) },
             onShowToast = viewModel::showMessage
@@ -728,30 +762,26 @@ fun RecallHomeScreen(
                                 }
                             )
                         } else {
-                            // Ink-drop tab switch: the new screen spreads over the old one like a drop of
-                            // ink from the nav bar (organic edge, eased settle, no bounce) while the old
-                            // screen dissolves underneath. The first screen at launch appears instantly.
-                            val initialTab = remember { currentTab }
-                            var leftInitialTab by remember { mutableStateOf(false) }
-                            LaunchedEffect(currentTab) { if (currentTab != initialTab) leftInitialTab = true }
+                            // Tab switch: played by the Theme engine's Transition Studio (Settings →
+                            // Transition Studio). Default "Deluxe" = liquid morph from the nav bar; the next
+                            // tab arrives from the right, the previous one from the left. The first screen
+                            // at launch appears instantly.
+                            val tabStep = com.example.engine.transition.rememberNavStep(
+                                currentTab, com.example.engine.transition.NavStep(com.example.engine.transition.Moment.TAB, 1)
+                            ) { from, to -> com.example.engine.transition.NavStep(com.example.engine.transition.Moment.TAB, if (to.ordinal >= from.ordinal) 1 else -1) }
+                            val tabFx = com.example.engine.transition.rememberResolvedTransition(tabStep, settings.reducedMotion)
+                            // The Watch tab hosts a WebView: when it's the screen arriving or leaving, both screens
+                            // use the WebView-safe version of the transition (shaped clips / blur crash WebViews).
+                            val tabHist = remember { arrayOf(currentTab, currentTab) }
+                            if (tabHist[0] != currentTab) { tabHist[1] = tabHist[0]; tabHist[0] = currentTab }
+                            val webSafeTabs = currentTab == RecallTab.YOUTUBE || tabHist[1] == RecallTab.YOUTUBE
                             AnimatedContent(
                                 targetState = currentTab,
-                                transitionSpec = {
-                                    val spec = if (settings.reducedMotion) {
-                                        fadeIn(tween(160)) togetherWith fadeOut(tween(120))
-                                    } else {
-                                        EnterTransition.None togetherWith
-                                            fadeOut(tween(durationMillis = 380, delayMillis = 140, easing = InkMotion.EaseIn))
-                                    }
-                                    spec using androidx.compose.animation.SizeTransform(clip = false)
-                                },
+                                transitionSpec = { com.example.engine.transition.absContentTransform(tabFx) },
                                 label = "tab_switch"
                             ) { tab ->
-                              InkRevealBox(
-                                key = tab,
-                                enabled = !settings.reducedMotion && (tab != initialTab || leftInitialTab),
-                                origin = androidx.compose.ui.geometry.Offset(0.5f, 0.96f),
-                                modifier = Modifier.fillMaxSize()
+                              Box(
+                                modifier = Modifier.fillMaxSize().then(absTransition(tabFx, webSafe = webSafeTabs))
                               ) {
                                 TabContent(
                                     currentTab = tab,
@@ -852,7 +882,7 @@ fun RecallHomeScreen(
                             .navigationBarsPadding()
                             .padding(bottom = 10.dp)
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth().absEditable("home.dock", "Bottom dock")) {
                             FloatingMiniTimerBar(
                                 timerState = taskTimerState,
                                 onExpand = { showTimerSheet = true }
@@ -896,6 +926,7 @@ fun RecallHomeScreen(
                                 .let { mod ->
                                     if (currentTab == RecallTab.ADD) mod.registerGuideTarget(GuideTarget.DOCK_TOGGLE) else mod
                                 }
+                                .absEditable("home.corner", "Corner button")
                         )
                     }
                 }
@@ -914,7 +945,20 @@ fun RecallHomeScreen(
                     onSaveImageToMemory = { imgUrl, q -> viewModel.saveImageDiscoveryMemory(imgUrl, q) },
                     onUndoAutoSavedMemory = viewModel::undoAutoSavedMemory,
                     onSaveIdeaAsMemory = viewModel::saveAssistantIdeaAsMemory,
-                    onDismiss = { showAssistantSheet = false }
+                    onDismiss = { showAssistantSheet = false },
+                    threads = maginThreads,
+                    currentThreadId = currentMaginThreadId,
+                    pendingDeletedThread = pendingDeletedMaginThread,
+                    onOpenThread = { id -> viewModel.openMaginThread(id) },
+                    onRenameThread = { id, t -> viewModel.renameMaginThread(id, t) },
+                    onTogglePinThread = { id -> viewModel.toggleMaginThreadPin(id) },
+                    onDeleteThread = { id -> viewModel.deleteMaginThread(id) },
+                    onUndoDeleteThread = { viewModel.undoDeleteMaginThread() },
+                    threadTranscript = { id -> viewModel.maginThreadTranscript(id) },
+                    searchThreads = { q -> viewModel.searchMaginThreads(q) },
+                    onFeedback = { id, v -> viewModel.setAssistantFeedback(id, v) },
+                    onRegenerate = { viewModel.regenerateLastAnswer(context) },
+                    userName = viewModel.currentDisplayName
                 )
             }
 
@@ -1172,7 +1216,7 @@ fun RecallHomeScreen(
             conversationCount = chatConversations.size,
             totalSavedPins = allMemories.size,
             totalBoards = spaces.size,
-            onUpdateShinobiHandle = viewModel::updateShinobiHandle,
+            onUpdateShinobiHandle = { viewModel.updateShinobiHandle(it) },
             onUpdateAvatarUri = viewModel::updateProfileAvatar,
             onOpenMessages = {
                 showProfileSheet = false
@@ -1512,7 +1556,7 @@ private fun TabContent(
             activeReminderCount = activeReminderCount,
             isDarkTheme = isDarkTheme,
             onToggleTheme = {
-                val next = if (isDarkTheme) AppThemeMode.CLEAN_LIGHT else AppThemeMode.ICHIGO_NEON
+                val next = if (isDarkTheme) AppThemeMode.CLEAN_LIGHT else AppThemeMode.DELUXE
                 viewModel.setThemeMode(next)
             },
             onDeleteMemory = { viewModel.deleteMemory(it.id) },

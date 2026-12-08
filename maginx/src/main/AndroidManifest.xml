@@ -3,6 +3,18 @@
 
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <!-- In-app updates: PackageInstaller.Session self-updates (silent when eligible on Android 12+, user prompt otherwise). -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+  <!-- Replies keep streaming while the app is minimised (ReplyService), with a "Reply ready" notification. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- Settings → Linux: lets MAGIN X ask Termux to run the Linux bridge (Android asks the user once). -->
+  <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+  <!-- Settings → Linux: "Uninstall Play Store Termux" (that build can't take commands from apps) opens Android's uninstall dialog. -->
+  <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
   <queries>
     <intent>
@@ -15,10 +27,18 @@
       <action android:name="android.intent.action.VIEW" />
       <data android:scheme="https" />
     </intent>
+    <package android:name="com.termux" />
+    <package android:name="com.termux.api" />
+    <!-- Agent Service "open <app>": the app needs to see every launcher activity to launch it with no adb. -->
+    <intent>
+      <action android:name="android.intent.action.MAIN" />
+      <category android:name="android.intent.category.LAUNCHER" />
+    </intent>
   </queries>
 
   <application
       android:allowBackup="true"
+      android:enableOnBackInvokedCallback="true"
       android:fullBackupContent="@xml/backup_rules"
       android:dataExtractionRules="@xml/data_extraction_rules"
       android:networkSecurityConfig="@xml/mx_network"
@@ -31,13 +51,45 @@
     <activity
         android:name=".MainActivity"
         android:exported="true"
+        android:launchMode="singleTask"
         android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
         android:windowSoftInputMode="adjustResize">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
+      <!-- MCP plugin sign-in (OAuth): the server's page sends the browser back to com.absolute.maginx:/oauth?code=… -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="com.absolute.maginx" />
+      </intent-filter>
     </activity>
+
+    <service
+        android:name=".ReplyService"
+        android:exported="false"
+        android:foregroundServiceType="dataSync" />
+
+    <receiver
+        android:name=".data.UpdateReceiver"
+        android:exported="false" />
+
+    <!-- Phone tab → "Agent Service": the fast path. Android binds this service, MAGIN X reads the UI tree and
+         dispatches taps/typing in milliseconds over localhost (the adb path is the automatic fallback). -->
+    <service
+        android:name=".agent.AgentService"
+        android:exported="true"
+        android:label="MAGIN X Agent Service"
+        android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+      <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService" />
+      </intent-filter>
+      <meta-data
+          android:name="android.accessibilityservice"
+          android:resource="@xml/agent_service" />
+    </service>
 
     <provider
         android:name="androidx.core.content.FileProvider"
@@ -48,5 +100,6 @@
           android:name="android.support.FILE_PROVIDER_PATHS"
           android:resource="@xml/mx_file_paths" />
     </provider>
+    <receiver android:name=".linux.TermuxResultReceiver" android:exported="false" />
   </application>
 </manifest>

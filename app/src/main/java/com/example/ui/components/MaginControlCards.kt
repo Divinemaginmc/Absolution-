@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -161,65 +162,60 @@ fun OfflineBrainCard() {
     }
 }
 
-/** Mob vibration: Minimal (arrow tap + COOL tap only) or Off. */
+/** Chat effects: vibration (Minimal / Off) and sounds (On / Off). */
 @Composable
-fun MobHapticsCard() {
+fun ChatEffectsCard() {
     val context = LocalContext.current
     var on by remember { mutableStateOf(ChatFxPrefs.haptics(context)) }
     var sound by remember { mutableStateOf(ChatFxPrefs.sound(context)) }
     LaunchedEffect(Unit) { on = ChatFxPrefs.haptics(context) }
     NeonCard("settings_mob_fx") {
-        Text("🐺 3D MOB REACTIONS", color = CardPink, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-        Text("Mobs live in every chat. Tap ⚡ FX in a chat header to test every animation.", color = CardLow, fontSize = 12.sp)
+        Text("✨ CHAT EFFECTS", color = CardPink, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
         Text("Vibration", color = CardText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("Minimal", selected = on, color = CardPink) { on = true; ChatFxPrefs.setHaptics(context, true) }
             Chip("Off", selected = !on, color = CardPink) { on = false; ChatFxPrefs.setHaptics(context, false) }
         }
         Spacer(Modifier.height(2.dp))
-        Text("Mob sounds", color = CardText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text("Chat sounds", color = CardText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("On", selected = sound, color = CardCyan) { sound = true; ChatFxPrefs.setSound(context, true) }
             Chip("Off", selected = !sound, color = CardCyan) { sound = false; ChatFxPrefs.setSound(context, false) }
         }
-        Spacer(Modifier.height(2.dp))
-        MobChaosSlider()
     }
 }
 
-/** Settings → "Mob Chaos Level": Chill / Alive / Full GTA Madness (how often mobs act on their own). */
+/** 🎙️ Settings → AI: neural voices (on by default) and the optional Wi-Fi offline voice pack. */
 @Composable
-fun MobChaosSlider() {
+fun NeuralVoiceCard() {
     val context = LocalContext.current
-    var level by remember { mutableIntStateOf(ChatFxPrefs.mobChaos(context)) }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text("Mob Chaos Level", color = CardText, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        Text(
-            when (level) { 0 -> "😌 "; 1 -> "🐾 "; else -> "🚨 " } + ChatFxPrefs.chaosLabel(level),
-            color = if (level == 2) CardPink else CardCyan, fontSize = 12.sp, fontWeight = FontWeight.Black
-        )
-    }
-    Slider(
-        value = level.toFloat(),
-        onValueChange = { v ->
-            val n = Math.round(v).coerceIn(0, 2)
-            if (n != level) {
-                level = n
-                ChatFxPrefs.setMobChaos(context, n)
-                com.example.ui.chat.MobStage.setChaos(n)
+    val scope = rememberCoroutineScope()
+    var voices by remember { mutableStateOf(com.example.voice.NeuralVoice.enabled(context)) }
+    val pack by com.example.voice.KokoroVoiceCore.state.collectAsState()
+    LaunchedEffect(Unit) { com.example.voice.KokoroVoiceCore.init(context) }
+    NeonCard("settings_neural_voice") {
+        Text("🎙️ NEURAL VOICES", color = CardCyan, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
+        Text("MAGIN-X has a studio-mastered voice. It wakes up on your first tap.", color = CardLow, fontSize = 12.sp, lineHeight = 16.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("On", selected = voices, color = CardCyan) { voices = true; com.example.voice.NeuralVoice.setEnabled(context, true) }
+            Chip("Off", selected = !voices, color = CardCyan) { voices = false; com.example.voice.NeuralVoice.setEnabled(context, false) }
+            Chip("▶ Preview", selected = false, color = CardGreen) {
+                com.example.voice.VoiceQueueManager.say(com.example.voice.VoiceCharacter.MAGIN_X, "MAGIN X online. Voices calibrated.", com.example.voice.VoiceQueueManager.Priority.REPLY, force = true)
             }
-        },
-        valueRange = 0f..2f,
-        steps = 1,
-        colors = SliderDefaults.colors(thumbColor = CardPink, activeTrackColor = CardPink, inactiveTrackColor = CardLow.copy(alpha = 0.35f)),
-        modifier = Modifier.fillMaxWidth().testTag("settings_mob_chaos_slider")
-    )
-    Text(
-        when (level) {
-            0 -> "Chill: mobs breathe, blink and watch you, rare cameos."
-            1 -> "Alive: parkour on bubbles, foam-arrow chases, selfies, anvil crafting."
-            else -> "Full GTA Madness: TNT confetti, Sonic Booms, dragon peeks — constantly."
-        },
-        color = CardLow, fontSize = 11.sp
-    )
+        }
+        val packLine = when (pack.phase) {
+            com.example.voice.KokoroVoiceCore.Phase.READY -> "✅ Offline voice pack installed"
+            com.example.voice.KokoroVoiceCore.Phase.DOWNLOADING -> "⬇️ Downloading… ${(pack.progress * 100).toInt()}%"
+            com.example.voice.KokoroVoiceCore.Phase.ERROR -> "⚠️ ${pack.detail}"
+            com.example.voice.KokoroVoiceCore.Phase.NOT_INSTALLED -> "Offline voices: optional ~92 MB pack (Wi-Fi only, cached once)"
+        }
+        Text(packLine, color = CardText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        if (pack.phase == com.example.voice.KokoroVoiceCore.Phase.DOWNLOADING) Meter(pack.progress, CardCyan, CardPink)
+        if (pack.phase == com.example.voice.KokoroVoiceCore.Phase.NOT_INSTALLED || pack.phase == com.example.voice.KokoroVoiceCore.Phase.ERROR) {
+            Chip("Download on Wi-Fi", selected = false, color = CardCyan, modifier = Modifier.testTag("settings_voice_pack_btn")) {
+                scope.launch { com.example.voice.KokoroVoiceCore.install(context) }
+            }
+        }
+
+    }
 }

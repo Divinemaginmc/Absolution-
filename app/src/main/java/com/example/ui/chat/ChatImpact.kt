@@ -31,7 +31,7 @@ import kotlin.math.sin
 /**
  * The "you actually FEEL it" layer. A process-wide impact engine every FX can hit:
  *  - camera shake (trauma-based, layered sine noise, optional horizontal-only "head shake"),
- *  - zoom punch, Minecraft-style DARKNESS that can pulse with a heartbeat,
+ *  - zoom punch, DARKNESS that can pulse with a heartbeat,
  *  - colour flashes / tints, a giant shadow sweeping over the screen (dragon pass),
  *  - haptics synced to the hits (heavy boom, heartbeat lub-dub, rumble, ticks).
  * Cues can be scheduled in the future (delayMs) so visuals, sound and haptics land together.
@@ -120,8 +120,9 @@ object ChatImpact {
 
     fun haptic(h: Haptic, delayMs: Long = 0) {
         if (!hapticsEnabled) return
+        if (com.example.ui.cinema.Trailer.showing != null) return // no vibrations while the trailer plays
         val ctx = app ?: return
-        main.postDelayed({ vibrate(ctx, h) }, delayMs)
+        main.postDelayed({ if (com.example.ui.cinema.Trailer.showing == null) vibrate(ctx, h) }, delayMs)
     }
 
     @Suppress("DEPRECATION")
@@ -177,7 +178,7 @@ object ChatImpact {
         haptic(Haptic.HIT, hitMs)
     }
 
-    /** Ender Dragon pass: a huge shadow sweeps over, the roar rumbles the whole screen. */
+    /** Big pass: a huge shadow sweeps over, the roar rumbles the whole screen. */
     fun dragonRoar(durationMs: Long = 3_200) {
         shadowPass(durationMs, yFrac = 0.30f)
         darkness(0.28f, durationMs, tint = Color(0xFF12001E))

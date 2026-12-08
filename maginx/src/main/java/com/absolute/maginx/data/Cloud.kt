@@ -82,6 +82,23 @@ class Cloud(baseUrl: String, private val apiKey: String) {
         return SignIn.Ok(tok, MxAccount(o.optString("email"), o.optString("name"), o.optString("picture")))
     }
 
+    /** MAGIN X's own accounts (email + password), checked by mx_login / mx_register in the database. */
+    fun signInWithPassword(email: String, password: String, register: Boolean, name: String = ""): SignIn {
+        val o = if (register) rpc("mx_register", JSONObject().put("p_email", email.trim()).put("p_password", password).put("p_name", name.trim()))
+        else rpc("mx_login", JSONObject().put("p_email", email.trim()).put("p_password", password))
+        if (o == null) return SignIn.Fail("No connection to the MAGIN X account server.")
+        if (!o.optBoolean("ok")) return SignIn.Fail(o.optString("error").ifBlank { "Sign-in failed." })
+        val tok = o.optString("token")
+        if (!tok.startsWith("mxs_")) return SignIn.Fail("Sign-in failed: no session.")
+        return SignIn.Ok(tok, MxAccount(o.optString("email"), o.optString("name"), o.optString("picture")))
+    }
+
+    /** Null = changed; otherwise the error to show. */
+    fun changePassword(token: String, old: String, new: String): String? {
+        val o = rpc("mx_password_change", JSONObject().put("p_tok", token).put("p_old", old).put("p_new", new)) ?: return "No connection"
+        return if (o.optBoolean("ok")) null else o.optString("error").ifBlank { "Failed" }
+    }
+
     /** Null = offline; Fail("signed_out") = the session expired or the account was deleted. */
     fun me(token: String): Pair<MxAccount, Int>? {
         val o = rpc("mx_me", JSONObject().put("p_tok", token)) ?: return null
@@ -103,12 +120,12 @@ class Cloud(baseUrl: String, private val apiKey: String) {
         val arr = o.optJSONArray("chats") ?: JSONArray()
         return (0 until arr.length()).map { i ->
             val c = arr.getJSONObject(i)
-            CloudChat(c.optString("id"), c.optLong("updated"), c.optBoolean("deleted"), if (c.isNull("blob")) null else c.optString("blob"))
+            CloudChat(c.optString("id"), c.optLong("updated"), c.optBoolean("deleted"), if (c.isNull("blob")) null else Pack.unpack(c.optString("blob")))
         }
     }
 
     fun put(token: String, id: String, updated: Long, blob: String): Boolean {
-        val o = rpc("mx_chat_put", JSONObject().put("p_tok", token).put("p_id", id).put("p_updated", updated).put("p_blob", blob))
+        val o = rpc("mx_chat_put", JSONObject().put("p_tok", token).put("p_id", id).put("p_updated", updated).put("p_blob", Pack.pack(blob)))
             ?: return false
         // A chat the server will never take (too big / limit) must not block the rest of the queue.
         return o.optBoolean("ok") || o.optString("error") in setOf("too big", "bad id", "chat limit")
@@ -119,7 +136,30 @@ class Cloud(baseUrl: String, private val apiKey: String) {
 
     // ------------------------------------------------------------------ telemetry, announcements, reports
 
-    data class Announcement(val id: Long, val title: String, val body: String)
+    /** A new MAGIN X build attached to an announcement (Owner Console → "This is an update"). */
+    data class Update(
+        val version: String, val build: Int, val size: Long, val sha256: String, val fileName: String,
+        val parts: List<Pair<String, Long>>
+    )
+
+    data class Announcement(val id: Long, val title: String, val body: String, val update: Update? = null)
+
+    private fun parseAnnouncement(o: JSONObject?): Announcement? {
+        val a = o?.optJSONObject("announcement") ?: return null
+        val u = a.optJSONObject("update")?.let { j ->
+            val arr = j.optJSONArray("parts")
+            val parts = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
+                arr?.optJSONObject(i)?.let { p -> p.optString("url").takeIf { it.startsWith("https://") }?.let { it to p.optLong("size") } }
+            }
+            val sha = j.optString("sha256").lowercase()
+            if (parts.isEmpty() || j.optInt("build") <= 0 || !Regex("^[0-9a-f]{64}$").matches(sha)) null
+            else Update(j.optString("version"), j.optInt("build"), j.optLong("size"), sha, j.optString("file_name").ifBlank { "MAGIN-X.apk" }, parts)
+        }
+        return Announcement(a.optLong("id"), a.optString("title"), a.optString("body"), u)
+    }
+
+    /** The live announcement without recording anything (for phones with usage stats off). */
+    fun announcement(): Announcement? = parseAnnouncement(rpc("mx_announcement", JSONObject()))
 
     /** Returns the live owner announcement (if any), or null. */
     fun heartbeat(
@@ -130,31 +170,81 @@ class Cloud(baseUrl: String, private val apiKey: String) {
             .put("p_install", install).put("p_tok", token ?: JSONObject.NULL).put("p_version", version)
             .put("p_device", device).put("p_android", android).put("p_locale", locale)
             .put("p_new_session", newSession).put("p_msgs", msgs).put("p_persona", persona)) ?: return null
-        val a = o.optJSONObject("announcement") ?: return null
-        return Announcement(a.optLong("id"), a.optString("title"), a.optString("body"))
+        return parseAnnouncement(o)
     }
+
+    /**
+     * Owner-managed extras (Owner Console → MAGIN X cloud): plugins, skills, image templates and whether the
+     * MAGIN X cloud engine is on. [ver] = the version this phone already has; the answer is {"same": true} when
+     * nothing changed. Never contains engine names. Null = offline.
+     */
+    /** Vibe Studio: publishes (or updates, with its token) one app page; the answer has slug, token and the live url. */
+    fun appPublish(install: String, slug: String?, token: String?, name: String, html: String): JSONObject? {
+        val (code, text) = post(
+            "/rest/v1/rpc/mx_app_publish",
+            JSONObject().put("p_install", install).put("p_slug", slug ?: JSONObject.NULL).put("p_token", token ?: JSONObject.NULL)
+                .put("p_name", name).put("p_html", html),
+            slow
+        ) ?: return null
+        if (code !in 200..299) return JSONObject().put("ok", false).put("error", "Publishing failed ($code)")
+        return runCatching { JSONObject(text) }.getOrNull()
+    }
+
+    fun appDelete(slug: String, token: String): Boolean =
+        rpc("mx_app_delete", JSONObject().put("p_slug", slug).put("p_token", token))?.optBoolean("ok") == true
+
+    fun remote(install: String, ver: Long): JSONObject? =
+        rpc("mx_remote", JSONObject().put("p_install", install).put("p_ver", if (ver > 0) ver else JSONObject.NULL))?.takeIf { it.optBoolean("ok") }
+
+    /**
+     * The AI Brain (people, groups, lore, rules) from the Owner Console. {same: true} when [ver] is current.
+     * Can be large: the slow client is used and OkHttp un-gzips it. Null = offline.
+     */
+    fun brain(install: String, ver: Long): JSONObject? {
+        val (code, text) = post("/rest/v1/rpc/mx_brain", JSONObject().put("p_install", install).put("p_ver", if (ver > 0) ver else JSONObject.NULL), slow) ?: return null
+        if (code !in 200..299) return null
+        return runCatching { JSONObject(text) }.getOrNull()?.takeIf { it.optBoolean("ok") }
+    }
+
+    /** A report with the whole chat ([thread]) and debug info, shown in the Owner Console → Reported chats. */
+    fun report2(install: String, token: String?, kind: String, body: String, version: String, thread: JSONObject?, debug: JSONObject?): Boolean =
+        rpc("mx_report2", JSONObject().put("p_install", install).put("p_tok", token ?: JSONObject.NULL).put("p_kind", kind)
+            .put("p_body", body).put("p_version", version).put("p_thread", thread ?: JSONObject.NULL).put("p_debug", debug ?: JSONObject.NULL))
+            ?.optBoolean("ok") == true
 
     fun report(install: String, token: String?, kind: String, body: String, version: String): Boolean =
         rpc("mx_report", JSONObject().put("p_install", install).put("p_tok", token ?: JSONObject.NULL)
             .put("p_kind", kind).put("p_body", body).put("p_version", version))?.optBoolean("ok") == true
 
-    // ------------------------------------------------------------------ HD images (signed-in)
+    // ------------------------------------------------------------------ Cloud FLUX proxy (Cloudflare #1 -> NVIDIA #2)
 
     sealed class Hd {
         data class Ok(val bytes: ByteArray, val model: String, val left: Int) : Hd()
         data class Fail(val message: String) : Hd()
     }
 
-    fun hdImage(token: String, prompt: String, aspect: String, fast: Boolean = false): Hd {
-        val res = post("/functions/v1/maginx-image",
-            JSONObject().put("token", token).put("prompt", prompt).put("aspect", aspect).put("fast", fast), slow)
+    /**
+     * Calls the Supabase Edge `maginx-image` proxy (Cloudflare Workers AI FLUX #1 -> NVIDIA NIM FLUX #2).
+     * Works with or without Google sign-in via [install], keeping provider API keys server-side out of the APK.
+     */
+    fun proxyImage(install: String, token: String?, prompt: String, aspect: String, fast: Boolean = false): Hd {
+        val payload = JSONObject()
+            .put("install", install)
+            .put("prompt", prompt)
+            .put("aspect", aspect)
+            .put("fast", fast)
+        if (!token.isNullOrBlank()) payload.put("token", token)
+        val res = post("/functions/v1/maginx-image", payload, slow)
             ?: return Hd.Fail("No connection")
-        val o = runCatching { JSONObject(res.second) }.getOrNull() ?: return Hd.Fail("HD error ${res.first}")
-        if (!o.optBoolean("ok")) return Hd.Fail(o.optString("error").ifBlank { "HD error ${res.first}" })
+        val o = runCatching { JSONObject(res.second) }.getOrNull() ?: return Hd.Fail("Image proxy ${res.first}")
+        if (!o.optBoolean("ok")) return Hd.Fail(o.optString("error").ifBlank { "Image proxy ${res.first}" })
         val bytes = runCatching { android.util.Base64.decode(o.optString("b64"), android.util.Base64.DEFAULT) }.getOrNull()
-        if (bytes == null || bytes.size < 1000) return Hd.Fail("HD image was empty")
-        return Hd.Ok(bytes, o.optString("model", "FLUX.1"), o.optInt("left", -1))
+        if (bytes == null || bytes.size < 1000) return Hd.Fail("Image proxy returned empty image")
+        return Hd.Ok(bytes, o.optString("model", "Cloudflare FLUX"), o.optInt("left", -1))
     }
+
+    fun hdImage(token: String, prompt: String, aspect: String, fast: Boolean = false): Hd =
+        proxyImage("", token, prompt, aspect, fast)
 
     // ------------------------------------------------------------------ owner console
 
@@ -169,8 +259,8 @@ class Cloud(baseUrl: String, private val apiKey: String) {
     /** The whole console payload, or an object with "error". Null = offline. */
     fun ownerOverview(token: String): JSONObject? = rpc("admin_mx_overview", JSONObject().put("p_key", token))
 
-    fun ownerAnnounce(token: String, title: String, body: String, hours: Int): String? {
-        val o = rpc("admin_mx_announce", JSONObject().put("p_key", token).put("p_title", title).put("p_body", body).put("p_hours", hours))
+    fun ownerAnnounce(token: String, title: String, body: String, hours: Int, isUpdate: Boolean = false): String? {
+        val o = rpc("admin_mx_announce2", JSONObject().put("p_key", token).put("p_title", title).put("p_body", body).put("p_hours", hours).put("p_update", isUpdate))
             ?: return "No connection"
         return if (o.optBoolean("ok")) null else o.optString("error").ifBlank { "Failed" }
     }
@@ -201,4 +291,24 @@ object SyncMerge {
                 else -> Action.Upsert(c.id, c.blob)
             }
         }
+}
+
+/**
+ * Chats travel to the account gzip-compressed and base64-encoded with a "gz1:" prefix. Chat JSON is mostly text
+ * and shrinks 3-6x, so syncing is faster on mobile data and big chats stay far under the server's size limit.
+ * Plain blobs uploaded by older versions still read fine.
+ */
+object Pack {
+    private const val PREFIX = "gz1:"
+
+    fun pack(s: String): String = runCatching {
+        val bos = java.io.ByteArrayOutputStream()
+        java.util.zip.GZIPOutputStream(bos).use { it.write(s.toByteArray(Charsets.UTF_8)) }
+        PREFIX + android.util.Base64.encodeToString(bos.toByteArray(), android.util.Base64.NO_WRAP)
+    }.getOrDefault(s)
+
+    fun unpack(s: String): String = if (!s.startsWith(PREFIX)) s else runCatching {
+        val raw = android.util.Base64.decode(s.substring(PREFIX.length), android.util.Base64.NO_WRAP)
+        java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(raw)).use { it.readBytes().toString(Charsets.UTF_8) }
+    }.getOrDefault(s)
 }

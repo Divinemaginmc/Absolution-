@@ -321,10 +321,6 @@ object LiveTools {
 
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
-    private fun obj(raw: String?): JSONObject? = if (raw.isNullOrBlank()) null else runCatching { JSONObject(raw) }.getOrNull()
-
-    private fun arr(raw: String?): JSONArray? = if (raw.isNullOrBlank()) null else runCatching { JSONArray(raw) }.getOrNull()
-
     private fun get(url: String): String? = runCatching {
         http.newCall(Request.Builder().url(url).header("User-Agent", "MAGIN-X/1.3 (Android; free plugins)").build()).execute().use { r ->
             if (r.isSuccessful) r.body?.string() else null
@@ -371,32 +367,30 @@ object LiveTools {
     }
 
     private fun weather(place: String): Source? {
-        val geo = obj(get("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=${enc(place)}"))
-            ?.optJSONArray("results")?.optJSONObject(0) ?: return null
+        val geo = JSONObject(get("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=${enc(place)}") ?: return null)
+            .optJSONArray("results")?.optJSONObject(0) ?: return null
         val lat = geo.optDouble("latitude"); val lon = geo.optDouble("longitude")
-        if (lat.isNaN() || lon.isNaN()) return null
         val name = listOf(geo.optString("name"), geo.optString("admin1"), geo.optString("country")).filter { it.isNotBlank() }.distinct().joinToString(", ")
-        val o = obj(
+        val o = JSONObject(
             get(
                 "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&timezone=auto&forecast_days=3" +
                     "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,precipitation" +
                     "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
-            )
-        ) ?: return null
+            ) ?: return null
+        )
         val c = o.optJSONObject("current") ?: return null
         val d = o.optJSONObject("daily")
-        fun num(v: Double?): String = if (v == null || v.isNaN()) "?" else "%.1f".format(Locale.US, v).removeSuffix(".0")
         val text = buildString {
             append("Live weather for $name (local time ${c.optString("time").replace('T', ' ')}): ")
-            append("${num(c.optDouble("temperature_2m"))}°C, feels like ${num(c.optDouble("apparent_temperature"))}°C, ")
-            append("${weatherText(c.optInt("weather_code"))}, humidity ${c.optInt("relative_humidity_2m")}%, wind ${num(c.optDouble("wind_speed_10m"))} km/h, ")
-            append("precipitation ${num(c.optDouble("precipitation"))} mm.")
+            append("${c.optDouble("temperature_2m")}°C, feels like ${c.optDouble("apparent_temperature")}°C, ")
+            append("${weatherText(c.optInt("weather_code"))}, humidity ${c.optInt("relative_humidity_2m")}%, wind ${c.optDouble("wind_speed_10m")} km/h, ")
+            append("precipitation ${c.optDouble("precipitation")} mm.")
             if (d != null) {
                 val days = d.optJSONArray("time") ?: JSONArray()
                 append(" Forecast:")
                 for (i in 0 until minOf(3, days.length())) {
                     append(" ${days.optString(i)}: ${weatherText(d.optJSONArray("weather_code")?.optInt(i) ?: -1)}, ")
-                    append("${num(d.optJSONArray("temperature_2m_min")?.optDouble(i))}–${num(d.optJSONArray("temperature_2m_max")?.optDouble(i))}°C, ")
+                    append("${d.optJSONArray("temperature_2m_min")?.optDouble(i)}–${d.optJSONArray("temperature_2m_max")?.optDouble(i)}°C, ")
                     append("rain chance ${d.optJSONArray("precipitation_probability_max")?.optInt(i)}%.")
                 }
             }
@@ -405,7 +399,7 @@ object LiveTools {
     }
 
     private fun currency(a: Ask.Currency): Source? {
-        val o = obj(get("https://open.er-api.com/v6/latest/${a.from}")) ?: return null
+        val o = JSONObject(get("https://open.er-api.com/v6/latest/${a.from}") ?: return null)
         if (o.optString("result") != "success") return null
         val rate = o.optJSONObject("rates")?.optDouble(a.to, Double.NaN) ?: return null
         if (rate.isNaN()) return null
@@ -417,9 +411,9 @@ object LiveTools {
     }
 
     private fun crypto(id: String): Source? {
-        val o = obj(
-            get("https://api.coingecko.com/api/v3/simple/price?ids=$id&vs_currencies=usd,eur,jpy,kes&include_24hr_change=true&include_market_cap=true")
-        )?.optJSONObject(id) ?: return null
+        val o = JSONObject(
+            get("https://api.coingecko.com/api/v3/simple/price?ids=$id&vs_currencies=usd,eur,jpy,kes&include_24hr_change=true&include_market_cap=true") ?: return null
+        ).optJSONObject(id) ?: return null
         val text = "Live price of $id: $${"%,.4f".format(Locale.US, o.optDouble("usd"))} USD, €${"%,.2f".format(Locale.US, o.optDouble("eur"))}, " +
             "¥${"%,.0f".format(Locale.US, o.optDouble("jpy"))}, KSh ${"%,.2f".format(Locale.US, o.optDouble("kes"))}. " +
             "24 h change ${"%.2f".format(Locale.US, o.optDouble("usd_24h_change"))}%. Market cap $${"%,.0f".format(Locale.US, o.optDouble("usd_market_cap"))}. " +
@@ -428,7 +422,7 @@ object LiveTools {
     }
 
     private fun define(word: String): Source? {
-        val arr = arr(get("https://api.dictionaryapi.dev/api/v2/entries/en/${enc(word.lowercase(Locale.ROOT))}")) ?: return null
+        val arr = JSONArray(get("https://api.dictionaryapi.dev/api/v2/entries/en/${enc(word.lowercase(Locale.ROOT))}") ?: return null)
         val e = arr.optJSONObject(0) ?: return null
         val text = buildString {
             append("Dictionary entry for \"${e.optString("word")}\"")
@@ -530,6 +524,13 @@ object LiveTools {
         Regex("(?is)<meta[^>]+(?:name|property)=[\"']$name[\"'][^>]*content=[\"']([^\"']*)").find(html)?.groupValues?.get(1)
             ?: Regex("(?is)<meta[^>]+content=[\"']([^\"']*)[\"'][^>]*(?:name|property)=[\"']$name[\"']").find(html)?.groupValues?.get(1)
 
+    /** Removes r.jina.ai's header lines (Title:, URL Source:, Published Time:, Markdown Content:, Warning:). Pure. */
+    fun stripReader(j: String): String =
+        j.lines().filterNot { Regex("^\\s*(Title|URL Source|Published Time|Markdown Content|Warning):").containsMatchIn(it) }.joinToString("\n").trim()
+
+    /** Reads one page (HTML, else the free Jina reader for JavaScript pages): research mode uses it for web pages and Reddit threads. */
+    fun readPage(url: String): Source? = read(url)
+
     private fun read(url: String): Source? {
         val (code, html) = fetchRaw(url, mapOf("User-Agent" to BROWSER_UA, "Accept" to "text/html,application/xhtml+xml,*/*"), cap = 600_000)
         var title = ""
@@ -542,8 +543,9 @@ object LiveTools {
             // JavaScript-heavy page or blocked: r.jina.ai renders it and returns plain text (free, no key).
             ok("https://r.jina.ai/$url", mapOf("Accept" to "text/plain"))?.let { j ->
                 if (j.length > text.length) {
-                    text = j
                     if (title.isBlank()) title = Regex("(?m)^Title:\\s*(.+)$").find(j)?.groupValues?.get(1)?.trim().orEmpty()
+                    // The reader's own header (Title / URL Source / Markdown Content) is not page text.
+                    text = stripReader(j)
                 }
             }
         }
@@ -603,9 +605,9 @@ object LiveTools {
     }
 
     private fun repo(owner: String, name: String): Source? {
-        val h = mapOf("Accept" to "application/vnd.github+json")
+        val h = mapOf("Accept" to "application/vnd.github+json") + com.absolute.maginx.plugins.GitHubAccess.authHeader()
         val base = "https://api.github.com/repos/$owner/$name"
-        val r = obj(ok(base, h)) ?: return null
+        val r = JSONObject(ok(base, h) ?: return null)
         val branch = r.optString("default_branch").ifBlank { "main" }
         val sb = StringBuilder()
         sb.append("GitHub repo ${r.optString("full_name")}: ${r.optString("description").takeIf { it != "null" }.orEmpty()} ")
@@ -615,17 +617,17 @@ object LiveTools {
         if (r.optBoolean("archived")) sb.append(", ARCHIVED")
         sb.append(". ")
         r.optJSONArray("topics")?.let { tp -> if (tp.length() > 0) sb.append("Topics: ").append((0 until tp.length()).joinToString(", ") { tp.optString(it) }).append(". ") }
-        obj(ok("$base/languages", h))?.let { o ->
+        ok("$base/languages", h)?.let { l ->
+            val o = JSONObject(l)
             val total = o.keys().asSequence().sumOf { o.optLong(it) }.coerceAtLeast(1)
-            if (o.length() > 0) {
-                sb.append("Languages: ").append(o.keys().asSequence().take(6).joinToString(", ") { "$it ${o.optLong(it) * 100 / total}%" }).append(". ")
-            }
+            sb.append("Languages: ").append(o.keys().asSequence().take(6).joinToString(", ") { "$it ${o.optLong(it) * 100 / total}%" }).append(". ")
         }
-        obj(ok("$base/releases/latest", h))?.let { o ->
-            val tag = o.optString("tag_name")
-            if (tag.isNotBlank()) sb.append("Latest release $tag on ${o.optString("published_at").take(10)}. ")
+        ok("$base/releases/latest", h)?.let { rel ->
+            val o = JSONObject(rel)
+            sb.append("Latest release ${o.optString("tag_name")} on ${o.optString("published_at").take(10)}. ")
         }
-        obj(ok("$base/git/trees/${enc(branch)}?recursive=1", h))?.optJSONArray("tree")?.let { arr ->
+        ok("$base/git/trees/${enc(branch)}?recursive=1", h)?.let { tr ->
+            val arr = JSONObject(tr).optJSONArray("tree") ?: JSONArray()
             val skip = Regex("(^|/)(node_modules|\\.git|vendor|dist|build|\\.idea|\\.gradle|__pycache__|\\.next|target)(/|$)")
             val paths = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
                 .filter { !skip.containsMatchIn(it.optString("path")) && it.optString("path").count { c -> c == '/' } <= 2 }
@@ -638,7 +640,7 @@ object LiveTools {
     }
 
     private fun shorten(url: String): Source? {
-        val o = obj(ok("https://is.gd/create.php?format=json&url=${enc(url)}")) ?: return null
+        val o = JSONObject(ok("https://is.gd/create.php?format=json&url=${enc(url)}") ?: return null)
         val s = o.optString("shorturl")
         if (s.isBlank()) return null
         return Source("Short link · is.gd", s, "Short link created just now with is.gd: $s → $url. It is permanent and public; anyone with it can open the page.")
@@ -754,7 +756,7 @@ object LiveTools {
     }
 
     private fun models(image: Boolean): Source? {
-        val arr = arr(ok("https://huggingface.co/api/models?sort=trendingScore&direction=-1&limit=12" + (if (image) "&pipeline_tag=text-to-image" else ""))) ?: return null
+        val arr = JSONArray(ok("https://huggingface.co/api/models?sort=trendingScore&direction=-1&limit=12" + (if (image) "&pipeline_tag=text-to-image" else "")) ?: return null)
         if (arr.length() == 0) return null
         val text = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.joinToString("; ") { m ->
             "${m.optString("id")} (${m.optString("pipeline_tag").ifBlank { "model" }}, ${fmtInt(m.optLong("likes"))} likes, ${fmtInt(m.optLong("downloads"))} downloads, created ${m.optString("createdAt").take(10)})"

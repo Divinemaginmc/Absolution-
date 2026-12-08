@@ -171,7 +171,7 @@ fun MonitoringFooter(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun OwnerUnlockDialog(onUnlocked: () -> Unit, onDismiss: () -> Unit) {
+internal fun OwnerUnlockDialog(onUnlocked: () -> Unit, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var pass by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -184,7 +184,7 @@ private fun OwnerUnlockDialog(onUnlocked: () -> Unit, onDismiss: () -> Unit) {
         title = { Text("Owner access", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Enter the owner passphrase to open the console.", fontSize = 13.sp)
+                Text("Enter the owner passphrase. It unlocks the Owner Console and the Absolution Director on this phone.", fontSize = 13.sp)
                 OutlinedTextField(
                     value = pass,
                     onValueChange = { pass = it; error = null },
@@ -219,7 +219,7 @@ private fun OwnerUnlockDialog(onUnlocked: () -> Unit, onDismiss: () -> Unit) {
     )
 }
 
-private enum class OcTab(val label: String) { LIVE("Live"), USERS("Users"), CRASHES("Crashes"), BROADCAST("Broadcast") }
+private enum class OcTab(val label: String) { LIVE("Live"), USERS("Users"), CRASHES("Crashes"), REPORTS("Reports"), HANDLES("Handles"), CONTROL("Control"), BROADCAST("Broadcast") }
 
 @Composable
 fun OwnerConsoleDialog(onDismiss: () -> Unit) {
@@ -318,6 +318,9 @@ fun OwnerConsoleDialog(onDismiss: () -> Unit) {
                                     refreshNonce++
                                 }
                             }
+                            OcTab.REPORTS -> ReportsTab()
+                            OcTab.HANDLES -> HandlesTab()
+                            OcTab.CONTROL -> ControlTab()
                             OcTab.BROADCAST -> BroadcastTab(d) { refreshNonce++ }
                         }
                     }

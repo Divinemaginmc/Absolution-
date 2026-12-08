@@ -15,7 +15,7 @@ import kotlin.math.floor
 import kotlin.math.pow
 
 /**
- * Minecraft-style XP: levels 1–100. XP comes from chatting (anti-spam: one award per 8 s and a
+ * XP: levels 1–100. XP comes from chatting (anti-spam: one award per 8 s and a
  * daily chat cap), winning roasts / roast battles / trivia / arcade matches, and earning Aura.
  */
 object XpLedger {
@@ -147,9 +147,9 @@ object Skins {
     val BUBBLES = listOf(
         BubbleSkin("nexus", "Nexus Pink (default)", 1, Color(0xEBFF2E9A), Color(0xE0B04DFF), Color(0x00000000)),
         BubbleSkin("obsidian", "Cyber Obsidian", 3, Color(0xFF1C1527), Color(0xFF0C0812), Color(0xFFB04DFF)),
-        BubbleSkin("sculk", "Sculk Cyan", 8, Color(0xFF0B3A41), Color(0xFF04171A), Color(0xFF2EF2E2)),
+        BubbleSkin("sculk", "Echo-moss Cyan", 8, Color(0xFF0B3A41), Color(0xFF04171A), Color(0xFF2EF2E2)),
         BubbleSkin("amethyst", "Amethyst Glow", 15, Color(0xFF8E44D9), Color(0xFF4A1A7A), Color(0xFFE0B3FF)),
-        BubbleSkin("netherite", "Netherite Gold", 25, Color(0xFF3B3236), Color(0xFF1E1A1C), Color(0xFFFFD24D))
+        BubbleSkin("netherite", "Underdark Gold", 25, Color(0xFF3B3236), Color(0xFF1E1A1C), Color(0xFFFFD24D))
     )
 
     data class ArrowColor(val id: String, val title: String, val unlockLevel: Int, val hex: String)
@@ -157,8 +157,8 @@ object Skins {
     val ARROWS = listOf(
         ArrowColor("cyan", "Soul Cyan", 1, "#8ff7ff"),
         ArrowColor("pink", "Nexus Pink", 2, "#ff7ac1"),
-        ArrowColor("gold", "Netherite Gold", 10, "#ffd24d"),
-        ArrowColor("ender", "Ender Purple", 18, "#c04dff"),
+        ArrowColor("gold", "Underdark Gold", 10, "#ffd24d"),
+        ArrowColor("ender", "Void Purple", 18, "#c04dff"),
         ArrowColor("toxic", "XP Green", 30, "#7dff4d")
     )
 

@@ -138,6 +138,8 @@ enum class AppStartJingle(val displayName: String, val description: String) {
 }
 
 enum class AppThemeMode(val displayName: String) {
+    /** Absolution v-2:0 Deluxe Edition: palette-driven (Hot Magenta / Neon Night / Electric Blue), the default. */
+    DELUXE("Deluxe Edition"),
     CLEAN_LIGHT("Clean Light"),
     ICHIGO_NEON("Nexus Pink"),
     YOUTUBE_DARK("YouTube Dark"),
@@ -146,12 +148,15 @@ enum class AppThemeMode(val displayName: String) {
 
     companion object {
         fun fromRaw(raw: String?): AppThemeMode {
-            return entries.firstOrNull { it.name == raw } ?: ICHIGO_NEON
+            return entries.firstOrNull { it.name == raw } ?: DELUXE
         }
     }
 }
 
 enum class BackdropMode(val displayName: String) {
+    /** The Deluxe Edition's own glowing wallpaper (palette-driven). Default; pairs with the Deluxe theme. */
+    DELUXE_GLOW("Deluxe Glow"),
+    /** Airy white/sky wallpaper: the "white Absolution" look. Picking it switches dark themes to Clean Light. */
     CAPCUT_SKY("CapCut Sky"),
     CLEAN_SURFACE("Clean Studio"),
     ICHIGO_ARTWORK("Nexus Wallpaper"),
@@ -159,7 +164,7 @@ enum class BackdropMode(val displayName: String) {
 
     companion object {
         fun fromRaw(raw: String?): BackdropMode {
-            return entries.firstOrNull { it.name == raw } ?: CAPCUT_SKY
+            return entries.firstOrNull { it.name == raw } ?: DELUXE_GLOW
         }
     }
 }
@@ -326,9 +331,9 @@ data class TrendingSuggestion(
 
 @Immutable
 data class AppSettings(
-    val themeMode: AppThemeMode = AppThemeMode.ICHIGO_NEON,
+    val themeMode: AppThemeMode = AppThemeMode.DELUXE,
     val accentPalette: AccentPalette = AccentPalette.NEXUS_PINK,
-    val backdropMode: BackdropMode = BackdropMode.CAPCUT_SKY,
+    val backdropMode: BackdropMode = BackdropMode.DELUXE_GLOW,
     val customBackdropUri: String? = null,
     val backdropBlurDp: Float = 0f,
     val backdropDimAlpha: Float = 0.28f,
@@ -569,7 +574,9 @@ data class AssistantMessage(
     val maginImageUrl: String? = null,
     val maginImageLoading: Boolean = false,
     /** Short chips describing actions MAGIN-X executed ("🎨 Sculk theme", "🐉 Dragon"…). */
-    val actionChips: List<String> = emptyList()
+    val actionChips: List<String> = emptyList(),
+    /** v-2:5 MAGIN-X threads: 1 = 👍, -1 = 👎, 0 = none. */
+    val feedback: Int = 0
 )
 
 object YouTubeUtils {

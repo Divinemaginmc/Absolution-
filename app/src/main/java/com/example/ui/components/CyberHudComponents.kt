@@ -78,6 +78,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import com.example.engine.theme.frostedGlass
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -121,6 +122,17 @@ fun CyberHudFrameCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = CutCornerShape(topStart = cutCorner, bottomEnd = cutCorner, topEnd = 6.dp, bottomStart = 6.dp)
+    if (com.example.engine.theme.LocalFrostedGlass.current) {
+        // Deluxe: pure frosted glass, no HUD brackets; the accent survives as a faint wash.
+        Surface(
+            shape = shape,
+            color = Color.Transparent,
+            modifier = modifier.frostedGlass(shape, tint = accentColor.copy(alpha = 0.05f))
+        ) {
+            Column(content = content)
+        }
+        return
+    }
     Surface(
         shape = shape,
         color = backgroundColor,

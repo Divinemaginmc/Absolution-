@@ -49,6 +49,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MovieFilter
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.BrandingWatermark
@@ -56,6 +58,7 @@ import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDone
@@ -101,6 +104,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -162,7 +166,11 @@ private enum class SettingsBranch(val title: String, val subtitle: String) {
     MUSIC_STUDIO("Music & Start Sound", "Generated tracks, looping studio audio & phone startup chimes"),
     ALARMS("Alarm & Recall Chimes", "Self-reminder chimes & timer feedback"),
     ACCOUNT_VAULT("Account & Cloud Vault", "Profile photo, Google sync, friends & vault"),
-    CODEX("Absolution Codex", "The living architecture of arcane sovereignty")
+    CODEX("Absolution Codex", "The living architecture of arcane sovereignty"),
+    ENGINES("AbsoluteMagin Engines", "Engines, versions, storage cleanup & Experimental"),
+    TRANSITIONS("Transition Studio", "Edit every screen transition like a video editor"),
+    DIRECTOR("Absolution Director 🔑", "Owner editor: edit placement, looks, motion & text of the whole app"),
+    HELP_DATA("Help, privacy & data", "Report a problem · Data Saver · Smoothness · Reminders · Updates · Delete account")
 }
 
 private data class BranchTileSpec(
@@ -253,6 +261,34 @@ fun SettingsSheet(
     val branchTiles = remember {
         listOf(
             BranchTileSpec(
+                branch = SettingsBranch.HELP_DATA,
+                icon = Icons.Rounded.Settings,
+                badgeBg = Color(0xFF7DFFAF),
+                badgeTint = Color(0xFF2BE4FF),
+                keywords = "help report problem bug feedback privacy data saver gps location exif video autoplay smoothness refresh 90 120 hz quality reminders alarms exact update version film download delete account"
+            ),
+            BranchTileSpec(
+                branch = SettingsBranch.DIRECTOR,
+                icon = Icons.Rounded.AutoFixHigh,
+                badgeBg = Color(0xFFFFD23F),
+                badgeTint = Color(0xFFFF1F8F),
+                keywords = "director admin owner editor edit capcut placement position move scale rotate layout composition animation motion speed welcome intro text effect publish"
+            ),
+            BranchTileSpec(
+                branch = SettingsBranch.ENGINES,
+                icon = Icons.Rounded.Memory,
+                badgeBg = Color(0xFFFF1F8F),
+                badgeTint = Color(0xFFFF7AC0),
+                keywords = "engine engines absolutemagin magin-x version update about experimental performance fps hud storage cache clean optimise animation text theme"
+            ),
+            BranchTileSpec(
+                branch = SettingsBranch.TRANSITIONS,
+                icon = Icons.Rounded.MovieFilter,
+                badgeBg = Color(0xFF2A2BFF),
+                badgeTint = Color(0xFF58FFD0),
+                keywords = "transition transitions studio animation motion swipe slide fade dissolve wipe glitch cube page curve easing spring preset editor video"
+            ),
+            BranchTileSpec(
                 branch = SettingsBranch.APPEARANCE,
                 icon = Icons.Rounded.Palette,
                 badgeBg = Color(0xFFFF3DA8),
@@ -304,12 +340,23 @@ fun SettingsSheet(
         )
     }
 
-    val filteredBranches = remember(searchQuery, branchTiles) {
+    val directorOn by com.example.core.telemetry.OwnerAccess.unlocked.collectAsState()
+    var askOwnerForDirector by remember { mutableStateOf(false) }
+    if (askOwnerForDirector) {
+        OwnerUnlockDialog(
+            onUnlocked = { askOwnerForDirector = false; activeBranch = SettingsBranch.DIRECTOR },
+            onDismiss = { askOwnerForDirector = false },
+        )
+    }
+    val filteredBranches = remember(searchQuery, branchTiles, directorOn) {
         val q = searchQuery.trim()
+        // The Director tile is always listed (it used to hide until the owner unlocked, which made it hard
+        // to find). Locked, it asks for the owner passphrase first.
+        val visible = branchTiles
         if (q.isBlank()) {
-            branchTiles
+            visible
         } else {
-            branchTiles.filter {
+            visible.filter {
                 it.branch.title.contains(q, ignoreCase = true) ||
                     it.branch.subtitle.contains(q, ignoreCase = true) ||
                     it.keywords.contains(q, ignoreCase = true)
@@ -543,7 +590,8 @@ fun SettingsSheet(
                                             BranchSummaryRowCard(
                                                 spec = spec,
                                                 onClick = {
-                                                    activeBranch = spec.branch
+                                                    if (spec.branch == SettingsBranch.DIRECTOR && !directorOn) askOwnerForDirector = true
+                                                    else activeBranch = spec.branch
                                                 }
                                             )
                                         }
@@ -634,7 +682,7 @@ fun SettingsSheet(
                                         id = "visual_theme",
                                         title = "Visual Theme",
                                         summary = settings.themeMode.displayName,
-                                        description = "Shift the canvas from airy Clean Light to radiant Neon Anime, deep YouTube Dark, or pure AMOLED Black.",
+                                        description = "Deluxe Edition (default) re-colours everything from one palette: Hot Magenta, Neon Night or Electric Blue. Or pick a classic look: Clean Light, Neon Anime, YouTube Dark, AMOLED Black.",
                                         isExpanded = expandedItemId == "visual_theme",
                                         onToggleExpand = {
                                             expandedItemId = if (expandedItemId == "visual_theme") null else "visual_theme"
@@ -653,13 +701,24 @@ fun SettingsSheet(
                                                 )
                                             }
                                         }
+                                        Spacer(Modifier.height(12.dp))
+                                        Text(
+                                            "DELUXE PALETTE",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                        com.example.engine.ui.DeluxePalettePicker(onPicked = {
+                                            if (settings.themeMode != AppThemeMode.DELUXE) viewModel.setThemeMode(AppThemeMode.DELUXE)
+                                        })
                                     }
 
                                     ExpandableBranchCard(
                                         id = "accent_palette",
                                         title = "Accent Palette",
                                         summary = settings.accentPalette.displayName,
-                                        description = "Choose the primary luminous energy color for highlights, interactive pills, and active indicators.",
+                                        description = "Primary highlight colour for the classic themes. Deluxe Edition takes its colours from the Deluxe palette above.",
                                         isExpanded = expandedItemId == "accent_palette",
                                         onToggleExpand = {
                                             expandedItemId = if (expandedItemId == "accent_palette") null else "accent_palette"
@@ -847,7 +906,7 @@ fun SettingsSheet(
                                         id = "backdrop_mode",
                                         title = "Canvas Backdrop",
                                         summary = settings.backdropMode.displayName,
-                                        description = "Choose between a clean gradient surface, the bundled neon anime wallpaper, or a custom gallery image.",
+                                        description = "Deluxe Glow (pink Deluxe look), CapCut Sky (white Absolution; switches to Clean Light), Clean Studio, the neon anime wallpaper, or your own photo.",
                                         isExpanded = expandedItemId == "backdrop_mode",
                                         onToggleExpand = {
                                             expandedItemId = if (expandedItemId == "backdrop_mode") null else "backdrop_mode"
@@ -888,7 +947,7 @@ fun SettingsSheet(
                                         }
                                     }
 
-                                    if (settings.backdropMode != BackdropMode.CLEAN_SURFACE && settings.backdropMode != BackdropMode.CAPCUT_SKY) {
+                                    if (settings.backdropMode != BackdropMode.CLEAN_SURFACE && settings.backdropMode != BackdropMode.CAPCUT_SKY && settings.backdropMode != BackdropMode.DELUXE_GLOW) {
                                         ExpandableBranchCard(
                                             id = "backdrop_tuning",
                                             title = "Glass Blur & Opacity",
@@ -1051,25 +1110,16 @@ fun SettingsSheet(
 
                                     OfflineBrainCard()
 
-                                    MobHapticsCard()
+                                    ChatEffectsCard()
 
-                                    // ⚡ World & Emotion Director: fire any GTA stunt, activity or emotion.
-                                    OutlinedButton(
-                                        onClick = {
-                                            onDismiss()
-                                            com.example.ui.chat.WorldDirector.show()
-                                        },
-                                        shape = nexusCutShape(10.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("settings_world_director_btn")
-                                    ) {
-                                        Text("⚡ World & Emotion Director", fontWeight = FontWeight.Bold)
-                                    }
+                                    // 🎙️ Neural voices.
+                                    NeuralVoiceCard()
 
                                     ProgressSkinsCard()
 
                                     ProAiRoutingCard()
+                                    Spacer(Modifier.height(12.dp))
+                                    GroqVoiceCard()
 
                                     BranchSwitchCard(
                                         icon = Icons.Rounded.AutoAwesome,
@@ -1318,6 +1368,8 @@ fun SettingsSheet(
                                         icon = Icons.AutoMirrored.Rounded.VolumeUp,
                                         subtitle = "Tap any chime to audition and assign it as your self-reminder alert sound."
                                     )
+
+                                    MorningBriefingSetting()
 
                                     AlarmSoundPreference.entries.forEach { sound ->
                                         val selected = settings.alarmSound == sound
@@ -1687,6 +1739,24 @@ fun SettingsSheet(
                                             Text(if (isGuestMode) "Switch Account" else "Sign Out", fontWeight = FontWeight.Bold)
                                         }
                                     }
+                                    // v-2:2 Identity: account deletion (also under Help, privacy & data).
+                                    com.example.engine.settings.DeleteAccountButton()
+                                }
+
+                                SettingsBranch.ENGINES -> {
+                                    com.example.engine.ui.EnginesPanel()
+                                }
+
+                                SettingsBranch.TRANSITIONS -> {
+                                    com.example.engine.transition.TransitionStudio(reducedMotion = settings.reducedMotion)
+                                }
+
+                                SettingsBranch.DIRECTOR -> {
+                                    com.example.engine.studio.DirectorPanel(onStartEditing = onDismiss)
+                                }
+
+                                SettingsBranch.HELP_DATA -> {
+                                    com.example.engine.settings.EssentialsPanel()
                                 }
 
                                 SettingsBranch.CODEX -> {
@@ -2250,6 +2320,166 @@ private fun ProAiRoutingCard() {
                     }) { Text("Remove") }
                 }
             }
+        }
+    }
+}
+
+
+/**
+ * 🎭 MAGIN-X voice — Groq Orpheus key box. Paste a `gsk_…` key, see today's remaining voice budget
+ * and hear each mob's acted voice (one request per new line; repeats come from the cache).
+ */
+@Composable
+private fun GroqVoiceCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val status by com.example.voice.GroqTts.status.collectAsStateWithLifecycle()
+    var saved by remember { mutableStateOf(com.example.voice.VoiceKeys.runtimeGroqKey) }
+    var draft by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf(false) }
+    var next by remember { mutableStateOf(0) }
+    val buildKey = remember { com.example.voice.VoiceKeys.buildGroqKey.startsWith("gsk_") }
+    val keyLine = when {
+        saved.isNotBlank() -> "Your key on this device (${com.example.voice.VoiceKeys.masked(saved)})"
+        buildKey -> "Groq key built into this app"
+        else -> "No Groq key — MAGIN-X uses Edge / Kokoro voices"
+    }
+    val cast = remember { listOf(com.example.voice.VoiceCharacter.MAGIN_X) }
+    NeonGlassCard(accent = NeonInk.Cyan, modifier = Modifier.fillMaxWidth()) {
+        NexusKicker("MAGIN-X voice · Groq Orpheus")
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "MAGIN-X gets an acted voice with emotion (groans, sighs, laughs), its own speed and its own filter. " +
+                "Free Groq keys allow about 100 new lines a day; lines you've heard before replay from the cache, and when the budget runs out the Edge voices take over.",
+            style = MaterialTheme.typography.bodySmall,
+            color = NeonInk.TextLow
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(keyLine, style = MaterialTheme.typography.labelLarge, color = NeonInk.TextHigh)
+        Text(
+            "${status.message} · ${status.remaining}/100 left today",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (status.ok) NeonInk.TextLow else NeonInk.Magenta
+        )
+        Spacer(Modifier.height(10.dp))
+        if (editing) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                singleLine = true,
+                label = { Text("Groq API key (gsk_…)") },
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                NexusButton(
+                    text = "Save key",
+                    onClick = {
+                        com.example.voice.VoiceKeys.setGroqKey(context, draft)
+                        saved = com.example.voice.VoiceKeys.runtimeGroqKey
+                        draft = ""
+                        editing = false
+                    },
+                    enabled = draft.trim().startsWith("gsk_"),
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { editing = false; draft = "" }) { Text("Cancel") }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                NexusButton(
+                    text = if (saved.isBlank()) "Paste Groq key" else "Replace key",
+                    onClick = { editing = true },
+                    modifier = Modifier.weight(1f)
+                )
+                if (saved.isNotBlank()) {
+                    TextButton(onClick = {
+                        com.example.voice.VoiceKeys.setGroqKey(context, "")
+                        saved = ""
+                    }) { Text("Remove") }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            val who = cast[next % cast.size]
+            NexusButton(
+                text = "${who.emoji} Hear ${who.displayName}",
+                onClick = {
+                    com.example.voice.VoiceQueueManager.attach(context)
+                    com.example.voice.VoiceQueueManager.stopAll()
+                    com.example.voice.VoiceQueueManager.say(
+                        who,
+                        com.example.voice.VoiceSamples.line(who),
+                        com.example.voice.VoiceQueueManager.Priority.CINEMATIC,
+                        force = true
+                    )
+                    next++
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        VoiceLab(remaining = status.remaining)
+    }
+}
+
+/**
+ * 🎚️ Voice Lab: Smooth mode, today's Groq budget, and every character with its logo, the engine that
+ * voiced its last line and a Play button. Smooth mode = studio EQ + light room only at 1.0× speed, the
+ * "no lag, no scratch" setting for weak phones and earphones.
+ */
+@Composable
+private fun VoiceLab(remaining: Int) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val smooth by com.example.voice.NeuralVoice.smoothFlow.collectAsStateWithLifecycle()
+    val engines by com.example.voice.NeuralVoice.engines.collectAsStateWithLifecycle()
+    val cast = remember { listOf(com.example.voice.VoiceCharacter.MAGIN_X) }
+    NexusKicker("Voice Lab")
+    Spacer(Modifier.height(6.dp))
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f)) {
+            Text("Smooth mode", style = MaterialTheme.typography.labelLarge, color = NeonInk.TextHigh)
+            Text(
+                "Natural voices: no echo tricks, normal speed. Turn this on if any voice sounds laggy or scratchy.",
+                style = MaterialTheme.typography.bodySmall, color = NeonInk.TextLow
+            )
+        }
+        Switch(checked = smooth, onCheckedChange = { com.example.voice.NeuralVoice.setSmooth(context, it) })
+    }
+    Spacer(Modifier.height(10.dp))
+    val frac = (remaining.coerceIn(0, 100) / 100f)
+    Text("Groq voices left today: $remaining / 100", style = MaterialTheme.typography.bodySmall, color = NeonInk.TextLow)
+    Spacer(Modifier.height(4.dp))
+    Box(
+        Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+            .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f))
+    ) {
+        Box(
+            Modifier.fillMaxWidth(frac).height(6.dp).clip(RoundedCornerShape(3.dp))
+                .background(if (frac > 0.25f) NeonInk.Cyan else NeonInk.Magenta)
+        )
+    }
+    Spacer(Modifier.height(10.dp))
+    cast.forEach { ch ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+        ) {
+            Text(ch.emoji, fontSize = 22.sp, modifier = Modifier.width(30.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(ch.displayName, style = MaterialTheme.typography.labelLarge, color = NeonInk.TextHigh)
+                Text(
+                    engines[ch.id] ?: "Groq · ${ch.groqVoice}",
+                    style = MaterialTheme.typography.bodySmall, color = NeonInk.TextLow, maxLines = 1
+                )
+            }
+            TextButton(onClick = {
+                com.example.voice.VoiceQueueManager.attach(context)
+                com.example.voice.VoiceQueueManager.stopAll()
+                com.example.voice.VoiceQueueManager.say(
+                    ch, com.example.voice.VoiceSamples.line(ch), com.example.voice.VoiceQueueManager.Priority.CINEMATIC, force = true
+                )
+            }) { Text("▶ Play") }
         }
     }
 }

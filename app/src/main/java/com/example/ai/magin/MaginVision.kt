@@ -31,6 +31,20 @@ data class VisualInput(val base64Jpeg: String, val kind: Kind, val frames: Int) 
 }
 
 /**
+ * What we know about memes this phone sent (title + small preview), keyed by the URL that went into the chat.
+ * The chat message is only the URL, so without this MAGIN-X has nothing to go on when a big GIF won't load.
+ */
+object MemeCaptions {
+    data class Info(val title: String, val thumb: String?)
+    private val map = LruCache<String, Info>(96)
+    fun remember(url: String, title: String, thumb: String?) {
+        if (url.isBlank()) return
+        map.put(url.trim(), Info(title.trim(), thumb?.takeIf { it.isNotBlank() && it.trim() != url.trim() }))
+    }
+    fun of(url: String): Info? = map.get(url.trim())
+}
+
+/**
  * Eyes for MAGIN-X. Turns an image / GIF / video (http(s) URL or content:// URI) into a compact
  * JPEG that every vision model can read. GIFs and videos become a strip of key frames so the
  * model understands motion. Results are cached, so re-asking about the same meme is instant.
@@ -38,6 +52,8 @@ data class VisualInput(val base64Jpeg: String, val kind: Kind, val frames: Int) 
 object MaginVision {
     private const val TAG = "MaginVision"
     private const val MAX_BYTES = 18 * 1024 * 1024
+    /** Multi-frame decoding (Movie) is slow on big GIFs; above this size we read the first frame only. */
+    private const val GIF_FRAMES_MAX_BYTES = 5 * 1024 * 1024
     private val cache = LruCache<String, VisualInput>(24)
 
     private val videoExt = listOf(".mp4", ".webm", ".mov", ".m4v", ".3gp", ".mkv")
@@ -55,23 +71,35 @@ object MaginVision {
     suspend fun load(context: Context, source: String): VisualInput? {
         val key = source.trim()
         cache.get(key)?.let { return it }
-        val result = withTimeoutOrNull(8_000L) {
+        val result = loadOnce(context, key)
+            // The full GIF failed or was too slow: the small preview the picker showed is enough to judge a meme.
+            ?: MemeCaptions.of(key)?.thumb?.let { thumb -> loadOnce(context, thumb.trim()) }
+        if (result != null) cache.put(key, result)
+        return result
+    }
+
+    private suspend fun loadOnce(context: Context, key: String): VisualInput? {
+        return withTimeoutOrNull(15_000L) {
             withContext(Dispatchers.IO) {
                 runCatching {
                     val lower = key.substringBefore('?').lowercase()
                     when {
                         key.startsWith("content://") || key.startsWith("file://") -> fromUri(context, Uri.parse(key))
                         isVideoUrl(key) -> fromVideo { r -> r.setDataSource(normalizeVideoUrl(key), HashMap()) }
-                        lower.endsWith(".gif") -> fetchBytes(context, key)?.let { fromGifBytes(it) ?: fromImageBytes(it) }
+                        lower.endsWith(".gif") -> fetchBytes(context, key)?.let { gifInput(it) }
                         else -> fetchBytes(context, key)?.let { bytes ->
-                            if (isGif(bytes)) fromGifBytes(bytes) ?: fromImageBytes(bytes) else fromImageBytes(bytes)
+                            if (isGif(bytes)) gifInput(bytes) else fromImageBytes(bytes)
                         }
                     }
                 }.onFailure { Log.w(TAG, "vision load failed: ${it.message}") }.getOrNull()
             }
         }
-        if (result != null) cache.put(key, result)
-        return result
+    }
+
+    /** Frames for small GIFs; the first frame (still shows the caption) for big ones or when frames fail. */
+    private fun gifInput(bytes: ByteArray): VisualInput? {
+        if (bytes.size <= GIF_FRAMES_MAX_BYTES) runCatching { fromGifBytes(bytes) }.getOrNull()?.let { return it }
+        return fromImageBytes(bytes)
     }
 
     private fun normalizeVideoUrl(url: String): String =
@@ -121,11 +149,15 @@ object MaginVision {
         if (w <= 0 || h <= 0) return null
         val duration = movie.duration().coerceAtLeast(1)
         val count = if (duration < 400) 1 else 3
+        // Draw each frame straight into a small bitmap (max 512 px): far less memory and time on big GIFs.
+        val s = minOf(1f, 512f / maxOf(w, h))
+        val fw = (w * s).toInt().coerceAtLeast(1); val fh = (h * s).toInt().coerceAtLeast(1)
         val frames = (0 until count).mapNotNull { i ->
             runCatching {
-                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val bmp = Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888)
                 val c = Canvas(bmp)
                 c.drawColor(Color.WHITE)
+                c.scale(s, s)
                 movie.setTime(((duration - 1) * (i + 0.5f) / count).toInt())
                 movie.draw(c, 0f, 0f)
                 bmp

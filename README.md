@@ -52,18 +52,18 @@ and violet neon accents and the bundled `drawable-nodpi/bg_neon_anime.jpg` wallp
 
 ## Building an Installable APK on GitHub
 
-This repository includes `.github/workflows/build-apk.yml`, which automatically runs on every push to `main`/`master` (or via **Actions -> Build & Release MAGIN X APK -> Run workflow**):
+This repository includes `.github/workflows/build-apk.yml`, which automatically runs on every push to `main` (or via **Actions -> Build & Release Absolute Magin APK -> Run workflow**):
 
-1. Decodes `debug.keystore.base64` (or `DEBUG_KEYSTORE_BASE64` secret) into `debug.keystore` so the APK is signed consistently.
-2. Prepares `.env` (including extracting `MX_GOOGLE_WEB_CLIENT_ID` from `google-services.json` or GitHub Secrets if available) and runs `:maginx:testDebugUnitTest` and `:maginx:assembleOptimized` using Gradle `9.3.1` and JDK `21`.
+1. Decodes `debug.keystore.base64` (or `DEBUG_KEYSTORE_BASE64` secret) into `debug.keystore` so the APK is signed properly.
+2. Runs `:app:testDebugUnitTest` and `:app:assembleOptimized` (a non-debuggable build type with debug signing; much smoother than a debuggable APK) using Gradle `9.3.1` and JDK `21`.
 3. Aligns to 16KB pages and signs with `apksigner` (v1 + v2 + v3).
-4. Publishes the ready-to-install `.apk` directly under **Releases** (`MAGIN-X-build-<N>.apk`, avoiding GitHub Actions' `artifact.zip` wrapper).
+4. Publishes the ready-to-install `.apk` directly under **Releases** (avoiding GitHub Actions' `artifact.zip` wrapper).
 
 ### How to Install on Android
 1. Push this project to your GitHub repository (e.g., `jevibeapexer/Manux`).
-2. Wait for the **Build & Release MAGIN X APK** workflow under the **Actions** tab to finish with a green checkmark.
-3. Open your repository's **Releases** page and download `MAGIN-X-build-<N>.apk` directly onto your Android device to install.
+2. Wait for the **Build & Release Absolute Magin APK** workflow under the **Actions** tab to finish with a green checkmark.
+3. Open your repository's **Releases** page and download `Absolution-build-<N>.apk` directly onto your Android device to install.
 
 > **Note:**
 > - If the release step reports a permission error, enable **Settings -> Actions -> General -> Workflow permissions -> Read and write permissions** in your GitHub repository.
-> - Because AI Studio omits credential files (`app/google-services.json` and `debug.keystore.base64`) when pushing to GitHub, add `GOOGLE_SERVICES_JSON` (or `MX_GOOGLE_WEB_CLIENT_ID`) and optionally `DEBUG_KEYSTORE_BASE64` under **Settings -> Secrets and variables -> Actions** if you want Google Sign-In and consistent signing active in the GitHub-built MAGIN X APK.
+> - Because AI Studio omits credential files (`app/google-services.json` and `debug.keystore.base64`) when pushing to GitHub, add `GOOGLE_SERVICES_JSON` (and optionally `DEBUG_KEYSTORE_BASE64`) under **Settings -> Secrets and variables -> Actions** if you want full Google Sign-In, Firestore, and Gemini AI active in the GitHub-built APK.

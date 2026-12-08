@@ -14,7 +14,11 @@ package com.absolute.maginx.ai
 enum class Cat(val label: String) { TRENDING("Trending"), PHOTO("Your photo"), TEMPLATES("Templates"), STYLES("Styles") }
 
 /** [edit] != null means "choose or take a photo, then apply this instruction to it". */
-data class Template(val id: String, val name: String, val emoji: String, val cat: Cat, val prompt: String, val edit: String? = null) {
+data class Template(
+    val id: String, val name: String, val emoji: String, val cat: Cat, val prompt: String, val edit: String? = null,
+    /** https preview for templates added from the Owner Console (built-in ones use assets/tpl/<id>.jpg). */
+    val image: String? = null
+) {
     /** Stable gradient for the fallback tile. */
     val colors: Pair<Long, Long>
         get() {
@@ -120,7 +124,13 @@ object Templates {
     )
 
     /** Trending also leads with a few "Your photo" styles, like the big apps do. */
-    fun of(cat: Cat): List<Template> =
-        if (cat == Cat.TRENDING) all.filter { it.cat == Cat.PHOTO }.take(4) + all.filter { it.cat == Cat.TRENDING }
+    /** Templates published from the Owner Console (see MxViewModel.syncRemote); shown first in their tab. */
+    @Volatile var remote: List<Template> = emptyList()
+
+    fun of(cat: Cat): List<Template> {
+        val r = remote.filter { it.cat == cat }
+        val builtIn = if (cat == Cat.TRENDING) all.filter { it.cat == Cat.PHOTO }.take(4) + all.filter { it.cat == Cat.TRENDING }
         else all.filter { it.cat == cat }
+        return r + builtIn.filter { b -> r.none { it.id == b.id } }
+    }
 }

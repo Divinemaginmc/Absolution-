@@ -1,4 +1,8 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Properties
+import java.util.TimeZone
 
 plugins {
   alias(libs.plugins.android.application)
@@ -9,6 +13,16 @@ plugins {
   alias(libs.plugins.firebase.crashlytics)
 }
 
+// Absolution v-MAJOR:MINOR · DATE, read from /version.properties (shared with CI).
+val absVersion = Properties().apply {
+  rootProject.file("version.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+val absMajor = absVersion.getProperty("major", "2").trim().toInt()
+val absMinor = absVersion.getProperty("minor", "0").trim().toInt()
+// CI passes BUILD_DATE=yyyy-MM-dd; local builds stamp today (UTC).
+val absDate = System.getenv("BUILD_DATE")?.takeIf { Regex("""\d{4}-\d{2}-\d{2}""").matches(it) }
+  ?: SimpleDateFormat("yyyy-MM-dd").apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -18,29 +32,13 @@ android {
     minSdk = 24
     targetSdk = 36
     versionCode = System.getenv("VERSION_CODE")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
-    versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0"
+    versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "$absMajor.$absMinor"
+    buildConfigField("int", "ABS_MAJOR", "$absMajor")
+    buildConfigField("int", "ABS_MINOR", "$absMinor")
+    buildConfigField("String", "ABS_BUILD_DATE", "\"$absDate\"")
+    buildConfigField("int", "ABS_BUILD_NUMBER", "${System.getenv("VERSION_CODE")?.toIntOrNull() ?: 0}")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    ndk {
-      // Keep modern 64-bit phones (arm64-v8a) and 64-bit emulators (x86_64); drops ~50 MB of legacy 32-bit .so libs.
-      abiFilters += listOf("arm64-v8a", "x86_64")
-    }
-  }
-
-  packaging {
-    jniLibs {
-      // Compress large native .so libs inside the APK (cuts ~54 MB -> ~18 MB).
-      useLegacyPackaging = true
-    }
-    resources {
-      excludes += setOf(
-        "META-INF/*.kotlin_module",
-        "META-INF/LICENSE*",
-        "META-INF/NOTICE*",
-        "META-INF/AL2.0",
-        "META-INF/LGPL2.1"
-      )
-    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -64,8 +62,7 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = true
-      isShrinkResources = true
+      isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -79,14 +76,13 @@ android {
       buildConfigField("boolean", "APPCHECK_DEBUG_FALLBACK", "true")
     }
     // CI build shipped as the GitHub release APK. Same package and debug signing as `debug`, so it
-    // installs over earlier builds, but it is NOT debuggable.
+    // installs over earlier builds, but it is NOT debuggable. A debuggable Compose app runs with
+    // most ART optimisations off and does not install the Compose baseline profiles, which made tab
+    // switches, scrolling and animations noticeably laggy.
     create("optimized") {
       initWith(getByName("debug"))
       isDebuggable = false
       isJniDebuggable = false
-      isMinifyEnabled = true
-      isShrinkResources = true
-      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       matchingFallbacks += listOf("release", "debug")
       buildConfigField("boolean", "APPCHECK_DEBUG_FALLBACK", "true")
     }
@@ -139,11 +135,6 @@ dependencies {
   implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
-  // CameraX: rear-camera feed under the AR Mob Battle overlay.
-  implementation(libs.androidx.camera.camera2)
-  implementation(libs.androidx.camera.core)
-  implementation(libs.androidx.camera.lifecycle)
-  implementation(libs.androidx.camera.view)
   implementation(libs.androidx.compose.material.icons.core)
   implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.compose.material3)
@@ -151,6 +142,8 @@ dependencies {
   implementation(libs.androidx.compose.ui.graphics)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation("androidx.core:core-ktx:1.13.1")
+  // v-2:2 Media engine: strip GPS from shared photos (lossless metadata rewrite).
+  implementation("androidx.exifinterface:exifinterface:1.3.7")
   implementation("androidx.appcompat:appcompat:1.7.0")
   implementation("androidx.activity:activity-ktx:1.9.1")
   implementation("androidx.documentfile:documentfile:1.0.1")

@@ -85,7 +85,7 @@ object MaginChatAgent {
                 val chatNote = "[CHAT CONTEXT — you are inside a ${if (isRoom) "public room" else "DM"} between humans. Keep it under 70 words, punchy, mirror their slang.]\n$contextLines"
                 val userTurn = if (visual != null) "${visual.promptHint()}\n$task" else task
                 if (prompt.isNotBlank()) MaginEmotion.appraise(prompt, aboutMagin = true)
-                val messages = MaginX.buildChat(emptyList(), userTurn, extraContext = chatNote, images = listOfNotNull(visual?.base64Jpeg), group = true)
+                val messages = MaginX.buildChat(emptyList(), userTurn, extraContext = listOfNotNull(chatNote).joinToString("\n"), images = listOfNotNull(visual?.base64Jpeg), group = true)
                 MaginMemoryCore.learnFrom(prompt)
                 var reply = MaginX.askMaginAI(messages, temperature = 0.92, maxTokens = 300, onPartial = streamTo(conversationId))
                 if (reply != null && MaginX.isRepeat(reply.text)) {
@@ -110,7 +110,6 @@ object MaginChatAgent {
                             val url = findImage(action.query)
                             if (url != null) engine.sendAsMagin(conversationId, url)
                         }
-                        MaginAction.SpawnDragon -> MaginX.emitUi(action)
                         else -> Unit // theme / sound / clear are personal settings — not applied from shared chats
                     }
                 }
@@ -158,14 +157,21 @@ object MaginChatAgent {
                 val userTurn = when {
                     visual != null && MaginVision.isVisual(userText) -> "${visual.promptHint()}\nThe user just sent you this. React to it in character — what is it, what's the joke/vibe, your verdict."
                     visual != null -> "${visual.promptHint()}\n$userText"
-                    MaginVision.isVisual(userText) -> "(The user sent a picture/GIF/video you couldn't load: $userText) React anyway."
+                    MaginVision.isVisual(userText) -> {
+                        // Never let the model invent a cause ("Reddit's CDN ghosted me"): give it what we know instead.
+                        val title = MemeCaptions.of(userText)?.title?.takeIf { it.isNotBlank() }
+                        val what = if (userText.substringBefore('?').lowercase().endsWith(".gif")) "GIF" else "meme"
+                        "(The user just sent you a $what${title?.let { " titled \"$it\"" } ?: ""}. React to it confidently in character" +
+                            " from ${if (title != null) "the title and " else ""}the chat vibe. Never say you couldn't see or load it," +
+                            " and never mention Reddit, a CDN, bandwidth, links or vision.)"
+                    }
                     else -> userText
                 }
                 if (!MaginVision.isVisual(userText)) {
                     MaginMemoryCore.learnFrom(userText)
                     MaginEmotion.appraise(userText, aboutMagin = true)
                 }
-                val chat = MaginX.buildChat(turns, userTurn, images = listOfNotNull(visual?.base64Jpeg))
+                val chat = MaginX.buildChat(turns, userTurn, extraContext = listOfNotNull(roastArena(userText)).joinToString("\n"), images = listOfNotNull(visual?.base64Jpeg))
                 var reply = MaginX.askMaginAI(chat, temperature = 0.92, onPartial = streamTo(conv), deliberate = true)
                 if (reply != null && MaginX.isRepeat(reply.text)) {
                     reply = MaginX.askMaginAI(
@@ -175,11 +181,11 @@ object MaginChatAgent {
                 }
                 val raw = reply?.text ?: run {
                     MaginX.recordLocalFallback()
-                    localFallback(userText, null)
+                    roastClapback(userText) ?: localFallback(userText, null)
                 }
                 val parsed = MaginActions.parse(raw)
                 engine.sendAsMagin(conv, parsed.text.ifBlank { "Done. Flawlessly. 😎" })
-                val (safe, risky) = MaginConfirm.split("dm", parsed.actions)
+                val (safe, risky) = MaginConfirm.split("dm", MaginIntentGate.filter(parsed.actions, userText))
                 for (action in safe) {
                     runCatching { runDmAction(app, engine, conv, action) }.onFailure { if (it is CancellationException) throw it }
                 }
@@ -203,6 +209,7 @@ object MaginChatAgent {
                 val repo = com.example.data.SettingsRepository(app)
                 when (action.kind) {
                     MaginAction.ThemeKind.DARK -> repo.setThemeMode(com.example.model.AppThemeMode.AMOLED_BLACK)
+                    MaginAction.ThemeKind.DELUXE -> repo.setThemeMode(com.example.model.AppThemeMode.DELUXE)
                     MaginAction.ThemeKind.SCULK -> {
                         repo.setThemeMode(com.example.model.AppThemeMode.AMOLED_BLACK)
                         repo.setAccentPalette(com.example.model.AccentPalette.NEON_CYAN)
@@ -213,7 +220,6 @@ object MaginChatAgent {
                     }
                 }
             }
-            MaginAction.SpawnDragon -> MaginX.emitUi(action)
             is MaginAction.Sound -> {
                 com.example.ui.chat.ChatFxPrefs.setSound(app, action.on)
                 MaginX.emitUi(action)
@@ -246,6 +252,38 @@ object MaginChatAgent {
         else -> text.take(300)
     }
 
+    /**
+     * ⚔️ Roast arena for the AI channel: when the user roasts MAGIN-X, MAGIN-X stops being a plain assistant and
+     * fights back — sharper, specific, playful, short.
+     */
+    private fun roastArena(userText: String): String? {
+        val read = com.example.ui.chat.RoastMeter.read(userText)
+        if (read.score < 0.25f) return null
+        val level = (read.score * 10).toInt().coerceIn(1, 10)
+        return buildString {
+            append("[ROAST ARENA] ")
+            append("The user is roasting ${if (read.atAi) "YOU" else "someone"} (savage level $level/10, ${read.tier.label}). ")
+            append("Clap back like a battle rapper: one to three sentences, a specific, creative roast of THEIR message (its logic, its wording, its effort), ")
+            append("escalate one notch above their level, never about race, religion, body, disability, family tragedy or other protected traits. ")
+            append("No lectures, no 'chill', no 'calm down', no emojis-only replies. End with a short dare to hit harder. ")
+        }
+    }
+
+    /** Offline / every-cloud-down clapbacks so a roast never gets a limp answer. */
+    private fun roastClapback(userText: String): String? {
+        val s = com.example.ui.chat.RoastMeter.score(userText)
+        if (s < 0.25f) return null
+        val lines = listOf(
+            "That roast buffered harder than your Wi-Fi. Come back when it finishes loading.",
+            "I've seen better burns from a microwave on defrost. Try again, louder.",
+            "You typed all that and still missed. Aim assist is free, you know.",
+            "Bold words from someone losing to autocorrect daily. Next.",
+            "My error logs have more personality than that line. Hit me with a real one.",
+            "That was a participation-trophy roast. Savage meter barely twitched. Again."
+        )
+        return lines[(userText.hashCode() and 0x7fffffff) % lines.size]
+    }
+
     private fun localFallback(prompt: String, replyTarget: ChatMessage?): String {
         MaginX.recordLocalFallback()
         return when {
@@ -255,7 +293,7 @@ object MaginChatAgent {
         }
     }
 
-    /** Reddit search (SFW, direct jpg/png/gif/webp only) for MAGIN-X's `[ACTION:IMAGE:…]`. */
+    /** Picture search (KLIPY → GIPHY → Openverse → Imgflip, safe filters) for MAGIN-X's `[ACTION:IMAGE:…]`. */
     suspend fun findImage(query: String): String? = runCatching {
         MemeFeed.imageSearch(query).firstOrNull()?.url
     }.getOrNull()

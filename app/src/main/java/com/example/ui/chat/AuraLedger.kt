@@ -71,7 +71,7 @@ object AuraLedger {
         // Lifetime aura (shown on the profile / member card).
         p.edit().putInt("total_$userId", p.getInt("total_$userId", 0) + delta).apply()
         _version.value++
-        // Aura I earn also feeds my Minecraft XP bar.
+        // Aura I earn also feeds my XP bar.
         if (delta > 0 && runCatching { com.example.chat.ChatEngine.get(context).currentUserId }.getOrNull() == userId) {
             com.example.social.XpLedger.onAura(delta)
         }

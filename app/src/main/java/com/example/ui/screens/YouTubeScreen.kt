@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.engine.studio.absEditable
 import com.example.ui.components.nexusCutShape
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
@@ -183,6 +184,9 @@ fun YouTubeScreen(
     var isYouTubeSignedIn by remember { mutableStateOf(hasYouTubeAuthCookie()) }
     var showAnimeSaveEffect by remember { mutableStateOf(false) }
     var isLinkingYouTube by remember { mutableStateOf(false) }
+    // v-2:1 "Sync YouTube" page (native, like the app's Google sign-in) and the opt-in to Google's web form.
+    var showYtSignIn by remember { mutableStateOf(false) }
+    var allowWebSignIn by remember { mutableStateOf(false) }
 
     // For ASK_NOTE_FIRST behavior
     var pendingStarDialogUrl by remember { mutableStateOf<String?>(null) }
@@ -485,10 +489,12 @@ fun YouTubeScreen(
                                                  // YouTube's own "Sign in" goes through the app's Google account
                                                  // (pre-filled) instead of an empty Google form.
                                                  if (reqUrl.contains("accounts.google.com/ServiceLogin", ignoreCase = true) &&
-                                                     !reqUrl.contains("Email=", ignoreCase = true) &&
-                                                     com.example.auth.YouTubeAccountLink.appAccountEmail(context) != null
+                                                     !reqUrl.contains("Email=", ignoreCase = true) && !allowWebSignIn
                                                  ) {
-                                                     linkYouTubeToAppAccount()
+                                                     // Already synced: just sign the player in. Otherwise the native Sync page.
+                                                     if (com.example.auth.YouTubeAccountLink.appAccountEmail(context) != null &&
+                                                         com.example.auth.YouTubeAuth.isConnected(context)
+                                                     ) linkYouTubeToAppAccount() else showYtSignIn = true
                                                      return true
                                                  }
                                                  return when (val decision = WebViewSafety.resolveNavigationUrl(reqUrl)) {
@@ -629,7 +635,7 @@ fun YouTubeScreen(
                 val onGoogleSignInPage = currentWebUrl.contains("accounts.google.com", ignoreCase = true)
                 if (!isYouTubeSignedIn && !onGoogleSignInPage && !webViewUnavailable && webErrorMessage == null) {
                     Surface(
-                        onClick = { linkYouTubeToAppAccount() },
+                        onClick = { showYtSignIn = true },
                         shape = nexusCutShape(13.dp),
                         color = Color(0xCC140D23),
                         border = BorderStroke(1.2.dp, YtRed.copy(alpha = 0.75f)),
@@ -637,7 +643,7 @@ fun YouTubeScreen(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(start = 16.dp, bottom = 28.dp)
-                            .testTag("youtube_google_signin_chip")
+                            .absEditable("yt.signin", "Google sign-in chip").testTag("youtube_google_signin_chip")
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -659,13 +665,25 @@ fun YouTubeScreen(
                                 )
                             }
                             Text(
-                                text = "Sign in with Google",
+                                text = "Sync with Google",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                         }
                     }
+                }
+                if (showYtSignIn) {
+                    com.example.auth.YouTubeSignInPage(
+                        playerSignedIn = isYouTubeSignedIn,
+                        onSignInPlayer = { linkYouTubeToAppAccount() },
+                        onUseWebPage = {
+                            allowWebSignIn = true
+                            loadUrlInBrowser(com.example.auth.YouTubeAccountLink.signInPageUrl(com.example.auth.YouTubeAccountLink.appAccountEmail(context)))
+                        },
+                        onOpenPlaylist = { url -> loadUrlInBrowser(url) },
+                        onDismiss = { showYtSignIn = false },
+                    )
                 }
 
                 // Floating Naruto Shuriken Save Button
@@ -688,7 +706,7 @@ fun YouTubeScreen(
                         modifier = Modifier
                             .scale(starScale.value)
                             .rotate(starRotation.value)
-                            .testTag("youtube_star_fab")
+                            .absEditable("yt.fab", "Star button").testTag("youtube_star_fab")
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

@@ -132,6 +132,8 @@ class ChatEngine private constructor(
         fun onSent(message: ChatMessage, conversation: Conversation)
         fun onReact(conversation: Conversation, messageId: String, actorId: String, actorName: String, emoji: String)
         fun onMaginCleared() {}
+        /** "Delete for everyone": remove the message from the account mesh too. */
+        fun onUnsend(conversation: Conversation, messageId: String) {}
     }
 
     @Volatile var cloudSink: CloudSink? = null
@@ -234,7 +236,68 @@ class ChatEngine private constructor(
     }
 
     fun deleteMeshMessage(conversationId: String, messageId: String) = scope.launch {
-        if (store.deleteMessage(conversationId, messageId)) refreshSoon()
+        if (store.tombstoneMessage(conversationId, messageId)) refreshSoon()
+    }
+
+    /** 🗑️ Delete for me: removes one message from this phone only (it never comes back). */
+    fun deleteMessageForMe(conversationId: String, messageId: String) = scope.launch {
+        if (store.tombstoneMessage(conversationId, messageId)) refresh()
+    }
+
+    /** True when I may "delete for everyone" (my own message, or a MAGIN-X message in my AI DM). */
+    fun canUnsend(message: ChatMessage): Boolean =
+        message.outgoing || message.senderId == myId ||
+            (message.conversationId == MAGIN_CONVERSATION_ID)
+
+    /**
+     * 🗑️ Delete for everyone: removes my message here, tells every phone in the chat (type="delete",
+     * accepted only from the original sender) and removes it from the account mesh history.
+     */
+    fun unsendMessage(conversationId: String, messageId: String) = scope.launch {
+        if (myId.isBlank()) return@launch
+        val conversation = store.conversation(conversationId) ?: return@launch
+        val sender = store.messageSender(messageId)
+        if (sender != null && sender != myId && conversationId != MAGIN_CONVERSATION_ID) return@launch
+        store.tombstoneMessage(conversationId, messageId)
+        refresh()
+        runCatching { cloudSink?.onUnsend(conversation, messageId) }
+        if (conversationId == MAGIN_CONVERSATION_ID) return@launch
+        val s = session ?: return@launch
+        val topic = topicFor(conversationId) ?: return@launch
+        val wire = WireMessage(
+            id = UUID.randomUUID().toString(),
+            senderId = myId,
+            senderName = myName,
+            text = "",
+            timestamp = ChatProtocol.toIso(System.currentTimeMillis()),
+            status = MessageStatus.SENT.wire,
+            type = "delete",
+            kind = if (conversation.kind == ChatKind.DM) "dm" else "room",
+            recipientId = conversation.targetId.takeIf { conversation.kind == ChatKind.DM },
+            roomId = conversation.targetId.takeIf { conversation.kind == ChatKind.ROOM },
+            reactTo = messageId
+        )
+        val bytes = wire.toJson().toByteArray(Charsets.UTF_8)
+        s.publish(topic, bytes, qos = 1)
+        if (conversation.kind == ChatKind.DM) s.publish(ChatProtocol.inboxTopic(conversation.targetId), bytes, qos = 1)
+    }
+
+    private fun handleDelete(topic: String, wire: WireMessage) {
+        val target = wire.reactTo ?: return
+        val actor = wire.senderId
+        if (actor == myId) return
+        val roomPrefix = "${ChatProtocol.ROOT}/room/"
+        val conversationId = if (topic.startsWith(roomPrefix)) {
+            ChatProtocol.roomConversationId(topic.removePrefix(roomPrefix))
+        } else {
+            if (wire.recipientId != null && wire.recipientId != myId) return
+            ChatProtocol.dmConversationId(actor)
+        }
+        // Only the original sender can unsend, and only inside the conversation the topic belongs to.
+        val sender = store.messageSender(target)
+        if (sender != null && sender != actor) return
+        if (sender != null && store.messageConversation(target) != conversationId) return
+        if (store.tombstoneMessage(conversationId, target) || sender == null) refreshSoon()
     }
 
     /** Recent messages of a conversation (mesh history upload). */
@@ -249,6 +312,7 @@ class ChatEngine private constructor(
     val currentUserName: String get() = myName
 
     init {
+        scope.launch { runCatching { ChatCrypto.init(appContext) } } // v-2:2 E2E keys (first on the chat thread)
         scope.launch {
             myBadge = appContext.getSharedPreferences("absolution_chat", Context.MODE_PRIVATE)
                 .getString("badge", ChatProtocol.BADGES.first())
@@ -271,6 +335,9 @@ class ChatEngine private constructor(
         if (hash == myAccountHash) return@launch
         myAccountHash = hash
         publishPresenceCards()
+        // Sweep ghosts of this account that arrived before we knew the hash.
+        directoryMap.values.filter { isMyGhost(it) }.map { it.id }.forEach { clearRetainedCard(it); directoryMap.remove(it) }
+        refreshDirectory()
     }
 
     /** Creates a public room in the directory (retained card) and joins it. */
@@ -509,6 +576,71 @@ class ChatEngine private constructor(
         return MAGIN_CONVERSATION_ID
     }
 
+    // ================================================================== 🏰 Absolutions extension
+    // Discord-style servers (chat/abs/AbsolutionHub) ride the same MQTT session: generic retained
+    // topics under app_chat_v1/abs/ plus ordinary room conversations for every chamber.
+
+    /** Receives every message on app_chat_v1/abs/… (called on the engine thread). */
+    @Volatile var absListener: ((topic: String, raw: String, retained: Boolean) -> Unit)? = null
+    private val extraSubs = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /** My normalized chat id ("" until configured). */
+    val me: String get() = myId
+    val meName: String get() = myName
+    val meBadge: String? get() = myBadge
+
+    fun subscribeExtra(topics: Map<String, Int>) {
+        extraSubs.putAll(topics)
+        scope.launch { session?.subscribe(topics) }
+    }
+
+    fun unsubscribeExtra(topics: List<String>) {
+        topics.forEach { extraSubs.remove(it) }
+        scope.launch { session?.unsubscribe(topics) }
+    }
+
+    /** Returns false when offline (the caller keeps it in its own outbox). */
+    fun publishExtra(topic: String, payload: String, retain: Boolean, qos: Int = 1): Boolean {
+        if (_connectionState.value != MqttConnectionState.CONNECTED) return false
+        scope.launch { session?.publish(topic, payload.toByteArray(Charsets.UTF_8), qos = qos, retain = retain) }
+        return true
+    }
+
+    /** Joins (or refreshes) a chamber's room conversation with a friendly title. */
+    fun joinChamber(roomRaw: String, title: String, beat: Boolean = true): String {
+        val room = ChatProtocol.normalizeId(roomRaw)
+        val conversationId = ChatProtocol.roomConversationId(room)
+        scope.launch {
+            if (room.isBlank()) return@launch
+            store.ensureConversation(conversationId, ChatKind.ROOM, room, title)
+            if (store.conversation(conversationId)?.title != title) store.updateConversationTitle(conversationId, title)
+            subscribeConversation(conversationId)
+            if (beat) publishRoomBeat(room, present = true)
+            refresh()
+        }
+        return conversationId
+    }
+
+    /** Leaves chamber rooms (server deleted / left / kicked) and wipes their history. */
+    fun leaveChambers(rooms: List<String>) = scope.launch {
+        for (r in rooms) {
+            val room = ChatProtocol.normalizeId(r)
+            val id = ChatProtocol.roomConversationId(room)
+            topicFor(id)?.let { session?.unsubscribe(listOf(it)) }
+            publishRoomBeat(room, present = false)
+            store.deleteConversation(id)
+        }
+        refresh()
+    }
+
+    /** People active in a room right now (heartbeats inside the live window). */
+    fun activeIn(roomRaw: String): Int {
+        val now = System.currentTimeMillis()
+        return runCatching {
+            roomLive[ChatProtocol.normalizeId(roomRaw)]?.values?.toList().orEmpty().count { now - it.lastBeatMillis < ChatProtocol.LIVE_WINDOW_MS }
+        }.getOrDefault(0)
+    }
+
     /** Wipes the MAGIN-X DM (CLEAR_CHAT) and re-seeds the greeting. */
     fun clearMaginDm() = scope.launch {
         runCatching { cloudSink?.onMaginCleared() }
@@ -689,6 +821,7 @@ class ChatEngine private constructor(
         store.conversations().forEach { c -> topicFor(c.id)?.let { topics[it] = 1 } }
         activeThread?.let { id -> threadTopics[id]?.forEach { topics[it] = 0 } }
         sideWatches.forEach { (_, list) -> list.forEach { topics[it] = 1 } }
+        extraSubs.forEach { (t, q) -> topics[t] = q }
         return topics
     }
 
@@ -737,7 +870,14 @@ class ChatEngine private constructor(
             replyToText = message.replyToText,
             badge = message.senderBadge
         )
-        val bytes = wire.toJson().toByteArray(Charsets.UTF_8)
+        // v-2:2 Chat privacy: E2E envelope when the peer can read it (v-2:2+), plain JSON otherwise.
+        val plain = wire.toJson()
+        val sealed = when {
+            conversation.kind == ChatKind.DM -> ChatCrypto.sealDm(myId, conversation.targetId, plain)
+            ChatCrypto.roomE2eOn() -> ChatCrypto.sealRoom(myId, conversation.targetId, plain)
+            else -> null
+        }
+        val bytes = (sealed ?: plain).toByteArray(Charsets.UTF_8)
         s.publish(topic, bytes, qos = 1) { packetId ->
             if (packetId > 0) scope.launch { pendingAcks[packetId] = message.id }
         }
@@ -751,6 +891,7 @@ class ChatEngine private constructor(
 
     private fun handleIncoming(topic: String, raw: String, retained: Boolean) {
         when {
+            topic.startsWith("${ChatProtocol.ROOT}/abs/") -> { runCatching { absListener?.invoke(topic, raw, retained) } }
             topic.endsWith("/magin") -> handleMaginSignal(topic.removeSuffix("/magin"), raw)
             isSideTopic(topic) -> {
                 val channel = topic.substringAfterLast('/')
@@ -768,11 +909,16 @@ class ChatEngine private constructor(
             topic.startsWith("${ChatProtocol.ROOT}/users/") -> handleUserCard(topic.substringAfterLast('/'), raw)
             else -> {
                 if (retained && raw.isBlank()) return
-                val wire = WireMessage.parse(raw) ?: return
+                val plain = ChatCrypto.open(topic, raw, myId) ?: return // forged / not for me / unreadable
+                val wire = WireMessage.parse(plain) ?: return
                 if (wire.type == "receipt") {
                     handleReceipt(wire)
                 } else if (wire.type == "reaction") {
                     handleReaction(topic, wire)
+                } else if (wire.type == "delete") {
+                    handleDelete(topic, wire)
+                } else if (wire.type != "msg" && wire.text.isBlank()) {
+                    Unit // unknown control message from a newer build: never show it as an empty bubble
                 } else {
                     handleChatMessage(topic, wire)
                 }
@@ -917,6 +1063,7 @@ class ChatEngine private constructor(
         } else {
             val card = runCatching {
                 val o = JSONObject(raw)
+                ChatCrypto.rememberPeer(user, o.optString("pk").takeIf { it.isNotBlank() })
                 DirectoryUser(
                     id = user,
                     name = o.optString("name").ifBlank { user }.take(40),
@@ -926,10 +1073,61 @@ class ChatEngine private constructor(
                 )
             }.getOrNull() ?: return
             directoryMap[user] = card
-            if (user != myId) store.upsertContact(user, card.name)
+            if (isMyGhost(card)) {
+                // An older install of MY account left this retained card behind — clear it for everyone.
+                clearRetainedCard(user)
+                directoryMap.remove(user)
+            } else if (user != myId) store.upsertContact(user, card.name)
         }
-        _directory.value = directoryMap.values.sortedByDescending { it.lastSeenMillis }
+        refreshDirectory()
     }
+
+    // ------------------------------------------------------------------ directory hygiene
+
+    private val hiddenPeople: MutableSet<String> by lazy {
+        java.util.Collections.synchronizedSet(
+            appContext.getSharedPreferences("absolution_chat", Context.MODE_PRIVATE)
+                .getStringSet("hidden_people", emptySet()).orEmpty().toMutableSet()
+        )
+    }
+
+    /** A card published by an older chat id of the same Google account (reinstall / data clear). */
+    private fun isMyGhost(card: DirectoryUser): Boolean =
+        card.id != myId && myId.isNotBlank() && myAccountHash != null && card.accountHash == myAccountHash
+
+    private fun clearRetainedCard(id: String) {
+        val s = session ?: return
+        // An empty retained payload deletes the retained message on the broker.
+        runCatching { s.publish(ChatProtocol.userCardTopic(id), ByteArray(0), qos = 0, retain = true) }
+    }
+
+    private fun refreshDirectory() {
+        val list = runCatching { directoryMap.values.toList() }.getOrNull() ?: return
+        _directory.value = list
+            .filter { it.id !in hiddenPeople && !isMyGhost(it) }
+            .sortedByDescending { it.lastSeenMillis }
+            // One circle per person: same account (or same name + badge when signed out) = same human.
+            .distinctBy { it.accountHash ?: ("n:" + it.name.trim().lowercase() + "|" + (it.badge ?: "")) }
+    }
+
+    /** Long-press → Remove on the "On Absolution Chat" strip. Survives restarts; [unhideAllPeople] undoes it. */
+    fun hidePerson(id: String) = scope.launch {
+        val clean = ChatProtocol.normalizeId(id)
+        if (clean.isBlank() || clean == myId) return@launch
+        hiddenPeople.add(clean)
+        appContext.getSharedPreferences("absolution_chat", Context.MODE_PRIVATE).edit()
+            .putStringSet("hidden_people", HashSet(hiddenPeople)).apply()
+        directoryMap[clean]?.let { if (isMyGhost(it)) clearRetainedCard(clean) }
+        refreshDirectory()
+    }
+
+    fun unhideAllPeople() = scope.launch {
+        hiddenPeople.clear()
+        appContext.getSharedPreferences("absolution_chat", Context.MODE_PRIVATE).edit().remove("hidden_people").apply()
+        refreshDirectory()
+    }
+
+    fun hiddenPeopleCount(): Int = hiddenPeople.size
 
     private fun refreshRooms() {
         val now = System.currentTimeMillis()
@@ -968,6 +1166,7 @@ class ChatEngine private constructor(
                 put("name", myName)
                 myBadge?.let { put("badge", it) }
                 myAccountHash?.let { put("account", it) }
+                ChatCrypto.publicKeyB64?.let { put("pk", it) } // v-2:2 E2E public key
                 put("ts", ChatProtocol.toIso(System.currentTimeMillis()))
             }.toString().toByteArray(Charsets.UTF_8),
             qos = 0,

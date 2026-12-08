@@ -892,12 +892,8 @@ object MoreTools {
             val title = t?.optString("english")?.takeIf { it.isNotBlank() && it != "null" } ?: t?.optString("romaji").orEmpty()
             val next = m.optJSONObject("nextAiringEpisode")?.let { e -> ", episode ${e.optInt("episode")} airs ${utc(e.optLong("airingAt") * 1000)}" }.orEmpty()
             val desc = if (search != null) " " + plain(m.optString("description")).take(500) else ""
-            val season = m.optString("season").takeIf { it.isNotBlank() && it != "null" }?.lowercase(Locale.ROOT)
-            val year = m.optInt("seasonYear").takeIf { it > 0 }
-            val whenStr = listOfNotNull(season, year?.toString()).joinToString(" ").takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty()
-            val scoreStr = m.optInt("averageScore").takeIf { it > 0 }?.let { ", score $it/100" }.orEmpty()
-            "$title (${m.optString("format")}, ${m.optString("status").lowercase(Locale.ROOT).replace('_', ' ')}$whenStr$scoreStr, " +
-                "${m.optInt("episodes").takeIf { it > 0 }?.let { e -> "$e episodes, " }.orEmpty()}${strs(m.optJSONArray("genres")).take(4).joinToString("/")}$next)$desc"
+            "$title (${m.optString("format")}, ${m.optString("status").lowercase(Locale.ROOT).replace('_', ' ')}, ${m.optString("season").lowercase(Locale.ROOT)} ${m.optString("seasonYear")}, " +
+                "score ${m.optInt("averageScore")}/100, ${m.optInt("episodes").takeIf { it > 0 }?.let { e -> "$e episodes, " }.orEmpty()}${strs(m.optJSONArray("genres")).take(4).joinToString("/")}$next)$desc"
         }
         val label = when { search != null -> search; mode == "top" -> "top rated"; mode == "upcoming" -> "coming soon"; mode == "season" -> "airing this season"; else -> "trending now" }
         return Source("Anime · $label (AniList)", media.first().optString("siteUrl").ifBlank { "https://anilist.co/" }, "AniList, live: $text")
@@ -1163,11 +1159,8 @@ object MoreTools {
 
     private fun geocode(place: String): Geo? {
         objs(obj(ok("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=${encPct(place)}"))?.optJSONArray("results")).firstOrNull()?.let { g ->
-            val lat = g.optDouble("latitude"); val lon = g.optDouble("longitude")
-            if (!lat.isNaN() && !lon.isNaN()) {
-                return Geo(listOf(g.optString("name"), g.optString("admin1"), g.optString("country")).filter { it.isNotBlank() }.distinct().joinToString(", "),
-                    lat, lon, g.optString("timezone"))
-            }
+            return Geo(listOf(g.optString("name"), g.optString("admin1"), g.optString("country")).filter { it.isNotBlank() }.distinct().joinToString(", "),
+                g.optDouble("latitude"), g.optDouble("longitude"), g.optString("timezone"))
         }
         val n = objs(arr(ok("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encPct(place)}"))).firstOrNull() ?: return null
         return Geo(n.optString("display_name").take(90), n.optString("lat").toDoubleOrNull() ?: return null, n.optString("lon").toDoubleOrNull() ?: return null, "")
