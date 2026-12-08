@@ -198,10 +198,19 @@ object Pictures {
         "references that show palette, lighting, texture and composition. Under the board, one line with the palette as colour " +
         "names and hex codes. Non-visual or small-talk answers get no board."
 
+    const val EXPLAIN_NOTE = "EXPLAINER PICTURES (your signature): when you explain how something works, a place, an " +
+        "event, a person, a product, or you compare things, place 1 to 2 pictures from the web exactly where they help - " +
+        "each on its own line as [[web: 3-6 vivid search words]], e.g. [[web: jet engine cutaway diagram]] or " +
+        "[[web: great wall china aerial view]]. Real things only, never fiction or private people. The picture sits right " +
+        "after the paragraph it shows. Small talk, code help or a quick question gets no pictures."
+
     /** The picture rules a personality brings by itself (on top of any console skills). */
     fun personaTurn(persona: String): Turn = when (persona) {
         "story" -> Turn(web = true, max = 4, skillNames = listOf("Storyteller"), webNote = STORY_NOTE)
         "creative" -> Turn(web = true, max = 6, skillNames = listOf("Creative Director"), webNote = MOOD_NOTE)
+        // The owner's ChatGPT race: ChatGPT illustrated its EXPLANATIONS with web photos; plain explain-turns on the
+        // default persona now carry the same protocol (swapped in after the reply - never delays the answer).
+        "default", "learning" -> Turn(web = true, max = 3, webNote = EXPLAIN_NOTE)
         else -> Turn()
     }
 
