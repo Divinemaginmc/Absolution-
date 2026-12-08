@@ -217,7 +217,7 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onTerm
     }
 
     if (showPlus) {
-        ModalBottomSheet(onDismissRequest = { showPlus = false }, sheetState = rememberModalBottomSheetState(), containerColor = Mx.Surface) {
+        ModalBottomSheet(onDismissRequest = { showPlus = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Mx.Surface) {
             PlusSheet(
                 vm = vm,
                 onCamera = { showPlus = false; runCatching { camera.launch(null) } },
