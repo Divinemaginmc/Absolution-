@@ -216,23 +216,35 @@ class Cloud(baseUrl: String, private val apiKey: String) {
         rpc("mx_report", JSONObject().put("p_install", install).put("p_tok", token ?: JSONObject.NULL)
             .put("p_kind", kind).put("p_body", body).put("p_version", version))?.optBoolean("ok") == true
 
-    // ------------------------------------------------------------------ HD images (signed-in)
+    // ------------------------------------------------------------------ Cloud FLUX proxy (Cloudflare #1 -> NVIDIA #2)
 
     sealed class Hd {
         data class Ok(val bytes: ByteArray, val model: String, val left: Int) : Hd()
         data class Fail(val message: String) : Hd()
     }
 
-    fun hdImage(token: String, prompt: String, aspect: String, fast: Boolean = false): Hd {
-        val res = post("/functions/v1/maginx-image",
-            JSONObject().put("token", token).put("prompt", prompt).put("aspect", aspect).put("fast", fast), slow)
+    /**
+     * Calls the Supabase Edge `maginx-image` proxy (Cloudflare Workers AI FLUX #1 -> NVIDIA NIM FLUX #2).
+     * Works with or without Google sign-in via [install], keeping provider API keys server-side out of the APK.
+     */
+    fun proxyImage(install: String, token: String?, prompt: String, aspect: String, fast: Boolean = false): Hd {
+        val payload = JSONObject()
+            .put("install", install)
+            .put("prompt", prompt)
+            .put("aspect", aspect)
+            .put("fast", fast)
+        if (!token.isNullOrBlank()) payload.put("token", token)
+        val res = post("/functions/v1/maginx-image", payload, slow)
             ?: return Hd.Fail("No connection")
-        val o = runCatching { JSONObject(res.second) }.getOrNull() ?: return Hd.Fail("HD error ${res.first}")
-        if (!o.optBoolean("ok")) return Hd.Fail(o.optString("error").ifBlank { "HD error ${res.first}" })
+        val o = runCatching { JSONObject(res.second) }.getOrNull() ?: return Hd.Fail("Image proxy ${res.first}")
+        if (!o.optBoolean("ok")) return Hd.Fail(o.optString("error").ifBlank { "Image proxy ${res.first}" })
         val bytes = runCatching { android.util.Base64.decode(o.optString("b64"), android.util.Base64.DEFAULT) }.getOrNull()
-        if (bytes == null || bytes.size < 1000) return Hd.Fail("HD image was empty")
-        return Hd.Ok(bytes, o.optString("model", "FLUX.1"), o.optInt("left", -1))
+        if (bytes == null || bytes.size < 1000) return Hd.Fail("Image proxy returned empty image")
+        return Hd.Ok(bytes, o.optString("model", "Cloudflare FLUX"), o.optInt("left", -1))
     }
+
+    fun hdImage(token: String, prompt: String, aspect: String, fast: Boolean = false): Hd =
+        proxyImage("", token, prompt, aspect, fast)
 
     // ------------------------------------------------------------------ owner console
 

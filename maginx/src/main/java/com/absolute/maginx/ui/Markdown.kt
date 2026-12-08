@@ -307,9 +307,15 @@ private fun MdBlockView(b: MdBlock, artifacts: List<com.absolute.maginx.ai.Artif
             Text(mdInline(b.text), color = Mx.Sub, fontSize = 16.sp, fontStyle = FontStyle.Italic)
         }
         is MdBlock.Code -> {
-            // Learning mode: a ```quiz block becomes tappable quiz cards.
-            val quiz = remember(b.lang, b.code) { if (b.lang.equals("quiz", true)) com.absolute.maginx.ai.Quiz.parse(b.code) else emptyList() }
-            if (quiz.isNotEmpty()) QuizCards(quiz) else CodeBlock(b.lang, b.code, artifacts, previous)
+            if (b.lang.equals("mxmonitor", true)) {
+                val parsed = remember(b.code) { com.absolute.maginx.termux.TermuxStats.decode(b.code) }
+                if (parsed != null) TermuxMonitorCard(parsed.first, parsed.second.first, parsed.second.second)
+                else CodeBlock("bash", b.code, artifacts, previous)
+            } else {
+                // Learning mode: a ```quiz block becomes tappable quiz cards.
+                val quiz = remember(b.lang, b.code) { if (b.lang.equals("quiz", true)) com.absolute.maginx.ai.Quiz.parse(b.code) else emptyList() }
+                if (quiz.isNotEmpty()) QuizCards(quiz) else CodeBlock(b.lang, b.code, artifacts, previous)
+            }
         }
         is MdBlock.Table -> TableBlock(b.rows)
         is MdBlock.Stats -> StatsBlock(b.items)
@@ -324,34 +330,66 @@ private fun MdBlockView(b: MdBlock, artifacts: List<com.absolute.maginx.ai.Artif
 @Composable
 private fun CodeBlock(lang: String, code: String, artifacts: List<com.absolute.maginx.ai.Artifacts.Artifact> = emptyList(), previous: Map<String, String> = emptyMap()) {
     val clip = LocalClipboardManager.current
+    val openTermux = LocalOpenTermux.current
     val runnable = isRunnableHtml(lang, code)
     val preview = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val sheet = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (preview.value) HtmlPreviewDialog(code) { preview.value = false }
     val trimmed = code.trimEnd('\n')
+    val isTerm = lang.equals("bash", true) && (trimmed.startsWith("$ ") || trimmed.startsWith("[1/"))
     val found = artifacts.indexOfFirst { it.code == trimmed }
     val items = if (found >= 0) artifacts else listOf(com.absolute.maginx.ai.Artifacts.Artifact("snippet.${lang.ifBlank { "txt" }}", lang.lowercase(), trimmed))
     val me = items[maxOf(found, 0)]
     if (sheet.value) ArtifactSheet(items, maxOf(found, 0), previous) { sheet.value = false }
     val changed = previous[me.name]?.let { it != me.code } == true
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Pro.Glass).border(1.dp, Pro.GlassLine, RoundedCornerShape(12.dp))) {
+
+    // Borderless obsidian surface matching AgentDrawer & the concept art (zero harsh grey outline).
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(if (isTerm) Color(0xFF050A14) else Color(0xFF08101E))
+    ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                if (me.name.startsWith("snippet")) lang.ifBlank { "code" } else me.name, color = Pro.Dim, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                when {
+                    isTerm -> "termux"
+                    me.name.startsWith("snippet") -> lang.ifBlank { "code" }
+                    else -> me.name
+                },
+                color = if (isTerm) Mx.Brand.copy(alpha = 0.85f) else Pro.Dim,
+                fontSize = 11.5.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
             if (changed) {
                 Text("● changed", color = Pro.Amber, fontSize = 11.sp)
                 Spacer(Modifier.width(10.dp))
             }
-            Text(
-                "⤢ Open", color = Pro.Green, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { sheet.value = true }.padding(horizontal = 8.dp, vertical = 2.dp)
-            )
-            Spacer(Modifier.width(6.dp))
+            if (isTerm && openTermux != null) {
+                val readyCmd = trimmed.lineSequence()
+                    .firstOrNull { it.startsWith("▶ ready: ") }?.removePrefix("▶ ready: ")?.trim()
+                    ?: ""
+                Text(
+                    "⤢ Live Termux",
+                    color = Mx.Brand,
+                    fontSize = 11.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Mx.Brand.copy(alpha = 0.14f))
+                        .clickable { openTermux(readyCmd) }.padding(horizontal = 9.dp, vertical = 3.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+            } else {
+                Text(
+                    "⤢ Open", color = Pro.Green, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { sheet.value = true }.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+            }
             if (runnable) {
                 Text(
                     "▶ Preview", color = Mx.Blue, fontSize = 12.sp, fontWeight = FontWeight.Medium,
@@ -359,21 +397,23 @@ private fun CodeBlock(lang: String, code: String, artifacts: List<com.absolute.m
                 )
                 Spacer(Modifier.width(10.dp))
             }
-            Row(Modifier.clickable { clip.setText(AnnotatedString(code)) }, verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.ContentCopy, null, tint = Mx.Sub, modifier = Modifier.padding(end = 4.dp).size(14.dp))
-                Text("Copy", color = Mx.Sub, fontSize = 12.sp)
+            Row(
+                Modifier.clickable { clip.setText(AnnotatedString(com.absolute.maginx.termux.TermuxTools.stripAnsi(code))) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Outlined.ContentCopy, null, tint = Mx.Sub, modifier = Modifier.padding(end = 4.dp).size(13.dp))
+                Text("Copy", color = Mx.Sub, fontSize = 11.5.sp)
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Pro.GlassLine))
         // A ```bash capture from Termux carries ANSI colors: render them like a real terminal (MAGIN X vibe)
         // instead of dumping escape codes. Other code keeps the syntax highlight.
-        if (lang.equals("bash", true) && code.contains('\u001B')) {
+        if (lang.equals("bash", true) && (code.contains('\u001B') || isTerm)) {
             Text(
                 termSpans(com.absolute.maginx.termux.TermuxTools.cleanTerminal(code.trimEnd('\n'))),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
-                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(12.dp)
+                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
             )
         } else {
             Text(
@@ -382,7 +422,7 @@ private fun CodeBlock(lang: String, code: String, artifacts: List<com.absolute.m
                 fontFamily = FontFamily.Monospace,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
-                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(12.dp)
+                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
             )
         }
     }
@@ -404,8 +444,16 @@ private fun termSpans(text: String): AnnotatedString {
     var bold = false
     fun flush() {
         if (run.isNotEmpty()) {
-            val style = SpanStyle(color = fg ?: Pro.Ink, fontWeight = if (bold) FontWeight.Bold else null)
-            sb.withStyle(style) { append(run.toString()) }
+            val s = run.toString()
+            val autoColor = when {
+                fg != null -> fg
+                s.startsWith("$ ") || s.contains("\n$ ") -> Color(0xFF79C0FF)
+                s.contains("✓ done") -> Color(0xFF5AF78E)
+                s.contains("✖ exit") || s.contains("✖ ") -> Color(0xFFFF6B6B)
+                else -> Pro.Ink
+            }
+            val style = SpanStyle(color = autoColor ?: Pro.Ink, fontWeight = if (bold) FontWeight.Bold else null)
+            sb.withStyle(style) { append(s) }
             run.setLength(0)
         }
     }

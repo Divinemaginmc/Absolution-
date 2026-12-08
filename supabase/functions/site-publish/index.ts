@@ -101,5 +101,26 @@ Deno.serve(async (req) => {
     return json({ ok: true, removed });
   }
 
+  if (b.action === "image_keys") {
+    const secret = Deno.env.get("MX_FN_SECRET") ?? "";
+    if (!secret) return json({ ok: false, error: "MX_FN_SECRET missing" }, 503);
+    const clean = (v: unknown) => {
+      const s = String(v ?? "").trim();
+      return s.endsWith("_DEFAULT_VALUE") ? "" : s;
+    };
+    const r = await fetch(`${url}/rest/v1/rpc/mx_fn_set_image_keys`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        p_secret: secret,
+        p_cf_account: clean(b.cf_account),
+        p_cf_token: clean(b.cf_token),
+        p_nv_key: clean(b.nv_key),
+      }),
+    });
+    if (!r.ok) return json({ ok: false, error: `rpc ${r.status}`, detail: (await r.text()).slice(0, 300) }, 502);
+    return json(await r.json());
+  }
+
   return json({ ok: false, error: "Unknown action" }, 400);
 });

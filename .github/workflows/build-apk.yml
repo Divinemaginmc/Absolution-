@@ -208,10 +208,20 @@ jobs:
             exit 1
           fi
 
+      # Sync server-side Cloudflare + NVIDIA image keys into Supabase via GitHub OIDC right away
+      # so `maginx-image` has fresh keys without ever baking them into the public APK.
+      - name: MAGIN X - sync server-side image keys
+        continue-on-error: true
+        run: python3 tools/site_publish.py --keys-only || true
+
       # MAGIN X Google sign-in: the web OAuth client ID (public, it ships in every Google-sign-in APK) comes from
       # google-services.json; the SHA-1 of the signing key is printed so the owner can register MAGIN X in Firebase.
       - name: MAGIN X - Google sign-in config
         continue-on-error: true
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
         run: |
           if [ -f app/google-services.json ]; then
             python3 - <<'PY'
@@ -239,7 +249,14 @@ jobs:
           else
             echo "::warning title=MAGIN X Google sign-in::No google-services.json - MAGIN X builds without Google sign-in."
           fi
-          if [ -f debug.keystore ]; then
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_KEY_ALIAS" ]; then
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > mx-cert-check.jks
+            SHA1=$(keytool -list -v -keystore mx-cert-check.jks -alias "$RELEASE_KEY_ALIAS" -storepass "$RELEASE_STORE_PASSWORD" 2>/dev/null | grep -m1 'SHA1:' | sed 's/.*SHA1: *//')
+            SHA256=$(keytool -list -v -keystore mx-cert-check.jks -alias "$RELEASE_KEY_ALIAS" -storepass "$RELEASE_STORE_PASSWORD" 2>/dev/null | grep -m1 'SHA256:' | sed 's/.*SHA256: *//')
+            rm -f mx-cert-check.jks
+            echo "::notice title=MAGIN X release signing SHA-1::$SHA1 (package com.absolute.maginx)"
+            echo "::notice title=MAGIN X release signing SHA-256::$SHA256"
+          elif [ -f debug.keystore ]; then
             SHA1=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android 2>/dev/null | grep -m1 'SHA1:' | sed 's/.*SHA1: *//')
             SHA256=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android 2>/dev/null | grep -m1 'SHA256:' | sed 's/.*SHA256: *//')
             echo "::notice title=MAGIN X signing SHA-1::$SHA1 (package com.absolute.maginx)"
@@ -513,6 +530,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION_CODE: ${{ github.run_number }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           set -o pipefail
           if ! gradle :maginx:testDebugUnitTest :maginx:assembleOptimized --rerun-tasks --no-build-cache 2>&1 | tee maginx-build.log; then
@@ -543,14 +564,32 @@ jobs:
                       continue
                   info = zipfile.ZipInfo(filename=item.filename, date_time=item.date_time)
                   info.compress_type = item.compress_type
+                  info.create_system = item.create_system
                   info.external_attr = item.external_attr
+                  info.internal_attr = item.internal_attr
+                  info.flag_bits = item.flag_bits & ~0x08
+                  info.extra = b""
                   zout.writestr(info, zin.read(item.filename), compress_type=item.compress_type)
           PY
           "$ZIPALIGN" -f -P 16 4 mx-unsigned.apk mx-aligned.apk
-          "$APKSIGNER" sign --ks debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
-            --min-sdk-version 24 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
-            --out "$OUT" mx-aligned.apk
-          "$APKSIGNER" verify --min-sdk-version 24 "$OUT"
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_KEY_ALIAS" ]; then
+            echo "::notice title=MAGIN X signing::Signing $OUT with RELEASE_KEYSTORE_BASE64 ($RELEASE_KEY_ALIAS)"
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > mx-release.jks
+            "$APKSIGNER" sign \
+              --ks mx-release.jks \
+              --ks-key-alias "$RELEASE_KEY_ALIAS" \
+              --ks-pass "pass:$RELEASE_STORE_PASSWORD" \
+              --key-pass "pass:$RELEASE_KEY_PASSWORD" \
+              --min-sdk-version 24 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
+              --out "$OUT" mx-aligned.apk
+            rm -f mx-release.jks
+          else
+            echo "::warning title=MAGIN X signing::RELEASE_KEYSTORE_BASE64 not set; falling back to debug.keystore"
+            "$APKSIGNER" sign --ks debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
+              --min-sdk-version 24 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
+              --out "$OUT" mx-aligned.apk
+          fi
+          "$APKSIGNER" verify -v --min-sdk-version 24 --print-certs "$OUT"
           AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
           MX_BADGING=$("$AAPT2" dump badging "$OUT" | grep -E "^package:")
           MX_SHA=$(sha256sum "$OUT" | cut -d' ' -f1)

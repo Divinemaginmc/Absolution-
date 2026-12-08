@@ -239,32 +239,40 @@ object ImageGen {
     const val HF_FLUX_SPACE = "https://black-forest-labs-flux-1-schnell.hf.space"
 
     /**
-     * Round 1: the fast engines race side by side and the first real picture wins (one slow or broken engine
-     * used to hold everything up for minutes, one after the other). Round 2: the other keyed models, then the
-     * slow AI Horde queue as the last resort.
+     * Strict owner ladder:
+     * 1. Cloudflare Workers AI FLUX (server-side proxy in [MxViewModel.makeImage], or direct if owner set local keys)
+     * 2. NVIDIA NIM FLUX (server-side proxy #2, or direct if owner set local key)
+     * 3. Free watermark-free FLUX engines (AICreate MCP + Hugging Face FLUX.1-schnell)
+     * 4. AI Horde community Stable Diffusion
+     * 5. Pollinations (keyed gen.pollinations.ai, then public image.pollinations.ai) — STRICTLY DEAD LAST.
      */
     suspend fun generate(
         prompt: String, aspect: Aspect, key: String, outDir: File,
         cfAccount: String = "", cfToken: String = "", nvKey: String = ""
     ): File? = withContext(Dispatchers.IO) {
         val seed = (System.currentTimeMillis() % 1_000_000L)
-        val fast = buildList<suspend () -> Pair<File, String>?> {
-            // The owner's ladder: Cloudflare on his own account, then NVIDIA NIM, then the keyless/keyed rest.
-            if (cfAccount.isNotBlank() && cfToken.isNotBlank()) add { cloudflare(prompt, aspect, cfAccount, cfToken, outDir)?.let { it to "Cloudflare FLUX" } }
-            if (nvKey.isNotBlank()) add { nvidia(prompt, aspect, nvKey, outDir)?.let { it to "NVIDIA FLUX" } }
+        if (cfAccount.isNotBlank() && cfToken.isNotBlank()) {
+            cloudflare(prompt, aspect, cfAccount, cfToken, outDir)?.let { lastEngine = "Cloudflare FLUX"; return@withContext it }
+        }
+        if (nvKey.isNotBlank()) {
+            nvidia(prompt, aspect, nvKey, outDir)?.let { lastEngine = "NVIDIA FLUX"; return@withContext it }
+        }
+        val cleanFree = buildList<suspend () -> Pair<File, String>?> {
             add { aicreate(prompt, aspect, outDir)?.let { it to "AICreate · FLUX" } }
-            if (key.isNotBlank()) add { generateGen(prompt, aspect, key, outDir, GEN_MODELS.take(1)) }
             add { hfSpace(prompt, aspect, outDir)?.let { it to "FLUX.1 schnell" } }
         }
-        firstOf(fast, ROUND1_MS)?.let { (f, name) -> lastEngine = name; return@withContext f }
-        if (key.isNotBlank()) generateGen(prompt, aspect, key, outDir, GEN_MODELS.drop(1))?.let { (f, m) -> lastEngine = m; return@withContext f }
+        firstOf(cleanFree, ROUND1_MS)?.let { (f, name) -> lastEngine = name; return@withContext f }
         horde(prompt, aspect, outDir)?.let { lastEngine = "AI Horde"; return@withContext it }
-        // Dead last by the owner's order: the public endpoint stamps its watermark on every picture.
+        // Dead last by the owner's order: Pollinations (keyed first, watermarked public endpoint absolute last).
+        if (key.isNotBlank()) generateGen(prompt, aspect, key, outDir, GEN_MODELS)?.let { (f, m) -> lastEngine = m; return@withContext f }
         for ((url, k) in urls(prompt, aspect.w, aspect.h, seed, key)) {
             fetch(url, k, newFile(outDir))?.let { lastEngine = "Pollinations"; return@withContext it }
         }
         null
     }
+
+    /** Validates and writes raw image bytes (PNG/JPEG/WebP) as a clean JPEG in [outDir]. */
+    fun saveBytes(bytes: ByteArray?, outDir: File): File? = saveJpeg(bytes, outDir)
 
     /** Cloudflare Workers AI FLUX.1-schnell on the owner's account: JSON in, base64 JPEG out. */
     private fun cfSize(a: Aspect): Pair<Int, Int> = when (a.w to a.h) {

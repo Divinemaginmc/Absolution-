@@ -25,10 +25,332 @@ object TermuxTools {
     // ------------------------------------------------------------------ terminal visuals for chat
 
     /** Programs that draw a full-screen TUI: their raw capture is control-code soup in the chat. */
-    private val TUI = setOf("htop", "top", "btop", "atop", "vim", "vi", "nvim", "nano", "less", "more", "watch", "iftop", "nethogs", "jnethack")
+    private val TUI = setOf("htop", "top", "btop", "atop", "btm", "glances", "vim", "vi", "nvim", "nano", "less", "more", "watch", "iftop", "nethogs", "jnethack")
+    private val MONITORS_CMD = setOf("htop", "top", "btop", "atop", "btm", "glances")
 
-    /** True when [cmd] launches a full-screen program (htop, vim, less...) - chat shows the plain capture. */
-    fun isTui(cmd: String): Boolean = cmd.trim().split(Regex("\\s+")).firstOrNull()?.lowercase()?.trimStart('.', '/')?.substringBefore('.')?.let { it in TUI } == true
+    private fun firstWord(cmd: String): String =
+        cmd.trim().split(Regex("\\s+")).firstOrNull()?.lowercase()?.trimStart('.', '/')?.substringBefore('.').orEmpty()
+
+    /** True when [cmd] launches a full-screen program (htop, vim, less...). */
+    fun isTui(cmd: String): Boolean = firstWord(cmd) in TUI
+
+    /** True when [cmd] is a live system resource monitor (htop, top, btop, atop). */
+    fun isMonitor(cmd: String): Boolean = firstWord(cmd) in MONITORS_CMD
+
+    /**
+     * Makes a catalog/guide install step resilient when re-run:
+     *  - `git clone <url> [dir]` pulls instead of failing with exit 128 when `<dir>` is already cloned.
+     */
+    fun prepareStep(step: String): String {
+        val trimmed = step.trim()
+        val m = Regex("^git\\s+clone\\s+(?:--depth[= ]\\d+\\s+)?(https?://\\S+?)(?:\\.git)?(?:\\s+([A-Za-z0-9._-]+))?$").find(trimmed)
+        if (m != null) {
+            val url = m.groupValues[1]
+            val dir = m.groupValues[2].ifBlank { url.trimEnd('/').substringAfterLast('/').removeSuffix(".git") }
+            if (dir.isNotBlank() && !dir.contains('/')) {
+                return "if [ -d \"$dir/.git\" ]; then echo \"↻ $dir already cloned — updating…\"; (cd \"$dir\" && git pull --ff-only || true); " +
+                    "elif [ -d \"$dir\" ]; then echo \"↻ using existing folder $dir\"; " +
+                    "else $trimmed; fi"
+            }
+        }
+        return trimmed
+    }
+
+    /** Extracts a trailing or standalone `cd <dir>` target from [step] so multi-step installs keep working dir. */
+    fun stepChdir(step: String, currentDir: String?): String? {
+        val m = Regex("(?:^|&&|;)\\s*cd\\s+([A-Za-z0-9._/-]+)\\s*(?:$|&&|;)").find(step) ?: return currentDir
+        val target = m.groupValues[1].trim()
+        if (target.isEmpty() || target == ".") return currentDir
+        if (target.startsWith("/") || target.startsWith("~")) return target
+        return if (currentDir.isNullOrBlank()) target else "${currentDir.trimEnd('/')}/$target"
+    }
+
+    // ------------------------------------------------------------------ 2D VT100/ANSI screen emulator (for graphical Termux UI)
+
+    data class Cell(val ch: Char = ' ', val fg: Int = 0, val bg: Int = 0, val bold: Boolean = false)
+
+    private val ANSI16 = intArrayOf(
+        0xFF1E222A.toInt(), 0xFFFF6B6B.toInt(), 0xFF5AF78E.toInt(), 0xFFF3F99D.toInt(),
+        0xFF6C9EF8.toInt(), 0xFFFF7AC6.toInt(), 0xFF5AC8FA.toInt(), 0xFFE6EDF3.toInt(),
+        0xFF6E7681.toInt(), 0xFFFF7B72.toInt(), 0xFF7EE787.toInt(), 0xFFFFEA7F.toInt(),
+        0xFF79C0FF.toInt(), 0xFFD2A8FF.toInt(), 0xFF76E4EA.toInt(), 0xFFFFFFFF.toInt()
+    )
+
+    fun xtermColor(idx: Int): Int {
+        if (idx in 0..15) return ANSI16[idx]
+        if (idx in 16..231) {
+            val v = idx - 16
+            val levels = intArrayOf(0, 95, 135, 175, 215, 255)
+            val r = levels[(v / 36) % 6]
+            val g = levels[(v / 6) % 6]
+            val b = levels[v % 6]
+            return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        if (idx in 232..255) {
+            val gray = 8 + (idx - 232) * 10
+            return (0xFF shl 24) or (gray shl 16) or (gray shl 8) or gray
+        }
+        return 0
+    }
+
+    /**
+     * Pure-Kotlin 2D terminal screen (VT100 / xterm subset): cursor jumps, erase-in-line/display, alternate
+     * screen buffer (`?1049h`), scrollback, and 16/256/truecolor SGR foreground + background + reverse video.
+     */
+    class VtScreen(colsInit: Int = 80, rowsInit: Int = 26) {
+        var cols: Int = colsInit.coerceIn(20, 220)
+            private set
+        var rows: Int = rowsInit.coerceIn(8, 100)
+            private set
+
+        private var mainGrid = Array(rows) { Array(cols) { Cell() } }
+        private var altGrid = Array(rows) { Array(cols) { Cell() } }
+        private var onAlt = false
+        private val scrollback = ArrayDeque<Array<Cell>>()
+        var cx = 0
+            private set
+        var cy = 0
+            private set
+        private var savedX = 0
+        private var savedY = 0
+        private var fg = 0
+        private var bg = 0
+        private var bold = false
+        private var reverse = false
+        private var carry = ""
+
+        private val grid: Array<Array<Cell>> get() = if (onAlt) altGrid else mainGrid
+
+        @Synchronized
+        fun reset(newCols: Int = cols, newRows: Int = rows) {
+            cols = newCols.coerceIn(20, 220)
+            rows = newRows.coerceIn(8, 100)
+            mainGrid = Array(rows) { Array(cols) { Cell() } }
+            altGrid = Array(rows) { Array(cols) { Cell() } }
+            onAlt = false
+            scrollback.clear()
+            cx = 0; cy = 0; savedX = 0; savedY = 0
+            fg = 0; bg = 0; bold = false; reverse = false; carry = ""
+        }
+
+        private fun currentBlank(): Cell {
+            val effBg = if (reverse) (if (fg != 0) fg else 0xFFE6EDF3.toInt()) else bg
+            return Cell(' ', 0, effBg, false)
+        }
+
+        private fun scrollUp() {
+            val g = grid
+            if (!onAlt) {
+                scrollback.addLast(g[0].copyOf())
+                while (scrollback.size > 240) scrollback.removeFirst()
+            }
+            for (r in 0 until rows - 1) g[r] = g[r + 1]
+            g[rows - 1] = Array(cols) { Cell() }
+        }
+
+        private fun putChar(ch: Char) {
+            if (cx >= cols) {
+                cx = 0
+                cy++
+                if (cy >= rows) { cy = rows - 1; scrollUp() }
+            }
+            val effFg = if (reverse) (if (bg != 0) bg else 0xFF060B14.toInt()) else fg
+            val effBg = if (reverse) (if (fg != 0) fg else 0xFFE6EDF3.toInt()) else bg
+            grid[cy][cx] = Cell(ch, effFg, effBg, bold)
+            cx++
+        }
+
+        @Synchronized
+        fun feed(chunk: String) {
+            if (chunk.isEmpty()) return
+            val s = carry + chunk
+            carry = ""
+            var i = 0
+            val n = s.length
+            while (i < n) {
+                val c = s[i]
+                when {
+                    c == '\u001B' -> {
+                        if (i + 1 >= n) { carry = s.substring(i); return }
+                        when (s[i + 1]) {
+                            '[' -> {
+                                var j = i + 2
+                                while (j < n && s[j].code in 0x20..0x3F) j++
+                                if (j >= n) { carry = s.substring(i); return }
+                                val fin = s[j]
+                                val params = s.substring(i + 2, j)
+                                handleCsi(params, fin)
+                                i = j + 1
+                            }
+                            ']' -> {
+                                var j = i + 2
+                                var closed = false
+                                while (j < n) {
+                                    if (s[j] == '\u0007') { j++; closed = true; break }
+                                    if (s[j] == '\u001B' && j + 1 < n && s[j + 1] == '\\') { j += 2; closed = true; break }
+                                    j++
+                                }
+                                if (!closed) { carry = s.substring(i); return }
+                                i = j
+                            }
+                            '(', ')', '*', '+' -> {
+                                if (i + 2 >= n) { carry = s.substring(i); return }
+                                i += 3
+                            }
+                            '7' -> { savedX = cx; savedY = cy; i += 2 }
+                            '8' -> { cx = savedX.coerceIn(0, cols - 1); cy = savedY.coerceIn(0, rows - 1); i += 2 }
+                            'c' -> { reset(cols, rows); i += 2 }
+                            'M' -> { if (cy > 0) cy--; i += 2 }
+                            else -> i += 2
+                        }
+                    }
+                    c == '\r' -> { cx = 0; i++ }
+                    c == '\n' -> {
+                        cy++
+                        if (cy >= rows) { cy = rows - 1; scrollUp() }
+                        i++
+                    }
+                    c == '\b' -> { if (cx > 0) cx--; i++ }
+                    c == '\t' -> {
+                        val next = ((cx / 8) + 1) * 8
+                        while (cx < minOf(next, cols)) putChar(' ')
+                        i++
+                    }
+                    c >= ' ' -> { putChar(c); i++ }
+                    else -> i++
+                }
+            }
+        }
+
+        private fun handleCsi(rawParams: String, fin: Char) {
+            val priv = rawParams.startsWith("?")
+            val clean = if (priv) rawParams.drop(1) else rawParams
+            val nums = if (clean.isEmpty()) emptyList() else clean.split(';').map { it.toIntOrNull() ?: 0 }
+            fun p(idx: Int, def: Int) = nums.getOrNull(idx)?.takeIf { it > 0 } ?: def
+            val g = grid
+            if (priv) {
+                val mode = nums.firstOrNull() ?: 0
+                if (fin == 'h' && (mode == 1049 || mode == 47 || mode == 1047)) {
+                    savedX = cx; savedY = cy
+                    altGrid = Array(rows) { Array(cols) { Cell() } }
+                    onAlt = true; cx = 0; cy = 0
+                } else if (fin == 'l' && (mode == 1049 || mode == 47 || mode == 1047)) {
+                    onAlt = false
+                    cx = savedX.coerceIn(0, cols - 1); cy = savedY.coerceIn(0, rows - 1)
+                }
+                return
+            }
+            when (fin) {
+                'A' -> cy = (cy - p(0, 1)).coerceAtLeast(0)
+                'B' -> cy = (cy + p(0, 1)).coerceAtMost(rows - 1)
+                'C' -> cx = (cx + p(0, 1)).coerceAtMost(cols - 1)
+                'D' -> cx = (cx - p(0, 1)).coerceAtLeast(0)
+                'E' -> { cy = (cy + p(0, 1)).coerceAtMost(rows - 1); cx = 0 }
+                'F' -> { cy = (cy - p(0, 1)).coerceAtLeast(0); cx = 0 }
+                'G', '`' -> cx = (p(0, 1) - 1).coerceIn(0, cols - 1)
+                'd' -> cy = (p(0, 1) - 1).coerceIn(0, rows - 1)
+                'H', 'f' -> {
+                    cy = (p(0, 1) - 1).coerceIn(0, rows - 1)
+                    cx = (p(1, 1) - 1).coerceIn(0, cols - 1)
+                }
+                'J' -> {
+                    val mode = nums.firstOrNull() ?: 0
+                    val blank = currentBlank()
+                    when (mode) {
+                        0 -> {
+                            for (x in cx.coerceIn(0, cols - 1) until cols) g[cy][x] = blank
+                            for (y in cy + 1 until rows) for (x in 0 until cols) g[y][x] = blank
+                        }
+                        1 -> {
+                            for (y in 0 until cy) for (x in 0 until cols) g[y][x] = blank
+                            for (x in 0..cx.coerceIn(0, cols - 1)) g[cy][x] = blank
+                        }
+                        2, 3 -> {
+                            for (y in 0 until rows) for (x in 0 until cols) g[y][x] = blank
+                            if (mode == 3) scrollback.clear()
+                        }
+                    }
+                }
+                'K' -> {
+                    val mode = nums.firstOrNull() ?: 0
+                    val blank = currentBlank()
+                    val row = g[cy.coerceIn(0, rows - 1)]
+                    when (mode) {
+                        0 -> for (x in cx.coerceIn(0, cols - 1) until cols) row[x] = blank
+                        1 -> for (x in 0..cx.coerceIn(0, cols - 1)) row[x] = blank
+                        2 -> for (x in 0 until cols) row[x] = blank
+                    }
+                }
+                'X' -> {
+                    val count = p(0, 1)
+                    val blank = currentBlank()
+                    val row = g[cy.coerceIn(0, rows - 1)]
+                    for (x in cx until minOf(cols, cx + count)) row[x] = blank
+                }
+                's' -> { savedX = cx; savedY = cy }
+                'u' -> { cx = savedX.coerceIn(0, cols - 1); cy = savedY.coerceIn(0, rows - 1) }
+                'm' -> applySgr(if (nums.isEmpty()) listOf(0) else nums)
+            }
+        }
+
+        private fun applySgr(codes: List<Int>) {
+            var k = 0
+            while (k < codes.size) {
+                when (val cd = codes[k]) {
+                    0 -> { fg = 0; bg = 0; bold = false; reverse = false }
+                    1 -> bold = true
+                    22 -> bold = false
+                    7 -> reverse = true
+                    27 -> reverse = false
+                    39 -> fg = 0
+                    49 -> bg = 0
+                    in 30..37 -> fg = ANSI16[cd - 30 + if (bold) 8 else 0]
+                    in 90..97 -> fg = ANSI16[cd - 90 + 8]
+                    in 40..47 -> bg = ANSI16[cd - 40]
+                    in 100..107 -> bg = ANSI16[cd - 100 + 8]
+                    38, 48 -> {
+                        val isFg = cd == 38
+                        val mode = codes.getOrNull(k + 1) ?: 0
+                        if (mode == 5 && k + 2 < codes.size) {
+                            val col = xtermColor(codes[k + 2])
+                            if (isFg) fg = col else bg = col
+                            k += 2
+                        } else if (mode == 2 && k + 4 < codes.size) {
+                            val r = codes[k + 2].coerceIn(0, 255)
+                            val g = codes[k + 3].coerceIn(0, 255)
+                            val b = codes[k + 4].coerceIn(0, 255)
+                            val col = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                            if (isFg) fg = col else bg = col
+                            k += 4
+                        }
+                    }
+                }
+                k++
+            }
+        }
+
+        /** Snapshot of visible lines (includes scrollback when on main screen, trimmed of trailing blank rows). */
+        @Synchronized
+        fun snapshot(includeScrollback: Boolean = true): List<List<Cell>> {
+            val out = ArrayList<List<Cell>>(rows + if (includeScrollback && !onAlt) scrollback.size else 0)
+            if (includeScrollback && !onAlt) {
+                for (r in scrollback) out.add(r.toList())
+            }
+            val g = grid
+            var lastNonBlank = -1
+            for (y in g.indices) {
+                if (g[y].any { it.ch != ' ' || it.bg != 0 } || y == cy) lastNonBlank = y
+            }
+            val limit = if (onAlt) rows - 1 else maxOf(lastNonBlank, cy)
+            for (y in 0..limit.coerceAtMost(rows - 1)) out.add(g[y].toList())
+            return out
+        }
+
+        @Synchronized
+        fun plainText(): String = snapshot(includeScrollback = !onAlt).joinToString("\n") { row ->
+            row.map { it.ch }.joinToString("").trimEnd()
+        }.trimEnd()
+    }
 
     /**
      * Keeps the COLORS of a terminal capture and drops the screen-control noise (cursor moves, private
@@ -71,6 +393,10 @@ object TermuxTools {
         }
         return sb.toString()
     }
+
+    /** Strips all ANSI/OSC terminal escape sequences for plain-text copy or AI diagnosis prompts. */
+    fun stripAnsi(raw: String): String =
+        cleanTerminal(raw).replace(Regex("\u001B\\[[0-9;]*m"), "")
 
     // ------------------------------------------------------------------ built-in catalog
 

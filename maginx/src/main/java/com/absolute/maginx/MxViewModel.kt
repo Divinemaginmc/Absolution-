@@ -2025,22 +2025,67 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Runs every step of [g] sequentially (`1..N`) inside Chat, staying silent until completion (or diagnosing on failure). */
+    fun runGuideInChat(g: com.absolute.maginx.termux.Guide) {
+        if (g.steps.isEmpty()) {
+            g.usage?.let { runShellTurn(it) }
+            return
+        }
+        runShellSequence(
+            displayCmd = "install ${g.title}",
+            steps = g.steps,
+            guideTitle = g.title,
+            launchCmd = g.usage
+        )
+    }
+
     /**
-     * "$ <command>" — the merged Termux+AI turn. The command executes for real on the phone's Termux
-     * (TermuxJob over the bridge, owner's Linux rules still gate it), the output streams into the chat as
-     * a terminal block, and then the engine reads the REAL output and comments — never inventing.
+     * "$ <command>" — the Termux turn.
+     * - Single command with `exit 0`: streams real ANSI terminal output and stays silent when done.
+     * - Live system monitors (`htop`, `top`, `btop`): renders live graphical CPU/RAM/Swap bars + process table (`mxmonitor`).
+     * - Multi-step installs / guides (`runGuideInChat`, multi-line scripts, or `$ <plugin>` when not installed yet):
+     *   runs every step `1..N` sequentially with persistent `cwd`; MAGIN X responds only after the last step finishes,
+     *   or diagnoses immediately if any step exits non-zero.
      */
     private fun runShellTurn(shellCmd: String) {
-        if (streaming) return
+        val cleanLines = shellCmd.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+        val single = cleanLines.singleOrNull()
+        if (single != null) {
+            val installTarget = single.removePrefix("install ").trim().takeIf { single.startsWith("install ", ignoreCase = true) }
+            if (installTarget != null) {
+                val item = com.absolute.maginx.termux.TermuxTools.catalog.firstOrNull {
+                    it.id.equals(installTarget, true) || it.name.equals(installTarget, true)
+                }
+                if (item != null && item.install.isNotEmpty()) {
+                    runGuideInChat(com.absolute.maginx.termux.TermuxTools.guideOf(item))
+                    return
+                }
+            }
+        }
+        runShellSequence(
+            displayCmd = shellCmd.trim(),
+            steps = if (cleanLines.size > 1) cleanLines else listOf(shellCmd.trim()),
+            guideTitle = null,
+            launchCmd = null
+        )
+    }
+
+    private fun runShellSequence(
+        displayCmd: String,
+        steps: List<String>,
+        guideTitle: String?,
+        launchCmd: String?
+    ) {
+        if (streaming || steps.isEmpty()) return
         val now = System.currentTimeMillis()
         val thread = current ?: ChatThread(
             id = UUID.randomUUID().toString(),
-            title = PromptBuilder.titleFrom(shellCmd),
+            title = PromptBuilder.titleFrom(displayCmd),
             created = now, updated = now,
             persona = draftPersona,
             projectId = draftProject
         ).also { currentId = it.id }
-        val user = ChatMsg(id = UUID.randomUUID().toString(), role = "user", text = "$ $shellCmd", time = now)
+        val user = ChatMsg(id = UUID.randomUUID().toString(), role = "user", text = "$ $displayCmd", time = now)
         val withUser = thread.copy(messages = thread.messages + user, updated = now)
         replace(withUser)
         val reply = ChatMsg(id = UUID.randomUUID().toString(), role = "assistant", text = "", time = now + 1, pending = true)
@@ -2051,83 +2096,190 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         streaming = true
         streamingThreadId = threadId
         stopRequested = false
-        status = "$ $shellCmd"
-        ReplyService.start(getApplication(), "Termux · ${shellCmd.take(60)}")
+        status = "$ ${displayCmd.take(48)}"
+        ReplyService.start(getApplication(), "Termux · ${displayCmd.take(60)}")
         job = viewModelScope.launch {
             var commentId: String? = null
             val typer = Typer(viewModelScope) { text, thinking ->
                 val cid = commentId
                 if (cid != null) updateMsg(threadId, cid) { it.copy(text = text, reasoning = thinking) }
             }
+            val t0 = System.currentTimeMillis()
             try {
-                val gate = com.absolute.maginx.linux.LinuxRules.decide(shellCmd)
-                if (gate.blocked) {
-                    updateMsg(threadId, reply.id, persist = true) {
-                        it.copy(text = "✖ Blocked by the owner's Linux rules: ${gate.reason}", error = true, pending = false)
+                // Case 1: Live system monitor (`htop`, `top`, `btop`, `btm`) -> stream real Termux usage graphs.
+                if (steps.size == 1 && com.absolute.maginx.termux.TermuxTools.isMonitor(steps[0])) {
+                    val monCmd = steps[0]
+                    var lastSnap: com.absolute.maginx.termux.TermuxStats.Snapshot? = null
+                    for (frame in 1..8) {
+                        if (stopRequested) break
+                        val snap = withContext(Dispatchers.IO) { com.absolute.maginx.termux.TermuxStats.fetch() }
+                        if (snap != null) {
+                            lastSnap = snap
+                            val liveStatus = if (frame < 8) "● live sample $frame/8" else "✓ live snapshot"
+                            val block = "```mxmonitor\n${com.absolute.maginx.termux.TermuxStats.encode(snap, monCmd, liveStatus)}\n```"
+                            updateMsg(threadId, reply.id) { it.copy(text = block) }
+                        } else if (frame == 1) {
+                            break
+                        }
+                        if (frame < 8 && !stopRequested) kotlinx.coroutines.delay(750)
                     }
-                    return@launch
+                    if (lastSnap != null) {
+                        val secs = "%.1f".format((System.currentTimeMillis() - t0) / 1000.0)
+                        val doneBlock = "```mxmonitor\n${com.absolute.maginx.termux.TermuxStats.encode(lastSnap, monCmd, "✓ live · $secs s")}\n```"
+                        updateMsg(threadId, reply.id, persist = true) { it.copy(text = doneBlock, pending = false) }
+                        return@launch
+                    }
                 }
-                val out = StringBuilder()
-                val tui = com.absolute.maginx.termux.TermuxTools.isTui(shellCmd)
-                fun terminal(done: String? = null): String {
-                    // Colors stay (the chat renders them like Termux), cursor/private-mode noise goes.
-                    val clean = com.absolute.maginx.termux.TermuxTools.cleanTerminal(out.toString())
-                    val body = clean.lines().takeLast(140).joinToString("\n")
-                    val head = if (tui) "(full-screen app — chat shows the plain capture; run it in Termux for the live view)\n" else ""
-                    return "```bash\n$ $shellCmd" + (if (body.isBlank()) "" else "\n$head$body") + (if (done != null) "\n$done" else "") + "\n```"
+
+                // Case 2: Sequential 1..N command execution (auto-expands catalog tool if bare command exits 127).
+                val workSteps = steps.toMutableList()
+                var activeGuideTitle = guideTitle
+                var activeLaunch = launchCmd
+                var cwd: String? = null
+                val transcript = StringBuilder()
+                var failedCmd: String? = null
+                var failedExit: Int? = null
+                var stoppedNote: String? = null
+
+                fun renderBlock(footer: String? = null): String {
+                    val clean = com.absolute.maginx.termux.TermuxTools.cleanTerminal(transcript.toString())
+                    val body = clean.lines().takeLast(160).joinToString("\n").trimEnd()
+                    val launchTag = if (footer != null && activeLaunch != null && failedExit == null) "\n▶ ready: $activeLaunch" else ""
+                    return "```bash\n" +
+                        (if (body.isBlank()) "$ $displayCmd" else body) +
+                        launchTag +
+                        (if (footer != null) "\n$footer" else "") +
+                        "\n```"
                 }
-                val j = com.absolute.maginx.termux.TermuxJob(shellCmd)
-                val t0 = System.currentTimeMillis()
-                withContext(Dispatchers.IO) { j.start() }
-                var exitCode: Int? = null
-                var note: String? = null
-                while (true) {
-                    kotlinx.coroutines.delay(600)
-                    val still = withContext(Dispatchers.IO) { j.poll { ls -> out.append(ls.joinToString("\n")).append('\n') } }
-                    updateMsg(threadId, reply.id) { it.copy(text = terminal()) }
-                    if (!still) { exitCode = j.exit; break }
-                    if (System.currentTimeMillis() - t0 > 120_000L) {
-                        withContext(Dispatchers.IO) { j.stop() }
-                        note = "■ stopped at the 2 minute limit (long jobs belong in Termux itself)"
+
+                var idx = 0
+                while (idx < workSteps.size) {
+                    if (stopRequested) { stoppedNote = "■ stopped"; break }
+                    val rawStep = workSteps[idx]
+                    val gate = com.absolute.maginx.linux.LinuxRules.decide(rawStep)
+                    if (gate.blocked) {
+                        updateMsg(threadId, reply.id, persist = true) {
+                            it.copy(text = "✖ Blocked by Linux safety rules: ${gate.reason}", error = true, pending = false)
+                        }
+                        return@launch
+                    }
+                    val total = workSteps.size
+                    val prefix = if (total > 1) "[${idx + 1}/$total] " else ""
+                    status = "$prefix$ ${rawStep.take(40)}"
+                    if (transcript.isNotEmpty() && !transcript.endsWith("\n")) transcript.append('\n')
+                    transcript.append("$prefix$ $rawStep\n")
+                    updateMsg(threadId, reply.id) { it.copy(text = renderBlock()) }
+
+                    val execCmd = if (total > 1) com.absolute.maginx.termux.TermuxTools.prepareStep(rawStep) else rawStep
+                    val j = com.absolute.maginx.termux.TermuxJob(
+                        command = execCmd,
+                        color = !com.absolute.maginx.termux.TermuxTools.isTui(rawStep),
+                        cwd = cwd
+                    )
+                    val stepStart = System.currentTimeMillis()
+                    withContext(Dispatchers.IO) { j.start() }
+                    var stepExit: Int? = null
+                    while (true) {
+                        if (stopRequested) {
+                            withContext(Dispatchers.IO) { j.stop() }
+                            stoppedNote = "■ stopped"
+                            break
+                        }
+                        kotlinx.coroutines.delay(500)
+                        val still = withContext(Dispatchers.IO) {
+                            j.poll { ls -> transcript.append(ls.joinToString("\n")).append('\n') }
+                        }
+                        updateMsg(threadId, reply.id) { it.copy(text = renderBlock()) }
+                        if (!still) { stepExit = j.exit; break }
+                        val limitMs = if (total > 1) 600_000L else 180_000L
+                        if (System.currentTimeMillis() - stepStart > limitMs) {
+                            withContext(Dispatchers.IO) { j.stop() }
+                            stoppedNote = "■ stopped at timeout limit"
+                            break
+                        }
+                    }
+                    if (stoppedNote != null) break
+
+                    // If user typed a bare catalog tool name (e.g. `$ freellmapi`) and it's not installed yet (exit 127),
+                    // automatically expand its full multi-step install guide right here!
+                    if (total == 1 && idx == 0 && stepExit == 127) {
+                        val bare = rawStep.trim()
+                        val cat = com.absolute.maginx.termux.TermuxTools.catalog.firstOrNull {
+                            it.id.equals(bare, true) || it.name.equals(bare, true) || it.usage?.equals(bare, true) == true
+                        }
+                        if (cat != null && cat.install.isNotEmpty()) {
+                            activeGuideTitle = cat.name
+                            activeLaunch = cat.usage
+                            transcript.append("→ Installing ${cat.name} (${cat.install.size} steps)…\n")
+                            workSteps.clear()
+                            workSteps.addAll(cat.install)
+                            idx = 0
+                            continue
+                        }
+                    }
+
+                    if (stepExit != 0) {
+                        failedCmd = rawStep
+                        failedExit = stepExit ?: -1
                         break
                     }
+                    cwd = com.absolute.maginx.termux.TermuxTools.stepChdir(rawStep, cwd)
+                    idx++
                 }
+
                 val secs = "%.1f".format((System.currentTimeMillis() - t0) / 1000.0)
+                val multiStep = workSteps.size > 1 || activeGuideTitle != null
                 val doneLine = when {
-                    note != null -> note
-                    exitCode == null -> "■ stopped"
-                    exitCode == 0 -> "✓ done · $secs s"
-                    else -> "✖ exit $exitCode · $secs s"
+                    stoppedNote != null -> stoppedNote
+                    failedExit != null -> "✖ exit $failedExit · $secs s"
+                    else -> "✓ done · $secs s"
                 }
-                updateMsg(threadId, reply.id, persist = true) { it.copy(text = terminal(doneLine), pending = false) }
-                // Termux done, now the AI: it reads the REAL output and says what happened / what to run next.
+                updateMsg(threadId, reply.id, persist = true) { it.copy(text = renderBlock(doneLine), pending = false) }
+
+                // Owner's silence rule:
+                // - Single command with exit 0 -> stay completely silent (the clean terminal output speaks for itself).
+                // - Multi-step install/guide finished -> respond once at the very end (and offer/launch the tool).
+                // - Non-zero exit -> diagnose why it failed and give the exact fix command.
+                val shouldComment = stoppedNote == null && (failedExit != null || multiStep)
+                if (!shouldComment) return@launch
+
                 val persona = Personas.byId(thread.persona)
                 val comment = ChatMsg(id = UUID.randomUUID().toString(), role = "assistant", text = "", time = System.currentTimeMillis(), pending = true)
                 val t2 = threads.firstOrNull { it.id == threadId } ?: return@launch
                 replace(t2.copy(messages = t2.messages + comment))
                 commentId = comment.id
-                val output = out.toString().take(6000)
-                val sys = "You are MAGIN X (${persona.name}). The user just ran a Termux command inside the chat: \"$shellCmd\". " +
-                    "This is the command's REAL output:\n\n$output\n\n" +
-                    "Comment in 1–4 short sentences: what happened, what it means, and the exact next command if one is useful. " +
-                    "Never invent output that isn't above. If it failed, say why and give the exact fix." +
-                    (if (output.isBlank()) "\n\nThe output is empty — for silent commands (cp, mv, mkdir, cd) that usually means success; say so briefly and suggest how to verify." else "")
+                val output = com.absolute.maginx.termux.TermuxTools.stripAnsi(transcript.toString()).takeLast(6000)
+                val sys = if (failedExit != null) {
+                    "You are MAGIN X (${persona.name}). Command \"$failedCmd\" exited with code $failedExit in Termux. " +
+                        "REAL terminal output:\n\n$output\n\n" +
+                        "In 1–3 concise sentences, diagnose the exact root cause from the real output above and give the exact command to fix it. Never invent output."
+                } else {
+                    val toolName = activeGuideTitle ?: displayCmd
+                    val runHint = activeLaunch?.let { " Mention they can tap '⤢ Live Termux' above or run `$it` to use it in the graphical terminal." }.orEmpty()
+                    "You are MAGIN X (${persona.name}). All ${workSteps.size} steps for \"$toolName\" just finished with exit 0 in Termux. " +
+                        "REAL terminal output:\n\n$output\n\n" +
+                        "Confirm in 1–2 short sentences what is now installed and ready.$runHint Never invent output."
+                }
                 val fin = engine.complete(
-                    listOf(ChatEngine.Msg("system", sys), ChatEngine.Msg("user", "$ $shellCmd")),
+                    listOf(ChatEngine.Msg("system", sys), ChatEngine.Msg("user", "$ $displayCmd")),
                     persona.temperature, "auto", false
                 ) { acc, t -> typer.push(acc, t) }
                 updateMsg(threadId, comment.id, persist = true) {
                     it.copy(
-                        text = fin?.text ?: "(no engine answered — the terminal block above is the real result)",
-                        error = fin == null, pending = false, thinkMs = System.currentTimeMillis() - t0
+                        text = fin?.text ?: if (failedExit != null) "Command exited with code $failedExit." else "✓ Installed and ready.",
+                        error = fin == null && failedExit != null,
+                        pending = false,
+                        thinkMs = System.currentTimeMillis() - t0
                     )
                 }
+            } catch (t: kotlinx.coroutines.CancellationException) {
+                throw t
             } catch (t: Throwable) {
                 android.util.Log.e("MAGINX", "shell turn failed", t)
                 updateMsg(threadId, reply.id, persist = true) {
                     it.copy(
                         text = (if (it.text.isBlank()) "" else it.text + "\n\n") +
-                            "✖ Termux link failed: ${t.message ?: t.javaClass.simpleName}. Start the bridge in Connect, then send again.",
+                            "✖ Termux link failed: ${t.message ?: t.javaClass.simpleName}. Check Linux Bridge in the right menu, then try again.",
                         error = true, pending = false
                     )
                 }
@@ -2460,7 +2612,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         return if (f.exists() && f.length() > 2_000) f else null
     }
 
-    /** Renders missing previews one at a time (the free endpoint allows about one request at a time). */
+    /** Renders missing previews one at a time via the cloud FLUX proxy first, falling back only if needed. */
     fun fillPreviews() {
         if (previewJob?.isActive == true) return
         previewJob = viewModelScope.launch {
@@ -2468,8 +2620,22 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             for (t in Templates.all) {
                 if (failures >= 3) break
                 if (previewModel(t) != null) continue
-                val f = ImageGen.preview(t.prompt, t.seed, keyFor("POLLINATIONS_API_KEY"), File(store.previewDir, "${t.id}.jpg"))
-                if (f == null) failures++ else { failures = 0; previewTick++ }
+                val dest = File(store.previewDir, "${t.id}.jpg")
+                var ok = false
+                if (cloud.configured) {
+                    val proxied = withContext(Dispatchers.IO) {
+                        runCatching { cloud.proxyImage(installId, sessionToken, t.prompt, "1:1", fast = true) }.getOrNull()
+                    }
+                    if (proxied is Cloud.Hd.Ok) {
+                        dest.parentFile?.mkdirs()
+                        runCatching { dest.writeBytes(proxied.bytes); ok = dest.length() > 2_000 }
+                    }
+                }
+                if (!ok) {
+                    val f = ImageGen.preview(t.prompt, t.seed, keyFor("POLLINATIONS_API_KEY"), dest)
+                    ok = f != null
+                }
+                if (!ok) failures++ else { failures = 0; previewTick++ }
             }
         }
     }
@@ -3074,7 +3240,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             when (n) {
                 is Pictures.Need.Board -> if (turn.pics.containsKey(n.id)) true else { remove += n.raw; false }
                 is Pictures.Need.Web -> if (turn.web) true else { remove += n.raw; false }
-                is Pictures.Need.Draw -> turn.draw
+                // Always resolve ```image blocks via makeImage (Cloudflare -> NVIDIA -> free FLUX) so raw blocks never fall back to Pollinations.
+                is Pictures.Need.Draw -> true
             }
         }
         val placed = work.mapNotNull { n -> (n as? Pictures.Need.Board)?.let { turn.pics[it.id]?.url } }.toSet()
@@ -3106,17 +3273,12 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         is Pictures.Need.Web -> WebImages.best(n.query)?.let { f -> Pictures.mdImage(n.query, f.url, f.source) }
         is Pictures.Need.Draw -> {
             val f = withTimeoutOrNull(150_000L) {
-                ImageGen.generate(Pictures.styled(n.prompt, turn.style), ImageGen.aspects[2], keyFor("POLLINATIONS_API_KEY"), store.imagesDir)
+                makeImage(Pictures.styled(n.prompt, turn.style), ImageGen.aspects[2]).first
             }
-            // Not drawn: keep the ```image block, so the free concept-art fallback still shows something.
-            if (f != null) Pictures.mdImage(Pictures.shortAlt(n.prompt), "file://" + f.absolutePath) else n.raw
+            if (f != null) Pictures.mdImage(Pictures.shortAlt(n.prompt), "file://" + f.absolutePath) else null
         }
     }
 
-    /**
-     * Best image engine available (see ImageGen). The signed-in "FLUX HD" cloud engine was removed after it timed
-     * out in the 5 Dec 2026 engine test (its NVIDIA FLUX backend returns 504).
-     */
     /** A story finished: plan + generate one cover illustration in the background and slide it under the text. */
     private suspend fun storyCover(threadId: String, msgId: String, story: String) {
         val plan = runCatching {
@@ -3128,8 +3290,21 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun makeImage(prompt: String, aspect: ImageGen.Aspect): Pair<File?, String> {
-        // The owner's ladder: Cloudflare on his account first, NVIDIA NIM second; the watermarked public
-        // Pollinations endpoint is dead last. Keys ride in from .env (BuildKeys) or the owner's settings.
+        // 1. Server-side Supabase Edge proxy (`maginx-image`): Cloudflare Workers AI FLUX #1 -> NVIDIA NIM FLUX #2.
+        //    Works with or without Google login and keeps CF/NVIDIA keys off the APK.
+        if (cloud.configured) {
+            val proxied = withContext(Dispatchers.IO) {
+                runCatching { cloud.proxyImage(installId, sessionToken, prompt, "${aspect.w}:${aspect.h}") }.getOrNull()
+            }
+            if (proxied is Cloud.Hd.Ok) {
+                val saved = withContext(Dispatchers.IO) { ImageGen.saveBytes(proxied.bytes, store.imagesDir) }
+                if (saved != null) {
+                    ImageGen.lastEngine = proxied.model
+                    return saved to proxied.model
+                }
+            }
+        }
+        // 2. Fallback ladder: local owner CF/NVIDIA keys (if set) -> AICreate / HF FLUX -> AI Horde -> Pollinations dead last.
         val f = ImageGen.generate(
             prompt, aspect, keyFor("POLLINATIONS_API_KEY"), store.imagesDir,
             cfAccount = keyFor("CLOUDFLARE_ACCOUNT_ID"), cfToken = keyFor("CLOUDFLARE_API_TOKEN"), nvKey = keyFor("NVIDIA_API_KEY")

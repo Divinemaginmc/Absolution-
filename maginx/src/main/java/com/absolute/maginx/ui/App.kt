@@ -179,7 +179,13 @@ private fun Shell(vm: MxViewModel) {
     // No swipe gestures anywhere (the owner's call): tapping the MAGIN X wordmark opens the left menu,
     // tapping the ADB Live chip opens the right status panel. Taps only, nothing else listens.
     Box(Modifier.fillMaxSize().background(Mx.Bg)) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalOpenLink provides { url: String -> vm.openLink(url) }) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalOpenLink provides { url: String -> vm.openLink(url) },
+            LocalOpenTermux provides { cmd: String ->
+                go(Page.Termux)
+                vm.termux.openInteractive(cmd)
+            }
+        ) {
         // Pages slide like a stack: deeper slides in from the right, back slides in from the left, same-level fades.
         AnimatedContent(targetState = stack.size to page, transitionSpec = {
             val d = targetState.first - initialState.first
@@ -209,6 +215,7 @@ private fun Shell(vm: MxViewModel) {
                 Page.Voices -> VoicesScreen(vm, onBack = { back() })
                 Page.Owner -> OwnerScreen(vm, onBack = { back() })
                 Page.Linux -> LinuxScreen(vm, onBack = { back() })
+                Page.Termux -> TermuxConsoleScreen(vm, onBack = { back() }, onLinux = { go(Page.Linux) }, onChat = { home() })
             }
         }
         }
@@ -233,8 +240,12 @@ private fun Shell(vm: MxViewModel) {
             exit = slideOutHorizontally(tween(180)) { it } + fadeOut(tween(140))
         ) {
             StatusPanel(
-                vm, onGo = { go(it) }, onClose = { statusOpen = false },
-                onAsk = { cmd -> go(Page.Home); vm.send("$ " + cmd) }
+                vm,
+                onGo = { go(it) },
+                onClose = { statusOpen = false },
+                onAsk = { cmd -> go(Page.Home); vm.send("$ " + cmd) },
+                onGuideChat = { g -> go(Page.Home); vm.runGuideInChat(g) },
+                onGuideTermux = { g -> go(Page.Termux); vm.termux.install(g, autoRun = true) }
             )
         }
     }

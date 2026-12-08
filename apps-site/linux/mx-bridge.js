@@ -85,7 +85,12 @@ function killTree(child, sig) {
 }
 
 function childEnv(extra) {
-  const env = Object.assign({}, process.env, { MX_WORKSPACE: ROOT, FORCE_COLOR: '0', NO_COLOR: '1', CI: '1', npm_config_yes: 'true' }, extra || {});
+  const wantColor = extra && (extra.FORCE_COLOR === '1' || extra.MX_COLOR === '1');
+  const base = wantColor
+    ? { MX_WORKSPACE: ROOT, TERM: 'xterm-256color', COLORTERM: 'truecolor', FORCE_COLOR: '1', CLICOLOR_FORCE: '1', npm_config_yes: 'true' }
+    : { MX_WORKSPACE: ROOT, FORCE_COLOR: '0', NO_COLOR: '1', CI: '1', npm_config_yes: 'true' };
+  const env = Object.assign({}, process.env, base, extra || {});
+  if (wantColor) { delete env.NO_COLOR; delete env.MX_COLOR; }
   delete env.MX_SECRET;
   return env;
 }
@@ -211,8 +216,10 @@ async function procStart(body) {
   if (clash) return { status: 409, json: { error: 'Port ' + port + ' is already used by process ' + clash.id + ' (' + clash.name + '). Stop it first or pick another port.' } };
   if (procs.size >= 12) return { status: 429, json: { error: 'Too many background processes. Stop one first.' } };
   const id = 'p' + (++procSeq);
-  const env = childEnv(Object.assign({}, body.env || {}, port ? { PORT: String(port), HOST: '0.0.0.0', BROWSER: 'none' } : {}));
-  const child = spawn(SHELL, ['-lc', cmd], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const extraEnv = Object.assign({}, body.env || {}, body.color ? { MX_COLOR: '1' } : {}, port ? { PORT: String(port), HOST: '0.0.0.0', BROWSER: 'none' } : {});
+  const env = childEnv(extraEnv);
+  const effectiveCmd = body.color ? ('alias ls="ls --color=always" grep="grep --color=always" 2>/dev/null; ' + cmd) : cmd;
+  const child = spawn(SHELL, ['-lc', effectiveCmd], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const p = { id, name: String(body.name || cmd.split(/\s+/).slice(0, 3).join(' ')).slice(0, 60), cmd, cwd, port, child, ring: new Ring(300), started: Date.now(), url: null, tunnel: null };
   child.stdout.on('data', (d) => p.ring.add(d.toString('utf8')));
   child.stderr.on('data', (d) => p.ring.add(d.toString('utf8')));
@@ -248,13 +255,274 @@ function procStop(body) {
   return { status: 200, json: { stopped: p.id } };
 }
 
+// ------------------------------------------------------------------ interactive PTY & live system stats
+
+const ptys = new Map();
+let ptySeq = 0;
+let prevCpuSnap = null;
+
+const PY_PTY_HELPER = [
+  'import os, pty, select, signal, struct, fcntl, termios, sys',
+  'cols = int(os.environ.get("MX_COLS", "88"))',
+  'rows = int(os.environ.get("MX_ROWS", "28"))',
+  'cmd = os.environ.get("MX_PTY_CMD", "")',
+  'shell = os.environ.get("MX_PTY_SHELL", "sh")',
+  'pid, fd = pty.fork()',
+  'if pid == 0:',
+  '    argv = [shell, "-lc", cmd] if cmd else [shell, "-il"]',
+  '    os.execvp(shell, argv)',
+  'try:',
+  '    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))',
+  'except Exception:',
+  '    pass',
+  'in_fd = sys.stdin.fileno()',
+  'out_fd = sys.stdout.fileno()',
+  'fds = [fd, in_fd]',
+  'while True:',
+  '    try:',
+  '        r, _, _ = select.select(fds, [], [], 0.2)',
+  '    except Exception:',
+  '        break',
+  '    if fd in r:',
+  '        try:',
+  '            d = os.read(fd, 8192)',
+  '            if not d: break',
+  '            os.write(out_fd, d)',
+  '        except OSError:',
+  '            break',
+  '    if in_fd in r:',
+  '        try:',
+  '            d = os.read(in_fd, 4096)',
+  '            if not d:',
+  '                fds = [fd]',
+  '            elif d.startswith(b"\x1b]9999;") and b"\x07" in d:',
+  '                hdr, rest = d.split(b"\x07", 1)',
+  '                parts = hdr[7:].decode("ascii", "ignore").split(";")',
+  '                if len(parts) == 2:',
+  '                    c2, r2 = int(parts[0]), int(parts[1])',
+  '                    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", r2, c2, 0, 0))',
+  '                    os.kill(pid, signal.SIGWINCH)',
+  '                if rest: os.write(fd, rest)',
+  '            else:',
+  '                os.write(fd, d)',
+  '        except OSError:',
+  '            fds = [fd]',
+  '_, st = os.waitpid(pid, 0)',
+  'sys.exit(os.WEXITSTATUS(st) if os.WIFEXITED(st) else 1)'
+].join('\n');
+
+function hasBin(name) {
+  const dirs = String(process.env.PATH || '/data/data/com.termux/files/usr/bin:/usr/bin:/bin').split(':');
+  for (const d of dirs) {
+    if (!d) continue;
+    try { fs.accessSync(path.join(d, name), fs.constants.X_OK); return path.join(d, name); } catch (e) { /* next */ }
+  }
+  return null;
+}
+
+function ptyStart(body) {
+  const cmd = String(body.cmd || body.command || '').trim();
+  const cols = Math.min(Math.max(Number(body.cols) || 84, 32), 200);
+  const rows = Math.min(Math.max(Number(body.rows) || 28, 10), 80);
+  const cwd = resolvePath(body.cwd || '.');
+  if (!fs.existsSync(cwd)) return { status: 400, json: { error: 'No such folder: ' + cwd } };
+  if (ptys.size >= 6) {
+    const oldest = ptys.keys().next().value;
+    if (oldest) ptyStop({ id: oldest });
+  }
+  const id = 't' + (++ptySeq);
+  const env = childEnv(Object.assign({}, body.env || {}, {
+    MX_COLOR: '1', TERM: 'xterm-256color', COLUMNS: String(cols), LINES: String(rows),
+    MX_COLS: String(cols), MX_ROWS: String(rows), MX_PTY_CMD: cmd, MX_PTY_SHELL: SHELL
+  }));
+  const py = hasBin('python3') || hasBin('python');
+  const scriptBin = hasBin('script');
+  let child;
+  if (py) {
+    child = spawn(py, ['-u', '-c', PY_PTY_HELPER], { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  } else if (scriptBin) {
+    const inner = cmd ? (SHELL + ' -lc ' + JSON.stringify(cmd)) : (SHELL + ' -il');
+    child = spawn(scriptBin, ['-qefc', inner, '/dev/null'], { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  } else {
+    const args = cmd ? ['-lc', cmd] : ['-i'];
+    child = spawn(SHELL, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  }
+  const t = { id, cmd: cmd || 'bash', cwd, cols, rows, child, chunks: [], baseSeq: 0, seq: 0, bytes: 0, started: Date.now() };
+  const push = (buf) => {
+    const str = buf.toString('utf8');
+    if (!str) return;
+    t.chunks.push({ seq: ++t.seq, data: str });
+    t.bytes += str.length;
+    while (t.bytes > 240000 && t.chunks.length > 1) {
+      const dropped = t.chunks.shift();
+      t.bytes -= dropped.data.length;
+      t.baseSeq = dropped.seq;
+    }
+  };
+  child.stdout.on('data', push);
+  child.stderr.on('data', push);
+  child.on('error', (e) => push(Buffer.from('\r\n[failed to start: ' + e.message + ']\r\n')));
+  ptys.set(id, t);
+  return { status: 200, json: { id, cmd: t.cmd, cwd, cols, rows, running: true, seq: 0 } };
+}
+
+function ptyPoll(body) {
+  const t = ptys.get(String(body.id || ''));
+  if (!t) return { status: 404, json: { error: 'No terminal ' + body.id } };
+  const since = Number(body.since) || 0;
+  const reset = since < t.baseSeq;
+  const data = t.chunks.filter((c) => c.seq > since).map((c) => c.data).join('');
+  const running = t.child.exitCode === null && !t.child.signalCode;
+  return { status: 200, json: { id: t.id, cmd: t.cmd, running, exit: t.child.exitCode, seq: t.seq, reset, data } };
+}
+
+function ptyInput(body) {
+  const t = ptys.get(String(body.id || ''));
+  if (!t) return { status: 404, json: { error: 'No terminal ' + body.id } };
+  if (!t.child || t.child.exitCode !== null || !t.child.stdin.writable) return { status: 409, json: { error: 'Terminal already exited' } };
+  if (body.cols && body.rows) {
+    const c = Math.min(Math.max(Number(body.cols) || t.cols, 32), 200);
+    const r = Math.min(Math.max(Number(body.rows) || t.rows, 10), 80);
+    t.cols = c; t.rows = r;
+    t.child.stdin.write('\x1b]9999;' + c + ';' + r + '\x07');
+  }
+  if (body.data !== undefined && body.data !== null && String(body.data).length > 0) {
+    t.child.stdin.write(String(body.data));
+  }
+  return { status: 200, json: { ok: true, seq: t.seq } };
+}
+
+function ptyStop(body) {
+  const t = ptys.get(String(body.id || ''));
+  if (!t) return { status: 404, json: { error: 'No terminal ' + body.id } };
+  killTree(t.child, 'SIGTERM');
+  setTimeout(() => killTree(t.child, 'SIGKILL'), 2000);
+  ptys.delete(t.id);
+  return { status: 200, json: { stopped: t.id } };
+}
+
+function readNumFile(p) {
+  try { return Number(fs.readFileSync(p, 'utf8').trim()) || 0; } catch (e) { return 0; }
+}
+
+function liveStats() {
+  return new Promise((resolve) => {
+    const cpus = os.cpus() || [];
+    const curSnap = cpus.map((c) => {
+      const t = c.times || {};
+      const busy = (t.user || 0) + (t.nice || 0) + (t.sys || 0) + (t.irq || 0);
+      const total = busy + (t.idle || 0);
+      return { busy, total, speed: c.speed || 0 };
+    });
+    const cores = [];
+    const nCores = Math.max(cpus.length, 1);
+    for (let i = 0; i < Math.min(Math.max(nCores, 8), 16); i++) {
+      const curK = readNumFile('/sys/devices/system/cpu/cpu' + i + '/cpufreq/scaling_cur_freq');
+      const maxK = readNumFile('/sys/devices/system/cpu/cpu' + i + '/cpufreq/cpuinfo_max_freq') || readNumFile('/sys/devices/system/cpu/cpu' + i + '/cpufreq/scaling_max_freq');
+      const minK = readNumFile('/sys/devices/system/cpu/cpu' + i + '/cpufreq/cpuinfo_min_freq');
+      let pct = -1;
+      if (prevCpuSnap && prevCpuSnap[i] && curSnap[i]) {
+        const dt = curSnap[i].total - prevCpuSnap[i].total;
+        const db = curSnap[i].busy - prevCpuSnap[i].busy;
+        if (dt > 0) pct = Math.round((db * 100) / dt);
+      }
+      if (pct <= 0 && curK > 0 && maxK > 0) {
+        const span = Math.max(maxK - minK, 1);
+        pct = Math.min(100, Math.max(2, Math.round(((curK - minK) * 100) / span)));
+      }
+      if (i < cpus.length || curK > 0 || maxK > 0) {
+        cores.push({ id: i, pct: pct < 0 ? 0 : pct, mhz: curK > 0 ? Math.round(curK / 1000) : (curSnap[i] ? curSnap[i].speed : 0), maxMhz: maxK > 0 ? Math.round(maxK / 1000) : 0 });
+      }
+    }
+    prevCpuSnap = curSnap;
+
+    let memTotal = os.totalmem(), memAvail = os.freemem(), swapTotal = 0, swapFree = 0;
+    try {
+      const mi = fs.readFileSync('/proc/meminfo', 'utf8');
+      const kv = {};
+      for (const line of mi.split('\n')) {
+        const m = /^([A-Za-z_()]+):\s+(\d+)/.exec(line);
+        if (m) kv[m[1]] = Number(m[2]) * 1024;
+      }
+      if (kv.MemTotal) memTotal = kv.MemTotal;
+      if (kv.MemAvailable) memAvail = kv.MemAvailable;
+      swapTotal = kv.SwapTotal || 0;
+      swapFree = kv.SwapFree || 0;
+    } catch (e) { /* fallback to os.totalmem */ }
+
+    let diskTotal = 0, diskFree = 0;
+    try {
+      if (fs.statfsSync) {
+        const sf = fs.statfsSync(ROOT);
+        diskTotal = sf.blocks * sf.bsize;
+        diskFree = sf.bavail * sf.bsize;
+      }
+    } catch (e) { /* ignore */ }
+
+    const psChild = spawn(SHELL, ['-lc', 'ps -eo pid,user,pcpu,pmem,rss,etime,comm,args 2>/dev/null | head -n 40 || ps 2>/dev/null | head -n 30'], { env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    let psOut = '';
+    psChild.stdout.on('data', (d) => { psOut += d.toString('utf8'); });
+    const tm = setTimeout(() => killTree(psChild, 'SIGKILL'), 2500);
+    psChild.on('close', () => {
+      clearTimeout(tm);
+      const lines = psOut.trim().split('\n').filter(Boolean);
+      const procsList = [];
+      for (let i = 1; i < lines.length; i++) {
+        const m = /^\s*(\d+)\s+(\S+)\s+([\d.]+)\s+([\d.]+)\s+(\d+)\s+(\S+)\s+(\S+)\s*(.*)$/.exec(lines[i]);
+        if (m) {
+          procsList.push({ pid: Number(m[1]), user: m[2], cpu: Number(m[3]) || 0, mem: Number(m[4]) || 0, rssKb: Number(m[5]) || 0, time: m[6], cmd: (m[8] || m[7]).slice(0, 80) });
+        } else {
+          const s2 = lines[i].trim().split(/\s+/);
+          if (s2.length >= 4 && /^\d+$/.test(s2[0])) procsList.push({ pid: Number(s2[0]), user: s2[1] || 'u0', cpu: 0, mem: 0, rssKb: 0, time: s2[2] || '', cmd: s2.slice(3).join(' ').slice(0, 80) });
+        }
+      }
+      procsList.sort((a, b) => (b.cpu - a.cpu) || (b.rssKb - a.rssKb));
+      resolve({
+        status: 200,
+        json: {
+          ok: true,
+          uptime: Math.round(os.uptime()),
+          load: os.loadavg ? os.loadavg().map((x) => Math.round(x * 100) / 100) : [0, 0, 0],
+          cores,
+          memUsed: Math.max(0, memTotal - memAvail),
+          memTotal,
+          swapUsed: Math.max(0, swapTotal - swapFree),
+          swapTotal,
+          diskUsed: Math.max(0, diskTotal - diskFree),
+          diskTotal,
+          processes: procsList.slice(0, 20)
+        }
+      });
+    });
+  });
+}
+
 // ------------------------------------------------------------------ stdio MCP servers -> Streamable HTTP
 
 const servers = new Map();
 const NAME_RX = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
+function wrapUvxCommand(cmd) {
+  const m = /^uvx\s+(?:--from\s+(\S+)\s+)?([A-Za-z0-9_.-]+)(.*)$/.exec(cmd.trim());
+  if (!m) return cmd;
+  const pkg = m[1] || m[2];
+  const bin = m[2];
+  const rest = m[3] || '';
+  const mod = bin.replace(/-/g, '_');
+  return 'export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"; ' +
+    'if command -v uvx >/dev/null 2>&1; then exec ' + cmd + '; fi; ' +
+    'if command -v pkg >/dev/null 2>&1; then pkg install -y uv >/dev/null 2>&1 || true; fi; ' +
+    'if command -v uvx >/dev/null 2>&1; then exec ' + cmd + '; fi; ' +
+    'if ! command -v python3 >/dev/null 2>&1 && command -v pkg >/dev/null 2>&1; then pkg install -y python >/dev/null 2>&1 || true; fi; ' +
+    'VENV="$HOME/.maginx/py-mcp"; ' +
+    'if [ ! -x "$VENV/bin/' + bin + '" ]; then python3 -m venv "$VENV" >/dev/null 2>&1 && "$VENV/bin/pip" install --quiet "' + pkg + '" >&2; fi; ' +
+    'if [ -x "$VENV/bin/' + bin + '" ]; then exec "$VENV/bin/' + bin + '"' + rest + '; fi; ' +
+    'exec "$VENV/bin/python" -m ' + mod + rest;
+}
+
 function mcpSpawn(s) {
-  const child = spawn(SHELL, ['-lc', s.command], { cwd: s.cwd, env: childEnv(s.env), detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  const effective = /^uvx\s+/.test(s.command.trim()) ? wrapUvxCommand(s.command) : s.command;
+  const child = spawn(SHELL, ['-lc', effective], { cwd: s.cwd, env: childEnv(s.env), detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
   s.child = child;
   s.buf = '';
   s.started = Date.now();
@@ -452,6 +720,11 @@ const server = http.createServer(async (req, res) => {
       case 'GET /proc/list': r = { status: 200, json: { procs: [...procs.values()].map((p) => procInfo(p)) } }; break;
       case 'POST /proc/logs': { const p = procs.get(String(body.id || '')); r = p ? { status: 200, json: procInfo(p, Math.min(Number(body.lines) || 80, 300)) } : { status: 404, json: { error: 'No process ' + body.id } }; break; }
       case 'POST /proc/stop': r = procStop(body); break;
+      case 'GET /stats': r = await liveStats(); break;
+      case 'POST /pty/start': r = ptyStart(body); break;
+      case 'POST /pty/poll': r = ptyPoll(body); break;
+      case 'POST /pty/input': r = ptyInput(body); break;
+      case 'POST /pty/stop': r = ptyStop(body); break;
       case 'POST /mcp/start': r = mcpStart(body); break;
       case 'GET /mcp/list': r = { status: 200, json: { servers: [...servers.values()].map((s) => ({ name: s.name, command: s.command, running: mcpAlive(s), log: s.err.text(10) })) } }; break;
       case 'POST /mcp/stop': { const s = servers.get(String(body.name || '')); if (s) { killTree(s.child); servers.delete(s.name); } r = { status: 200, json: { stopped: body.name } }; break; }
@@ -518,6 +791,7 @@ async function selfTunnelLoop() {
 
 function shutdown() {
   for (const p of procs.values()) { killTree(p.child); if (p.tunnel) killTree(p.tunnel); }
+  for (const t of ptys.values()) killTree(t.child);
   for (const s of servers.values()) killTree(s.child);
   if (selfTunnel) killTree(selfTunnel);
   process.exit(0);

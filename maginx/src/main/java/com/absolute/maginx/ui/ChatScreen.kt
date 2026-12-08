@@ -177,11 +177,10 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onVoic
                 verticalAlignment = Alignment.CenterVertically
             ) { PixelWordmark(17.dp) }
             Spacer(Modifier.weight(1f))
-            // Termux mode: the small $ lights up when every message runs on the phone. Tap to switch.
+            // Termux mode: borderless soft ink pill matching the concept art.
             Box(
-                Modifier.size(34.dp).clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, if (vm.termuxMode) Mx.Brand.copy(alpha = 0.75f) else Mx.Line, RoundedCornerShape(10.dp))
-                    .background(if (vm.termuxMode) Mx.Brand.copy(alpha = 0.16f) else Color.Transparent)
+                Modifier.size(34.dp).clip(RoundedCornerShape(50))
+                    .background(if (vm.termuxMode) Mx.Brand.copy(alpha = 0.20f) else Color(0xFF080F1C))
                     .clickable { vm.setTermuxModePref(!vm.termuxMode) },
                 contentAlignment = Alignment.Center
             ) {
@@ -189,7 +188,7 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onVoic
             }
             Spacer(Modifier.size(8.dp))
             Row(
-                Modifier.clip(RoundedCornerShape(50)).background(Mx.Surface).border(1.dp, Mx.Line, RoundedCornerShape(50))
+                Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF080F1C))
                     .clickable(onClick = onStatus).padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -200,7 +199,6 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onVoic
             Spacer(Modifier.size(4.dp))
             RoundIcon(Icons.Outlined.EditNote, "New chat", { vm.newChat() }, bg = Color.Transparent, tint = Mx.Faint)
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Mx.Line.copy(alpha = 0.28f)))
 
         // ---------------------------------------------------------------- body
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -942,12 +940,13 @@ private fun Composer(
 private fun ModeChip(label: String, on: Boolean, onClick: () -> Unit) {
     Text(
         label,
-        color = if (on) Mx.Text else Mx.Sub,
+        color = if (on) Color(0xFFD8E9FF) else Mx.Sub,
         fontSize = 12.sp,
         fontFamily = FontFamily.Monospace,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp))
-            .border(1.dp, if (on) Mx.Brand.copy(alpha = 0.55f) else Mx.Line, RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp)
+        fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+        modifier = Modifier.clip(RoundedCornerShape(50))
+            .background(if (on) Mx.Brand.copy(alpha = 0.16f) else Color(0xFF080F1C))
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp)
     )
 }
 

@@ -101,12 +101,11 @@ object Skills {
         // ---------------------------------------------------------------- Visuals
         Skill(
             "flux_art_director", "FLUX Art Director", "Visuals", "🎨",
-            "Turns short image ideas into rich prompts (subject, lens, light, palette) and shows them as Pollinations FLUX images.",
-            "FLUX ART DIRECTOR: When you show an image inside a reply (concept art, a hero image, an illustration), expand the idea into a " +
+            "Turns short image ideas into rich prompts (subject, lens, light, palette) and renders them with Cloudflare / NVIDIA FLUX.",
+            "FLUX ART DIRECTOR: When you show a generated image inside a reply (concept art, a hero image, an illustration), expand the idea into a " +
                 "rich prompt: subject and pose, lens or medium (35mm, macro, isometric 3D, watercolour), lighting and colour palette, " +
-                "composition and a clean background, under 60 words, no text in the image. Show it as Markdown: ![short alt](https://image." +
-                "pollinations.ai/prompt/<url-encoded prompt>?model=flux&width=1024&height=1024&nologo=true). Use width/height 1024x1792 for " +
-                "posters and phone wallpapers, 1792x1024 for banners.",
+                "composition and a clean background, under 60 words, no text in the image. Emit it as a fenced ```image block containing ONLY " +
+                "the prompt on one line:\n```image\n<detailed visual prompt>\n```\nNever emit image.pollinations.ai URLs.",
             defaultOn = true, personas = setOf("creative"), trigger = artWords
         ),
         Skill(
@@ -114,8 +113,7 @@ object Skills {
             "Shows app/website ideas as clean Dribbble/Apple-style mockup images before the code.",
             "UI MOCKUP DESIGNER: For app or website design ideas, first show one mockup image: minimalist Dribbble / Apple style, a single " +
                 "device or browser frame, soft shadows, real-looking layout blocks, no gibberish text (ask for \"clean UI, no readable text\"). " +
-                "Use ![Mockup](https://image.pollinations.ai/prompt/<url-encoded prompt>?model=flux&width=1024&height=1024&nologo=true), " +
-                "then describe the layout and give the code.",
+                "Emit a ```image fenced block with the prompt, then describe the layout and give the code. Never emit image.pollinations.ai URLs.",
             defaultOn = false, trigger = mockWords
         ),
         Skill(

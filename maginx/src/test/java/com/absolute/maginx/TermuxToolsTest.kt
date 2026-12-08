@@ -254,4 +254,50 @@ class TermuxToolsTest {
         val viaExec = TermuxTools.directTask(TermuxTools.executeAsk("/execute open youtube and search lofi beats")!!)
         assertEquals("app_search", viaExec?.tool)
     }
+
+    @Test
+    fun vtScreenMonitorAndStatsRoundTrip() {
+        assertTrue(TermuxTools.isMonitor("htop"))
+        assertTrue(TermuxTools.isMonitor("btop --utf-force"))
+        assertTrue(TermuxTools.isMonitor("btm"))
+        assertFalse(TermuxTools.isMonitor("ls -la"))
+
+        val prep = TermuxTools.prepareStep("git clone https://github.com/t/freellmapi.git")
+        assertTrue(prep.contains("[ -d \"freellmapi/.git\" ]"))
+        assertEquals("freellmapi", TermuxTools.stepChdir("cd freellmapi && pip install -r requirements.txt", null))
+        assertEquals("freellmapi/sub", TermuxTools.stepChdir("cd sub && python main.py", "freellmapi"))
+
+        val vt = TermuxTools.VtScreen(20, 4)
+        vt.feed("\u001B[?1049h\u001B[2J\u001B[1;1H\u001B[1;32mCPU\u001B[0m \u001B[7m48%\u001B[27m\u001B[2;5HOK")
+        val snap = vt.snapshot()
+        assertEquals('C', snap[0][0].ch)
+        assertTrue(snap[0][0].bold)
+        assertTrue(snap[0][0].fg != 0)
+        assertTrue("reverse video sets bg", snap[0][4].bg != 0)
+        assertEquals('O', snap[1][4].ch)
+        vt.feed("\u001B[?1049l")
+        assertEquals(' ', vt.snapshot()[0][0].ch)
+
+        val stats = com.absolute.maginx.termux.TermuxStats.Snapshot(
+            uptimeSec = 9400L,
+            load = listOf(1.25, 0.98, 0.70),
+            cores = listOf(com.absolute.maginx.termux.TermuxStats.Core(0, 42, 1800, 2400), com.absolute.maginx.termux.TermuxStats.Core(1, 75, 2400, 3000)),
+            memUsed = 4_200_000_000L,
+            memTotal = 8_000_000_000L,
+            swapUsed = 512_000_000L,
+            swapTotal = 2_000_000_000L,
+            diskUsed = 32_000_000_000L,
+            diskTotal = 128_000_000_000L,
+            processes = listOf(com.absolute.maginx.termux.TermuxStats.Proc(1234, "u0_a312", 14.5, 3.2, 65_000L, "00:12", "node mx-bridge.js"))
+        )
+        val enc = com.absolute.maginx.termux.TermuxStats.encode(stats, "htop", "✓ live")
+        val (dec, meta) = com.absolute.maginx.termux.TermuxStats.decode(enc)!!
+        assertEquals("htop", meta.first)
+        assertEquals("✓ live", meta.second)
+        assertEquals(2, dec.cores.size)
+        assertEquals(42, dec.cores[0].pct)
+        assertEquals(4_200_000_000L, dec.memUsed)
+        assertEquals("node mx-bridge.js", dec.processes.single().cmd)
+        assertEquals("hi ok", TermuxTools.stripAnsi("\u001B[32mhi\u001B[0m \u001B[1mok\u001B[0m"))
+    }
 }

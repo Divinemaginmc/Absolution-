@@ -3,8 +3,9 @@
 
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
-  <!-- In-app updates: hand a verified MAGIN X APK to Android's installer (the user always confirms). -->
+  <!-- In-app updates: PackageInstaller.Session self-updates (silent when eligible on Android 12+, user prompt otherwise). -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
   <!-- Replies keep streaming while the app is minimised (ReplyService), with a "Reply ready" notification. -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
@@ -70,6 +71,10 @@
         android:name=".ReplyService"
         android:exported="false"
         android:foregroundServiceType="dataSync" />
+
+    <receiver
+        android:name=".data.UpdateReceiver"
+        android:exported="false" />
 
     <!-- Phone tab → "Agent Service": the fast path. Android binds this service, MAGIN X reads the UI tree and
          dispatches taps/typing in milliseconds over localhost (the adb path is the automatic fallback). -->

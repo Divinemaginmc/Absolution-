@@ -1,8 +1,10 @@
 package com.absolute.maginx.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,10 +19,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.AlertDialog
@@ -45,20 +45,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.widget.Toast
 import com.absolute.maginx.MxViewModel
 import com.absolute.maginx.agent.AgentService
 import com.absolute.maginx.termux.Guide
+import com.absolute.maginx.termux.TermuxConsole
 import kotlinx.coroutines.delay
 
 /**
- * The right-edge panel: live facts + the Termux automation search, no navigation dupe with the left
- * menu (that one owns pages; this owns STATE). Rows either show a fact, flip a state, or (phone rows)
- * jump to Connect where the fix lives. Searching "nmap", "ssh", "automation" here pulls real commands
- * (built-in catalog + the web) — tap one and it runs in the chat as "$ cmd".
+ * The right-edge panel: live status + full Termux suite (Console with keys & graphs, Plugins, Search,
+ * Wireless Debugging & Accessibility Phone link, Linux bridge) without duplicating left-menu app connectors.
  */
 @Composable
-fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onAsk: (String) -> Unit, onClose: () -> Unit) {
+fun StatusPanel(
+    vm: MxViewModel,
+    onGo: (Page) -> Unit,
+    onAsk: (String) -> Unit,
+    onGuideChat: (Guide) -> Unit = {},
+    onGuideTermux: (Guide) -> Unit = {},
+    onClose: () -> Unit
+) {
     LaunchedEffect(vm.pluginsTick) { vm.refreshLinkChip() }
     val fastLane = AgentService.live != null
     val engines = vm.installedPlugins()
@@ -69,13 +74,13 @@ fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onAsk: (String) -> Unit, 
     var query by remember { mutableStateOf("") }
     LaunchedEffect(query) {
         val q = query.trim()
-        if (q.length >= 3) {
-            delay(600)
+        if (q.length >= 2) {
+            delay(450)
             if (q == query.trim()) vm.searchTermux(q)
         } else if (q.isEmpty()) vm.clearTermuxSearch()
     }
     Column(
-        Modifier.fillMaxHeight().width(304.dp).background(Mx.Surface)
+        Modifier.fillMaxHeight().width(308.dp).background(Mx.Surface)
             .border(1.dp, Mx.Line).statusBarsPadding().navigationBarsPadding()
     ) {
         Row(
@@ -87,7 +92,7 @@ fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onAsk: (String) -> Unit, 
             Icon(Icons.Outlined.Close, "Close", tint = Mx.Faint, modifier = Modifier.size(20.dp).clip(CircleShape).clickable(onClick = onClose).padding(2.dp))
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-            MxField(query, { query = it }, "search termux · automation…")
+            MxField(query, { query = it }, "search termux · tools · automation…")
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp)) {
             val q = query.trim()
@@ -102,11 +107,28 @@ fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onAsk: (String) -> Unit, 
                     }
                 }
                 items(vm.termuxGuides, key = { it.url + it.title }) { g ->
-                    GuideRows(g, onAsk)
+                    GuideRows(g, onAsk = onAsk, onGuideChat = onGuideChat, onGuideTermux = onGuideTermux)
                 }
             } else {
-                item { StatusRow("phone link", if (vm.phoneLinkUp) "live" else "off", if (vm.phoneLinkUp) Mx.Ok else Mx.Faint, "adb + tools") { onGo(Page.Connect) } }
-                item { StatusRow("fast lane", if (fastLane) "on · ms actions" else "off · adb only", if (fastLane) Mx.Ok else Mx.Faint, "what it is + how to turn it on") { laneInfo = true } }
+                item {
+                    StatusRow(
+                        "phone link",
+                        if (vm.phoneLinkUp) "live" else "off",
+                        if (vm.phoneLinkUp) Mx.Ok else Mx.Faint,
+                        "wireless debugging + adb + accessibility"
+                    ) {
+                        vm.termux.tab = TermuxConsole.TAB_PHONE
+                        onGo(Page.Termux)
+                    }
+                }
+                item {
+                    StatusRow(
+                        "fast lane",
+                        if (fastLane) "on · ms actions" else "off · adb only",
+                        if (fastLane) Mx.Ok else Mx.Faint,
+                        "android accessibility agent service"
+                    ) { laneInfo = true }
+                }
                 item { StatusRow("engines", "$active active · ${engines.size} installed", if (active > 0) Mx.Text else Mx.Faint, "manage them from the left menu") {} }
                 item { StatusRow("memory", if (vm.memoryOn) "on" else "off", if (vm.memoryOn) Mx.Ok else Mx.Faint, "what MAGIN X remembers") { vm.setMemoryPref(!vm.memoryOn) } }
                 item { StatusRow("voice", vm.activeVoice.name, Mx.Text, "pick voices in the + menu") {} }
@@ -122,25 +144,48 @@ fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onAsk: (String) -> Unit, 
                         vm.setTermuxModePref(!vm.termuxMode)
                     }
                 }
-                // The Termux settings the old console owned, back where they belong (the owner's ask).
+
+                // Full Termux suite restored right in the right menu.
                 item { SectionHdr("termux") }
                 item {
-                    NavRow("allow external apps") {
+                    NavRow("termux console", "graphical terminal · keys · graphs") {
+                        vm.termux.tab = TermuxConsole.TAB_CONSOLE
+                        onGo(Page.Termux)
+                    }
+                }
+                item {
+                    NavRow("plugins & ai clis", "claude · codex · freellmapi · htop · btm") {
+                        vm.termux.tab = TermuxConsole.TAB_PLUGINS
+                        onGo(Page.Termux)
+                    }
+                }
+                item {
+                    NavRow("search tools & guides", "install any tool & launch its ui") {
+                        vm.termux.tab = TermuxConsole.TAB_SEARCH
+                        onGo(Page.Termux)
+                    }
+                }
+                item {
+                    NavRow("phone wireless & accessibility", "pair · adb · keyboard · speed lab") {
+                        vm.termux.tab = TermuxConsole.TAB_PHONE
+                        onGo(Page.Termux)
+                    }
+                }
+                item { NavRow("linux bridge", "node + mcp servers") { onGo(Page.Linux) } }
+                item {
+                    NavRow("allow external apps", "copy one-time termux prop") {
                         clip.setText(AnnotatedString(com.absolute.maginx.linux.Termux.ALLOW_LINE))
                         Toast.makeText(ctx, "Copied — paste it in Termux once and MAGIN X can send it commands", Toast.LENGTH_LONG).show()
                     }
                 }
                 item {
-                    NavRow("paste setup") {
+                    NavRow("paste setup", "copy bridge installer") {
                         clip.setText(AnnotatedString(com.absolute.maginx.linux.Termux.pasteLine(vm.linux.secret)))
                         Toast.makeText(ctx, "Copied — paste it in Termux to install the bridge with this phone's key", Toast.LENGTH_LONG).show()
                     }
                 }
-                item { NavRow("linux bridge") { onGo(Page.Linux) } }
-                // (The pages section is gone — pages belong to the left menu only, the owner's call.)
             }
         }
-        // No links here anymore — the old settings live in the left menu's system section, not behind this bar.
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -154,37 +199,91 @@ fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onAsk: (String) -> Unit, 
         AlertDialog(
             onDismissRequest = { laneInfo = false },
             containerColor = Mx.Surface2,
-            title = { Text("Fast lane", color = Mx.Text) },
+            title = { Text("Fast lane (Accessibility)", color = Mx.Text) },
             text = {
                 Text(
-                    if (fastLane) "The agent service is live on this phone: phone tools answer in milliseconds without an adb round-trip."
-                    else "Off — phone commands go over adb only. Install the agent service from phone link (Connect) and fast lane lights up.",
+                    if (fastLane) "Agent Service is live on this phone: screen reads and taps complete in milliseconds with zero adb round-trip."
+                    else "Off — phone commands go over wireless adb. Turn on MAGIN X in Android Accessibility Settings for instant screen reads & taps, or use Phone Setup to clear Android's restricted-settings lock.",
                     color = Mx.Sub
                 )
             },
-            confirmButton = { TextButton(onClick = { laneInfo = false; onGo(Page.Connect) }) { Text(if (fastLane) "Open Connect" else "Set it up") } },
-            dismissButton = { TextButton(onClick = { laneInfo = false }) { Text("Close") } }
+            confirmButton = {
+                TextButton(onClick = {
+                    laneInfo = false
+                    vm.openAgentServiceSettings()
+                }) { Text(if (fastLane) "Accessibility settings" else "Enable Agent Service") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    laneInfo = false
+                    vm.termux.tab = TermuxConsole.TAB_PHONE
+                    onGo(Page.Termux)
+                }) { Text("Phone setup") }
+            }
         )
     }
 }
 
-/** A found guide: its title in ink, then its first commands as tap-to-run rows ("$ nmap -sV …"). */
+/**
+ * A found guide: installs ALL steps sequentially (`1..N`) and launches the tool in the graphical Termux UI,
+ * or runs all steps sequentially in Chat.
+ */
 @Composable
-private fun GuideRows(g: Guide, onAsk: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp)) {
-        Text(
-            "${g.emoji}  ${g.title}", color = Mx.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.height(3.dp))
+private fun GuideRows(
+    g: Guide,
+    onAsk: (String) -> Unit,
+    onGuideChat: (Guide) -> Unit,
+    onGuideTermux: (Guide) -> Unit
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp)
+            .clip(RoundedCornerShape(12.dp)).background(Mx.Surface2.copy(alpha = 0.65f)).padding(10.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().clickable { onGuideTermux(g) },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "${g.emoji}  ${g.title}", color = Mx.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+            )
+            Text(
+                "${g.steps.size} step${if (g.steps.size == 1) "" else "s"}",
+                color = Mx.Faint, fontSize = 10.sp, fontFamily = FontFamily.Monospace
+            )
+        }
+        if (g.description.isNotBlank()) {
+            Text(g.description, color = Mx.Sub, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "▶ Install & Open UI",
+                color = Color.White,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Mx.Brand)
+                    .clickable { onGuideTermux(g) }.padding(horizontal = 10.dp, vertical = 5.dp)
+            )
+            Text(
+                "$ Run all in Chat",
+                color = Mx.Text,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Mx.Bg)
+                    .clickable { onGuideChat(g) }.padding(horizontal = 10.dp, vertical = 5.dp)
+            )
+        }
+        Spacer(Modifier.height(4.dp))
         (g.steps + listOfNotNull(g.usage)).take(3).forEach { c ->
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onAsk(c) }
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { onAsk(c) }
+                    .padding(horizontal = 4.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("$ ", color = Mx.Teal, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                Text(c, color = Mx.Sub, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("$ ", color = Mx.Teal, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                Text(c, color = Mx.Sub, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -199,16 +298,19 @@ private fun SectionHdr(text: String) {
     )
 }
 
-/** A left-menu page, one tap from the right panel (onGo closes the panel and navigates). */
 @Composable
-private fun NavRow(label: String, onClick: () -> Unit) {
+private fun NavRow(label: String, subtitle: String? = null, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 10.dp),
+            .padding(horizontal = 6.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = Mx.Text, fontSize = 14.sp)
-        Spacer(Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text(label, color = Mx.Text, fontSize = 13.5.sp)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, color = Mx.Faint, fontSize = 10.5.sp, modifier = Modifier.padding(top = 1.dp))
+            }
+        }
         Text("›", color = Mx.Faint, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
     }
 }

@@ -61,11 +61,25 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
     var installNote by mutableStateOf("")
     val history = mutableStateListOf<String>()
 
+    // Graphical interactive Termux session (2D VT100 screen + Termux extra keys + live usage graphs)
+    var ptyActive by mutableStateOf(false)
+    var ptyRunning by mutableStateOf(false)
+    var ptyTitle by mutableStateOf("bash")
+    var ptyGrid by mutableStateOf<List<List<TermuxTools.Cell>>>(emptyList())
+    var ptyTick by mutableIntStateOf(0)
+    var ctrlArmed by mutableStateOf(false)
+    var altArmed by mutableStateOf(false)
+    var showGraphs by mutableStateOf(false)
+    var stats by mutableStateOf<TermuxStats.Snapshot?>(null)
+
     private var job: Job? = null
+    private var ptyJob: Job? = null
+    private var statsJob: Job? = null
     @Volatile private var cur: TermuxJob? = null
+    @Volatile private var pty: TermuxPty? = null
 
     fun append(s: String) {
-        val clean = ANSI.replace(s.replace("\t", "  "), "")
+        val clean = TermuxTools.cleanTerminal(s.replace("\t", "  "))
         lines.add(clean.trimEnd())
         while (lines.size > 500) lines.removeAt(0)
     }
@@ -76,12 +90,168 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         while (history.size > 8) history.removeAt(history.lastIndex)
     }
 
+    // ------------------------------------------------------------------ graphical interactive Termux session
+
+    /** Opens the graphical Termux terminal (2D ANSI screen + Termux keys + optional live CPU/RAM bars) and runs [cmd]. */
+    fun openInteractive(cmd: String = "", cwd: String? = null, title: String = "") {
+        val trimmed = cmd.trim()
+        if (trimmed.isNotEmpty()) {
+            val d = LinuxRules.decide(trimmed)
+            if (d.blocked) {
+                tab = TAB_CONSOLE
+                ptyActive = false
+                append("✖ Blocked by the owner's Linux rules: ${d.reason}")
+                return
+            }
+            remember(trimmed)
+        }
+        ptyJob?.cancel()
+        pty?.let { old -> scope.launch(Dispatchers.IO) { old.stop() } }
+        tab = TAB_CONSOLE
+        ptyActive = true
+        ptyRunning = true
+        ptyTitle = title.ifBlank { trimmed.ifBlank { "termux · bash" } }
+        if (TermuxTools.isMonitor(trimmed)) showGraphs = true
+        val session = TermuxPty(cols = 78, rows = 26)
+        pty = session
+        statusLine = "● live · ${ptyTitle.take(44)}"
+        refreshGraphsLoop()
+        ptyJob = scope.launch {
+            try {
+                withContext(Dispatchers.IO) { session.start(trimmed, cwd) }
+                ptyGrid = session.screen.snapshot()
+                ptyTick++
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    delay(260)
+                    val alive = withContext(Dispatchers.IO) { session.poll() }
+                    ptyGrid = session.screen.snapshot()
+                    ptyTick++
+                    if (!alive) break
+                }
+                val ex = session.exit ?: 0
+                statusLine = if (ex == 0) "✓ exited (0) · ${ptyTitle.take(36)}" else "✖ exited ($ex) · ${ptyTitle.take(36)}"
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                val msg = e.message ?: "Termux bridge offline"
+                session.screen.feed("\r\n\u001B[31m✖ $msg\u001B[0m\r\n")
+                ptyGrid = session.screen.snapshot()
+                ptyTick++
+                statusLine = "✖ $msg"
+            } finally {
+                ptyRunning = false
+            }
+        }
+    }
+
+    fun toggleGraphs() {
+        showGraphs = !showGraphs
+        refreshGraphsLoop()
+    }
+
+    fun refreshGraphsOnce() {
+        scope.launch {
+            val snap = withContext(Dispatchers.IO) { runCatching { TermuxStats.fetch() }.getOrNull() }
+            if (snap != null) stats = snap
+        }
+    }
+
+    private fun refreshGraphsLoop() {
+        statsJob?.cancel()
+        if (!showGraphs) return
+        statsJob = scope.launch {
+            while (showGraphs && (ptyActive || tab == TAB_CONSOLE)) {
+                val snap = withContext(Dispatchers.IO) { runCatching { TermuxStats.fetch() }.getOrNull() }
+                if (snap != null) stats = snap
+                delay(2_000)
+            }
+        }
+    }
+
+    /** Sends a keystroke or special Termux key (`ESC`, `TAB`, `UP`, `CTRL+c`, etc.) to the active graphical terminal. */
+    fun sendKey(rawKey: String) {
+        val session = pty ?: return
+        if (!ptyRunning) return
+        val seq = when (rawKey) {
+            "ESC" -> "\u001B"
+            "TAB" -> "\t"
+            "ENTER" -> "\r"
+            "BKSP" -> "\u007F"
+            "UP" -> "\u001B[A"
+            "DOWN" -> "\u001B[B"
+            "RIGHT" -> "\u001B[C"
+            "LEFT" -> "\u001B[D"
+            "HOME" -> "\u001B[H"
+            "END" -> "\u001B[F"
+            "PGUP" -> "\u001B[5~"
+            "PGDN" -> "\u001B[6~"
+            "CTRL_C" -> "\u0003"
+            "CTRL_D" -> "\u0004"
+            "CTRL_Z" -> "\u001A"
+            "CTRL_L" -> "\u000C"
+            else -> {
+                var out = rawKey
+                if (ctrlArmed && out.length == 1) {
+                    val ch = out[0].uppercaseChar()
+                    if (ch in '@'..'_') out = (ch.code - 64).toChar().toString()
+                    ctrlArmed = false
+                }
+                if (altArmed) {
+                    out = "\u001B$out"
+                    altArmed = false
+                }
+                out
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            session.send(seq)
+            delay(80)
+            session.poll()
+            withContext(Dispatchers.Main) {
+                ptyGrid = session.screen.snapshot()
+                ptyTick++
+            }
+        }
+    }
+
+    /** Sends a typed input line into the active PTY (or launches a new PTY command when the previous one exited). */
+    fun sendInputLine(line: String) {
+        if (ptyActive && ptyRunning && pty != null) {
+            val payload = if (ctrlArmed && line.length == 1) {
+                ctrlArmed = false
+                val ch = line[0].uppercaseChar()
+                if (ch in '@'..'_') (ch.code - 64).toChar().toString() else "$line\r"
+            } else "$line\r"
+            sendKey(payload)
+        } else {
+            val cmd = line.trim()
+            if (cmd.isNotEmpty()) openInteractive(cmd) else openInteractive("")
+        }
+    }
+
+    fun closeInteractive() {
+        ptyJob?.cancel()
+        ptyJob = null
+        val s = pty
+        pty = null
+        ptyRunning = false
+        ptyActive = false
+        ctrlArmed = false
+        altArmed = false
+        if (s != null) scope.launch(Dispatchers.IO) { s.stop() }
+    }
+
     // ------------------------------------------------------------------ run
 
-    /** Runs one command (the input row, a quick chip, a card's Run button). Streams; keeps the console usable. */
+    /** Runs one command: full-screen TUIs / monitors open straight in the graphical Termux view; plain commands stream. */
     fun run(raw: String) {
         val cmd = raw.trim().replace(Regex("\\s+"), " ")
         if (cmd.isEmpty() || running || installing != null) return
+        if (TermuxTools.isTui(cmd) || ptyActive) {
+            openInteractive(cmd)
+            return
+        }
         val d = LinuxRules.decide(cmd)
         if (d.blocked) { append("✖ Blocked by the owner's Linux rules: ${d.reason}"); return }
         remember(cmd)
@@ -99,17 +269,22 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
     /** Stops the running command (kills the real process in Termux too). */
     fun stop() {
         val j = cur
+        val s = pty
         job?.cancel()
         job = null
+        ptyJob?.cancel()
+        ptyJob = null
         running = false
+        ptyRunning = false
         installing = null
         if (statusLine.startsWith("●")) statusLine = "■ stopped"
         if (j != null) scope.launch(Dispatchers.IO) { j.stop() }
+        if (s != null) scope.launch(Dispatchers.IO) { s.stop() }
     }
 
     /** One command: start, then poll the bridge every 0.7 s, streaming new lines. Returns the exit code. */
-    private suspend fun stream(cmd: String): Int? {
-        val j = TermuxJob(cmd)
+    private suspend fun stream(cmd: String, cwd: String? = null): Int? {
+        val j = TermuxJob(cmd, color = true, cwd = cwd)
         cur = j
         append("$ $cmd")
         val t0 = System.currentTimeMillis()
@@ -219,9 +394,10 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
 
     // ------------------------------------------------------------------ install from a card
 
-    /** Installs a guide: every step runs in order, streamed; stops at the first failure. */
-    fun install(g: Guide) {
+    /** Installs a guide: every step runs in order in a persistent cwd, then auto-launches the tool in the Graphical Termux UI. */
+    fun install(g: Guide, autoRun: Boolean = true) {
         if (running || installing != null || g.steps.isEmpty()) return
+        closeInteractive()
         tab = TAB_CONSOLE
         installing = g.title
         installStep = 0
@@ -230,25 +406,38 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         job?.cancel()
         job = scope.launch {
             var exit: Int? = 0
+            var workDir: String? = null
+            var failedStep = ""
             for ((i, step) in g.steps.withIndex()) {
                 ensureActive()
                 val d = LinuxRules.decide(step)
                 if (d.blocked) { append("✖ Step ${i + 1} is blocked by the owner's rules: ${d.reason}"); exit = null; break }
                 installStep = i + 1
                 installNote = "Step ${i + 1}/$n · ${step.take(70)}"
-                exit = stream(step)
-                if (exit != 0) break
-                delay(300)
+                val prepared = TermuxTools.prepareStep(step)
+                remember(step)
+                exit = stream(prepared, cwd = workDir)
+                if (exit != 0) { failedStep = step; break }
+                workDir = TermuxTools.stepChdir(step, workDir)
+                delay(250)
             }
             installing = null
             installNote = when {
                 exit == null -> "stopped"
-                exit == 0 && g.usage != null -> "Installed ✓ — tap Run to start ${g.usage}"
+                exit == 0 && g.usage != null -> "Installed ✓ — launching ${g.usage}…"
                 exit == 0 -> "Installed ✓"
-                else -> "Step failed — ask MAGIN X for another way"
+                else -> "Step failed — MAGIN X can diagnose it"
             }
-            if (exit == 0 && g.usage != null) append("✅ Installed. Run it with: ${g.usage}")
             job = null
+            if (exit == 0 && g.usage != null) {
+                append("✅ Installed ${g.title}. Opening ${g.usage} in Termux terminal…")
+                if (autoRun) {
+                    delay(350)
+                    openInteractive(cmd = g.usage, cwd = workDir, title = "${g.title} · ${g.usage}")
+                }
+            } else if (exit != null && exit != 0 && failedStep.isNotBlank()) {
+                append("✖ Failed at: $failedStep (tap 'Ask MAGIN X' below to diagnose)")
+            }
         }
     }
 

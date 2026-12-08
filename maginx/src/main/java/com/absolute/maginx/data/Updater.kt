@@ -1,10 +1,14 @@
 package com.absolute.maginx.data
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -18,9 +22,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * In-app update (Owner Console → Announcements → "This is a MAGIN X update"):
- * downloads the published APK (one or more parts, joined in order), checks its SHA-256 against the release, then
- * opens Android's package installer. Android always asks the user to confirm; the app can never install silently.
- * Same signing key on every CI build, so the update installs over the current app and keeps all data.
+ * downloads the published APK (one or more parts, joined in order), verifies SHA-256, and commits an
+ * Android [PackageInstaller.Session] (with Android 12+ `USER_ACTION_NOT_REQUIRED` seamless self-update
+ * support, launching Android's confirmation prompt automatically when required).
  */
 object Updater {
 
@@ -90,8 +94,40 @@ object Updater {
         }
     }
 
-    /** Hands the verified APK to Android's package installer (the user taps Update there). */
-    fun install(ctx: Context, apk: File): Boolean = runCatching {
+    /**
+     * Installs [apk] via Android's [PackageInstaller.Session] (Android 12+ self-update stream),
+     * falling back to `ACTION_VIEW` FileProvider only if session creation fails.
+     */
+    fun install(ctx: Context, apk: File): Boolean {
+        val appCtx = ctx.applicationContext
+        val sessionOk = runCatching {
+            val pi = appCtx.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setAppPackageName(appCtx.packageName)
+                if (apk.length() > 0L) setSize(apk.length())
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                }
+            }
+            val sessionId = pi.createSession(params)
+            pi.openSession(sessionId).use { session ->
+                session.openWrite("maginx-update.apk", 0, apk.length()).use { out ->
+                    apk.inputStream().buffered().use { inp -> inp.copyTo(out, 64 * 1024) }
+                    session.fsync(out)
+                }
+                val callback = Intent(appCtx, UpdateReceiver::class.java).setPackage(appCtx.packageName)
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+                val pending = PendingIntent.getBroadcast(appCtx, sessionId, callback, flags)
+                session.commit(pending.intentSender)
+            }
+            true
+        }.getOrDefault(false)
+        if (sessionOk) return true
+        return installFallbackView(appCtx, apk)
+    }
+
+    private fun installFallbackView(ctx: Context, apk: File): Boolean = runCatching {
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", apk)
         ctx.startActivity(Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
@@ -107,5 +143,41 @@ object Updater {
             while (true) { val n = inp.read(buf); if (n < 0) break; md.update(buf, 0, n) }
         }
         return md.digest().joinToString("") { "%02x".format(it) }
+    }
+}
+
+/** Receives [PackageInstaller] session callbacks, launching confirmation UI when Android requires user approval. */
+class UpdateReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION")
+                val confirm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                } else {
+                    intent.getParcelableExtra(Intent.EXTRA_INTENT) as? Intent
+                }
+                if (confirm != null) {
+                    runCatching { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
+            }
+            PackageInstaller.STATUS_SUCCESS -> {
+                Toast.makeText(context, "MAGIN X updated.", Toast.LENGTH_SHORT).show()
+            }
+            PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> {
+                Toast.makeText(
+                    context,
+                    "MAGIN X now uses official release signing — uninstall the old debug copy once, then install the new APK.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            PackageInstaller.STATUS_FAILURE_ABORTED -> { /* user cancelled */ }
+            else -> {
+                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+                if (status != PackageInstaller.STATUS_SUCCESS && msg.isNotBlank()) {
+                    Toast.makeText(context, "Update couldn't finish: $msg", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 }

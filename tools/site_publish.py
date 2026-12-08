@@ -265,6 +265,23 @@ def publish_trailer(cat):
         note("warning", "Website", f"trailer: {e}")
 
 
+def sync_image_keys():
+    def real(k):
+        v = env_value(k)
+        return "" if not v or v.endswith("_DEFAULT_VALUE") else v
+    cf_acc = real("CLOUDFLARE_ACCOUNT_ID")
+    cf_tok = real("CLOUDFLARE_API_TOKEN")
+    nv_key = real("NVIDIA_API_KEY")
+    if not (cf_tok or nv_key):
+        return
+    r = call({"action": "image_keys", "cf_account": cf_acc, "cf_token": cf_tok, "nv_key": nv_key})
+    if r.get("ok"):
+        synced = [name for name, val in (("Cloudflare", cf_tok), ("NVIDIA", nv_key)) if val]
+        note("notice", "MAGIN X image proxy", "Synced server-side keys: " + ", ".join(synced))
+    else:
+        note("warning", "MAGIN X image proxy", f"key sync skipped: {r}")
+
+
 def main():
     global TOKEN, TOKEN_AT
     if not SUPABASE_URL or not ANON:
@@ -278,6 +295,9 @@ def main():
         note("warning", "Website", f"OIDC token failed: {e}")
     if not TOKEN:
         note("warning", "Website", "no GitHub OIDC token (needs permissions: id-token: write) - skipped")
+        return
+    sync_image_keys()
+    if "--keys-only" in sys.argv:
         return
     cat = catalog()
     if "--trailer" in sys.argv:  # site-media.yml: only (re)build the trailer
