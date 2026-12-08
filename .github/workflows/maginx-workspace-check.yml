@@ -128,12 +128,52 @@ jobs:
           keytool -importkeystore -srckeystore ci-debug-seed.p12 -srcstoretype PKCS12 -srcstorepass android \
             -destkeystore debug.keystore -deststorepass android -destkeypass android -noprompt
           rm -f ci-debug-seed.p12
+      - name: Configure Google sign-in for the test APK
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, json, os, pathlib
+
+          path = pathlib.Path('app/google-services.json')
+          if path.exists():
+              data = json.loads(path.read_text())
+          elif os.environ.get('GOOGLE_SERVICES_JSON'):
+              data = json.loads(os.environ['GOOGLE_SERVICES_JSON'])
+          elif os.environ.get('GOOGLE_SERVICES_JSON_BASE64'):
+              data = json.loads(base64.b64decode(os.environ['GOOGLE_SERVICES_JSON_BASE64']))
+          else:
+              raise SystemExit('Google sign-in configuration is unavailable; refusing to publish a build missing the client ID.')
+          ids = []
+          for client in data.get('client', []):
+              options = list(client.get('oauth_client') or [])
+              options += ((client.get('services') or {}).get('appinvite_service') or {}).get('other_platform_oauth_client') or []
+              ids += [x.get('client_id', '') for x in options if x.get('client_type') == 3 and x.get('client_id')]
+          if not ids:
+              raise SystemExit('No Google web OAuth client ID in google-services.json.')
+          # Mirror the existing production workflow: client ID is public, but never print source config.
+          text = pathlib.Path('.env.example').read_text()
+          lines = [line for line in text.splitlines() if not line.startswith('MX_GOOGLE_WEB_CLIENT_ID=')]
+          pathlib.Path('.env').write_text('\n'.join(lines) + '\nMX_GOOGLE_WEB_CLIENT_ID=' + ids[0] + '\n')
+          print('Google web client ID configured for MAGIN X test build.')
+          PY
       - name: Build optimized test package
         env:
-          VERSION_CODE: '271'
+          VERSION_CODE: '272'
         run: |
           set -o pipefail
           gradle :maginx:assembleOptimized --no-build-cache 2>&1 | tee maginx-apk.log
+          python3 - <<'PY'
+          import pathlib
+          env = dict(line.split('=', 1) for line in pathlib.Path('.env').read_text().splitlines() if '=' in line and not line.lstrip().startswith('#'))
+          sources = list(pathlib.Path('maginx/build/generated').rglob('BuildConfig.java'))
+          expected = env['MX_GOOGLE_WEB_CLIENT_ID']
+          if not any('MX_GOOGLE_WEB_CLIENT_ID' in p.read_text() and expected in p.read_text() for p in sources):
+              raise SystemExit('Generated MAGIN X BuildConfig lacks the Google web client ID.')
+          print('Verified Google web client ID in generated MAGIN X BuildConfig.')
+          PY
       - name: Sign and compare against build 270
         id: sign
         env:
