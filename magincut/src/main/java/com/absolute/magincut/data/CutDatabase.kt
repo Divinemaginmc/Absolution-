@@ -82,7 +82,7 @@ abstract class CutDatabase : RoomDatabase() {
     abstract fun dao(): CutDao
 
     companion object {
-        private val MIGRATION_1_2 = object : Migration(1, 2) {
+        internal val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("""CREATE TABLE IF NOT EXISTS `motion_layers` (
                     `id` TEXT NOT NULL, `clipId` TEXT NOT NULL, `text` TEXT NOT NULL,

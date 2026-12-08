@@ -13,6 +13,7 @@ android {
     targetSdk = 36
     versionCode = 1
     versionName = "0.1-foundation"
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
   buildFeatures { compose = true }
   compileOptions {
@@ -37,4 +38,9 @@ dependencies {
   implementation("androidx.media3:media3-exoplayer:1.6.1")
   implementation("androidx.media3:media3-ui:1.6.1")
   testImplementation(libs.junit)
+  androidTestImplementation(libs.androidx.junit)
+  androidTestImplementation(libs.androidx.runner)
+  androidTestImplementation(libs.androidx.core)
+  androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+  debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
