@@ -336,4 +336,36 @@ class TermuxToolsTest {
         assertEquals(0, vt.lastExitCode)
         assertEquals("'a'\\''b'", TermuxTools.shellQuote("a'b"))
     }
+
+    @Test
+    fun pluginsHubThemesAndRoastProtocol() {
+        // 50+ Plugins Hub & Collections integrity
+        assertTrue("50+ plugins in hub", TermuxTools.catalog.size >= 50)
+        val ids = TermuxTools.catalog.map { it.id }.toSet()
+        assertEquals("unique plugin IDs", TermuxTools.catalog.size, ids.size)
+        TermuxTools.categories.forEach { cat ->
+            assertTrue("non-empty category $cat", TermuxTools.inCategory(cat).isNotEmpty())
+        }
+        TermuxTools.collections.forEach { col ->
+            assertTrue("collection ${col.id} has valid plugin IDs", col.pluginIds.isNotEmpty() && col.pluginIds.all { it in ids })
+        }
+
+        // 12 Built-in Terminal Themes defaulting to Pure #000000 OLED Black + cursor styles
+        assertEquals(12, TermuxTools.TERM_THEMES.size)
+        val def = TermuxTools.themeById("oled_black")
+        assertEquals(0xFF000000.toInt(), def.bg)
+        val vt = TermuxTools.VtScreen(20, 4)
+        vt.feed("$ ")
+        val ul = vt.snapshot(renderCursor = true, cursorStyle = "underline", cursorColor = 0xFF00FF66.toInt())
+        assertEquals('_', ul[0][2].ch)
+        val bar = vt.snapshot(renderCursor = true, cursorStyle = "bar", cursorColor = 0xFF7AA2F7.toInt())
+        assertEquals('▏', bar[0][2].ch)
+
+        // /roast cheat-code preserves roast intent and injects ROAST PROTOCOL
+        val p = com.absolute.maginx.ai.Commands.parse("/roast gemini")!!
+        assertEquals("roast", p.cmd.id)
+        assertEquals("Roast gemini", com.absolute.maginx.ai.Commands.ask(p))
+        assertTrue(com.absolute.maginx.ai.Commands.rule(p).contains("ROAST PROTOCOL"))
+        assertEquals("1.1.0", com.absolute.maginx.linux.Linux.BRIDGE_VERSION)
+    }
 }

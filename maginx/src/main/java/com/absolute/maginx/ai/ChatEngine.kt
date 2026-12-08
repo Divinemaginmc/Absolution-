@@ -348,8 +348,12 @@ class ChatEngine(private val keyOf: (String) -> String) {
                     val work = async {
                         try {
                             stream(g, model, messages, temperature, deep, tools, toolPrompt, tokens) { a, t, calling ->
-                                if (a.isNotEmpty() || t.isNotEmpty() || calling) {
+                                // In fast mode (!deep), internal chain-of-thought alone must NEVER lock `winner` and
+                                // cancel an engine that starts streaming visible words 200ms later (prevents 18s–98s think stalls).
+                                if (a.isNotEmpty() || calling || (deep && t.isNotEmpty())) {
                                     winner.compareAndSet(-1, i)
+                                    signal.complete(Unit)
+                                } else if (t.isNotEmpty()) {
                                     signal.complete(Unit)
                                 }
                                 val w = winner.get()
@@ -526,6 +530,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
             put("stream", true)
             (maxTokens ?: g.maxTokens)?.let { put("max_tokens", it) }
             if (g.openRouterStyle && !deep) put("reasoning", JSONObject().put("enabled", false))
+            if (g.id == "groq" && !deep && model.startsWith("openai/gpt-oss")) put("reasoning_effort", "low")
         }.toString()
 
     private suspend fun stream(

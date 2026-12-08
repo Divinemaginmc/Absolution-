@@ -74,7 +74,7 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
                 prefer = prefer,
                 // Round 1 decides whether the task happens at all: a fast chat engine that "narrates" actions must
                 // not steal it from the slower tool-calling engine (the phone once got a fictional answer this way).
-                hedgeMs = if (round == 0 && withTools) maxOf(hedgeMs, 10_000L) else hedgeMs
+                hedgeMs = if (round == 0 && withTools) maxOf(hedgeMs, 4_500L) else hedgeMs
             ) { text, thinking ->
                 val th = listOf(thoughts.toString().trim(), thinking).filter { it.isNotBlank() }.joinToString("\n\n")
                 onText(text, th)

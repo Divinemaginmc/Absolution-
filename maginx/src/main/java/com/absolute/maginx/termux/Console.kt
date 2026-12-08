@@ -39,6 +39,7 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         const val TAB_CONSOLE = "console"
         const val TAB_SEARCH = "search"
         const val TAB_PLUGINS = "plugins"
+        const val TAB_THEMES = "themes"
         const val TAB_PHONE = "phone"
         val QUICK = listOf("neofetch", "node --version", "pkg update", "ls", "df -h", "uname -a")
         private val ANSI = Regex("\u001B\\[[0-9;]*[A-Za-z]")
@@ -89,6 +90,80 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
     var failedExitCode by mutableIntStateOf(0)
     var failedCmd by mutableStateOf("")
 
+    // Built-in Terminal Themes + Font Size + Cursor Style (persisted in Store, defaulting to Pure #000000 OLED Black)
+    var themeId by mutableStateOf(vm.store.str("tx_theme_id", "oled_black").ifBlank { "oled_black" })
+    var fontSp by mutableIntStateOf((vm.store.str("tx_font_sp", "13").toIntOrNull() ?: 13).coerceIn(10, 18))
+    var cursorStyle by mutableStateOf(vm.store.str("tx_cursor", "block").ifBlank { "block" })
+
+    // Plugins Hub UI + live installed binary detection
+    var pluginQuery by mutableStateOf("")
+    var pluginCat by mutableStateOf("All")
+    var pluginSort by mutableStateOf("Featured")
+    var installedIds by mutableStateOf<Set<String>>(emptySet())
+    var probingPlugins by mutableStateOf(false)
+
+    fun activeTheme(): TermuxTools.TermTheme = TermuxTools.themeById(themeId)
+
+    fun selectTheme(id: String) {
+        val t = TermuxTools.themeById(id)
+        themeId = t.id
+        vm.store.putStr("tx_theme_id", t.id)
+        sessions.forEach { it.pty.screen.ansiPalette = t.ansi }
+        syncActiveSnapshot()
+    }
+
+    fun stepFontSp(delta: Int) {
+        fontSp = (fontSp + delta).coerceIn(10, 18)
+        vm.store.putStr("tx_font_sp", fontSp.toString())
+    }
+
+    fun selectCursorStyle(style: String) {
+        if (style !in setOf("block", "underline", "bar")) return
+        cursorStyle = style
+        vm.store.putStr("tx_cursor", style)
+        syncActiveSnapshot()
+    }
+
+    /** Single fast batch check over `/run` (~40ms) detecting which of the 50+ catalog tools are already installed. */
+    fun refreshInstalledPlugins() {
+        if (probingPlugins) return
+        probingPlugins = true
+        scope.launch {
+            try {
+                val bins = TermuxTools.catalog.map { it.checkBin }.filter { it.isNotBlank() && it.matches(Regex("[A-Za-z0-9._+-]+")) }.distinct()
+                if (bins.isEmpty()) return@launch
+                val probeCmd = "export PATH=\"\$HOME/.cargo/bin:\$HOME/go/bin:\$HOME/.local/bin:\$PATH\"; for b in ${bins.joinToString(" ")}; do command -v \"\$b\" >/dev/null 2>&1 && echo \"\$b\"; done; [ -d \"\$HOME/freellmapi\" ] && echo freellmapi || true"
+                val foundBins = withContext(Dispatchers.IO) {
+                    runCatching {
+                        Linux.call("/run", mapOf("cmd" to probeCmd, "timeout" to 8), timeoutMs = 10_000)
+                            .str("stdout").orEmpty().lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                    }.getOrDefault(emptySet())
+                }
+                installedIds = TermuxTools.catalog.filter { it.checkBin in foundBins }.map { it.id }.toSet()
+            } finally {
+                probingPlugins = false
+            }
+        }
+    }
+
+    /** Installs all missing plugins in a Collection (e.g. Web Stack, Python & AI, Coding Agents) in one tap. */
+    fun installCollection(col: TermuxTools.PluginCollection) {
+        val items = col.pluginIds.mapNotNull { id -> TermuxTools.catalog.firstOrNull { it.id == id } }
+        val missing = items.filter { it.id !in installedIds }.ifEmpty { items }
+        val mergedSteps = missing.flatMap { it.install }.distinct()
+        if (mergedSteps.isEmpty()) return
+        val g = Guide(
+            title = "${col.title} (${missing.size} tool${if (missing.size == 1) "" else "s"})",
+            description = col.subtitle,
+            url = "",
+            steps = mergedSteps,
+            usage = null,
+            source = "MAGIN X Collection",
+            emoji = "📦"
+        )
+        install(g, autoRun = false)
+    }
+
     private var job: Job? = null
     private var statsJob: Job? = null
     @Volatile private var cur: TermuxJob? = null
@@ -104,9 +179,17 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
             ptyTick++
             return
         }
+        val th = activeTheme()
+        s.pty.screen.ansiPalette = th.ansi
         ptyRunning = s.running
         ptyTitle = s.title
-        ptyGrid = s.pty.screen.snapshot(includeScrollback = true, renderCursor = true)
+        ptyGrid = s.pty.screen.snapshot(
+            includeScrollback = true,
+            renderCursor = true,
+            cursorStyle = cursorStyle,
+            cursorColor = th.cursor,
+            cursorTextFg = th.cursorText
+        )
         val ec = s.pty.screen.lastExitCode
         if (ec != 0 && ec != 130) {
             failedExitCode = ec
@@ -222,15 +305,24 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         sess.job = scope.launch {
             try {
                 // Always start an interactive login bash shell so the session stays usable even after a command finishes;
-                // if [cmd] was passed, inject it right as bash starts.
+                // if the running Termux bridge is older (< 1.1.0 without /pty/start), silently hot-upgrade it in <1s and retry!
                 withContext(Dispatchers.IO) {
-                    sess.pty.start("", cwd)
+                    try {
+                        sess.pty.start("", cwd)
+                    } catch (e: Exception) {
+                        if ((e.message ?: "").contains("Unknown endpoint", ignoreCase = true)) {
+                            statusLine = "⚡ Auto-upgrading Termux bridge to ${Linux.BRIDGE_VERSION}…"
+                            val ok = vm.linux.hotUpgradeTermuxBridge()
+                            if (ok) sess.pty.start("", cwd) else throw e
+                        } else throw e
+                    }
                     if (cmd.isNotBlank()) {
                         sess.lastCmd = cmd
                         delay(120)
                         sess.pty.send("$cmd\r")
                     }
                 }
+                refreshInstalledPlugins()
                 syncActiveSnapshot()
                 while (true) {
                     currentCoroutineContext().ensureActive()
@@ -628,6 +720,7 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                 else -> "Step failed — tap Diagnose with AI"
             }
             job = null
+            refreshInstalledPlugins()
             if (exit == 0 && g.usage != null) {
                 append("✅ Installed ${g.title}. Opening ${g.usage} in Termux terminal…")
                 if (autoRun) {

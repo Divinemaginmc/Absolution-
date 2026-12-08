@@ -1808,9 +1808,12 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 if (research != null) webUsed = true
                 // Web search is a tool for every personality. /web forces it; /factcheck without research mode falls back to it.
                 val webCmd = cmdId == "web" || (cmdId == "factcheck" && research == null)
-                // PSYCHOROAST receipts: a quick check (a few seconds) for checkable facts, and always at Savage / Ruthless / Max.
+                // PSYCHOROAST receipts: a quick check (a few seconds) for checkable facts, and always at Savage / Ruthless / Max
+                // (skipped on instant `/roast <target>` cheat-code unless the user explicitly passed a link or asked for web news).
                 var factReceipts = false
-                if (persona.id == "psychoroast" && research == null && !quickCmd && !webCmd && user.text.isNotBlank() &&
+                if (persona.id == "psychoroast" && research == null && !quickCmd && !webCmd &&
+                    (cmdId != "roast" || user.text.contains("http", true) || PromptBuilder.wantsSearch(user.text, "assistant")) &&
+                    user.text.isNotBlank() &&
                     com.absolute.maginx.ai.Cite.roastCheck(user.text, Skills.heatLevel(heat))) {
                     status = "🧾 Checking the facts…"
                     val q = com.absolute.maginx.ai.Cite.query(user.text).ifBlank { user.text.take(140) }
@@ -1886,9 +1889,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 // action depends on the previous one, so "open Google, then Instagram, read my DMs" is 10+ steps.
                 val phoneControl = pluginsOn && runCatching { host().linuxServers().any { it.url == "mxlinux://phone" } }.getOrDefault(false)
                 phoneLinkUp = phoneControl
-                val phoneAsk = com.absolute.maginx.termux.TermuxTools.PHONE_ASK.containsMatchIn(user.text)
-                val agent = agentMode || phoneControl
-                val h = if (pluginsOn || agent) runCatching { host() }.getOrNull() else null
+                val execIntent = com.absolute.maginx.termux.TermuxTools.executeAsk(userIn.text) != null
+                val phoneAsk = execIntent || com.absolute.maginx.termux.TermuxTools.PHONE_ASK.containsMatchIn(userIn.text)
+                val agent = agentMode || (phoneControl && phoneAsk)
+                val pureChatCmd = cmdId in setOf("roast", "eli5", "pro", "story", "quick", "tldr", "translate")
+                val wantToolLoop = agent || execIntent || phoneAsk || repoNote.isNotEmpty() || user.fileName != null ||
+                    (!pureChatCmd && pluginsOn && needsToolPass(userIn.text))
+                val h = if (wantToolLoop && (pluginsOn || agent)) runCatching { host() }.getOrNull() else null
                 var pluginTools = h?.let { withContext(Dispatchers.IO) { it.exposed() } }.orEmpty()
                 // A phone ask but no phone tools = the link went stale (phone rebooted, Termux killed). It used to
                 // fall through silently and the engine "did research" instead of touching the phone. Wake the phone
@@ -1903,7 +1910,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val wantSkillTools = h != null && userSkills.isNotEmpty()
                 val (localList, localRun) = if (h != null) localTools(h, wantInstaller, wantSkillTools, agent)
                     else emptyList<ExposedTool>() to emptyMap<String, suspend (Map<String, Any?>) -> ToolResult>()
-                val exposed = pluginTools + localList
+                val exposed = if (wantToolLoop) pluginTools + localList else emptyList()
                 val skillIndex = Skills.index(userSkills.filter { skillOn(it) }, canLoad = localRun.keys.any { it.endsWith("load_skill") })
                 val agentNote = if (agent) agentRules(wantInstaller) else ""
                 val activeSkills = Skills.active({ skillOn(it) }, persona.id, user.text + " " + (user.fileName ?: ""), webUsed)
@@ -3570,6 +3577,35 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             kotlinx.coroutines.delay(800)
             restoreAfterLaunch()
         }
+    }
+
+    private val toolIntentRx = Regex(
+        "(?i)(https?://|www\\.|\\b(" +
+            "mcp|plugin|plugins|skill|skills|install|uninstall|enable|disable|configure|set\\s*up|catalog|connect|" +
+            "termux|linux|terminal|bash|shell|execute|run\\s+(a\\s+)?command|pkg\\s+|apt\\s+|npm\\s+|pip\\s+|" +
+            "github|git\\s+|repo|repository|pull\\s+request|commit|branch|issue|" +
+            "workspace|folder|directory|create\\s+file|write\\s+file|read\\s+file|save\\s+(to|as|in)|" +
+            "diagram|mermaid|flowchart|sequence\\s+diagram|" +
+            "cve|vulnerability|arxiv|pypi|" +
+            "remember\\s+that|save\\s+to\\s+memory|my\\s+memories|forget\\s+that|" +
+            "notion|supabase|slack|discord|gmail|google\\s+drive|dropbox|linear|figma|vercel|sqlite|postgres|scrape|fetch\\s+url" +
+            ")\\b)"
+    )
+
+    /**
+     * True when a Chat-mode turn plausibly wants MCP/plugin/Linux/skill tools.
+     * Skipping ~30 tool schemas on pure conversation, banter, roasts and explanations cuts first-token latency to <1s.
+     * (Agent mode always attaches all tools unconditionally.)
+     */
+    private fun needsToolPass(raw: String): Boolean {
+        val t = raw.trim()
+        if (t.length < 4) return false
+        if (toolIntentRx.containsMatchIn(t)) return true
+        val lower = t.lowercase()
+        val customNames = runCatching {
+            host().installed().map { it.name.lowercase() }.filter { it.length >= 4 }
+        }.getOrDefault(emptyList())
+        return customNames.any { lower.contains(it) }
     }
 
     /**

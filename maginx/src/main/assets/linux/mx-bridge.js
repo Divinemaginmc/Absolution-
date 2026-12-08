@@ -19,7 +19,7 @@
  *
  * Settings come from ~/.maginx/bridge.json (or MX_CONF): {port, host, secret, root, tunnel, report}.
  */
-const VERSION = '1.0.1';
+const VERSION = '1.1.0';
 const http = require('http');
 const fs = require('fs');
 const os = require('os');

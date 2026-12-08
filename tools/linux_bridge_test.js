@@ -60,7 +60,7 @@ async function main() {
     ok((await call('GET', '/health', undefined, 'wrong-key-wrong-key')).status === 401, 'wrong key is refused');
     ok((await call('GET', '/health', undefined, '')).status === 401, 'missing key is refused');
     const h = await call('GET', '/health');
-    ok(h.status === 200 && h.json.ok && h.json.bridge === '1.0.1', 'health with the key: ' + (h.json && h.json.node));
+    ok(h.status === 200 && h.json.ok && h.json.bridge === '1.1.0', 'health with the key: ' + (h.json && h.json.node));
 
     console.log('run');
     const r1 = await call('POST', '/run', { cmd: 'echo hello && echo oops 1>&2; exit 3' });
@@ -134,6 +134,28 @@ async function main() {
     const auto = await fetch(BASE + '/mcp/autostart', { method: 'POST', headers: { Authorization: 'Bearer ' + SECRET, 'Content-Type': 'application/json', 'X-Mx-Cmd': cmdB64 },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }).then((r) => r.json());
     ok(auto.result && auto.result.tools[0].name === 'echo', 'unknown server + X-Mx-Cmd header starts it and answers');
+
+    {
+      console.log('PTY & live stats (v1.1.0 endpoints)');
+      const ptyStart = await call('POST', '/pty/start', { cmd: '', cols: 80, rows: 24 });
+      ok(ptyStart.status === 200 && ptyStart.json && ptyStart.json.id, '/pty/start opens interactive session');
+      const ptyId = ptyStart.json.id;
+      await new Promise((r) => setTimeout(r, 150));
+      await call('POST', '/pty/input', { id: ptyId, data: 'echo MX_PTY_READY\r' });
+      let ptySeen = '';
+      let since = 0;
+      for (let k = 0; k < 15 && !ptySeen.includes('MX_PTY_READY'); k++) {
+        await new Promise((r) => setTimeout(r, 120));
+        const pp = await call('POST', '/pty/poll', { id: ptyId, since });
+        if (pp.json && pp.json.data) ptySeen += pp.json.data;
+        if (pp.json && typeof pp.json.seq === 'number') since = pp.json.seq;
+      }
+      ok(ptySeen.includes('MX_PTY_READY'), '/pty/input + /pty/poll round-trips interactive shell output');
+      const pstop = await call('POST', '/pty/stop', { id: ptyId });
+      ok(pstop.status === 200, '/pty/stop cleans up session');
+      const ptyStats = await call('GET', '/stats');
+      ok(ptyStats.status === 200 && ptyStats.json && Array.isArray(ptyStats.json.cores), '/stats returns CPU & memory snapshot');
+    }
 
     if (process.argv.includes('--npx')) {
       console.log('MCP (real npm package via npx, first run downloads it)');

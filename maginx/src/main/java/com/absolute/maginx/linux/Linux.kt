@@ -22,7 +22,7 @@ object Linux {
     const val CODESPACE = "codespace"
     const val CLOUD = "cloud"
     const val TERMUX_PORT = 8765
-    const val BRIDGE_VERSION = "1.0.1"
+    const val BRIDGE_VERSION = "1.1.0"
     const val MCP_SCHEME = "mxlinux://"
 
     @Volatile var link: LinuxLink? = null

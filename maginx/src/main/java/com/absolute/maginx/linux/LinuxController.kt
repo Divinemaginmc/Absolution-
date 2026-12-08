@@ -161,9 +161,15 @@ class LinuxController(
                 store.str("linux_tx_pasted").isBlank() -> ""
                 else -> "Not running: Android stopped it. Open Termux once (it starts the Linux by itself), then come back."
             }
-            if (h != null && tier == Linux.TERMUX && h.str("bridge") != Linux.BRIDGE_VERSION)
-                message = if (pasteMode) "A newer bridge is in this app version. Paste the setup line in Termux again." else "A newer bridge is in this app version. Tap Set up again."
-            if (h != null && l != null && tier == Linux.TERMUX && pasteMode) connectedTo(l, h)
+            if (h != null && l != null && tier == Linux.TERMUX && h.str("bridge") != Linux.BRIDGE_VERSION) {
+                val upgraded = hotUpgradeTermuxBridge(l)
+                if (!upgraded) {
+                    message = if (pasteMode) "A newer bridge is in this app version. Paste the setup line in Termux again."
+                    else "A newer bridge is in this app version. Tap Set up again."
+                }
+            } else if (h != null && l != null && tier == Linux.TERMUX && pasteMode) {
+                connectedTo(l, h)
+            }
             if (tier == Linux.CLOUD && LinuxRules.config.cloud) runCatching { cloudLeft = withContext(Dispatchers.IO) { CloudLinux.quota(installId()).first } }
         }
     }
@@ -198,6 +204,84 @@ class LinuxController(
         val l = Linux.link ?: return
         val h = withContext(Dispatchers.IO) { Linux.health(l) } ?: return
         connectedTo(l, h)
+    }
+
+    @Volatile private var upgradingBridge = false
+
+    /**
+     * Silently upgrades `~/.maginx/mx-bridge.js` + `watchdog.sh` over the existing authenticated `/run` endpoint
+     * and hot-restarts the bridge in <1s — works automatically even on Google Play Termux with zero re-pasting.
+     */
+    suspend fun hotUpgradeTermuxBridge(link: LinuxLink? = null): Boolean {
+        val l = link ?: Linux.link ?: termuxLink()
+        if (upgradingBridge) {
+            repeat(15) {
+                delay(250)
+                val h = withContext(Dispatchers.IO) { Linux.health(l, 1_000) }
+                if (h != null && h.str("bridge") == Linux.BRIDGE_VERSION) return true
+            }
+            return false
+        }
+        upgradingBridge = true
+        return try {
+            val bridgeB64 = B64.encode(asset("mx-bridge.js").toByteArray(Charsets.UTF_8))
+            val watchdogB64 = B64.encode(asset("watchdog.sh").toByteArray(Charsets.UTF_8))
+            withContext(Dispatchers.IO) {
+                val w1 = Linux.call(
+                    "/run",
+                    mapOf(
+                        "cmd" to "mkdir -p ~/.maginx && base64 -d > ~/.maginx/mx-bridge.js.new && node --check ~/.maginx/mx-bridge.js.new && mv -f ~/.maginx/mx-bridge.js.new ~/.maginx/mx-bridge.js && echo MX_BRIDGE_UPDATED",
+                        "stdin" to bridgeB64,
+                        "timeout" to 20
+                    ),
+                    timeoutMs = 25_000,
+                    l = l
+                )
+                if (!w1.str("stdout").orEmpty().contains("MX_BRIDGE_UPDATED")) return@withContext false
+                runCatching {
+                    Linux.call(
+                        "/run",
+                        mapOf(
+                            "cmd" to "base64 -d > ~/.maginx/watchdog.sh.new && chmod +x ~/.maginx/watchdog.sh.new && mv -f ~/.maginx/watchdog.sh.new ~/.maginx/watchdog.sh",
+                            "stdin" to watchdogB64,
+                            "timeout" to 10
+                        ),
+                        timeoutMs = 15_000,
+                        l = l
+                    )
+                }
+                // Detach a tiny restarter that closes all descriptors immediately so /run returns 200 first,
+                // then cycles mx-bridge.js (and starts watchdog.sh if it wasn't running).
+                runCatching {
+                    Linux.call(
+                        "/run",
+                        mapOf(
+                            "cmd" to "nohup sh -c 'sleep 0.2; pkill -f \"[.]maginx/mx-bridge[.]js\" 2>/dev/null || true; sleep 0.5; pgrep -f \"[.]maginx/mx-bridge[.]js\" >/dev/null 2>&1 || nohup sh ~/.maginx/watchdog.sh </dev/null >/dev/null 2>&1 &' </dev/null >/dev/null 2>&1 & echo RESTARTING",
+                            "timeout" to 8
+                        ),
+                        timeoutMs = 10_000,
+                        l = l
+                    )
+                }
+                true
+            }.let { wrote ->
+                if (!wrote) return false
+                repeat(16) {
+                    delay(280)
+                    val fresh = withContext(Dispatchers.IO) { Linux.health(l, 1_200) }
+                    if (fresh != null && fresh.str("bridge") == Linux.BRIDGE_VERSION) {
+                        store.putStr("linux_tx_bridge", Linux.BRIDGE_VERSION)
+                        connectedTo(l, fresh)
+                        return true
+                    }
+                }
+                false
+            }
+        } catch (_: Exception) {
+            false
+        } finally {
+            upgradingBridge = false
+        }
     }
 
     // ------------------------------------------------------------------ Termux

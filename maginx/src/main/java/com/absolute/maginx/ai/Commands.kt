@@ -83,6 +83,10 @@ object Commands {
             "pronunciation line. No extra commentary."
         "factcheck" -> "FACT-CHECK (/factcheck): open with the verdict on its own line: ✅ True · ⚠️ Partly true · ❌ False · ❔ Unproven. " +
             "Then the proof with its sources, then what is actually true, then the one thing people get wrong."
+        "roast" -> "ROAST PROTOCOL (/roast): The user explicitly commanded a savage roast of '${p.rest}'. " +
+            "NEVER reply with polite chit-chat ('Got it — you mentioned…') or ask clarifying questions. " +
+            "Open immediately with a ruthless, high-impact hook line, follow with razor-sharp one-liners and 3–5 tight bullet takedowns " +
+            "exposing real flaws/contradictions/ironies of '${p.rest}', and finish with a devastating two-line FINAL EXECUTION mic-drop closer."
         "web" -> "The user typed /web: rely on the web sources below and cite them."
         "quick" -> "QUICK (/quick): answer in a few lines, straight to the point."
         "vibe" -> "The user typed /vibe: build it as a live app (Vibe Studio rules below)."
@@ -92,6 +96,7 @@ object Commands {
     /** What the AI is asked (the code itself removed). */
     fun ask(p: Parsed): String = when (p.cmd.id) {
         "tldr" -> p.rest.ifBlank { "Summarise your last answer." }
+        "roast" -> "Roast ${p.rest}"
         else -> p.rest
     }
 
