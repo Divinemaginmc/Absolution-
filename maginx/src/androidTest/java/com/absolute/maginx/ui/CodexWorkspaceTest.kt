@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.absolute.maginx.MainActivity
@@ -34,26 +35,21 @@ import java.io.File
 class CodexHeaderTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun actionsAreRealCallbacksAndPanelCanCollapse() {
-        var agent = 0; var projects = 0; var attach = 0; var help = 0
-        val expanded = mutableStateOf(true)
+    @Test fun compactHeaderCallsRealActionsAndShowsLiveStatus() {
+        var agent = 0; var termux = 0; var status = 0
         compose.setContent {
             MxTheme {
                 Box(Modifier.width(320.dp)) {
-                    CodexHeader(null, false, expanded.value, {}, {}, {}, {}, { expanded.value = !expanded.value },
-                        { agent++ }, { projects++ }, { attach++ }, { help++ })
+                    CodexHeader(false, true, "Reading files…", "MCP 2 enabled", {}, { status++ }, {},
+                        { termux++ }, { agent++ })
                 }
             }
         }
-        compose.onNodeWithText("AGENT").performClick()
-        compose.onNodeWithText("PROJECTS").performClick()
-        compose.onNodeWithText("ATTACH").performClick()
-        compose.onNodeWithText("/help").performClick()
-        compose.runOnIdle { assertEquals(1, agent); assertEquals(1, projects); assertEquals(1, attach); assertEquals(1, help) }
-        compose.onNodeWithText("AI CODING WORKSPACE").performClick()
-        compose.onNodeWithText("AGENT").assertDoesNotExist()
-        compose.onNodeWithText("AI CODING WORKSPACE").performClick()
-        compose.onNodeWithText("AGENT").assertIsDisplayed()
+        compose.onNodeWithText("Reading files…").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Toggle agent mode").performClick()
+        compose.onNodeWithContentDescription("Open full Termux").performClick()
+        compose.onNodeWithContentDescription("Open connection status").performClick()
+        compose.runOnIdle { assertEquals(1, agent); assertEquals(1, termux); assertEquals(1, status) }
     }
 
     @Test fun messagesUseTheRequestedOppositeSides() {
@@ -82,30 +78,28 @@ class CodexAppNavigationTest {
         File(dir, name).outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
     }
 
-    @Test fun homeHelpSettingsReferencesAndPreservedTerminal() {
+    @Test fun compactHomePlusSettingsAndPreservedTerminal() {
         compose.waitUntil(20_000) {
             compose.onAllNodesWithText("Skip").fetchSemanticsNodes().isNotEmpty() ||
-                compose.onAllNodesWithText("AI CODING WORKSPACE").fetchSemanticsNodes().isNotEmpty()
+                runCatching { compose.onNodeWithContentDescription("Open full Termux").fetchSemanticsNode() }.isSuccess
         }
         if (compose.onAllNodesWithText("Skip").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithText("Skip").performClick()
-        compose.waitUntil(20_000) { compose.onAllNodesWithText("AI CODING WORKSPACE").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(20_000) { runCatching { compose.onNodeWithContentDescription("Open full Termux").fetchSemanticsNode() }.isSuccess }
         compose.onNodeWithContentDescription("New chat").performClick()
         compose.onNodeWithText("What are we building?").assertIsDisplayed()
         saveScreenshot("maginx-codex-home.png")
-        compose.onNodeWithText("/help").performClick()
-        compose.onNodeWithContentDescription("Send").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("/help").fetchSemanticsNodes().isNotEmpty() &&
-            runCatching { compose.onNodeWithTag("assistant-message-lane").fetchSemanticsNode() }.isSuccess }
-        compose.onNodeWithTag("assistant-message-lane").assertIsDisplayed()
-        saveScreenshot("maginx-codex-chat.png")
-        compose.onNodeWithContentDescription("Settings").performClick()
-        compose.onNodeWithText("UI references").performScrollTo().performClick()
-        compose.onNodeWithText("Chosen Codex chat").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Add").performClick()
+        compose.onNodeWithText("Photos").assertIsDisplayed()
+        compose.onNodeWithText("Create image").performScrollTo().assertIsDisplayed()
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.onNodeWithText("Termux workspace").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Open full Termux").performClick()
         compose.waitUntil(10_000) { runCatching { compose.onNodeWithContentDescription("Plugins & AI CLIs").fetchSemanticsNode() }.isSuccess }
         compose.onNodeWithContentDescription("Terminal").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Plugins & AI CLIs").assertIsDisplayed()
         compose.onNodeWithContentDescription("Themes, font & cursor").assertIsDisplayed()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithContentDescription("Open menu").performClick()
+        compose.onNodeWithText("Settings").performScrollTo().performClick()
+        compose.onNodeWithText("UI references").performScrollTo().performClick()
+        compose.onNodeWithText("Chosen Codex chat").assertIsDisplayed()
     }
 }

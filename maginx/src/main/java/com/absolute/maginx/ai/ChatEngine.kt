@@ -60,8 +60,8 @@ object Gateways {
             url = "https://api.grexlabs.in/v1/chat/completions",
             keyName = null, anonymousBearer = "anonymous",
             models = listOf("auto:free"),
-            deepModels = listOf("nvidia/nemotron-3-ultra-550b-a55b:free", "auto:free"),
-            vision = listOf("auto:free")
+            deepModels = listOf("nvidia/nemotron-3-ultra-550b-a55b:free", "auto:free")
+            // auto:free can route to text-only models; never silently send photos there.
         ),
         Gateway(
             id = "groq", label = "Groq",
@@ -494,7 +494,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
         return out
     }
 
-    private fun payload(
+    internal fun payload(
         model: String, messages: List<Msg>, temperature: Double, g: Gateway, deep: Boolean,
         tools: List<Map<String, Any?>> = emptyList(), plain: Boolean = false, toolPrompt: String = "",
         maxTokens: Int? = null

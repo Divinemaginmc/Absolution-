@@ -146,6 +146,7 @@ fun DrawerContent(vm: MxViewModel, go: (Page) -> Unit, close: () -> Unit) {
                     item { DrawerItem(Icons.Outlined.Tune, "Customize") { go(Page.Customize) } }
                     item { DrawerItem(Icons.Outlined.Folder, "Projects") { go(Page.Projects) } }
                     item { DrawerItem(Icons.Outlined.Extension, "Plugins") { go(Page.Plugins) } }
+                    item { DrawerItem(Icons.Outlined.Tune, "Settings") { go(Page.Settings) } }
                     item { Header("system") }
                     item { DrawerItem(Icons.Outlined.Lock, "Owner console") { go(Page.Owner) } }
                 }

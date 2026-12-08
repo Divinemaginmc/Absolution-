@@ -21,4 +21,22 @@ class ImageContextTest {
         val old = listOf(photo) + (1..7).map { message("$it", "more chat") }
         assertNull(ImageContext.referencedMessageId(old, followUp))
     }
+
+    @Test fun currentUploadWinsAndExplicitFollowupReusesIt() {
+        val photo = message("p", "", images = listOf("first.jpg", "second.jpg"))
+        val reply = message("a", "Here it is", "assistant")
+        val current = message("q", "what is in the picture?", images = listOf("new.jpg"))
+        assertEquals(listOf("new.jpg"), ImageContext.pathsForTurn(listOf(photo, reply, current), current))
+        val follow = message("f", "what does this screenshot say?")
+        assertEquals(listOf("first.jpg", "second.jpg"), ImageContext.pathsForTurn(listOf(photo, reply, follow), follow))
+        assertEquals(emptyList<String>(), ImageContext.pathsForTurn(listOf(photo, reply), message("q", "hello")))
+        assertEquals(listOf("new.jpg"), ImageContext.pathsForTurn(emptyList(), current))
+    }
+
+    @Test fun identifiesMissingImageResponsesWithoutFlaggingOrdinaryDescriptions() {
+        listOf("There's no image attached to your message.", "I can't see the image.",
+            "The screenshot was not received.").forEach { org.junit.Assert.assertTrue(it, ImageContext.deniesReceivingImage(it)) }
+        listOf("The image shows no people.", "I can't see the text clearly in the picture.",
+            "There is no battery icon in this image.").forEach { org.junit.Assert.assertFalse(it, ImageContext.deniesReceivingImage(it)) }
+    }
 }

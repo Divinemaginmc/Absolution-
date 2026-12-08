@@ -147,7 +147,7 @@ private object WorkspaceColors {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onSettings: () -> Unit, onProjects: () -> Unit, onVoice: () -> Unit, onImage: (String) -> Unit) {
+fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onTermux: () -> Unit, onVoice: () -> Unit, onImage: (String) -> Unit) {
     val ctx = LocalContext.current
     val thread = vm.current
     val messages = thread?.messages.orEmpty()
@@ -155,7 +155,6 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onSett
     var text by rememberSaveable { mutableStateOf("") }
     var showPlus by remember { mutableStateOf(false) }
     var showPersona by remember { mutableStateOf(false) }
-    var guideExpanded by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(vm.pluginsTick) { vm.refreshLinkChip() }
 
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -178,15 +177,13 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onSett
     }
 
     Column(Modifier.fillMaxSize().background(WorkspaceColors.Background).imePadding()) {
-        val projectId = if (thread != null) thread.projectId else vm.draftProject
-        val projectName = vm.projects.firstOrNull { it.id == projectId }?.name
+        val enabledMcps = vm.installedPlugins().count { (plugin, enabled) -> plugin.kind == "mcp" && enabled }
         Box(Modifier.statusBarsPadding()) {
             CodexHeader(
-                projectName = projectName, agentMode = vm.agentMode, expanded = guideExpanded,
-                onMenu = onMenu, onStatus = onStatus, onSettings = onSettings, onNewChat = { vm.newChat() },
-                onExpand = { guideExpanded = !guideExpanded },
-                onAgent = { vm.setAgentModePref(!vm.agentMode) }, onProjects = onProjects,
-                onAttach = { showPlus = true }, onHelp = { text = "/help" }
+                agentMode = vm.agentMode, working = vm.streaming, status = vm.status,
+                mcpLabel = if (vm.pluginsOn) "MCP $enabledMcps enabled" else "MCP off",
+                onMenu = onMenu, onStatus = onStatus, onNewChat = { vm.newChat() },
+                onTermux = onTermux, onAgent = { vm.setAgentModePref(!vm.agentMode) }
             )
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -532,11 +529,6 @@ private fun AssistantMessage(
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
             Text("maginx > ", color = CodexColors.Accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-            if (live && m.text.isEmpty()) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(CodexColors.Accent))
-                Spacer(Modifier.size(6.dp))
-                Text("working", color = Mx.Faint, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-            }
         }
         if (research != null) {
             ResearchCard(vm, m, research, live, isLast)
@@ -572,13 +564,7 @@ private fun AssistantMessage(
         if (m.text.isEmpty() && live && research != null && research.stage in setOf("planning", "plan", "running")) {
             // The research card shows what's happening; nothing else to draw yet.
         } else if (m.text.isEmpty() && live) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PulseDot()
-                if (vm.status.isNotBlank()) {
-                    Spacer(Modifier.size(10.dp))
-                    Text(vm.status, color = Mx.Sub, fontSize = 14.sp)
-                }
-            }
+            PulseDot() // Detailed live status is shown once in the header.
         } else {
             androidx.compose.runtime.CompositionLocalProvider(
                 LocalPicsBusy provides (live || m.id in vm.picsBusy),
@@ -848,11 +834,6 @@ private fun Composer(
             Modifier.horizontalScroll(rememberScrollState()).padding(start = 10.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Chat / Agent switch: Agent plans, uses and installs tools and keeps going until the job is done.
-            ModeChip(if (vm.agentMode) "🤖 Agent" else "💬 Chat", vm.agentMode) {
-                vm.setAgentModePref(!vm.agentMode)
-                vm.toast = if (vm.agentMode) "Agent mode: give MAGIN X a job and it works step by step until it's done." else "Chat mode"
-            }
             ModeChip("${persona.emoji} ${persona.name}", true, onPersona)
             activeCode?.let { c -> ModeChip("${c.cmd.emoji} ${c.cmd.title} ✕", true) { onText(c.rest) } }
             val vibe = vm.current?.vibe.orEmpty()
@@ -936,7 +917,7 @@ private fun PlusSheet(
     onVoice: () -> Unit,
     onDone: () -> Unit
 ) {
-    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PlusTile(Icons.Outlined.CameraAlt, "Camera", Modifier.weight(1f), onCamera)
             PlusTile(Icons.Outlined.Photo, "Photos", Modifier.weight(1f), onPhotos)

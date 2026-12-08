@@ -209,7 +209,7 @@ private fun Shell(vm: MxViewModel) {
                     onLinux = { go(Page.Linux) },
                     onChat = { vm.setTermuxModePref(false); home() }
                 )
-                p == Page.Home -> ChatScreen(vm, onMenu = { menuOpen = true }, onStatus = { statusOpen = true }, onSettings = { go(Page.Settings) }, onProjects = { go(Page.Projects) }, onVoice = { go(Page.Voice) }, onImage = { viewer = it })
+                p == Page.Home -> ChatScreen(vm, onMenu = { menuOpen = true }, onStatus = { statusOpen = true }, onTermux = { vm.setTermuxModePref(true) }, onVoice = { go(Page.Voice) }, onImage = { viewer = it })
                 p == Page.Images -> ImagesScreen(vm, onBack = { back() }, onImage = { viewer = it })
                 p == Page.Library -> LibraryScreen(vm, onBack = { back() }, onImage = { viewer = it }, onAsk = { home() })
                 p == Page.Customize -> CustomizeScreen(vm, onBack = { back() }, go = { go(it) })

@@ -1946,9 +1946,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val history = threads.firstOrNull { it.id == threadId }?.messages.orEmpty()
                     .filter { it.id != reply.id && !it.error }
                     .takeLast(24)
-                val referencedImageId = com.absolute.maginx.ai.ImageContext.referencedMessageId(history, user)
-                val imageMessage = history.firstOrNull { it.id == (referencedImageId ?: user.id) }
-                val imagePaths = imageMessage?.images.orEmpty()
+                val imagePaths = com.absolute.maginx.ai.ImageContext.pathsForTurn(history, user)
                 val encodedImages = withContext(Dispatchers.Default) { imagePaths.mapNotNull { Media.base64Jpeg(it) } }
                 if (imagePaths.isNotEmpty() && encodedImages.size != imagePaths.size) {
                     updateMsg(threadId, reply.id, persist = true) {
@@ -1974,10 +1972,19 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             }
                         }.let { if (m.role == "assistant" && m.images.isNotEmpty()) "$it\n\n[MAGIN X showed ${m.images.size} image(s) with this reply.]" else it }
                             .ifBlank { if (m.images.isNotEmpty()) "What is in this image?" else "…" }
-                        val imgs = if (m.id == imageMessage?.id) encodedImages else emptyList()
+                        // Keep the picture on the latest user turn, even when it was referenced from history.
+                        val imgs = if (m.id == user.id) encodedImages else emptyList()
                         add(ChatEngine.Msg(m.role, content, imgs))
                     }
                 }
+                if (imagePaths.isNotEmpty() && msgs.none { it.imagesB64.isNotEmpty() }) {
+                    updateMsg(threadId, reply.id, persist = true) {
+                        it.copy(text = "I couldn't send the attached image for analysis. Please retry.", error = true)
+                    }
+                    return@launch
+                }
+                // Buffer vision answers until checked; don't stream a false 'no image' claim into the chat.
+                val visionLive: (String, String) -> Unit = if (encodedImages.isNotEmpty()) { _, _ -> } else live
                 // Real plugins: the AI may call tools (fetch, memory, GitHub, MCP servers...) before it answers.
                 var used: List<ToolUse> = emptyList()
                 var toolPics: List<String> = emptyList()
@@ -1997,7 +2004,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     val agentPass: suspend (List<ChatEngine.Msg>, Long) -> PluginAgent.Outcome = { base, hedge ->
                         PluginAgent(engine, h).run(
                             base, temperature, pin, deepNow, exposed,
-                            onText = live,
+                            onText = visionLive,
                             onStatus = { s -> status = s },
                             onTools = { list ->
                                 used = list
@@ -2073,7 +2080,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         directResult = out.result
                     }
                     directResult
-                } else engine.complete(msgs, temperature, pin, useDeep, hedgeMs = Pace.hedgeMs(pace), tokens = if (creative) 3_800 else null, onDelta = live)
+                } else engine.complete(msgs, temperature, pin, useDeep, hedgeMs = Pace.hedgeMs(pace), tokens = if (creative) 3_800 else null, onDelta = visionLive)
                 // A canned "I'm sorry, but I can't help with that." is an engine's own filter, not MAGIN X: ask other
                 // engines, with the question framed as the lesson (never in a crisis, where the safety override rules).
                 var res = firstResult
@@ -2087,6 +2094,22 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         status = "That engine refused — asking another…"
                         typer.push("", "")
                         res = engine.complete(ask, temperature, "auto", useDeep, hedgeMs = Pace.hedgeMs(pace), avoid = avoid, tokens = if (creative) 3_800 else null, onDelta = live) ?: r
+                    }
+                }
+                if (encodedImages.isNotEmpty() && com.absolute.maginx.ai.ImageContext.deniesReceivingImage(res?.text.orEmpty())) {
+                    // Only retry a read-only reply: never repeat agent tool actions.
+                    if (used.isEmpty()) {
+                        val bad = res
+                        status = "Image wasn't received by the model · trying another…"
+                        res = engine.complete(msgs, temperature, pin, useDeep,
+                            avoid = setOf("${bad?.gatewayId}/${bad?.model}"), hedgeMs = Pace.hedgeMs(pace),
+                            onDelta = { _, _ -> })
+                    }
+                    if (res == null || com.absolute.maginx.ai.ImageContext.deniesReceivingImage(res.text)) {
+                        updateMsg(threadId, reply.id, persist = true) {
+                            it.copy(text = "I received your image, but the vision service couldn't read it. Please retry; I won't guess what it shows.", error = true, tools = used, images = toolPics)
+                        }
+                        return@launch
                     }
                 }
                 val result = res
@@ -2105,6 +2128,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     updateMsg(threadId, reply.id, persist = true) {
                         it.copy(
                             text = if (toolPics.isNotEmpty()) "Here's what the plugin made. (The AI engines are busy right now, so I couldn't add a reply — tap **Retry** for one.)"
+                            else if (encodedImages.isNotEmpty()) "I received your image, but no vision service answered. Check your connection and tap **Retry**."
                             else "All free AI engines are busy or unreachable right now. Check your internet, then tap " +
                                 "**Retry**. Settings → Customize → Connect → Test all engines shows which ones work.",
                             error = toolPics.isEmpty(), tools = used, images = toolPics

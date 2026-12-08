@@ -17,8 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -43,61 +41,39 @@ internal object CodexColors {
     val Muted = Color(0xFFB3A7A7)
 }
 
-/** The buttons operate on actual app state; the labels are actions, not unsupported slash commands. */
+/** Compact controls and live state. Tool counts mean available tools, not a claim that an MCP is connected. */
 @Composable
 internal fun CodexHeader(
-    projectName: String?, agentMode: Boolean, expanded: Boolean,
-    onMenu: () -> Unit, onStatus: () -> Unit, onSettings: () -> Unit, onNewChat: () -> Unit,
-    onExpand: () -> Unit, onAgent: () -> Unit, onProjects: () -> Unit, onAttach: () -> Unit, onHelp: () -> Unit
+    agentMode: Boolean, working: Boolean, status: String, mcpLabel: String,
+    onMenu: () -> Unit, onStatus: () -> Unit, onNewChat: () -> Unit,
+    onTermux: () -> Unit, onAgent: () -> Unit
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val wordmark = if (maxWidth < 345.dp) 23.dp else 27.dp
-            Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClick = onMenu)
-                    .semantics { contentDescription = "Open menu" }, contentAlignment = Alignment.CenterStart) {
-                    PixelWordmark(wordmark, red = true)
-                }
-                RoundIcon(Icons.Outlined.GraphicEq, "Connection status", onStatus, size = 44.dp, bg = Color.Transparent, tint = Color.White)
-                RoundIcon(Icons.Outlined.EditNote, "New chat", onNewChat, size = 44.dp, bg = Color.Transparent, tint = Color.White)
-                RoundIcon(Icons.Outlined.Settings, "Settings", onSettings, size = 44.dp, bg = Color.Transparent, tint = Color.White)
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).heightIn(min = 44.dp).clickable(onClick = onMenu)
+                .semantics { contentDescription = "Open menu" }, contentAlignment = Alignment.CenterStart) {
+                PixelWordmark(20.dp, red = true)
+            }
+            RoundIcon(Icons.Outlined.EditNote, "New chat", onNewChat, size = 44.dp, bg = Color.Transparent, tint = Color.White)
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onTermux)
+                .semantics { contentDescription = "Open full Termux" }, contentAlignment = Alignment.Center) {
+                Text("$", color = CodexColors.Accent, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
             }
         }
-        Column(Modifier.fillMaxWidth().border(1.dp, CodexColors.Outline, RoundedCornerShape(3.dp))) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).clickable(onClick = onExpand).padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("AI CODING WORKSPACE", color = Color.White, fontSize = 14.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-                    Text("ANDROID  ·  PROJECTS", color = CodexColors.Muted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                }
-                Text(if (expanded) "−" else "+", color = CodexColors.Accent, fontSize = 21.sp,
-                    modifier = Modifier.semantics { contentDescription = if (expanded) "Collapse workspace actions" else "Expand workspace actions" })
-            }
-            if (expanded) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 4.dp, end = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    CodexAction("AGENT", onAgent)
-                    CodexAction("PROJECTS", onProjects)
-                    CodexAction("ATTACH", onAttach)
-                    CodexAction("/help", onHelp)
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 7.dp).clip(RoundedCornerShape(3.dp))
-            .background(CodexColors.Raised).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-            Text(" projects ", color = Color.White, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
-                modifier = Modifier.clickable(onClick = onProjects).padding(vertical = 6.dp))
-            Text("| ${projectName ?: "no project open"} | ${if (agentMode) "agent" else "chat"} ",
-                color = Color.White, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp)).background(CodexColors.Raised)
+            .heightIn(min = 34.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (agentMode) "AGENT" else "CHAT", color = CodexColors.Accent, fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable(onClick = onAgent).padding(horizontal = 10.dp, vertical = 9.dp)
+                    .semantics { contentDescription = "Toggle agent mode" })
+            Text(if (working) status.ifBlank { "Working…" } else "Idle", color = Color.White,
+                fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Monospace,
+                modifier = Modifier.weight(1f).clickable(onClick = onStatus).padding(vertical = 9.dp))
+            Text(mcpLabel, color = CodexColors.Muted, fontSize = 10.sp, maxLines = 1,
+                fontFamily = FontFamily.Monospace, modifier = Modifier.clickable(onClick = onStatus)
+                    .padding(horizontal = 9.dp, vertical = 9.dp).semantics { contentDescription = "Open connection status" })
         }
     }
-}
-
-@Composable
-private fun CodexAction(label: String, action: () -> Unit) {
-    Text(label, color = Color.White, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
-        modifier = Modifier.clip(RoundedCornerShape(3.dp)).clickable(onClick = action)
-            .heightIn(min = 44.dp).padding(horizontal = 9.dp, vertical = 14.dp))
 }
 
 /** Separate message lanes keep conversation orientation independent of rich content rendering. */
