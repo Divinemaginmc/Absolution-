@@ -185,17 +185,24 @@ jobs:
           "$AAPT2" dump badging MAGIN-X-Codex-test.apk | sed -n '1p'
           sha256sum MAGIN-X-Codex-test.apk > MAGIN-X-Codex-test-SHA256.txt
           stage=read-certificate
-          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' mx-cert.txt | head -n1)
-          [ -n "$cert" ]
+          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' mx-cert.txt | head -n1)
           compatibility=unknown
           stage=compare-old-certificate
-          if gh release download apk-build-270 -p 'MAGINX-build-270.apk' -D previous; then
-            "$APKSIGNER" verify --min-sdk-version 24 --print-certs previous/MAGINX-build-270.apk > previous-cert.txt
-            old=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' previous-cert.txt | head -n1)
-            if [ -n "$old" ] && [ "$old" = "$cert" ]; then compatibility=match; else compatibility=different; fi
+          if [ -n "$cert" ] && gh release download apk-build-270 -p 'MAGINX-build-270.apk' -D previous; then
+            if "$APKSIGNER" verify --min-sdk-version 24 --print-certs previous/MAGINX-build-270.apk > previous-cert.txt; then
+              old=$(sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' previous-cert.txt | head -n1)
+              if [ -n "$old" ]; then
+                if [ "$old" = "$cert" ]; then compatibility=match; else compatibility=different; fi
+              fi
+            fi
           fi
           echo "compatibility=$compatibility" >> "$GITHUB_OUTPUT"
           echo "::notice title=Build 270 signing comparison::$compatibility"
+      - name: Download emulator screenshots
+        uses: actions/download-artifact@v4
+        with:
+          name: maginx-workspace-test-reports
+          path: test-reports
       - name: Publish tested prerelease
         env:
           GH_TOKEN: ${{ github.token }}
@@ -210,8 +217,12 @@ jobs:
             echo 'Back up chats before installing. If Android refuses the update, do not uninstall without a backup; uninstalling can remove local data.'
             echo 'Image examples are visual references. No production release is implied.'
           } > mx-release-notes.md
-          gh release create "$tag" --prerelease --title "MAGIN X · Codex test ${GITHUB_RUN_ID}" --notes-file mx-release-notes.md \
-            MAGIN-X-Codex-test.apk MAGIN-X-Codex-test-SHA256.txt
+          assets=(MAGIN-X-Codex-test.apk MAGIN-X-Codex-test-SHA256.txt)
+          for image in maginx-codex-home.png maginx-codex-chat.png; do
+            found=$(find test-reports -type f -name "$image" -print -quit)
+            if [ -n "$found" ]; then cp "$found" "$image"; assets+=("$image"); fi
+          done
+          gh release create "$tag" --prerelease --title "MAGIN X · Codex test ${GITHUB_RUN_ID}" --notes-file mx-release-notes.md "${assets[@]}"
       - uses: actions/upload-artifact@v4
         with:
           name: maginx-codex-test-apk
