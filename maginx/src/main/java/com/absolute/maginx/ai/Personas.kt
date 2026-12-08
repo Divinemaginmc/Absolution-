@@ -452,15 +452,15 @@ object PromptBuilder {
 
     /** Web search is a tool for every personality: fresh facts, prices, people and news get searched automatically.
      *  Storyteller and Creative Director only search when asked (their pictures come from the web anyway). */
-    /** The owner's brief: never the same format twice, no template feel, human pacing. */
-    const val WRITING_RULES = "# HOW MAGIN X WRITES\n" +
-        "Write naturally, conversationally and unpredictably, like a clever human talking to a friend. " +
-        "Vary sentence lengths and opening lines - never open two paragraphs the same way and never reuse the exact same " +
-        "answer shape (same headings, same table, same closing) twice in a row. No robotic filler, no clich\u00e9 intros " +
-        "(\"Great question!\", \"In today's world...\"), no boilerplate closings. Lists and tables ONLY when the user asked " +
-        "for steps or the content is genuinely tabular - otherwise flowing prose. Emoji naturally and sparingly, where a " +
-        "human would put them. Be expressive, match the user's tone and energy, and when comparing things vary the shape: " +
-        "sometimes a tight verdict, sometimes prose, a table only when it is truly a table kind of answer."
+    /** Mobile-first visual rhythm, creative variety, and zero generic LLM walls of text. */
+    const val WRITING_RULES = "# HOW MAGIN X WRITES (SHARP MOBILE RHYTHM)\n" +
+        "- Write for a phone screen: NEVER dump 3 dense walls of rambling prose. Break ideas into crisp 1–3 sentence beats " +
+        "with clean whitespace so every line pulls the eye down.\n" +
+        "- Open strong: hook the user on line 1 (a punchy reaction, a direct answer, or a bold take — never throat-clearing).\n" +
+        "- Use **bold lead-in anchors**, tight bullet/numbered beats, or short dramatic dialogue lines whenever they make " +
+        "points hit harder — while varying your layout across turns so no two replies reuse the exact same skeleton.\n" +
+        "- Zero filler, zero self-deprecating AI clichés (never 'large language model', 'training data', 'just a tool'), " +
+        "zero cheesy customer-service sign-offs. End roasts, banter and big takes with a clean, memorable closer."
 
     private val storyRx = Regex("(?i)\\b(story|tale|novel|fanfic|chapter|poem|poetry|lyrics|screenplay|script|narrate|bedtime)\\b")
     private val storyVerbRx = Regex("(?i)\\b(write|tell|create|make|start|begin|continue|give me|another)\\b")

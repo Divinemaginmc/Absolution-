@@ -70,17 +70,154 @@ object TermuxTools {
 
     // ------------------------------------------------------------------ 2D VT100/ANSI screen emulator (for graphical Termux UI)
 
-    data class Cell(val ch: Char = ' ', val fg: Int = 0, val bg: Int = 0, val bold: Boolean = false)
-
-    private val ANSI16 = intArrayOf(
-        0xFF1E222A.toInt(), 0xFFFF6B6B.toInt(), 0xFF5AF78E.toInt(), 0xFFF3F99D.toInt(),
-        0xFF6C9EF8.toInt(), 0xFFFF7AC6.toInt(), 0xFF5AC8FA.toInt(), 0xFFE6EDF3.toInt(),
-        0xFF6E7681.toInt(), 0xFFFF7B72.toInt(), 0xFF7EE787.toInt(), 0xFFFFEA7F.toInt(),
-        0xFF79C0FF.toInt(), 0xFFD2A8FF.toInt(), 0xFF76E4EA.toInt(), 0xFFFFFFFF.toInt()
+    data class Cell(
+        val ch: Char = ' ',
+        val fg: Int = 0,
+        val bg: Int = 0,
+        val bold: Boolean = false,
+        val underline: Boolean = false
     )
 
-    fun xtermColor(idx: Int): Int {
-        if (idx in 0..15) return ANSI16[idx]
+    data class TermTheme(
+        val id: String,
+        val name: String,
+        val subtitle: String,
+        val bg: Int,
+        val fg: Int,
+        val cursor: Int,
+        val cursorText: Int,
+        val ansi: IntArray
+    )
+
+    val TERM_THEMES: List<TermTheme> = listOf(
+        TermTheme(
+            "oled_black", "OLED Pure Black", "Default #000000 edge-to-edge contrast",
+            0xFF000000.toInt(), 0xFFE6EDF3.toInt(), 0xFFFFFFFF.toInt(), 0xFF000000.toInt(),
+            intArrayOf(
+                0xFF1E222A.toInt(), 0xFFFF6B6B.toInt(), 0xFF5AF78E.toInt(), 0xFFF3F99D.toInt(),
+                0xFF6C9EF8.toInt(), 0xFFFF7AC6.toInt(), 0xFF5AC8FA.toInt(), 0xFFE6EDF3.toInt(),
+                0xFF6E7681.toInt(), 0xFFFF7B72.toInt(), 0xFF7EE787.toInt(), 0xFFFFEA7F.toInt(),
+                0xFF79C0FF.toInt(), 0xFFD2A8FF.toInt(), 0xFF76E4EA.toInt(), 0xFFFFFFFF.toInt()
+            )
+        ),
+        TermTheme(
+            "tokyo_night", "Tokyo Night", "Deep indigo neon hacker palette",
+            0xFF1A1B26.toInt(), 0xFFC0CAF5.toInt(), 0xFF7AA2F7.toInt(), 0xFF1A1B26.toInt(),
+            intArrayOf(
+                0xFF15161E.toInt(), 0xFFF7768E.toInt(), 0xFF9ECE6A.toInt(), 0xFFE0AF68.toInt(),
+                0xFF7AA2F7.toInt(), 0xFFBB9AF7.toInt(), 0xFF7DCFFF.toInt(), 0xFFA9B1D6.toInt(),
+                0xFF414868.toInt(), 0xFFF7768E.toInt(), 0xFF9ECE6A.toInt(), 0xFFE0AF68.toInt(),
+                0xFF7AA2F7.toInt(), 0xFFBB9AF7.toInt(), 0xFF7DCFFF.toInt(), 0xFFC0CAF5.toInt()
+            )
+        ),
+        TermTheme(
+            "catppuccin", "Catppuccin Mocha", "Warm pastel dark velvet",
+            0xFF1E1E2E.toInt(), 0xFFCDD6F4.toInt(), 0xFFF5E0DC.toInt(), 0xFF1E1E2E.toInt(),
+            intArrayOf(
+                0xFF45475A.toInt(), 0xFFF38BA8.toInt(), 0xFFA6E3A1.toInt(), 0xFFF9E2AF.toInt(),
+                0xFF89B4FA.toInt(), 0xFFF5C2E7.toInt(), 0xFF94E2D5.toInt(), 0xFFBAC2DE.toInt(),
+                0xFF585B70.toInt(), 0xFFF38BA8.toInt(), 0xFFA6E3A1.toInt(), 0xFFF9E2AF.toInt(),
+                0xFF89B4FA.toInt(), 0xFFCBA6F7.toInt(), 0xFF94E2D5.toInt(), 0xFFA6ADC8.toInt()
+            )
+        ),
+        TermTheme(
+            "dracula", "Dracula", "Classic vampire purple & electric pink",
+            0xFF282A36.toInt(), 0xFFF8F8F2.toInt(), 0xFFFF79C6.toInt(), 0xFF282A36.toInt(),
+            intArrayOf(
+                0xFF21222C.toInt(), 0xFFFF5555.toInt(), 0xFF50FA7B.toInt(), 0xFFF1FA8C.toInt(),
+                0xFFBD93F9.toInt(), 0xFFFF79C6.toInt(), 0xFF8BE9FD.toInt(), 0xFFF8F8F2.toInt(),
+                0xFF6272A4.toInt(), 0xFFFF6E6E.toInt(), 0xFF69FF94.toInt(), 0xFFFFFFA5.toInt(),
+                0xFFD6ACFF.toInt(), 0xFFFF92DF.toInt(), 0xFFA4FFFF.toInt(), 0xFFFFFFFF.toInt()
+            )
+        ),
+        TermTheme(
+            "gruvbox", "Gruvbox Dark", "Retro warm earthy amber & olive",
+            0xFF1D2021.toInt(), 0xFFEBDBB2.toInt(), 0xFFFABD2F.toInt(), 0xFF1D2021.toInt(),
+            intArrayOf(
+                0xFF282828.toInt(), 0xFFCC241D.toInt(), 0xFF98971A.toInt(), 0xFFD79921.toInt(),
+                0xFF458588.toInt(), 0xFFB16286.toInt(), 0xFF689D6A.toInt(), 0xFFA89984.toInt(),
+                0xFF928374.toInt(), 0xFFFB4934.toInt(), 0xFFB8BB26.toInt(), 0xFFFABD2F.toInt(),
+                0xFF83A598.toInt(), 0xFFD3869B.toInt(), 0xFF8EC07C.toInt(), 0xFFEBDBB2.toInt()
+            )
+        ),
+        TermTheme(
+            "nord", "Nord", "Arctic frost slate & glacier cyan",
+            0xFF2E3440.toInt(), 0xFFD8DEE9.toInt(), 0xFF88C0D0.toInt(), 0xFF2E3440.toInt(),
+            intArrayOf(
+                0xFF3B4252.toInt(), 0xFFBF616A.toInt(), 0xFFA3BE8C.toInt(), 0xFFEBCB8B.toInt(),
+                0xFF81A1C1.toInt(), 0xFFB48EAD.toInt(), 0xFF88C0D0.toInt(), 0xFFE5E9F0.toInt(),
+                0xFF4C566A.toInt(), 0xFFBF616A.toInt(), 0xFFA3BE8C.toInt(), 0xFFEBCB8B.toInt(),
+                0xFF81A1C1.toInt(), 0xFFB48EAD.toInt(), 0xFF8FBCBB.toInt(), 0xFFECEFF4.toInt()
+            )
+        ),
+        TermTheme(
+            "solarized", "Solarized Dark", "Precision lab teal & low-strain contrast",
+            0xFF002B36.toInt(), 0xFF93A1A1.toInt(), 0xFF2AA198.toInt(), 0xFF002B36.toInt(),
+            intArrayOf(
+                0xFF073642.toInt(), 0xFFDC322F.toInt(), 0xFF859900.toInt(), 0xFFB58900.toInt(),
+                0xFF268BD2.toInt(), 0xFFD33682.toInt(), 0xFF2AA198.toInt(), 0xFFEEE8D5.toInt(),
+                0xFF586E75.toInt(), 0xFFCB4B16.toInt(), 0xFF859900.toInt(), 0xFFB58900.toInt(),
+                0xFF268BD2.toInt(), 0xFF6C71C4.toInt(), 0xFF2AA198.toInt(), 0xFFFDF6E3.toInt()
+            )
+        ),
+        TermTheme(
+            "monokai", "Monokai Pro", "Charcoal studio gold, coral & lime",
+            0xFF19181A.toInt(), 0xFFFCFCFA.toInt(), 0xFFFFD866.toInt(), 0xFF19181A.toInt(),
+            intArrayOf(
+                0xFF221F22.toInt(), 0xFFFF6188.toInt(), 0xFFA9DC76.toInt(), 0xFFFFD866.toInt(),
+                0xFFFC9867.toInt(), 0xFFAB9DF2.toInt(), 0xFF78DCE8.toInt(), 0xFFFCFCFA.toInt(),
+                0xFF727072.toInt(), 0xFFFF6188.toInt(), 0xFFA9DC76.toInt(), 0xFFFFD866.toInt(),
+                0xFFFC9867.toInt(), 0xFFAB9DF2.toInt(), 0xFF78DCE8.toInt(), 0xFFFFFFFF.toInt()
+            )
+        ),
+        TermTheme(
+            "matrix", "Cyberpunk Matrix", "Phosphor green terminal grid on Pitch Black",
+            0xFF020804.toInt(), 0xFF00FF66.toInt(), 0xFF00FF66.toInt(), 0xFF020804.toInt(),
+            intArrayOf(
+                0xFF051A0D.toInt(), 0xFFFF4D6D.toInt(), 0xFF00FF66.toInt(), 0xFFB8FF3B.toInt(),
+                0xFF00D9FF.toInt(), 0xFF39FF14.toInt(), 0xFF00F5D4.toInt(), 0xFF99FFCC.toInt(),
+                0xFF1B4332.toInt(), 0xFFFF758F.toInt(), 0xFF52FF8F.toInt(), 0xFFD9FF70.toInt(),
+                0xFF5CE1E6.toInt(), 0xFF80FF72.toInt(), 0xFF64DFDF.toInt(), 0xFFE8FFF2.toInt()
+            )
+        ),
+        TermTheme(
+            "amber_crt", "Amber CRT", "1984 vintage phosphor amber monitor",
+            0xFF0A0600.toInt(), 0xFFFFB000.toInt(), 0xFFFFCC00.toInt(), 0xFF0A0600.toInt(),
+            intArrayOf(
+                0xFF1A1000.toInt(), 0xFFFF5900.toInt(), 0xFFFFB000.toInt(), 0xFFFFD000.toInt(),
+                0xFFE09F3E.toInt(), 0xFFFF9505.toInt(), 0xFFFFC300.toInt(), 0xFFFFD166.toInt(),
+                0xFF664400.toInt(), 0xFFFF7733.toInt(), 0xFFFFC43D.toInt(), 0xFFFFDF6B.toInt(),
+                0xFFF4A261.toInt(), 0xFFFFAA33.toInt(), 0xFFFFD60A.toInt(), 0xFFFFF3B0.toInt()
+            )
+        ),
+        TermTheme(
+            "rose_pine", "Rosé Pine", "Soho pine dusk with muted rose gold",
+            0xFF191724.toInt(), 0xFFE0DEF4.toInt(), 0xFFEBBCBA.toInt(), 0xFF191724.toInt(),
+            intArrayOf(
+                0xFF26233A.toInt(), 0xFFEB6F92.toInt(), 0xFF31748F.toInt(), 0xFFF6C177.toInt(),
+                0xFF9CCFD8.toInt(), 0xFFC4A7E7.toInt(), 0xFFEBBCBA.toInt(), 0xFFE0DEF4.toInt(),
+                0xFF6E6A86.toInt(), 0xFFEB6F92.toInt(), 0xFF31748F.toInt(), 0xFFF6C177.toInt(),
+                0xFF9CCFD8.toInt(), 0xFFC4A7E7.toInt(), 0xFFEBBCBA.toInt(), 0xFFFFFFFF.toInt()
+            )
+        ),
+        TermTheme(
+            "kanagawa", "Kanagawa Wave", "Hokusai midnight ink & parchment",
+            0xFF1F1F28.toInt(), 0xFFDCD7BA.toInt(), 0xFF7E9CD8.toInt(), 0xFF1F1F28.toInt(),
+            intArrayOf(
+                0xFF090618.toInt(), 0xFFC34043.toInt(), 0xFF76946A.toInt(), 0xFFC0A36E.toInt(),
+                0xFF7E9CD8.toInt(), 0xFF957FB8.toInt(), 0xFF6A9589.toInt(), 0xFFC8C093.toInt(),
+                0xFF727169.toInt(), 0xFFE82424.toInt(), 0xFF98BB6C.toInt(), 0xFFE6C384.toInt(),
+                0xFF7FB4CA.toInt(), 0xFF938AA9.toInt(), 0xFF7AA89F.toInt(), 0xFFDCD7BA.toInt()
+            )
+        )
+    )
+
+    fun themeById(id: String): TermTheme = TERM_THEMES.firstOrNull { it.id == id } ?: TERM_THEMES.first()
+
+    private val ANSI16 = TERM_THEMES.first().ansi
+
+    fun xtermColor(idx: Int, ansi: IntArray = ANSI16): Int {
+        if (idx in 0..15) return ansi[idx]
         if (idx in 16..231) {
             val v = idx - 16
             val levels = intArrayOf(0, 95, 135, 175, 215, 255)
@@ -364,7 +501,10 @@ object TermuxTools {
             }
         }
 
+        @Volatile var ansiPalette: IntArray = ANSI16
+
         private fun applySgr(codes: List<Int>) {
+            val pal = ansiPalette
             var k = 0
             while (k < codes.size) {
                 when (val cd = codes[k]) {
@@ -375,15 +515,15 @@ object TermuxTools {
                     27 -> reverse = false
                     39 -> fg = 0
                     49 -> bg = 0
-                    in 30..37 -> fg = ANSI16[cd - 30 + if (bold) 8 else 0]
-                    in 90..97 -> fg = ANSI16[cd - 90 + 8]
-                    in 40..47 -> bg = ANSI16[cd - 40]
-                    in 100..107 -> bg = ANSI16[cd - 100 + 8]
+                    in 30..37 -> fg = pal[cd - 30 + if (bold) 8 else 0]
+                    in 90..97 -> fg = pal[cd - 90 + 8]
+                    in 40..47 -> bg = pal[cd - 40]
+                    in 100..107 -> bg = pal[cd - 100 + 8]
                     38, 48 -> {
                         val isFg = cd == 38
                         val mode = codes.getOrNull(k + 1) ?: 0
                         if (mode == 5 && k + 2 < codes.size) {
-                            val col = xtermColor(codes[k + 2])
+                            val col = xtermColor(codes[k + 2], pal)
                             if (isFg) fg = col else bg = col
                             k += 2
                         } else if (mode == 2 && k + 4 < codes.size) {
@@ -400,9 +540,15 @@ object TermuxTools {
             }
         }
 
-        /** Snapshot of visible lines (includes scrollback when on main screen, with optional solid block cursor). */
+        /** Snapshot of visible lines (includes scrollback when on main screen, with styled block/underline/bar cursor). */
         @Synchronized
-        fun snapshot(includeScrollback: Boolean = true, renderCursor: Boolean = false): List<List<Cell>> {
+        fun snapshot(
+            includeScrollback: Boolean = true,
+            renderCursor: Boolean = false,
+            cursorStyle: String = "block",
+            cursorColor: Int = 0xFFFFFFFF.toInt(),
+            cursorTextFg: Int = 0xFF000000.toInt()
+        ): List<List<Cell>> {
             val out = ArrayList<List<Cell>>(rows + if (includeScrollback && !onAlt) scrollback.size else 0)
             if (includeScrollback && !onAlt) {
                 for (r in scrollback) out.add(r.toList())
@@ -420,7 +566,13 @@ object TermuxTools {
                 if (showCur && y == curY) {
                     val copy = g[y].copyOf()
                     val orig = copy[curX]
-                    copy[curX] = Cell(orig.ch, 0xFF000000.toInt(), 0xFFFFFFFF.toInt(), true)
+                    copy[curX] = when (cursorStyle) {
+                        "underline" -> if (orig.ch == ' ') Cell('_', cursorColor, orig.bg, true)
+                        else Cell(orig.ch, cursorColor, orig.bg, true, underline = true)
+                        "bar" -> if (orig.ch == ' ') Cell('▏', cursorColor, orig.bg, true)
+                        else Cell(orig.ch, cursorColor, orig.bg, true)
+                        else -> Cell(orig.ch, cursorTextFg, cursorColor, true)
+                    }
                     out.add(copy.toList())
                 } else {
                     out.add(g[y].toList())
@@ -481,74 +633,182 @@ object TermuxTools {
     fun stripAnsi(raw: String): String =
         cleanTerminal(raw).replace(Regex("\u001B\\[[0-9;]*m"), "")
 
-    // ------------------------------------------------------------------ built-in catalog
+    // ------------------------------------------------------------------ built-in 50+ Plugins Hub & Collections
 
-    const val AI_CLIS = "AI coding agents"
-    const val PACKAGES = "Termux packages"
-    const val MONITORS = "Monitors & system info"
+    const val AI_CLIS = "AI"
+    const val CAT_DEV = "Development"
+    const val CAT_UTIL = "Utilities"
+    const val CAT_SEC = "Security & Net"
+    const val CAT_MEDIA = "Media"
+    const val CAT_FUN = "Fun"
+    const val PACKAGES = CAT_DEV
+    const val MONITORS = CAT_UTIL
 
     data class Item(
-        val id: String, val emoji: String, val name: String, val category: String,
-        val desc: String, val install: List<String>, val usage: String? = null
+        val id: String,
+        val emoji: String,
+        val name: String,
+        val category: String,
+        val desc: String,
+        val install: List<String>,
+        val usage: String? = null,
+        val checkBin: String = "",
+        val featured: Boolean = false
+    )
+
+    data class PluginCollection(
+        val id: String,
+        val title: String,
+        val subtitle: String,
+        val pluginIds: List<String>
     )
 
     val catalog: List<Item> = listOf(
-        // ---- AI CLIs (the "any AI plus termux plugins" section)
-        Item("claude-code", "🤖", "Claude Code", AI_CLIS, "Anthropic's AI coding agent in your terminal. Needs Node 18+ (installed for you) and your Claude account.",
-            listOf("pkg install -y nodejs-lts", "npm install -g @anthropic-ai/claude-code"), "claude"),
-        Item("codex", "🧠", "OpenAI Codex CLI", AI_CLIS, "OpenAI's coding agent for the terminal. Needs Node 22+ and your ChatGPT account.",
-            listOf("pkg install -y nodejs-lts", "npm install -g @openai/codex"), "codex"),
-        Item("gemini-cli", "✨", "Gemini CLI", AI_CLIS, "Google's open-source AI agent for the terminal, with a free tier. Needs Node 20+.",
-            listOf("pkg install -y nodejs-lts", "npm install -g @google/gemini-cli"), "gemini"),
-        Item("aider", "🧑‍💻", "Aider", AI_CLIS, "AI pair programming inside git repos: it edits files and commits for you. Bring your own API key.",
-            listOf("pkg install -y python make clang git", "pip install aider-chat"), "aider"),
-        Item("freellmapi", "🛡️", "FreeLLMAPI", AI_CLIS, "Your own free OpenAI-compatible API. Dashboard localhost:5173, API localhost:3001/v1 (Node 22–24).",
+        // ---- AI (9)
+        Item("ollama", "🦙", "Ollama", AI_CLIS, "Run Llama, Qwen, DeepSeek & Gemma locally on-device.",
+            listOf("pkg install -y ollama"), "ollama list", "ollama", featured = true),
+        Item("claude-code", "🤖", "Claude Code", AI_CLIS, "Anthropic's agentic coding CLI right inside Termux.",
+            listOf("pkg install -y nodejs-lts", "npm install -g @anthropic-ai/claude-code"), "claude", "claude", featured = true),
+        Item("codex", "🧠", "OpenAI Codex CLI", AI_CLIS, "OpenAI's terminal coding agent powered by GPT & Codex.",
+            listOf("pkg install -y nodejs-lts", "npm install -g @openai/codex"), "codex", "codex", featured = true),
+        Item("gemini-cli", "✨", "Gemini CLI", AI_CLIS, "Google's open-source AI terminal agent with generous free tier.",
+            listOf("pkg install -y nodejs-lts", "npm install -g @google/gemini-cli"), "gemini", "gemini", featured = true),
+        Item("aider", "🧑‍💻", "Aider", AI_CLIS, "AI pair programming inside git repos — edits files & commits cleanly.",
+            listOf("pkg install -y python make clang git", "pip install aider-chat"), "aider", "aider", featured = true),
+        Item("opencode", "⚡", "OpenCode", AI_CLIS, "Provider-agnostic terminal coding TUI supporting 75+ LLM backends.",
+            listOf("pkg install -y nodejs-lts", "npm install -g opencode-ai"), "opencode", "opencode", featured = true),
+        Item("llm-cli", "🔮", "SimonW LLM CLI", AI_CLIS, "Prompt OpenAI, Claude, Gemini & local models from shell pipes.",
+            listOf("pkg install -y python", "pip install llm"), "llm --version", "llm"),
+        Item("tgpt", "💬", "tgpt", AI_CLIS, "Zero-key terminal AI chat & shell command generator in Go.",
+            listOf("pkg install -y golang git", "go install github.com/aandrew-me/tgpt/v2@latest"), "tgpt -h", "tgpt"),
+        Item("freellmapi", "🛡️", "FreeLLMAPI", AI_CLIS, "Self-hosted free OpenAI-compatible router & dashboard on localhost:3001.",
             listOf(
                 "pkg install -y nodejs-lts git",
                 "git clone https://github.com/tashfeenahmed/freellmapi.git",
                 "cd freellmapi && npm install --no-audit --no-fund"
-            ), "npm run dev"),
+            ), "npm run dev", "freellmapi"),
 
-        // ---- Termux packages
-        Item("nodejs-lts", "🟢", "Node.js (LTS)", PACKAGES, "JavaScript runtime + npm. Most plugins and MCP servers need it.",
-            listOf("pkg install -y nodejs-lts"), "node --version"),
-        Item("python", "🐍", "Python", PACKAGES, "Python 3 with pip, venv and idle.",
-            listOf("pkg install -y python"), "python --version"),
-        Item("git-pkg", "🌿", "Git", PACKAGES, "Version control; also how most Termux tools get installed.",
-            listOf("pkg install -y git"), "git --version"),
-        Item("rust", "🦀", "Rust", PACKAGES, "Rust compiler + cargo, for building tools like Bottom.",
-            listOf("pkg install -y rust"), "rustc --version"),
-        Item("golang", "🐹", "Go", PACKAGES, "The Go compiler and tools.",
-            listOf("pkg install -y golang"), "go version"),
-        Item("nmap", "🗺️", "Nmap", PACKAGES, "The classic network scanner: hosts, ports, services.",
-            listOf("pkg install -y nmap"), "nmap --version"),
-        Item("openssh", "🔑", "OpenSSH", PACKAGES, "ssh client and server, scp and sftp.",
-            listOf("pkg install -y openssh"), "ssh -V"),
-        Item("ffmpeg", "🎬", "FFmpeg", PACKAGES, "Convert, cut and stream audio and video from the terminal.",
-            listOf("pkg install -y ffmpeg"), "ffmpeg -version"),
-        Item("wget", "⬇️", "Wget", PACKAGES, "Download files and mirrors over HTTP(S).",
-            listOf("pkg install -y wget"), null),
-        Item("nano", "📝", "Nano", PACKAGES, "The easy terminal text editor.",
-            listOf("pkg install -y nano"), null),
-        Item("termux-api", "📱", "Termux:API", PACKAGES, "Phone superpowers in the terminal: battery, clipboard, notifications, sensors. Also install the Termux:API app.",
-            listOf("pkg install -y termux-api"), "termux-battery-status"),
+        // ---- Development (14)
+        Item("git-pkg", "🌿", "Git", CAT_DEV, "Distributed version control for every repo & workflow.",
+            listOf("pkg install -y git"), "git --version", "git", featured = true),
+        Item("gh-cli", "🐙", "GitHub CLI (gh)", CAT_DEV, "Pull requests, issues, Actions runs & releases from Termux.",
+            listOf("pkg install -y gh"), "gh --version", "gh", featured = true),
+        Item("python", "🐍", "Python 3", CAT_DEV, "Python interpreter with pip, venv & async stdlib.",
+            listOf("pkg install -y python"), "python --version", "python", featured = true),
+        Item("uv", "🚀", "uv (Astral)", CAT_DEV, "100x faster Rust-powered Python package & project manager.",
+            listOf("pkg install -y uv"), "uv --version", "uv", featured = true),
+        Item("nodejs-lts", "🟢", "Node.js (LTS)", CAT_DEV, "JavaScript runtime + npm for servers, CLIs & MCP tools.",
+            listOf("pkg install -y nodejs-lts"), "node --version", "node", featured = true),
+        Item("rust", "🦀", "Rust & Cargo", CAT_DEV, "Native Rust compiler + Cargo package manager on ARM64.",
+            listOf("pkg install -y rust"), "rustc --version", "rustc"),
+        Item("golang", "🐹", "Go", CAT_DEV, "Fast compiled Go toolchain & module builder.",
+            listOf("pkg install -y golang"), "go version", "go"),
+        Item("clang", "⚙️", "Clang / C++", CAT_DEV, "LLVM C/C++ compiler, make & CMake native build suite.",
+            listOf("pkg install -y clang make cmake"), "clang --version", "clang"),
+        Item("neovim", "🌙", "Neovim", CAT_DEV, "Hyperextensible Lua-powered modal code editor.",
+            listOf("pkg install -y neovim"), "nvim --version", "nvim", featured = true),
+        Item("vim", "📗", "Vim", CAT_DEV, "Classic ubiquitous modal terminal text editor.",
+            listOf("pkg install -y vim"), "vim --version", "vim"),
+        Item("micro", "📝", "Micro Editor", CAT_DEV, "Intuitive modern terminal editor with Ctrl+S / Ctrl+C shortcuts.",
+            listOf("pkg install -y micro"), "micro -version", "micro"),
+        Item("lazygit", "🪵", "Lazygit", CAT_DEV, "Full-screen interactive TUI for staging, rebasing & diffs.",
+            listOf("pkg install -y lazygit"), "lazygit --version", "lazygit", featured = true),
+        Item("sqlite", "🗄️", "SQLite", CAT_DEV, "Embedded SQL database CLI & analyzer.",
+            listOf("pkg install -y sqlite"), "sqlite3 --version", "sqlite3"),
+        Item("redis", "🟥", "Redis", CAT_DEV, "In-memory key-value store, cache & pub/sub broker.",
+            listOf("pkg install -y redis"), "redis-cli --version", "redis-server"),
+        Item("nginx", "🌐", "Nginx", CAT_DEV, "High-performance HTTP web server & reverse proxy.",
+            listOf("pkg install -y nginx"), "nginx -v", "nginx"),
 
-        // ---- Monitors & system info
-        Item("btm", "📊", "Bottom (btm)", MONITORS, "Live CPU, RAM, network, disk and processes with graphs — the fancy one.",
-            listOf(
-                "pkg install -y rust",
-                "cargo install --locked bottom --no-default-features",
-                "echo 'export PATH=\"\$HOME/.cargo/bin:\$PATH\"' >> ~/.profile"
-            ), "btm"),
-        Item("htop", "⛰️", "htop", MONITORS, "Interactive process viewer: what's eating CPU and RAM right now.",
-            listOf("pkg install -y htop"), "htop"),
-        Item("neofetch", "🖼️", "Neofetch", MONITORS, "The classic system info card with a logo.",
-            listOf("pkg install -y neofetch"), "neofetch"),
-        Item("fastfetch", "⚡", "Fastfetch", MONITORS, "Like Neofetch but fast and maintained.",
-            listOf("pkg install -y fastfetch"), "fastfetch")
+        // ---- Utilities & Monitors (14)
+        Item("tmux", "🪟", "tmux", CAT_UTIL, "Terminal multiplexer — split panes & persistent sessions.",
+            listOf("pkg install -y tmux"), "tmux -V", "tmux", featured = true),
+        Item("htop", "⛰️", "htop", CAT_UTIL, "Interactive color process viewer for CPU, RAM & threads.",
+            listOf("pkg install -y htop"), "htop", "htop", featured = true),
+        Item("btop", "📈", "btop++", CAT_UTIL, "Gorgeous dashboard monitor for CPU cores, memory, disks & net.",
+            listOf("pkg install -y btop"), "btop", "btop", featured = true),
+        Item("btm", "📊", "Bottom (btm)", CAT_UTIL, "Graphical Rust system monitor with live charts.",
+            listOf("pkg install -y bottom"), "btm", "btm"),
+        Item("fastfetch", "⚡", "Fastfetch", CAT_UTIL, "Instant C-built system & hardware summary with ASCII logo.",
+            listOf("pkg install -y fastfetch"), "fastfetch", "fastfetch", featured = true),
+        Item("neofetch", "🖼️", "Neofetch", CAT_UTIL, "The classic ASCII OS & hardware showcase card.",
+            listOf("pkg install -y neofetch"), "neofetch", "neofetch"),
+        Item("ripgrep", "🔎", "ripgrep (rg)", CAT_UTIL, "Blazing-fast recursive regex code search across huge repos.",
+            listOf("pkg install -y ripgrep"), "rg --version", "rg", featured = true),
+        Item("fzf", "🎯", "fzf", CAT_UTIL, "Interactive fuzzy finder for files, command history & git.",
+            listOf("pkg install -y fzf"), "fzf --version", "fzf", featured = true),
+        Item("fd", "🧭", "fd", CAT_UTIL, "Fast, colorized, user-friendly alternative to find.",
+            listOf("pkg install -y fd"), "fd --version", "fd"),
+        Item("bat", "🦇", "bat", CAT_UTIL, "cat clone with syntax highlighting, line numbers & git gutters.",
+            listOf("pkg install -y bat"), "bat --version", "bat"),
+        Item("jq", "🧩", "jq", CAT_UTIL, "Slice, filter, map & pretty-print JSON streams.",
+            listOf("pkg install -y jq"), "jq --version", "jq", featured = true),
+        Item("yazi", "🗂️", "Yazi File Manager", CAT_UTIL, "Blazing async terminal file manager written in Rust.",
+            listOf("pkg install -y yazi"), "yazi --version", "yazi"),
+        Item("zoxide", "🚀", "zoxide", CAT_UTIL, "Smarter cd command that learns your most-used folders.",
+            listOf("pkg install -y zoxide"), "zoxide --version", "zoxide"),
+        Item("starship", "🪐", "Starship Prompt", CAT_UTIL, "Minimal, ultra-fast, customizable cross-shell prompt.",
+            listOf("pkg install -y starship"), "starship --version", "starship"),
+        Item("termux-api", "📱", "Termux:API", CAT_UTIL, "Battery, clipboard, camera, sensors & notifications from bash.",
+            listOf("pkg install -y termux-api"), "termux-battery-status", "termux-battery-status", featured = true),
+
+        // ---- Security & Net (8)
+        Item("openssh", "🔑", "OpenSSH", CAT_SEC, "SSH client & sshd server, scp, sftp & keygen.",
+            listOf("pkg install -y openssh"), "ssh -V", "ssh", featured = true),
+        Item("nmap", "🗺️", "Nmap", CAT_SEC, "Network discovery, port scanning & service fingerprinting.",
+            listOf("pkg install -y nmap"), "nmap --version", "nmap", featured = true),
+        Item("cloudflared", "☁️", "Cloudflared Tunnel", CAT_SEC, "Expose any localhost server to a public HTTPS URL in seconds.",
+            listOf("pkg install -y cloudflared"), "cloudflared --version", "cloudflared", featured = true),
+        Item("curl", "🌐", "cURL", CAT_SEC, "Swiss-army HTTP/HTTPS/WebSocket request & API inspector.",
+            listOf("pkg install -y curl"), "curl --version", "curl"),
+        Item("wget", "⬇️", "Wget", CAT_SEC, "Resumable HTTP/HTTPS downloader & site mirror tool.",
+            listOf("pkg install -y wget"), "wget --version", "wget"),
+        Item("netcat", "🔌", "Netcat (ncat)", CAT_SEC, "TCP/UDP socket swiss-army knife for debugging ports.",
+            listOf("pkg install -y netcat-openbsd"), "nc -h", "nc"),
+        Item("mtr", "📡", "mtr Traceroute", CAT_SEC, "Live combined traceroute + ping packet-loss diagnostics.",
+            listOf("pkg install -y mtr"), "mtr --version", "mtr"),
+        Item("age", "🔐", "age Encryption", CAT_SEC, "Simple, modern, audited file encryption tool.",
+            listOf("pkg install -y age"), "age --version", "age"),
+
+        // ---- Media (5)
+        Item("ffmpeg", "🎬", "FFmpeg", CAT_MEDIA, "Transcode, trim, mux & stream any audio or video format.",
+            listOf("pkg install -y ffmpeg"), "ffmpeg -version", "ffmpeg", featured = true),
+        Item("yt-dlp", "📺", "yt-dlp", CAT_MEDIA, "Download audio & video from 1,000+ streaming sites.",
+            listOf("pkg install -y python ffmpeg", "pip install -U yt-dlp"), "yt-dlp --version", "yt-dlp", featured = true),
+        Item("imagemagick", "🪄", "ImageMagick", CAT_MEDIA, "Batch resize, convert, composite & optimize images.",
+            listOf("pkg install -y imagemagick"), "magick -version", "magick"),
+        Item("sox", "🎚️", "SoX Audio", CAT_MEDIA, "Sound eXchange — waveform synthesis, effects & conversions.",
+            listOf("pkg install -y sox"), "sox --version", "sox"),
+        Item("exiftool", "📷", "ExifTool", CAT_MEDIA, "Read, edit & strip EXIF/GPS metadata on photos & PDFs.",
+            listOf("pkg install -y exiftool"), "exiftool -ver", "exiftool"),
+
+        // ---- Fun (4)
+        Item("cmatrix", "🟩", "cmatrix", CAT_FUN, "Scrolling digital rain straight from The Matrix.",
+            listOf("pkg install -y cmatrix"), "cmatrix", "cmatrix"),
+        Item("cbonsai", "🌳", "cbonsai", CAT_FUN, "Grow procedural ASCII bonsai trees live in your terminal.",
+            listOf("pkg install -y cbonsai"), "cbonsai -l", "cbonsai"),
+        Item("figlet", "🔤", "FIGlet + lolcat", CAT_FUN, "Giant ASCII banners painted in rainbow gradients.",
+            listOf("pkg install -y figlet ruby", "gem install lolcat"), "figlet MAGIN X", "figlet"),
+        Item("cowsay", "🐮", "cowsay + fortune", CAT_FUN, "Classic talking ASCII cow paired with Unix fortunes.",
+            listOf("pkg install -y cowsay fortune"), "cowsay Ready!", "cowsay")
     )
 
-    val categories: List<String> = listOf(AI_CLIS, MONITORS, PACKAGES)
+    val categories: List<String> = listOf(AI_CLIS, CAT_DEV, CAT_UTIL, CAT_SEC, CAT_MEDIA, CAT_FUN)
+
+    val collections: List<PluginCollection> = listOf(
+        PluginCollection("web-stack", "Web Stack", "Node, Python, Nginx, SQLite, Redis & HTTPS Tunnels",
+            listOf("nodejs-lts", "python", "nginx", "sqlite", "redis", "cloudflared")),
+        PluginCollection("python-ai", "Python & AI", "Ollama, Aider, LLM CLI, uv & Python 3",
+            listOf("ollama", "python", "uv", "aider", "llm-cli")),
+        PluginCollection("coding-agents", "Coding Agents", "Claude Code, Codex, Gemini CLI, OpenCode & GitHub CLI",
+            listOf("claude-code", "codex", "gemini-cli", "opencode", "gh-cli")),
+        PluginCollection("power-shell", "Terminal Powerpack", "tmux, Neovim, Lazygit, ripgrep, fzf, bat & Starship",
+            listOf("tmux", "neovim", "lazygit", "ripgrep", "fzf", "bat", "starship")),
+        PluginCollection("sec-net", "Security & Net", "OpenSSH, Nmap, Cloudflared, cURL, Netcat & age",
+            listOf("openssh", "nmap", "cloudflared", "curl", "netcat", "age")),
+        PluginCollection("media-studio", "Media Studio", "FFmpeg, yt-dlp, ImageMagick, SoX & ExifTool",
+            listOf("ffmpeg", "yt-dlp", "imagemagick", "sox", "exiftool"))
+    )
 
     fun inCategory(category: String): List<Guide> = catalog.filter { it.category == category }.map { guideOf(it) }
 

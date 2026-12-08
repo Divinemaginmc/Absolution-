@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Terminal
@@ -75,6 +76,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -136,6 +138,7 @@ fun TermuxConsoleScreen(vm: MxViewModel, onBack: () -> Unit, onLinux: () -> Unit
         when (c.tab) {
             TermuxConsole.TAB_SEARCH -> SearchTab(c, vm)
             TermuxConsole.TAB_PLUGINS -> PluginsTab(c, vm)
+            TermuxConsole.TAB_THEMES -> ThemesTab(c)
             TermuxConsole.TAB_PHONE -> PhoneTab(c, vm) {
                 vm.setTermuxModePref(false)
                 onChat()
@@ -173,7 +176,16 @@ private fun TermuxMicroHeader(
             icon = Icons.Outlined.Extension,
             active = c.tab == TermuxConsole.TAB_PLUGINS,
             desc = "Plugins & AI CLIs"
-        ) { c.tab = TermuxConsole.TAB_PLUGINS }
+        ) {
+            c.tab = TermuxConsole.TAB_PLUGINS
+            c.refreshInstalledPlugins()
+        }
+
+        TinyTopIcon(
+            icon = Icons.Outlined.Palette,
+            active = c.tab == TermuxConsole.TAB_THEMES,
+            desc = "Themes, font & cursor"
+        ) { c.tab = TermuxConsole.TAB_THEMES }
 
         TinyTopIcon(
             icon = Icons.Outlined.PhoneAndroid,
@@ -353,16 +365,22 @@ private fun ConsoleTab(c: TermuxConsole, vm: MxViewModel, onLinux: () -> Unit) {
             }
         }
 
-        // Edge-to-edge #000000 terminal canvas with direct soft-keyboard input at the solid white block cursor `█`
+        val theme = c.activeTheme()
+        val canvasBg = Color(theme.bg)
+        val defaultFg = Color(theme.fg)
+        val charWidthDp = (c.fontSp * 0.585f).coerceAtLeast(5.5f)
+        val rowHeightDp = (c.fontSp + 4.2f)
+
+        // Edge-to-edge themed terminal canvas (defaults to Pure #000000 OLED Black) with direct soft-keyboard input
         BoxWithConstraints(
-            Modifier.weight(1f).fillMaxWidth().background(PureBlack)
+            Modifier.weight(1f).fillMaxWidth().background(canvasBg)
                 .clickable(interactionSource = tapSource, indication = null) {
                     runCatching { focusRequester.requestFocus() }
                     keyboard?.show()
                 }
         ) {
-            val estCols = ((maxWidth.value - 12f) / 7.6f).toInt().coerceIn(40, 160)
-            val estRows = ((maxHeight.value - 8f) / 17.5f).toInt().coerceIn(14, 65)
+            val estCols = ((maxWidth.value - 12f) / charWidthDp).toInt().coerceIn(40, 160)
+            val estRows = ((maxHeight.value - 8f) / rowHeightDp).toInt().coerceIn(14, 65)
             LaunchedEffect(estCols, estRows, c.activeSessionIdx) {
                 c.resizePty(estCols, estRows)
             }
@@ -428,23 +446,27 @@ private fun ConsoleTab(c: TermuxConsole, vm: MxViewModel, onLinux: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             if (vm.linux.connected) "$ " else "Termux bridge offline — tap ",
-                            color = if (vm.linux.connected) Color(0xFFE6EDF3) else Warn,
-                            fontSize = 13.sp,
+                            color = if (vm.linux.connected) defaultFg else Warn,
+                            fontSize = c.fontSp.sp,
                             fontFamily = FontFamily.Monospace
                         )
                         if (vm.linux.connected) {
                             Text(
-                                " ",
-                                color = PureBlack,
-                                fontSize = 13.sp,
+                                when (c.cursorStyle) {
+                                    "underline" -> "_"
+                                    "bar" -> "▏"
+                                    else -> " "
+                                },
+                                color = if (c.cursorStyle == "block") Color(theme.cursorText) else Color(theme.cursor),
+                                fontSize = c.fontSp.sp,
                                 fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.background(Color.White)
+                                modifier = if (c.cursorStyle == "block") Modifier.background(Color(theme.cursor)) else Modifier
                             )
                         } else {
                             Text(
                                 "Linux bridge setup ›",
                                 color = Mx.Brand,
-                                fontSize = 13.sp,
+                                fontSize = c.fontSp.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.clickable(onClick = onLinux)
@@ -452,12 +474,13 @@ private fun ConsoleTab(c: TermuxConsole, vm: MxViewModel, onLinux: () -> Unit) {
                         }
                     }
                 } else {
+                    val lineSp = (c.fontSp + 4).sp
                     c.ptyGrid.forEach { row ->
                         Text(
-                            renderVtRow(row),
+                            renderVtRow(row, defaultFg),
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            lineHeight = 17.sp,
+                            fontSize = c.fontSp.sp,
+                            lineHeight = lineSp,
                             softWrap = false
                         )
                     }
@@ -596,9 +619,9 @@ private fun TermKey(label: String, modifier: Modifier = Modifier, active: Boolea
     }
 }
 
-private fun renderVtRow(row: List<TermuxTools.Cell>): AnnotatedString = buildAnnotatedString {
+private fun renderVtRow(row: List<TermuxTools.Cell>, defaultFg: Color = Color(0xFFE6EDF3)): AnnotatedString = buildAnnotatedString {
     var lastIdx = row.lastIndex
-    while (lastIdx >= 0 && row[lastIdx].ch == ' ' && row[lastIdx].bg == 0) lastIdx--
+    while (lastIdx >= 0 && row[lastIdx].ch == ' ' && row[lastIdx].bg == 0 && !row[lastIdx].underline) lastIdx--
     if (lastIdx < 0) {
         append(" ")
         return@buildAnnotatedString
@@ -607,14 +630,15 @@ private fun renderVtRow(row: List<TermuxTools.Cell>): AnnotatedString = buildAnn
     while (i <= lastIdx) {
         val c0 = row[i]
         var j = i + 1
-        while (j <= lastIdx && row[j].fg == c0.fg && row[j].bg == c0.bg && row[j].bold == c0.bold) j++
-        val fgColor = if (c0.fg != 0) Color(c0.fg) else Color(0xFFE6EDF3)
+        while (j <= lastIdx && row[j].fg == c0.fg && row[j].bg == c0.bg && row[j].bold == c0.bold && row[j].underline == c0.underline) j++
+        val fgColor = if (c0.fg != 0) Color(c0.fg) else defaultFg
         val bgColor = if (c0.bg != 0) Color(c0.bg) else Color.Transparent
         withStyle(
             SpanStyle(
                 color = fgColor,
                 background = bgColor,
-                fontWeight = if (c0.bold) FontWeight.Bold else FontWeight.Normal
+                fontWeight = if (c0.bold) FontWeight.Bold else FontWeight.Normal,
+                textDecoration = if (c0.underline) TextDecoration.Underline else null
             )
         ) {
             for (k in i until j) append(row[k].ch)
@@ -855,18 +879,424 @@ private fun SearchTab(c: TermuxConsole, vm: MxViewModel) {
     }
 }
 
-// ------------------------------------------------------------------ Plugins
+// ------------------------------------------------------------------ Plugins Hub (50+ Tools, Collections & Live Detection)
 
 @Composable
 private fun PluginsTab(c: TermuxConsole, vm: MxViewModel) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    LaunchedEffect(Unit) {
+        c.refreshInstalledPlugins()
+    }
+    val totalCount = TermuxTools.catalog.size
+    val installedCount = c.installedIds.size
+    val q = c.pluginQuery.trim().lowercase()
+    val filtered = TermuxTools.catalog.filter { item ->
+        val catOk = c.pluginCat == "All" || item.category == c.pluginCat
+        val qOk = q.isEmpty() ||
+            item.name.lowercase().contains(q) ||
+            item.desc.lowercase().contains(q) ||
+            item.category.lowercase().contains(q) ||
+            item.id.lowercase().contains(q)
+        catOk && qOk
+    }.let { list ->
+        when (c.pluginSort) {
+            "A-Z" -> list.sortedBy { it.name.lowercase() }
+            "Z-A" -> list.sortedByDescending { it.name.lowercase() }
+            "Installed" -> list.sortedWith(
+                compareByDescending<TermuxTools.Item> { it.id in c.installedIds }
+                    .thenBy { it.name.lowercase() }
+            )
+            else -> list.sortedWith(
+                compareByDescending<TermuxTools.Item> { it.featured }
+                    .thenByDescending { it.id in c.installedIds }
+                    .thenBy { it.name.lowercase() }
+            )
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(PureBlack)) {
+        // Header: Plugins + live X/54 counter + refresh + close
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Plugins", color = Mx.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier.clip(RoundedCornerShape(50))
+                    .background(Color(0xFF141B29))
+                    .padding(horizontal = 9.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    "$installedCount/$totalCount",
+                    color = if (installedCount > 0) Good else Mx.Sub,
+                    fontSize = 11.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                if (c.probingPlugins) "…" else "↻",
+                color = Mx.Sub,
+                fontSize = 15.sp,
+                modifier = Modifier.clip(CircleShape).clickable { c.refreshInstalledPlugins() }.padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+            Box(
+                Modifier.size(28.dp).clip(CircleShape).background(Color(0xFF111622))
+                    .clickable { c.tab = TermuxConsole.TAB_CONSOLE; c.ensureInteractiveSession() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Outlined.Close, contentDescription = "Back to terminal", tint = Mx.Sub, modifier = Modifier.size(15.dp))
+            }
+        }
+
+        // Compact Search Bar
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF0D121C))
+                .border(0.8.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Outlined.Search, contentDescription = null, tint = Mx.Faint, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f)) {
+                if (c.pluginQuery.isEmpty()) {
+                    Text("Search 50+ Termux plugins…", color = Mx.Faint, fontSize = 13.sp)
+                }
+                BasicTextField(
+                    value = c.pluginQuery,
+                    onValueChange = { c.pluginQuery = it },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Mx.Text, fontSize = 13.sp),
+                    cursorBrush = SolidColor(Mx.Brand),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (c.pluginQuery.isNotEmpty()) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = "Clear",
+                    tint = Mx.Faint,
+                    modifier = Modifier.size(15.dp).clickable { c.pluginQuery = "" }
+                )
+            }
+        }
+
+        // Category Filter Chips (All, AI, Development, Utilities, Security & Net, Media, Fun)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            (listOf("All") + TermuxTools.categories).forEach { cat ->
+                val active = c.pluginCat == cat
+                Box(
+                    Modifier.clip(RoundedCornerShape(50))
+                        .background(if (active) Mx.Text else Color(0xFF101622))
+                        .border(0.8.dp, if (active) Mx.Text else Color(0xFF1F2937), RoundedCornerShape(50))
+                        .clickable { c.pluginCat = cat }
+                        .padding(horizontal = 13.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        cat,
+                        color = if (active) PureBlack else Mx.Sub,
+                        fontSize = 12.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        // Sort Pills (Featured / A-Z / Z-A / Installed)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf("Featured", "A-Z", "Z-A", "Installed").forEach { mode ->
+                val active = c.pluginSort == mode
+                Box(
+                    Modifier.clip(RoundedCornerShape(8.dp))
+                        .background(if (active) Color(0xFF1E293B) else Color(0xFF0A0F18))
+                        .clickable { c.pluginSort = mode }
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        mode,
+                        color = if (active) Mx.Text else Mx.Faint,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                    )
+                }
+            }
+        }
+
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
+            // Collections Carousel (shown on All + empty search)
+            if (c.pluginCat == "All" && q.isEmpty()) {
+                Text(
+                    "Collections",
+                    color = Mx.Sub,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                )
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TermuxTools.collections.forEach { col ->
+                        val have = col.pluginIds.count { it in c.installedIds }
+                        val allHave = have == col.pluginIds.size
+                        Column(
+                            Modifier.width(196.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF0D131F))
+                                .border(0.8.dp, if (allHave) Good.copy(alpha = 0.4f) else Color(0xFF1E293B), RoundedCornerShape(14.dp))
+                                .clickable { c.installCollection(col) }
+                                .padding(12.dp)
+                        ) {
+                            Text(col.title, color = Mx.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Spacer(Modifier.height(3.dp))
+                            Text(col.subtitle, color = Mx.Sub, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(8.dp))
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "$have/${col.pluginIds.size} installed",
+                                    color = if (allHave) Good else Mx.Faint,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    if (allHave) "✓ Ready" else "Install ›",
+                                    color = if (allHave) Good else Mx.Brand,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+
+            // Compact Plugin Rows
+            filtered.forEach { item ->
+                val isInstalled = item.id in c.installedIds
+                val g = TermuxTools.guideOf(item)
+                Row(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(Color(0xFF0B101A))
+                        .border(0.7.dp, Color(0xFF182234), RoundedCornerShape(13.dp))
+                        .clickable {
+                            if (!vm.linux.connected) {
+                                c.tab = TermuxConsole.TAB_CONSOLE
+                            } else if (isInstalled && item.usage != null) {
+                                c.openInteractive(cmd = item.usage, title = item.name)
+                            } else {
+                                c.install(g)
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(item.emoji, fontSize = 19.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(item.name, color = Mx.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.width(6.dp))
+                            Box(
+                                Modifier.clip(RoundedCornerShape(5.dp))
+                                    .background(Color(0xFF162032))
+                                    .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                            ) {
+                                Text(item.category, color = Mx.Sub, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                            }
+                            if (isInstalled) {
+                                Spacer(Modifier.width(6.dp))
+                                Text("✓ Installed", color = Good, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Text(item.desc, color = Mx.Sub, fontSize = 11.8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier.clip(RoundedCornerShape(8.dp))
+                            .background(if (isInstalled) Color(0xFF11261B) else Mx.Brand.copy(alpha = 0.16f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            if (isInstalled && item.usage != null) "Open ▸" else if (isInstalled) "Re-run" else "Install",
+                            color = if (isInstalled) Good else Mx.Brand,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+            if (filtered.isEmpty()) {
+                Text(
+                    "No plugins match “${c.pluginQuery}”. Try the 🔍 Search tab to auto-extract any tool from the web.",
+                    color = Mx.Faint,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Built-in Terminal Themes, Font Size & Cursor Picker
+
+@Composable
+private fun ThemesTab(c: TermuxConsole) {
+    val active = c.activeTheme()
+    Column(Modifier.fillMaxSize().background(PureBlack).verticalScroll(rememberScrollState())) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Terminal Appearance", color = Mx.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.size(28.dp).clip(CircleShape).background(Color(0xFF111622))
+                    .clickable { c.tab = TermuxConsole.TAB_CONSOLE; c.ensureInteractiveSession() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Outlined.Close, contentDescription = "Back to terminal", tint = Mx.Sub, modifier = Modifier.size(15.dp))
+            }
+        }
+
+        // Live Interactive Mini Terminal Preview
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(active.bg))
+                .border(1.dp, Color(0xFF233044), RoundedCornerShape(14.dp))
+                .padding(14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("~/maginx ", color = Color(active.ansi[2]), fontSize = c.fontSp.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                Text("git:(main) ", color = Color(active.ansi[4]), fontSize = c.fontSp.sp, fontFamily = FontFamily.Monospace)
+                Text("$ fastfetch ", color = Color(active.fg), fontSize = c.fontSp.sp, fontFamily = FontFamily.Monospace)
+                Text(
+                    when (c.cursorStyle) {
+                        "underline" -> "_"
+                        "bar" -> "▏"
+                        else -> " "
+                    },
+                    color = if (c.cursorStyle == "block") Color(active.cursorText) else Color(active.cursor),
+                    fontSize = c.fontSp.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = if (c.cursorStyle == "block") Modifier.background(Color(active.cursor)) else Modifier
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("OS: Android ARM64", color = Color(active.ansi[6]), fontSize = (c.fontSp - 1).sp, fontFamily = FontFamily.Monospace)
+                Text("•", color = Color(active.fg), fontSize = (c.fontSp - 1).sp, fontFamily = FontFamily.Monospace)
+                Text("Theme: ${active.name}", color = Color(active.ansi[5]), fontSize = (c.fontSp - 1).sp, fontFamily = FontFamily.Monospace)
+            }
+        }
+
+        // Font Size & Cursor Style Controls
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(Color(0xFF0C121D))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Font Size", color = Mx.Text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                Text("${c.fontSp} sp monospace", color = Mx.Sub, fontSize = 11.5.sp)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF182234))
+                        .clickable { c.stepFontSp(-1) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("−", color = Mx.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+                Text("${c.fontSp}", color = Mx.Text, fontSize = 14.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                Box(
+                    Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF182234))
+                        .clickable { c.stepFontSp(1) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("+", color = Mx.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(Color(0xFF0C121D))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Cursor", color = Mx.Text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("block" to "█ Block", "underline" to "_ Line", "bar" to "▏ Bar").forEach { (id, label) ->
+                    val sel = c.cursorStyle == id
+                    Box(
+                        Modifier.clip(RoundedCornerShape(8.dp))
+                            .background(if (sel) Mx.Brand.copy(alpha = 0.22f) else Color(0xFF162032))
+                            .border(0.8.dp, if (sel) Mx.Brand else Color.Transparent, RoundedCornerShape(8.dp))
+                            .clickable { c.selectCursorStyle(id) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(label, color = if (sel) Mx.Brand else Mx.Sub, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
         Text(
-            "One-tap installs. Every step runs automatically in order, then launches the tool in the graphical Termux terminal.",
-            color = Mx.Sub, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            "Color Themes (${TermuxTools.TERM_THEMES.size})",
+            color = Mx.Sub,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
         )
-        TermuxTools.categories.forEach { cat ->
-            SectionLabel(cat)
-            TermuxTools.inCategory(cat).forEach { g -> GuideCard(c, vm, g) }
+
+        TermuxTools.TERM_THEMES.forEach { th ->
+            val sel = th.id == c.themeId
+            Row(
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(Color(th.bg))
+                    .border(if (sel) 1.4.dp else 0.8.dp, if (sel) Mx.Brand else Color(0xFF1F2A3C), RoundedCornerShape(13.dp))
+                    .clickable { c.selectTheme(th.id) }
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(th.name, color = Color(th.fg), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        if (sel) {
+                            Spacer(Modifier.width(8.dp))
+                            Text("✓ Active", color = Mx.Brand, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(th.subtitle, color = Color(th.fg).copy(alpha = 0.68f), fontSize = 11.5.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf(th.ansi[1], th.ansi[2], th.ansi[3], th.ansi[4], th.ansi[5]).forEach { colInt ->
+                        Box(Modifier.size(13.dp).clip(CircleShape).background(Color(colInt)))
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(24.dp))
     }
