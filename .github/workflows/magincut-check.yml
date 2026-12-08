@@ -74,7 +74,7 @@ jobs:
           log = Path('magincut-ci.log')
           if log.exists():
               lines = log.read_text(errors='replace').splitlines()
-              if not tests:
+              if not tests or any('BUILD FAILED' in line or 'FAILURE: Build failed' in line for line in lines):
                   tail = ' | '.join(lines[-60:]).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
                   print(f'::warning title=Build failure details::{tail[-12000:]}')
               for index, line in enumerate(lines):
@@ -144,8 +144,8 @@ jobs:
           failed = sum(int(s.get('failures', '0')) + int(s.get('errors', '0')) for s in suites)
           skipped = sum(int(s.get('skipped', '0')) for s in suites)
           print(f'::notice title=Android tests::{count} tests, {failed} failed, {skipped} skipped')
-          if count < 3 or failed or skipped:
-              print('::error::Expected all Android smoke and persistence tests to run and pass.')
+          if count < 4 or failed or skipped:
+              print('::error::Expected all Android smoke, persistence and export tests to run and pass.')
               sys.exit(1)
           PY
       - name: Save Android test reports
@@ -188,9 +188,9 @@ jobs:
 
           This is a **debuggable**, experimental APK for testing the MAGIN CUT foundation. It is not the production release.
 
-          Available for testing: creating/reopening projects, importing videos, selected-clip playback and seeking, splitting at the playhead, one-second end trim and preview-only motion titles. Media import, playback and motion graphics have not yet been verified on physical devices. Use copies of your videos.
+          Available for testing: creating/reopening projects, importing videos, selected-clip playback and seeking, splitting at the playhead, one-second end trim, preview-only motion titles, and exporting one selected clip as MP4 with its original audio when supported. Media import, playback, title preview and export still need physical-device verification. Use copies of your videos.
 
-          Not available yet: exporting video, multitrack editing, effects, transitions, audio editing, AI editing and production-ready recovery.
+          The export currently **does not include motion titles or other clips**. Keep the app open while exporting. Multitrack editing, effects, transitions, audio editing, AI editing and production-ready recovery are not available yet.
 
           **Important:** this APK uses a publicly known debug-only key, not a production signing key. The previous early test used a different temporary key, so Android may require uninstalling it first; uninstalling deletes its projects. Later tests using this same debug key should install over this version. Keep original media safe and do not store important work in this build.
 

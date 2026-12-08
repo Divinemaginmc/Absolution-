@@ -59,7 +59,7 @@ fun MotionEditor(
                     }
                     Text("The title runs over the selected clip. Play or seek to preview the animation.", style = MaterialTheme.typography.bodySmall)
                 } else {
-                    Text("Animated titles are saved on this clip. Preview only; export is not available yet.", style = MaterialTheme.typography.bodySmall)
+                    Text("Animated titles are saved on this clip for preview. They are not included in exports yet.", style = MaterialTheme.typography.bodySmall)
                     if (layers.isEmpty()) Text("No motion titles yet.")
                     layers.forEach { layer ->
                         HorizontalDivider()

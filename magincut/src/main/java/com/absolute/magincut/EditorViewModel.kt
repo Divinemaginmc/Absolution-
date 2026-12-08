@@ -12,10 +12,12 @@ import com.absolute.magincut.data.ClipEntity
 import com.absolute.magincut.data.CutDatabase
 import com.absolute.magincut.data.MotionLayerEntity
 import com.absolute.magincut.data.ProjectEntity
+import com.absolute.magincut.export.SingleClipExporter
 import com.absolute.magincut.motion.MotionPreset
 import com.absolute.magincut.motion.TitlePlacement
 import com.absolute.magincut.timeline.SourceRange
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,6 +29,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
+data class ExportState(val running: Boolean = false, val progress: Int? = null, val message: String? = null)
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditorViewModel(application: Application) : AndroidViewModel(application) {
     private val db = CutDatabase.get(application)
@@ -42,6 +47,29 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     val message: StateFlow<String?> = _message
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
+    private val _export = MutableStateFlow(ExportState())
+    val export: StateFlow<ExportState> = _export
+    private var exportJob: Job? = null
+
+    fun dismissExport() { if (!_export.value.running) _export.value = ExportState() }
+    fun cancelExport() { exportJob?.cancel() }
+    fun exportClip(clip: ClipEntity, destination: Uri) {
+        if (_export.value.running || _busy.value) return
+        _export.value = ExportState(running = true)
+        exportJob = viewModelScope.launch {
+            try {
+                SingleClipExporter(getApplication()).export(clip, destination) { percent ->
+                    _export.value = ExportState(running = true, progress = percent)
+                }
+                _export.value = ExportState(message = "Clip exported and verified. Open the file you selected to review it. Motion titles and other clips were not included.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                _export.value = ExportState(message = "Export cancelled. An empty or incomplete file may remain in the selected location.")
+                throw e
+            } catch (e: Exception) {
+                _export.value = ExportState(message = e.message ?: "Export failed.")
+            }
+        }
+    }
 
     fun dismissMessage() { _message.value = null }
     fun select(id: String) { _selectedId.value = id }

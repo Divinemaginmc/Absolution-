@@ -66,15 +66,16 @@ private val Muted = Color(0xFFA7ACB1)
 @Composable
 fun EditorScreen(
     clips: List<ClipEntity>, selected: ClipEntity?, layers: List<MotionLayerEntity>, busy: Boolean,
-    onBack: () -> Unit, onImport: () -> Unit, onSelect: (String) -> Unit,
-    onMotion: () -> Unit, onSplit: (String, Long) -> Unit, onTrim: (String) -> Unit
+    exportRunning: Boolean, onBack: () -> Unit, onImport: () -> Unit, onSelect: (String) -> Unit,
+    onExport: (ClipEntity) -> Unit, onMotion: () -> Unit, onSplit: (String, Long) -> Unit, onTrim: (String) -> Unit
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var help by remember { mutableStateOf(false) }
     var confirmTrim by remember { mutableStateOf(false) }
-    val player = remember(selected?.id, selected?.inUs, selected?.outUs, selected?.uri) {
-        selected?.let { clip ->
+    var confirmExport by remember { mutableStateOf(false) }
+    val player = remember(selected?.id, selected?.inUs, selected?.outUs, selected?.uri, exportRunning) {
+        selected?.takeUnless { exportRunning }?.let { clip ->
             ExoPlayer.Builder(context.applicationContext).build().apply {
                 val bounds = MediaItem.ClippingConfiguration.Builder()
                     .setStartPositionMs(clip.inUs / 1000).setEndPositionMs(clip.outUs / 1000).build()
@@ -114,8 +115,14 @@ fun EditorScreen(
     }
     if (help) AlertDialog(
         onDismissRequest = { help = false }, title = { Text("How to edit") },
-        text = { Text("1. Tap Add to import a video.\n\n2. Tap a clip below the preview, then press play or drag the slider.\n\n3. Tap Text to add an animated title, or move the playhead and tap Split.\n\nEach clip previews separately. Titles are preview-only and exporting is not available yet. Edits save automatically; undo is not available yet.") },
+        text = { Text("1. Tap Add to import a video.\n\n2. Tap a clip below the preview, then press play or drag the slider.\n\n3. Tap Text to add an animated title, or move the playhead and tap Split.\n\nEach clip previews separately. Export saves only the selected clip and does not include titles yet. Edits save automatically; undo is not available yet.") },
         confirmButton = { TextButton(onClick = { help = false }) { Text("Got it") } }
+    )
+    if (confirmExport && selected != null) AlertDialog(
+        onDismissRequest = { confirmExport = false }, title = { Text("Export selected clip?") },
+        text = { Text("This early export saves ONLY the selected clip. Motion titles and other clips will NOT be included yet. Your source video is unchanged. Keep the app open while exporting.") },
+        confirmButton = { TextButton(onClick = { confirmExport = false; onExport(selected) }) { Text("Choose save location") } },
+        dismissButton = { TextButton(onClick = { confirmExport = false }) { Text("Cancel") } }
     )
     if (confirmTrim && selected != null) AlertDialog(
         onDismissRequest = { confirmTrim = false }, title = { Text("Trim one second?") },
@@ -131,7 +138,7 @@ fun EditorScreen(
             TextButton(onClick = onBack) { Text("‹ Projects", color = Color.White) }
             Text("EDITOR", Modifier.weight(1f), color = Muted, style = MaterialTheme.typography.labelMedium)
             IconButton(onClick = { help = true }) { Icon(Icons.Default.HelpOutline, contentDescription = "How to edit", tint = Color.White) }
-            Text("TEST", color = Cyan, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 12.dp))
+            TextButton(onClick = { confirmExport = true }, enabled = selected != null && !busy) { Text("Export") }
         }
         Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black), contentAlignment = Alignment.Center) {
             if (player == null || selected == null) {

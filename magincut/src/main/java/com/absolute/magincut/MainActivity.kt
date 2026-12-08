@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.absolute.magincut.data.ClipEntity
 import com.absolute.magincut.editor.EditorScreen
 import com.absolute.magincut.motion.MotionEditor
 
@@ -46,7 +47,25 @@ private fun CutApp(vm: EditorViewModel = viewModel()) {
     val selectedId by vm.selectedId.collectAsState()
     val message by vm.message.collectAsState()
     val busy by vm.busy.collectAsState()
+    val export by vm.export.collectAsState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> vm.importVideos(uris) }
+    var pendingExport by remember { mutableStateOf<ClipEntity?>(null) }
+    val destinationPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri ->
+        val clip = pendingExport
+        pendingExport = null
+        if (uri != null && clip != null) vm.exportClip(clip, uri)
+    }
+    if (export.running) AlertDialog(onDismissRequest = {}, title = { Text("Exporting clip") },
+        text = { Column {
+            Text("Keep MAGIN CUT open until saving finishes.")
+            Spacer(Modifier.height(12.dp))
+            if (export.progress == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            else LinearProgressIndicator(progress = { (export.progress ?: 0) / 100f }, modifier = Modifier.fillMaxWidth())
+            Text(export.progress?.let { "$it%" } ?: "Preparing or saving…", style = MaterialTheme.typography.bodySmall)
+        } }, confirmButton = { TextButton(onClick = vm::cancelExport) { Text("Cancel") } })
+    if (!export.running && export.message != null) AlertDialog(onDismissRequest = vm::dismissExport,
+        title = { Text("Export") }, text = { Text(export.message.orEmpty()) },
+        confirmButton = { TextButton(onClick = vm::dismissExport) { Text("OK") } })
     var deleteId by remember { mutableStateOf<String?>(null) }
     BackHandler(enabled = projectId != null) { vm.home() }
     if (message != null) AlertDialog(onDismissRequest = vm::dismissMessage, title = { Text("MAGIN CUT") },
@@ -92,8 +111,10 @@ private fun CutApp(vm: EditorViewModel = viewModel()) {
                     onDelete = { vm.deleteTitle(selected.id, it) })
             }
             EditorScreen(
-                clips = currentClips, selected = selected, layers = layers, busy = busy,
+                clips = currentClips, selected = selected, layers = layers, busy = busy || export.running,
+                exportRunning = export.running,
                 onBack = vm::home, onImport = { picker.launch(arrayOf("video/*")) }, onSelect = vm::select,
+                onExport = { clip -> pendingExport = clip; destinationPicker.launch("MAGIN-CUT-clip.mp4") },
                 onMotion = { showMotion = true }, onSplit = vm::splitAt, onTrim = vm::trimOneSecond
             )
         }
