@@ -203,7 +203,7 @@ class VibeTest {
         assertTrue(Personas.byId("mentor").prompt.contains("Dojo task"))
         assertTrue(Personas.byId("learning").prompt.contains("quiz"))
         assertTrue(Personas.byId("coder").prompt.contains("Vibe Studio"))
-        assertTrue(Personas.byId("default").prompt.contains("TL;DR"))
+        assertTrue(Personas.byId("default").prompt.contains("MAGIN X constitution"))
         val story = Pictures.personaTurn("story")
         assertTrue(story.web)
         assertEquals(Pictures.STORY_NOTE, story.webNote)

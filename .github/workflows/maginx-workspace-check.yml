@@ -47,6 +47,13 @@ jobs:
               lines = p.read_text(errors='replace').splitlines()
               errors = [s for s in lines if s.startswith('e: ') or 'What went wrong' in s or 'Execution failed' in s or 'BUILD FAILED' in s]
               print('::error title=MAGIN X build failure::' + ' | '.join(errors[-30:] or lines[-30:]).replace('%','%25').replace('\n','%0A')[:12000])
+          import xml.etree.ElementTree as ET
+          for report in Path('maginx/build/test-results/testDebugUnitTest').glob('TEST-*.xml'):
+              for case in ET.parse(report).getroot().iter('testcase'):
+                  for result in list(case):
+                      if result.tag in ('failure', 'error'):
+                          details = f"{case.get('classname')}.{case.get('name')}: {result.get('message', '')} {(result.text or '')[:1200]}"
+                          print('::error title=Unit test failure::' + details.replace('%', '%25').replace('\n', '%0A'))
           PY
       - name: Enable KVM
         run: |
