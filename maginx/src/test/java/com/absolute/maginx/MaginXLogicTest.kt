@@ -478,9 +478,9 @@ class MaginXLogicTest {
     fun everyPersonalityGetsTheInteractionStandard() {
         Personas.all.forEach { p ->
             val s = sys(p.id)
-            assertTrue(p.id, s.contains("# HOW YOU INTERACT"))
-            assertTrue(p.id, s.contains("ask ONE focused question"))
-            assertTrue(p.id, s.contains("never claim you searched, sent, saved"))
+            assertTrue(p.id, s.contains("# CONVERSATION AND JUDGMENT"))
+            assertTrue(p.id, s.contains("ask one useful question"))
+            assertTrue(p.id, s.contains("Never invent a source, tool result, test or action"))
         }
     }
 
