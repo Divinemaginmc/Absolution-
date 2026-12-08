@@ -2068,9 +2068,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 val out = StringBuilder()
+                val tui = com.absolute.maginx.termux.TermuxTools.isTui(shellCmd)
                 fun terminal(done: String? = null): String {
-                    val body = out.toString().lines().takeLast(140).joinToString("\n")
-                    return "```bash\n$ $shellCmd" + (if (body.isBlank()) "" else "\n$body") + (if (done != null) "\n$done" else "") + "\n```"
+                    // Colors stay (the chat renders them like Termux), cursor/private-mode noise goes.
+                    val clean = com.absolute.maginx.termux.TermuxTools.cleanTerminal(out.toString())
+                    val body = clean.lines().takeLast(140).joinToString("\n")
+                    val head = if (tui) "(full-screen app — chat shows the plain capture; run it in Termux for the live view)\n" else ""
+                    return "```bash\n$ $shellCmd" + (if (body.isBlank()) "" else "\n$head$body") + (if (done != null) "\n$done" else "") + "\n```"
                 }
                 val j = com.absolute.maginx.termux.TermuxJob(shellCmd)
                 val t0 = System.currentTimeMillis()
@@ -3124,7 +3128,12 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun makeImage(prompt: String, aspect: ImageGen.Aspect): Pair<File?, String> {
-        val f = ImageGen.generate(prompt, aspect, keyFor("POLLINATIONS_API_KEY"), store.imagesDir)
+        // The owner's ladder: Cloudflare on his account first, NVIDIA NIM second; the watermarked public
+        // Pollinations endpoint is dead last. Keys ride in from .env (BuildKeys) or the owner's settings.
+        val f = ImageGen.generate(
+            prompt, aspect, keyFor("POLLINATIONS_API_KEY"), store.imagesDir,
+            cfAccount = keyFor("CLOUDFLARE_ACCOUNT_ID"), cfToken = keyFor("CLOUDFLARE_API_TOKEN"), nvKey = keyFor("NVIDIA_API_KEY")
+        )
         return f to ImageGen.lastEngine
     }
 

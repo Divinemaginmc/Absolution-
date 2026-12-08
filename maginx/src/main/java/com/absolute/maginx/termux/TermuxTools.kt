@@ -22,6 +22,56 @@ data class Guide(
 object TermuxTools {
     const val SITE = "https://tools.termuxcommands.com"
 
+    // ------------------------------------------------------------------ terminal visuals for chat
+
+    /** Programs that draw a full-screen TUI: their raw capture is control-code soup in the chat. */
+    private val TUI = setOf("htop", "top", "btop", "atop", "vim", "vi", "nvim", "nano", "less", "more", "watch", "iftop", "nethogs", "jnethack")
+
+    /** True when [cmd] launches a full-screen program (htop, vim, less...) - chat shows the plain capture. */
+    fun isTui(cmd: String): Boolean = cmd.trim().split(Regex("\\s+")).firstOrNull()?.lowercase()?.trimStart('.', '/')?.substringBefore('.')?.let { it in TUI } == true
+
+    /**
+     * Keeps the COLORS of a terminal capture and drops the screen-control noise (cursor moves, private
+     * modes, window titles, charset switches). SGR (color) sequences are preserved so the chat's terminal
+     * block can render them - that is the MAGIN X look: the command output colored like Termux itself.
+     */
+    fun cleanTerminal(raw: String): String {
+        if (!raw.contains('\u001B')) return raw
+        val sb = StringBuilder(raw.length)
+        var i = 0
+        val n = raw.length
+        while (i < n) {
+            val c = raw[i]
+            if (c != '\u001B') {
+                if (c >= ' ' || c == '\n' || c == '\t') sb.append(c)
+                i++
+                continue
+            }
+            if (i + 1 >= n) break
+            when (raw[i + 1]) {
+                '[' -> {
+                    var j = i + 2
+                    while (j < n && (raw[j] in '0'..'9' || raw[j] == ';' || raw[j] == '?' || raw[j] == ':' || raw[j] == ' ' || raw[j] == '!' || raw[j] == '$' || raw[j] == '"' || raw[j] == '\'')) j++
+                    if (j < n) {
+                        if (raw[j] == 'm') sb.append('\u001B').append('[').append(raw, i + 2, j + 1)
+                        i = j + 1
+                    } else i = n
+                }
+                ']' -> {
+                    var j = i + 2
+                    while (j < n && raw[j] != '\u0007') {
+                        if (raw[j] == '\u001B' && j + 1 < n && raw[j + 1] == '\\') { j++; break }
+                        j++
+                    }
+                    i = if (j < n) j + 1 else n
+                }
+                '(', ')', '#' -> i += 3
+                else -> i += 2
+            }
+        }
+        return sb.toString()
+    }
+
     // ------------------------------------------------------------------ built-in catalog
 
     const val AI_CLIS = "AI coding agents"

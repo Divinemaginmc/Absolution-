@@ -137,13 +137,7 @@ fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onAsk: (String) -> Unit, 
                     }
                 }
                 item { NavRow("linux bridge") { onGo(Page.Linux) } }
-                // The left menu's pages, reachable from here too — no hunting for the other edge.
-                item { SectionHdr("pages") }
-                item { NavRow("Images") { onGo(Page.Images) } }
-                item { NavRow("Library") { onGo(Page.Library) } }
-                item { NavRow("Customize") { onGo(Page.Customize) } }
-                item { NavRow("Projects") { onGo(Page.Projects) } }
-                item { NavRow("Plugins") { onGo(Page.Plugins) } }
+                // (The pages section is gone — pages belong to the left menu only, the owner's call.)
             }
         }
         // No links here anymore — the old settings live in the left menu's system section, not behind this bar.

@@ -365,15 +365,74 @@ private fun CodeBlock(lang: String, code: String, artifacts: List<com.absolute.m
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Pro.GlassLine))
-        Text(
-            highlight(code.trimEnd('\n')),
-            color = Pro.Ink,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 13.sp,
-            lineHeight = 19.sp,
-            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(12.dp)
-        )
+        // A ```bash capture from Termux carries ANSI colors: render them like a real terminal (MAGIN X vibe)
+        // instead of dumping escape codes. Other code keeps the syntax highlight.
+        if (lang.equals("bash", true) && code.contains('\u001B')) {
+            Text(
+                termSpans(com.absolute.maginx.termux.TermuxTools.cleanTerminal(code.trimEnd('\n'))),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(12.dp)
+            )
+        } else {
+            Text(
+                highlight(code.trimEnd('\n')),
+                color = Pro.Ink,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(12.dp)
+            )
+        }
     }
+}
+
+/** Termux's palette (close to the phone's default): SGR 30-37 / 90-97 on the dark panel. */
+private val TERM_FG = mapOf(
+    30 to Color(0xFF6E7681), 31 to Color(0xFFFF6B6B), 32 to Color(0xFF5AF78E), 33 to Color(0xFFF3F99D),
+    34 to Color(0xFF6C9EF8), 35 to Color(0xFFFF7AC6), 36 to Color(0xFF5AC8FA), 37 to Color(0xFFE6E6E6),
+    90 to Color(0xFF8B949E), 91 to Color(0xFFFF7B72), 92 to Color(0xFF7EE787), 93 to Color(0xFFFFEA7F),
+    94 to Color(0xFF79C0FF), 95 to Color(0xFFD2A8FF), 96 to Color(0xFF76E4EA), 97 to Color(0xFFFFFFFF)
+)
+
+/** Turns a terminal capture (SGR color codes already kept by [TermuxTools.cleanTerminal]) into styled text. */
+private fun termSpans(text: String): AnnotatedString {
+    val sb = AnnotatedString.Builder()
+    val run = StringBuilder()
+    var fg: Color? = null
+    var bold = false
+    fun flush() {
+        if (run.isNotEmpty()) {
+            val style = SpanStyle(color = fg ?: Pro.Ink, fontWeight = if (bold) FontWeight.Bold else null)
+            sb.withStyle(style) { append(run.toString()) }
+            run.setLength(0)
+        }
+    }
+    var i = 0
+    while (i < text.length) {
+        if (text[i] == '\u001B') {
+            val m = Regex("\\u001B\\[([0-9;]*)m").find(text, i)
+            if (m != null && m.range.first == i) {
+                flush()
+                val codes = m.groupValues[1].split(';').filter { it.isNotEmpty() }.map { it.toIntOrNull() ?: 0 }
+                if (codes.isEmpty()) { fg = null; bold = false }
+                for (cd in codes) when (cd) {
+                    0 -> { fg = null; bold = false }
+                    1 -> bold = true
+                    22 -> bold = false
+                    39 -> fg = null
+                    else -> if ((cd in 30..37) || (cd in 90..97)) fg = TERM_FG[cd]
+                }
+                i = m.range.last + 1
+                continue
+            }
+        }
+        run.append(text[i])
+        i++
+    }
+    flush()
+    return sb.toAnnotatedString()
 }
 
 @Composable

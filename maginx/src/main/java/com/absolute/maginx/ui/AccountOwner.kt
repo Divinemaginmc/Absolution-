@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -412,6 +413,30 @@ fun OwnerScreen(vm: MxViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
+            }
+
+            // ---- models & priority: every engine MAGIN X can answer with, in the order Auto tries them
+            SectionLabel("Models · how MAGIN X picks")
+            Column(
+                Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Mx.Surface).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                com.absolute.maginx.ai.ChatEngine.every().forEachIndexed { idx, g ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${idx + 1}", color = Mx.Brand, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, modifier = Modifier.width(22.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(g.label, color = Mx.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                if (g.keyName == null) "no key needed" else "key: ${g.keyName}" + if (g.models.isNotEmpty()) " · ${g.models.first()}" else "",
+                                color = Mx.Faint, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                Text(
+                    "How they are chosen: the first two lanes start at the same instant and the fastest full answer wins - a sleeping engine no longer burns the hedge. Hedges: quick 1.1 s · normal 2.2 s · deep 6 s. A lane silent for 6.5 s is cut and the next engine goes. 9Router answers first once you set it up; MAGIN X cloud whenever it is switched on.",
+                    color = Mx.Sub, fontSize = 12.sp, lineHeight = 17.sp
+                )
             }
 
             // ---- 14 days

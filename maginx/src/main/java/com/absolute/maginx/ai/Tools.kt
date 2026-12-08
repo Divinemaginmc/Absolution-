@@ -185,9 +185,10 @@ object WebSearch {
 
 /**
  * Image generation, best first. Only engines that passed the 5 Dec 2026 engine test (tools/engine_test.py) are used:
- * AICreate FLUX (free, keyless, ~2 s) -> FLUX.2 klein / Z-image / MAI flash (our Pollinations key) -> the public
- * FLUX.1 schnell Hugging Face Space (keyless, 2-10 s) -> the free public Pollinations endpoint -> AI Horde (slow).
- * Removed after failing it: MAI-image-2.7 (paid balance empty) and Cloudflare FLUX (free allowance used up).
+ * The owner's ladder (8 Dec 2026): Cloudflare Workers AI FLUX on the owner's account first, NVIDIA NIM FLUX
+ * second, then AICreate FLUX (free, keyless) / FLUX.2 klein (our Pollinations key) / the public FLUX.1 schnell
+ * Hugging Face Space. The WATERMARKED public image.pollinations.ai endpoint is DEAD LAST - below AI Horde -
+ * by the owner's order, because its pictures are bad.
  * [lastEngine] says which one answered.
  */
 object ImageGen {
@@ -221,6 +222,7 @@ object ImageGen {
         }
     }.onFailure { Log.d("MaginX", "image: ${it.message}") }.getOrNull()
 
+    /** The absolute last resort: the public endpoint (watermarks every picture - the owner banned it from the race). */
     private fun urls(prompt: String, w: Int, h: Int, seed: Long, key: String): List<Pair<String, String>> {
         val p = enc(prompt.take(900))
         return buildList {
@@ -229,7 +231,7 @@ object ImageGen {
     }
 
     /** Which engine made the last [generate] picture, for the "via" line. */
-    @Volatile var lastEngine: String = "Pollinations"
+    @Volatile var lastEngine: String = ""
 
     /** Text-to-image models on gen.pollinations.ai (our key), best first. */
     val GEN_MODELS = listOf("black-forest-labs/flux.2-klein-4b", "tongyi-mai/z-image-turbo", "microsoft/mai-image-2.7-flash")
@@ -241,19 +243,69 @@ object ImageGen {
      * used to hold everything up for minutes, one after the other). Round 2: the other keyed models, then the
      * slow AI Horde queue as the last resort.
      */
-    suspend fun generate(prompt: String, aspect: Aspect, key: String, outDir: File): File? = withContext(Dispatchers.IO) {
+    suspend fun generate(
+        prompt: String, aspect: Aspect, key: String, outDir: File,
+        cfAccount: String = "", cfToken: String = "", nvKey: String = ""
+    ): File? = withContext(Dispatchers.IO) {
         val seed = (System.currentTimeMillis() % 1_000_000L)
         val fast = buildList<suspend () -> Pair<File, String>?> {
+            // The owner's ladder: Cloudflare on his own account, then NVIDIA NIM, then the keyless/keyed rest.
+            if (cfAccount.isNotBlank() && cfToken.isNotBlank()) add { cloudflare(prompt, aspect, cfAccount, cfToken, outDir)?.let { it to "Cloudflare FLUX" } }
+            if (nvKey.isNotBlank()) add { nvidia(prompt, aspect, nvKey, outDir)?.let { it to "NVIDIA FLUX" } }
             add { aicreate(prompt, aspect, outDir)?.let { it to "AICreate · FLUX" } }
             if (key.isNotBlank()) add { generateGen(prompt, aspect, key, outDir, GEN_MODELS.take(1)) }
             add { hfSpace(prompt, aspect, outDir)?.let { it to "FLUX.1 schnell" } }
-            for ((url, k) in urls(prompt, aspect.w, aspect.h, seed, key)) add { fetch(url, k, newFile(outDir))?.let { it to "Pollinations" } }
         }
         firstOf(fast, ROUND1_MS)?.let { (f, name) -> lastEngine = name; return@withContext f }
         if (key.isNotBlank()) generateGen(prompt, aspect, key, outDir, GEN_MODELS.drop(1))?.let { (f, m) -> lastEngine = m; return@withContext f }
         horde(prompt, aspect, outDir)?.let { lastEngine = "AI Horde"; return@withContext it }
+        // Dead last by the owner's order: the public endpoint stamps its watermark on every picture.
+        for ((url, k) in urls(prompt, aspect.w, aspect.h, seed, key)) {
+            fetch(url, k, newFile(outDir))?.let { lastEngine = "Pollinations"; return@withContext it }
+        }
         null
     }
+
+    /** Cloudflare Workers AI FLUX.1-schnell on the owner's account: JSON in, base64 JPEG out. */
+    private fun cfSize(a: Aspect): Pair<Int, Int> = when (a.w to a.h) {
+        1344 to 768 -> 1024 to 576
+        768 to 1344 -> 576 to 1024
+        896 to 1120 -> 768 to 768
+        else -> 1024 to 1024
+    }
+
+    private fun cloudflare(prompt: String, aspect: Aspect, account: String, token: String, outDir: File): File? = runCatching {
+        val (w, h) = cfSize(aspect)
+        val body = JSONObject().put("prompt", prompt.take(2048)).put("width", w).put("height", h)
+        val req = Request.Builder()
+            .url("https://api.cloudflare.com/client/v4/accounts/$account/ai/run/@cf/black-forest-labs/flux-1-schnell")
+            .header("Authorization", "Bearer $token").header("User-Agent", "MAGIN-X/1.5 (Android)")
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        imageHttp.newCall(req).execute().use { r ->
+            val txt = r.body?.string().orEmpty()
+            if (!r.isSuccessful) { Log.d("MaginX", "cf flux: ${r.code} ${txt.take(200)}"); return@use null }
+            val o = JSONObject(txt)
+            if (!o.optBoolean("success")) { Log.d("MaginX", "cf flux: ${txt.take(200)}"); return@use null }
+            val b64 = o.optJSONObject("result")?.optString("image").orEmpty()
+            saveJpeg(Base64.decode(b64, Base64.DEFAULT), outDir)
+        }
+    }.onFailure { Log.d("MaginX", "cf flux: ${it.message}") }.getOrNull()
+
+    /** NVIDIA NIM FLUX.1-schnell (the second backup): OpenAI-ish images call, artifacts[].base64 out. */
+    private fun nvidia(prompt: String, aspect: Aspect, key: String, outDir: File): File? = runCatching {
+        val w = ((aspect.w.coerceAtMost(1024) / 16) * 16).coerceAtLeast(256)
+        val h = ((aspect.h.coerceAtMost(1024) / 16) * 16).coerceAtLeast(256)
+        val body = JSONObject().put("prompt", prompt.take(3000)).put("width", w).put("height", h).put("steps", 4)
+        val req = Request.Builder().url("https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell")
+            .header("Authorization", "Bearer $key").header("User-Agent", "MAGIN-X/1.5 (Android)")
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        imageHttp.newCall(req).execute().use { r ->
+            val txt = r.body?.string().orEmpty()
+            if (!r.isSuccessful) { Log.d("MaginX", "nim flux: ${r.code} ${txt.take(200)}"); return@use null }
+            val b64 = JSONObject(txt).optJSONArray("artifacts")?.optJSONObject(0)?.optString("base64").orEmpty()
+            saveJpeg(Base64.decode(b64, Base64.DEFAULT), outDir)
+        }
+    }.onFailure { Log.d("MaginX", "nim flux: ${it.message}") }.getOrNull()
 
     private const val ROUND1_MS = 75_000L
     private val racers = CoroutineScope(SupervisorJob() + Dispatchers.IO)

@@ -34,6 +34,6 @@ object Pace {
         Level.DEEP -> 6_000L
     }
 
-    /** "Thought for 2s" under a reply. */
-    fun label(ms: Long): String = "Thought for ${((ms + 500) / 1000).coerceAtLeast(1)}s"
+    /** "thought 2s" under a reply - MAGIN X phrasing, lowercase mono, not ChatGPT's pill. */
+    fun label(ms: Long): String = "thought ${((ms + 500) / 1000).coerceAtLeast(1)}s"
 }
