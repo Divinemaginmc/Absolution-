@@ -421,7 +421,7 @@ fun OwnerScreen(vm: MxViewModel, onBack: () -> Unit) {
                 Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Mx.Surface).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                com.absolute.maginx.ai.ChatEngine.every().forEachIndexed { idx, g ->
+                com.absolute.maginx.ai.Gateways.every().forEachIndexed { idx, g ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("${idx + 1}", color = Mx.Brand, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, modifier = Modifier.width(22.dp))
                         Column(Modifier.weight(1f)) {
