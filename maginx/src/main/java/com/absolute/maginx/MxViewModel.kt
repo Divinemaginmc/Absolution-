@@ -2212,8 +2212,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             store.putStr("mind_pending", "0")
             var added = 0
             // Guard against small engines echoing a fact back as BOTH add and forget.
-            up.forget.removeAll { f -> up.add.any { it.equals(f, ignoreCase = true) } }
-            up.forget.forEach { f -> memories.removeAll { it.text.equals(f, ignoreCase = true) } }
+            up.forget.filterNot { f -> up.add.any { it.equals(f, ignoreCase = true) } }
+                .forEach { f -> memories.removeAll { it.text.equals(f, ignoreCase = true) } }
             up.add.forEach { a ->
                 if (memories.none { it.text.equals(a, ignoreCase = true) }) {
                     memories.add(0, Memory(UUID.randomUUID().toString(), a, System.currentTimeMillis()))
