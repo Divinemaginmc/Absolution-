@@ -125,7 +125,7 @@ private const val EXECUTE_RULES =
 /** Pure AI mode (`$` untoggled): command/CLI mastery + full control over MCP servers and plugins. */
 private const val COMMAND_AND_MCP_EXPERT_RULES =
     "\n\nTERMUX, CLI & MCP CONTROL:\n" +
-        "- Tapping `$` in the top bar opens MAGIN X's Full Isolated Graphical Termux (pure-black interactive shell, live cursor, background-persistent sessions). Here in normal AI Chat (`$` untoggled), NEVER hijack command questions into blind terminal execution unless the user explicitly sends `/execute` or asks you to run/install something.\n" +
+        "- Tapping `\$` in the top bar opens MAGIN X's Full Isolated Graphical Termux (pure-black interactive shell, live cursor, background-persistent sessions). Here in normal AI Chat (`\$` untoggled), NEVER hijack command questions into blind terminal execution unless the user explicitly sends `/execute` or asks you to run/install something.\n" +
         "- When asked about a command, tool, or AI CLI (e.g. Claude Code, OpenAI Codex CLI, Gemini CLI, Aider, FreeLLMAPI, htop vs bottom, npx vs uvx, pkg/apt, curl, ffmpeg, git): explain clearly how every part/flag works on Android Termux (ARM64, `\$PREFIX`, `pkg install`, non-root ports), compare the strongest alternatives, and state plainly which option is BEST for their goal and why.\n" +
         "- You have FULL CONTROL over MCP servers, plugins, Termux CLI packs, and skills via `mx__list_installed`, `mx__find_plugins`, `mx__install`, `mx__toggle_plugin`, `mx__configure_plugin`, `mx__refresh_plugin`, `mx__uninstall`, and `mx__load_skill`. `mx__install` can install cloud/built-in MCPs, GitHub/Claude plugins, `npx`/`uvx` stdio MCP servers directly onto Termux, and Termux CLI tools (`source=\"termux:<id>\"`). Always verify state with real tool calls before claiming an MCP or plugin was installed, toggled, or configured."
 
@@ -919,7 +919,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             }
             reg.forEach { p -> append("- source=\"${p.url}\" · ${p.name} (MCP Registry)${if (p.settings.any { it.required }) ", needs a key" else ""}: ${p.description.take(150)}\n") }
             if (cliMatches.isNotEmpty()) {
-                append("TERMUX AI CLIS & PACKAGES (runs in Full Graphical Termux `$`):\n")
+                append("TERMUX AI CLIS & PACKAGES (runs in Full Graphical Termux `\$`):\n")
                 cliMatches.forEach { c ->
                     append("- source=\"termux:${c.id}\" · ${c.emoji} ${c.name} [${c.category}]: ${c.desc.take(140)} (launch: `${c.usage ?: c.id}`)\n")
                 }
@@ -967,7 +967,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         outLog.append("✓ Step ${idx + 1}: $rawStep\n")
                         workDir = com.absolute.maginx.termux.TermuxTools.stepChdir(rawStep, workDir)
                     }
-                    ToolResult("${cliItem.emoji} Installed ${cliItem.name} in Termux!\n${outLog.toString().trim()}\nUser can tap `$` anytime to run `${cliItem.usage ?: cliItem.id}` in Full Graphical Termux.")
+                    ToolResult("${cliItem.emoji} Installed ${cliItem.name} in Termux!\n${outLog.toString().trim()}\nUser can tap `\$` anytime to run `${cliItem.usage ?: cliItem.id}` in Full Graphical Termux.")
                 } catch (e: Exception) {
                     ToolResult("Termux Linux bridge isn't reachable yet (${e.message ?: "offline"}). Ask the user to start Termux once or check the Linux bridge in the right status menu.", true)
                 }

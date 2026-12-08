@@ -657,10 +657,9 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         val tail = (if (screenTail.isNotBlank()) screenTail else logTail).takeLast(1400)
         dismissFailure()
         vm.setTermuxModePref(false)
-        vm.showTermux = false
         vm.send(
             "This command failed in my Termux terminal${if (code != 0) " (exit $code)" else ""}:\n" +
-                "`$ $cmd`\n\n```\n$tail\n```\n" +
+                "`\$ $cmd`\n\n```\n$tail\n```\n" +
                 "Diagnose exactly why it failed on Android Termux, explain the fix clearly, and give the best working Termux command or alternative."
         )
     }

@@ -164,15 +164,6 @@ private fun Shell(vm: MxViewModel) {
     fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     fun home() { while (stack.size > 1) stack.removeAt(stack.lastIndex); menuOpen = false; statusOpen = false }
 
-    // /termux owner command also switches straight into Full Isolated Graphical Termux (`$` ON).
-    LaunchedEffect(vm.showTermux) {
-        if (vm.showTermux) {
-            vm.showTermux = false
-            vm.setTermuxModePref(true)
-            home()
-        }
-    }
-
     // Back NEVER leaves the app (the owner's rule): panels close first, pages pop, sub-views in Full Termux
     // return to the terminal canvas, and at Home/Terminal the press is consumed and does nothing at all.
     BackHandler(enabled = true) {
