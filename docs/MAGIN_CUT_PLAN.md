@@ -16,6 +16,10 @@ A native, professional multitrack Android editor, with AI-assisted editing as a 
 - Show the selected clip using Media3, bounded to its edited source range. Save timeline edits immediately. This is a **selected-clip preview**, not a multitrack composition.
 - A minimal usable UI, with unsupported features absent rather than nonfunctional buttons.
 
+## Motion inspiration
+
+The [Jack Roberts reel](https://www.instagram.com/reel/DePLcw_Dbwo/) discusses GSAP, Lenis and React Bits for polished **website** motion. Those are web tools, not a drop-in Android video renderer. For MAGIN CUT, translate the principles—deliberate easing, rhythm, staggered entrances and polished animated elements—into native, exportable motion graphics. Do not replace the native editor with a WebView or claim these tools are integrated.
+
 ## Motion title slice
 
 - Multiple clip-bound text layers are stored in Room with a schema migration. Rise, Pop, Fade and Typewriter presets evaluate from source-media microseconds; top, center and bottom placement is relative to the fitted video viewport.

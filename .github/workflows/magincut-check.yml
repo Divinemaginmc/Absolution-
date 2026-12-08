@@ -139,3 +139,55 @@ jobs:
             magincut/build/reports/androidTests/
             magincut/build/outputs/androidTest-results/
           if-no-files-found: ignore
+
+  publish-test:
+    name: Publish requested test APK
+    # An explicit commit marker is required; ordinary pushes and PRs never publish a release.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/arena/8ec9ab3f-manux' && contains(github.event.head_commit.message, '[magincut-test-release]')
+    needs: [check, emulator]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified debug build
+        uses: actions/download-artifact@v4
+        with:
+          name: magincut-debug-test-apk
+          path: apk
+      - name: Verify test APK and prepare release notes
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find apk -maxdepth 1 -name '*.apk' -type f)
+          test "${#apks[@]}" -eq 1
+          cp "${apks[0]}" MAGIN-CUT-test.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose --print-certs MAGIN-CUT-test.apk
+          "$AAPT" dump badging MAGIN-CUT-test.apk | grep -F "package: name='com.absolute.magincut'"
+          sha256sum MAGIN-CUT-test.apk > SHA256SUMS.txt
+          cat > RELEASE_NOTES.md <<'NOTES'
+          ## Early test build — not a finished video editor
+
+          This is a **debuggable**, experimental APK for testing the MAGIN CUT foundation. It is not the production release.
+
+          Available for testing: creating/reopening projects, importing videos, selected-clip preview, midpoint split, one-second trim and preview-only motion titles. Media import, playback and motion graphics have not yet been verified on physical devices. Use copies of your videos.
+
+          Not available yet: exporting video, multitrack editing, effects, transitions, audio editing, AI editing and production-ready recovery.
+
+          **Important:** this test APK uses a temporary debug signing key. Future builds may not install over it; uninstalling the app deletes its projects. Keep your original media safe and do not store important work in this build.
+
+          The build was published only after the unit and API 29 emulator checks passed. SHA256SUMS.txt contains the APK checksum.
+          NOTES
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          TAG="magincut-test-${RUN_ID}-${RUN_ATTEMPT}"
+          gh release create "$TAG" MAGIN-CUT-test.apk SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "MAGIN CUT · early test ${RUN_ID}" \
+            --notes-file RELEASE_NOTES.md --prerelease
+          echo "Test release: https://github.com/${GH_REPO}/releases/tag/${TAG}" >> "$GITHUB_STEP_SUMMARY"
