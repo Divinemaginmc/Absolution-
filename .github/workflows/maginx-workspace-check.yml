@@ -70,6 +70,9 @@ jobs:
             set +e
             gradle :maginx:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.absolute.maginx.ui.WorkspaceTest,com.absolute.maginx.ui.CodexHeaderTest,com.absolute.maginx.ui.CodexAppNavigationTest
             result=$?
+            if [ "$result" -ne 0 ]; then
+              python3 -c 'from pathlib import Path; import xml.etree.ElementTree as E; paths=list(Path("maginx/build/outputs/androidTest-results").rglob("*.xml")); print("Test XML files:", len(paths)); [(print("::error title=Android test failure::" + ((c.get("classname", "") + "." + c.get("name", "") + ": " + f.get("message", "") + " " + (f.text or "")[:3000]).replace("%", "%25").replace("\n", "%0A")))) for p in paths for c in E.parse(p).getroot().iter("testcase") for f in c if f.tag in ("failure", "error")]'
+            fi
             mkdir -p maginx/build/ui-screenshots
             adb pull /sdcard/Android/data/com.absolute.maginx/files/maginx-codex-home.png maginx/build/ui-screenshots/ || true
             adb pull /sdcard/Android/data/com.absolute.maginx/files/maginx-codex-chat.png maginx/build/ui-screenshots/ || true
