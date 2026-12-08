@@ -122,6 +122,13 @@ private const val EXECUTE_RULES =
         "the job is done, answer in 1–3 short sentences: what you did and what happened. If a step fails, fix it with " +
         "another tool call instead of explaining why it might fail."
 
+/** Pure AI mode (`$` untoggled): command/CLI mastery + full control over MCP servers and plugins. */
+private const val COMMAND_AND_MCP_EXPERT_RULES =
+    "\n\nTERMUX, CLI & MCP CONTROL:\n" +
+        "- Tapping `$` in the top bar opens MAGIN X's Full Isolated Graphical Termux (pure-black interactive shell, live cursor, background-persistent sessions). Here in normal AI Chat (`$` untoggled), NEVER hijack command questions into blind terminal execution unless the user explicitly sends `/execute` or asks you to run/install something.\n" +
+        "- When asked about a command, tool, or AI CLI (e.g. Claude Code, OpenAI Codex CLI, Gemini CLI, Aider, FreeLLMAPI, htop vs bottom, npx vs uvx, pkg/apt, curl, ffmpeg, git): explain clearly how every part/flag works on Android Termux (ARM64, `\$PREFIX`, `pkg install`, non-root ports), compare the strongest alternatives, and state plainly which option is BEST for their goal and why.\n" +
+        "- You have FULL CONTROL over MCP servers, plugins, Termux CLI packs, and skills via `mx__list_installed`, `mx__find_plugins`, `mx__install`, `mx__toggle_plugin`, `mx__configure_plugin`, `mx__refresh_plugin`, `mx__uninstall`, and `mx__load_skill`. `mx__install` can install cloud/built-in MCPs, GitHub/Claude plugins, `npx`/`uvx` stdio MCP servers directly onto Termux, and Termux CLI tools (`source=\"termux:<id>\"`). Always verify state with real tool calls before claiming an MCP or plugin was installed, toggled, or configured."
+
 /** Phone ask but the phone tools never came back after a revive: forbid the web-research substitute. */
 private const val PHONE_OFFLINE_RULES =
     "\n\nPHONE CONTROL IS DOWN: the user asked for something on their phone, but the phone__ tools are NOT available " +
@@ -741,56 +748,136 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         if (installer) {
             add(
                 "find_plugins",
-                "Search plugins (MCP servers) MAGIN X can install: the built-in catalog first, then the official MCP Registry. Use it when the user asks for a " +
-                    "capability (\"a plugin for Notion\", \"something to search papers\")" + (if (agent) " or when the task needs a tool you don't have" else "") + ".",
-                obj(mapOf("query" to prop("string", "What the plugin should do or its name, e.g. 'notion', 'web search', 'pdf'")), listOf("query"))
+                "Search MCP servers, plugins, and Termux AI/CLI tools MAGIN X can install: built-in MCP catalog, live official MCP Registry, and Termux CLI catalog (Claude Code, Codex, Gemini CLI, Aider, FreeLLMAPI, bottom, htop, nmap, ffmpeg…)." +
+                    (if (agent) " Also use it when a task needs a capability you don't have yet." else ""),
+                obj(mapOf("query" to prop("string", "What the plugin/MCP/CLI should do or its name, e.g. 'notion', 'claude', 'playwright', 'monitor'")), listOf("query"))
             ) { a -> withContext(Dispatchers.IO) { findPlugins(h, a["query"]?.toString().orEmpty()) } }
             add(
                 "install",
-                "Install a plugin or skill into MAGIN X. `source` can be: a catalog id from find_plugins; an MCP server URL; MCP JSON; a GitHub repo " +
-                    "(owner/repo or link: plugin, SKILL.md skills or a Claude plugin); a SKILL.md link; `npx skills add owner/repo --skill name`; " +
-                    "`/plugin marketplace add owner/repo`; `/plugin install name@marketplace`; or an npx / uvx / npm / pip / docker command (MAGIN X " +
-                    "swaps it for a built-in or hosted version, since phones can't run programs). Plugins add tools you can use right after; skills join " +
-                    "your instructions. Only install what the user asked for" + (if (agent) ", or a catalog plugin the current task clearly needs (then tell the user)" else "") +
-                    ". For a marketplace, call it again with `plugins` set to the names to install.",
+                "Install an MCP server, plugin, Termux CLI pack, or skill into MAGIN X. `source` can be: a catalog id from find_plugins; `termux:<id>` (installs a Termux CLI/AI CLI like `termux:claude`, `termux:codex`, `termux:btm` via the Termux bridge); an MCP server URL or JSON; a GitHub repo (`owner/repo`, Claude plugin, or SKILL.md); `/plugin marketplace add owner/repo`; OR an `npx` / `uvx` / `node` / `python` MCP server command (connects directly onto the phone's Termux Linux via mx-bridge).",
                 obj(
                     mapOf(
-                        "source" to prop("string", "What to install (see the description)"),
-                        "plugins" to linkedMapOf("type" to "array", "items" to mapOf("type" to "string"), "description" to "For a Claude marketplace: which plugins to install"),
-                        "settings" to linkedMapOf("type" to "object", "description" to "Setting values the user gave in this chat, e.g. {\"api_key\": \"...\"}. Never invent keys.")
+                        "source" to prop("string", "Catalog id, `termux:<id>`, MCP URL/JSON, GitHub repo, or `npx`/`uvx` MCP command"),
+                        "plugins" to linkedMapOf("type" to "array", "items" to mapOf("type" to "string"), "description" to "For a Claude marketplace: plugin names to install"),
+                        "settings" to linkedMapOf("type" to "object", "description" to "Optional config/API keys provided by the user, e.g. {\"api_key\": \"...\"}. Never invent keys.")
                     ),
                     listOf("source")
                 )
             ) { a -> runInstall(h, a) }
             add(
+                "toggle_plugin",
+                "Enable or disable an installed MCP server, plugin, or skill without deleting its saved settings.",
+                obj(
+                    mapOf(
+                        "id" to prop("string", "Plugin id/name or skill id/name from list_installed"),
+                        "enabled" to prop("boolean", "true to enable, false to disable")
+                    ),
+                    listOf("id", "enabled")
+                )
+            ) { a ->
+                val q = a["id"]?.toString()?.trim().orEmpty()
+                val on = when (val raw = a["enabled"]) {
+                    is Boolean -> raw
+                    else -> raw?.toString()?.trim()?.lowercase() in setOf("true", "1", "on", "yes")
+                }
+                val p = h.installed().firstOrNull { it.id.equals(q, true) || it.name.equals(q, true) || it.prefix.equals(q, true) }
+                val s = userSkills.firstOrNull { it.id.equals(q, true) || it.name.equals(q, true) || it.name.equals("/$q", true) }
+                when {
+                    p != null -> {
+                        withContext(Dispatchers.IO) { h.setEnabled(p.id, on) }
+                        pluginsTick++
+                        ToolResult("${if (on) "Enabled" else "Disabled"} plugin “${p.name}” (${p.id}).")
+                    }
+                    s != null -> {
+                        setSkill(s, on)
+                        ToolResult("${if (on) "Enabled" else "Disabled"} skill “${s.name}”.")
+                    }
+                    else -> ToolResult("No installed plugin or skill matches '$q'. Call mx__list_installed first.", true)
+                }
+            }
+            add(
+                "configure_plugin",
+                "Set or clear configuration settings (API keys, tokens, headers, endpoints) on an installed MCP server or plugin and reconnect it.",
+                obj(
+                    mapOf(
+                        "id" to prop("string", "Plugin id or name from list_installed"),
+                        "settings" to linkedMapOf("type" to "object", "description" to "Key-value map of settings to set (empty string clears a key)")
+                    ),
+                    listOf("id", "settings")
+                )
+            ) { a ->
+                val q = a["id"]?.toString()?.trim().orEmpty()
+                val p = h.installed().firstOrNull { it.id.equals(q, true) || it.name.equals(q, true) || it.prefix.equals(q, true) }
+                    ?: return@add ToolResult("No installed plugin matches '$q'. Call mx__list_installed first.", true)
+                val map = (a["settings"] as? Map<*, *>)?.entries?.mapNotNull { (k, v) -> k?.toString()?.let { it to (v?.toString() ?: "") } }?.toMap().orEmpty()
+                if (map.isEmpty()) return@add ToolResult("Provide at least one key in `settings`. Available keys on ${p.name}: ${p.settings.joinToString { "${it.key} (${it.label})" }.ifBlank { "custom header/setting keys" }}", true)
+                val statusMsg = withContext(Dispatchers.IO) {
+                    map.forEach { (k, v) -> h.setSetting(p.id, k, v) }
+                    if (p.kind == "mcp") runCatching { "${h.refresh(p.id).size} tools active" }.getOrElse { "saved (reconnects on next call: ${it.message?.take(120)})" }
+                    else "${p.tools.size} tools active"
+                }
+                pluginsTick++
+                ToolResult("Updated settings (${map.keys.joinToString()}) on “${p.name}” — $statusMsg.")
+            }
+            add(
+                "refresh_plugin",
+                "Reconnect and refresh tool discovery on an MCP server (or pass id='all' to refresh every enabled MCP server, including Termux Linux MCPs).",
+                obj(mapOf("id" to prop("string", "Plugin id/name, or 'all'")), listOf("id"))
+            ) { a ->
+                val q = a["id"]?.toString()?.trim().orEmpty().ifBlank { "all" }
+                val targets = if (q.equals("all", true)) {
+                    h.installed().filter { h.isEnabled(it.id) && it.kind == "mcp" }
+                } else {
+                    listOfNotNull(h.installed().firstOrNull { it.id.equals(q, true) || it.name.equals(q, true) || it.prefix.equals(q, true) })
+                }
+                if (targets.isEmpty()) return@add ToolResult("No matching MCP plugin found for '$q'.", true)
+                val lines = withContext(Dispatchers.IO) {
+                    if (q.equals("all", true)) runCatching { attachLinux() }
+                    targets.map { p ->
+                        h.restart(p.id)
+                        runCatching {
+                            val tools = if (p.kind == "mcp") h.refresh(p.id) else p.tools
+                            "- ${p.name} (${p.id}): connected · ${tools.size} tools"
+                        }.getOrElse { e ->
+                            "- ${p.name} (${p.id}): failed · ${e.message?.take(140)}"
+                        }
+                    }
+                }
+                pluginsTick++
+                ToolResult(lines.joinToString("\n"))
+            }
+            add(
                 "uninstall",
-                "Remove an installed plugin or skill by id or name. Only when the user asked to remove it.",
+                "Remove an installed MCP server, plugin, or skill by id or name. Only when the user asked to remove it.",
                 obj(mapOf("id" to prop("string", "Plugin id / name or skill name")), listOf("id"))
             ) { a ->
                 val q = a["id"]?.toString()?.trim().orEmpty()
-                val p = h.installed().firstOrNull { it.id.equals(q, true) || it.name.equals(q, true) }
+                val p = h.installed().firstOrNull { it.id.equals(q, true) || it.name.equals(q, true) || it.prefix.equals(q, true) }
                 val s = userSkills.firstOrNull { it.id.equals(q, true) || it.name.equals(q, true) || it.name.equals("/$q", true) }
                 when {
                     p != null -> { withContext(Dispatchers.IO) { h.uninstall(p.id) }; pluginsTick++; ToolResult("Removed the plugin ${p.name}.") }
                     s != null -> { removeSkill(s.id); ToolResult("Removed the skill ${s.name}.") }
-                    else -> ToolResult("Nothing installed is called '$q'. Use list_installed.", true)
+                    else -> ToolResult("Nothing installed is called '$q'. Use mx__list_installed.", true)
                 }
             }
         }
         if (installer || skills) {
-            add("list_installed", "List the installed plugins (with their tool counts and anything they still need) and installed skills.", obj(emptyMap())) { _ ->
+            add("list_installed", "List all installed MCP servers and plugins (enabled/disabled state, kind, tool counts, live status, missing settings) and installed skills.", obj(emptyMap())) { _ ->
                 ToolResult(buildString {
-                    append("PLUGINS:\n")
+                    append("INSTALLED MCP SERVERS & PLUGINS:\n")
                     h.installed().forEach { p ->
+                        val on = h.isEnabled(p.id)
                         val miss = h.missingSettings(p)
-                        append("- ${p.name} (id ${p.id}, ${p.kindLabel}): ${p.tools.size} tools")
-                        if (miss.isNotEmpty()) append(", needs ${miss.joinToString { it.label }}")
-                        if (h.needsSignIn(p.id)) append(", needs sign-in")
+                        val st = h.status[p.id].orEmpty()
+                        append("- ${p.name} (id=\"${p.id}\", prefix=\"${p.prefix}__\", ${p.kindLabel}, ${if (on) "ENABLED" else "DISABLED"}): ${p.tools.size} tools")
+                        if (st.isNotBlank()) append(" [$st]")
+                        if (miss.isNotEmpty()) append(", needs settings: ${miss.joinToString { "${it.key} (${it.label})" }}")
+                        if (h.needsSignIn(p.id)) append(", needs OAuth sign-in")
                         append('\n')
                     }
                     append("SKILLS INSTALLED BY THE USER:\n")
                     if (userSkills.isEmpty()) append("(none)\n")
-                    userSkills.forEach { s -> append("- ${s.name} (${if (skillOn(s)) "on" else "off"}, from ${s.source}): ${s.description.take(120)}\n") }
+                    userSkills.forEach { s -> append("- ${s.name} (${if (skillOn(s)) "ENABLED" else "DISABLED"}, from ${s.source}): ${s.description.take(120)}\n") }
                 })
             }
             add(
@@ -815,16 +902,29 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             val hay = "${p.id} ${p.name} ${p.description}".lowercase()
             p to words.fold(0) { acc, w -> acc + (if (p.name.lowercase().contains(w) || p.id.contains(w)) 3 else 0) + (if (hay.contains(w)) 1 else 0) }
         }.filter { it.second > 0 }.sortedByDescending { it.second }.take(8).map { it.first }
+        val cliMatches = com.absolute.maginx.termux.TermuxTools.catalog.filter { item ->
+            val hay = "${item.id} ${item.name} ${item.category} ${item.desc}".lowercase()
+            words.isEmpty() || words.any { hay.contains(it) }
+        }.take(6)
         val reg = if (local.size >= 5) emptyList() else runCatching { Catalog.searchRegistry(query, 12) }.getOrDefault(emptyList()).take(6)
         val installed = h.installed()
-        if (local.isEmpty() && reg.isEmpty()) return ToolResult("No plugin found for '$query'. If the user has a link, GitHub repo or npx command for it, install that as the source.")
+        if (local.isEmpty() && reg.isEmpty() && cliMatches.isEmpty()) {
+            return ToolResult("No catalog entry found for '$query'. You can still call mx__install directly with any GitHub repo, MCP URL, or `npx`/`uvx` MCP command.")
+        }
         return ToolResult(buildString {
+            if (local.isNotEmpty() || reg.isNotEmpty()) append("MCP SERVERS & PLUGINS:\n")
             local.forEach { p ->
                 val have = installed.any { it.id == p.id || (p.kind == "native" && it.native == p.native) }
-                append("- source=\"${p.id}\" · ${p.name} (${if (p.kind == "native") "built in, runs on the phone" else "cloud"}${if (p.settings.any { it.required }) ", needs ${p.settings.filter { it.required }.joinToString { it.label }}" else ""})${if (have) " [INSTALLED]" else ""}: ${p.description.take(160)}\n")
+                append("- source=\"${p.id}\" · ${p.name} (${if (p.kind == "native") "built in, runs on phone" else "cloud MCP"}${if (p.settings.any { it.required }) ", needs ${p.settings.filter { it.required }.joinToString { it.label }}" else ""})${if (have) " [INSTALLED]" else ""}: ${p.description.take(150)}\n")
             }
-            reg.forEach { p -> append("- source=\"${p.url}\" · ${p.name} (MCP Registry, hosted)${if (p.settings.any { it.required }) ", needs a key" else ""}: ${p.description.take(160)}\n") }
-            append("Install one with mx__install.")
+            reg.forEach { p -> append("- source=\"${p.url}\" · ${p.name} (MCP Registry)${if (p.settings.any { it.required }) ", needs a key" else ""}: ${p.description.take(150)}\n") }
+            if (cliMatches.isNotEmpty()) {
+                append("TERMUX AI CLIS & PACKAGES (runs in Full Graphical Termux `$`):\n")
+                cliMatches.forEach { c ->
+                    append("- source=\"termux:${c.id}\" · ${c.emoji} ${c.name} [${c.category}]: ${c.desc.take(140)} (launch: `${c.usage ?: c.id}`)\n")
+                }
+            }
+            append("Install any entry with mx__install.")
         })
     }
 
@@ -833,6 +933,47 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         if (source.isEmpty()) return ToolResult("Give a source to install.", true)
         val picks = (a["plugins"] as? List<*>)?.mapNotNull { it?.toString()?.trim() }?.filter { it.isNotEmpty() }.orEmpty()
         val settings = (a["settings"] as? Map<*, *>)?.entries?.mapNotNull { (k, v) -> (v as? String)?.let { k.toString() to it } }?.toMap().orEmpty()
+
+        // Termux CLI / AI CLI catalog install (`termux:claude`, `termux:codex`, `termux:btm`, etc.)
+        val cliKey = source.removePrefix("termux:").trim()
+        val cliItem = com.absolute.maginx.termux.TermuxTools.catalog.firstOrNull {
+            source.startsWith("termux:", ignoreCase = true) && (it.id.equals(cliKey, true) || it.name.equals(cliKey, true))
+        }
+        if (cliItem != null) {
+            return withContext(Dispatchers.IO) {
+                try {
+                    val l = com.absolute.maginx.linux.Linux.ensure()
+                    var workDir: String? = null
+                    val outLog = StringBuilder()
+                    for ((idx, rawStep) in cliItem.install.withIndex()) {
+                        val d = com.absolute.maginx.linux.LinuxRules.decide(rawStep)
+                        if (d.blocked) return@withContext ToolResult("Blocked by owner's Linux rules: ${d.reason}", true)
+                        val prepared = com.absolute.maginx.termux.TermuxTools.prepareStep(rawStep)
+                        val body = buildMap<String, Any?> {
+                            put("cmd", prepared)
+                            put("timeout", 300)
+                            if (!workDir.isNullOrBlank()) put("cwd", workDir)
+                        }
+                        val r = com.absolute.maginx.linux.Linux.call("/run", body, timeoutMs = 310_000, l = l)
+                        val exit = (r["exit"] as? Number)?.toInt() ?: 0
+                        val stdout = (r["stdout"] as? String).orEmpty().trim()
+                        val stderr = (r["stderr"] as? String).orEmpty().trim()
+                        if (exit != 0) {
+                            return@withContext ToolResult(
+                                "Step ${idx + 1}/${cliItem.install.size} (`$rawStep`) failed with exit $exit:\n${(stderr + "\n" + stdout).trim().takeLast(700)}",
+                                true
+                            )
+                        }
+                        outLog.append("✓ Step ${idx + 1}: $rawStep\n")
+                        workDir = com.absolute.maginx.termux.TermuxTools.stepChdir(rawStep, workDir)
+                    }
+                    ToolResult("${cliItem.emoji} Installed ${cliItem.name} in Termux!\n${outLog.toString().trim()}\nUser can tap `$` anytime to run `${cliItem.usage ?: cliItem.id}` in Full Graphical Termux.")
+                } catch (e: Exception) {
+                    ToolResult("Termux Linux bridge isn't reachable yet (${e.message ?: "offline"}). Ask the user to start Termux once or check the Linux bridge in the right status menu.", true)
+                }
+            }
+        }
+
         val known = (Catalog.starter + Catalog.code + Catalog.featuredAll).firstOrNull { it.id.equals(source, true) || it.name.equals(source, true) }
         if (known != null) return ToolResult(installBundle(listOf(known), emptyList(), settings))
         return when (val r = withContext(Dispatchers.IO) { Installer.preview(source) }) {
@@ -862,10 +1003,21 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     ToolResult(out.toString().trim())
                 }
             }
-            is Manifest.Import.Command -> ToolResult(
-                "“${r.name}” only runs as a program on a computer and has no built-in or hosted version, so it can't be installed on the phone. " +
-                    "The user can run this on a PC (or Termux) and paste the address it prints into Plugins → Add: ${r.bridge}", true
-            )
+            is Manifest.Import.Command -> {
+                val decision = com.absolute.maginx.linux.LinuxRules.decide(r.command)
+                if (decision.blocked) {
+                    ToolResult("Blocked by owner's Linux rules: ${decision.reason}", true)
+                } else {
+                    val slug = Manifest.slug(r.name, 20).ifBlank { "linux-mcp" }
+                    val msg = withContext(Dispatchers.IO) {
+                        val res = h.addLinuxMcp(slug, r.command)
+                        settings.forEach { (k, v) -> h.setSetting("linux-$slug", k, v) }
+                        res
+                    }
+                    pluginsTick++
+                    ToolResult(msg)
+                }
+            }
             is Manifest.Import.Problem -> ToolResult(r.message, true)
             is Manifest.Import.Fetch -> ToolResult("Couldn't download ${r.label}.", true)
         }
@@ -911,13 +1063,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     /** Top-bar chip: the phone-control server (adb + phone tools) is connected. */
     var phoneLinkUp by mutableStateOf(false)
 
-    /** Termux mode: on = every message runs on the phone's Termux (no $ prefix needed). Lights up the $ chip. */
+    /** `$` toggle: ON = Full Isolated Graphical Termux; OFF = pure MAGIN X AI mode (with background PTYs kept warm). */
     var termuxMode by mutableStateOf(store.bool("termux_mode", false))
     fun setTermuxModePref(v: Boolean) {
         termuxMode = v
         store.putBool("termux_mode", v)
-        toast = if (v) "Termux mode ON — everything you type runs on your phone. Tap $ again to turn off."
-        else "Termux mode off — back to chatting ($ prefix still works)"
     }
 
     // The right-menu automation search: built-in catalog + live web guides (nmap, ssh, automation…).
@@ -1443,22 +1593,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         val now = System.currentTimeMillis()
 
         // Cheat codes: "/help", "/sources" and a code without its words answer right here (no AI needed).
+        // When `$` is untoggled (normal AI mode), ALL messages go to MAGIN X AI — explains commands, compares
+        // alternatives, advises on Claude/Codex/plugins, and controls MCPs & plugins without hijacking into raw shell.
         val cmd = com.absolute.maginx.ai.Commands.parse(text)
-        // The Termux shell lives IN the chat: "$ cmd" runs for real on the phone (the same bridge job the
-        // old console used), its output streams into the transcript, then the AI reads the REAL output.
-        // No /termux page, no mode switch — the chat IS the console.
-        if (photos.isEmpty() && file == null) {
-            val shellCmd = com.absolute.maginx.termux.TermuxTools.shellAsk(text)
-            if (shellCmd != null) {
-                runShellTurn(shellCmd)
-                return
-            }
-            // Termux mode ON: the chat IS the shell — no $ prefix needed (slash commands still work).
-            if (termuxMode && cmd == null) {
-                runShellTurn(text)
-                return
-            }
-        }
         val titleText = cmd?.let { com.absolute.maginx.ai.Commands.ask(it) }?.takeIf { it.isNotBlank() } ?: text
         val thread = current ?: ChatThread(
             id = UUID.randomUUID().toString(),
@@ -1762,9 +1899,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     pluginTools = withContext(Dispatchers.IO) { runCatching { h.exposed() }.getOrDefault(pluginTools) }
                     pluginsTick++
                 }
-                val wantInstaller = h != null && (agent || installWords.containsMatchIn(user.text))
-                val wantSkillTools = h != null && userSkills.isNotEmpty() && (agent || pluginTools.isNotEmpty())
-                val (localList, localRun) = if (h != null && (wantInstaller || wantSkillTools)) localTools(h, wantInstaller, wantSkillTools, agent)
+                val wantInstaller = h != null
+                val wantSkillTools = h != null && userSkills.isNotEmpty()
+                val (localList, localRun) = if (h != null) localTools(h, wantInstaller, wantSkillTools, agent)
                     else emptyList<ExposedTool>() to emptyMap<String, suspend (Map<String, Any?>) -> ToolResult>()
                 val exposed = pluginTools + localList
                 val skillIndex = Skills.index(userSkills.filter { skillOn(it) }, canLoad = localRun.keys.any { it.endsWith("load_skill") })
@@ -1792,6 +1929,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     skills = activeSkills,
                     extra = listOf(
                         com.absolute.maginx.ai.PromptBuilder.WRITING_RULES,
+                        COMMAND_AND_MCP_EXPERT_RULES.trim(),
                         if (memoryOn && mindOn) com.absolute.maginx.ai.Mind.promptBlock(mind) else "",
                         brainBlock,
                         Pictures.promptBlock(picTurn, webUsed),

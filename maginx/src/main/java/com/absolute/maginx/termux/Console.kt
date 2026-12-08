@@ -61,87 +61,233 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
     var installNote by mutableStateOf("")
     val history = mutableStateListOf<String>()
 
-    // Graphical interactive Termux session (2D VT100 screen + Termux extra keys + live usage graphs)
-    var ptyActive by mutableStateOf(false)
+    // Graphical interactive Termux sessions (multi-session background keep-alive + 2D VT100 screen + live block cursor)
+    class PtySession(
+        val id: Int,
+        val pty: TermuxPty = TermuxPty(cols = 82, rows = 28),
+        var title: String = "bash",
+        var running: Boolean = false,
+        var job: Job? = null,
+        val typedBuf: StringBuilder = StringBuilder(),
+        var lastCmd: String = ""
+    )
+
+    val sessions = mutableStateListOf<PtySession>()
+    var activeSessionIdx by mutableIntStateOf(0)
+    private var nextSessionId = 1
+
+    var ptyActive by mutableStateOf(true)
     var ptyRunning by mutableStateOf(false)
     var ptyTitle by mutableStateOf("bash")
     var ptyGrid by mutableStateOf<List<List<TermuxTools.Cell>>>(emptyList())
     var ptyTick by mutableIntStateOf(0)
     var ctrlArmed by mutableStateOf(false)
     var altArmed by mutableStateOf(false)
+    var fnArmed by mutableStateOf(false)
     var showGraphs by mutableStateOf(false)
     var stats by mutableStateOf<TermuxStats.Snapshot?>(null)
+    var failedExitCode by mutableIntStateOf(0)
+    var failedCmd by mutableStateOf("")
 
     private var job: Job? = null
-    private var ptyJob: Job? = null
     private var statsJob: Job? = null
     @Volatile private var cur: TermuxJob? = null
-    @Volatile private var pty: TermuxPty? = null
+
+    private fun activeSession(): PtySession? = sessions.getOrNull(activeSessionIdx.coerceIn(0, (sessions.size - 1).coerceAtLeast(0)))
+
+    private fun syncActiveSnapshot() {
+        val s = activeSession()
+        if (s == null) {
+            ptyRunning = false
+            ptyTitle = "bash"
+            ptyGrid = emptyList()
+            ptyTick++
+            return
+        }
+        ptyRunning = s.running
+        ptyTitle = s.title
+        ptyGrid = s.pty.screen.snapshot(includeScrollback = true, renderCursor = true)
+        val ec = s.pty.screen.lastExitCode
+        if (ec != 0 && ec != 130) {
+            failedExitCode = ec
+            if (s.lastCmd.isNotBlank()) failedCmd = s.lastCmd
+        } else if (ec == 0 && installing == null && !running) {
+            failedExitCode = 0
+        }
+        ptyTick++
+    }
+
+    fun dismissFailure() {
+        failedExitCode = 0
+        activeSession()?.pty?.screen?.clearExitError()
+    }
 
     fun append(s: String) {
         val clean = TermuxTools.cleanTerminal(s.replace("\t", "  "))
         lines.add(clean.trimEnd())
         while (lines.size > 500) lines.removeAt(0)
+        activeSession()?.let { sess ->
+            sess.pty.screen.feed(s.replace("\n", "\r\n") + "\r\n")
+            syncActiveSnapshot()
+        }
     }
 
     private fun remember(cmd: String) {
-        if (history.firstOrNull() == cmd) return
+        if (cmd.isBlank() || history.firstOrNull() == cmd) return
         history.add(0, cmd)
-        while (history.size > 8) history.removeAt(history.lastIndex)
+        while (history.size > 12) history.removeAt(history.lastIndex)
     }
 
-    // ------------------------------------------------------------------ graphical interactive Termux session
+    // ------------------------------------------------------------------ graphical interactive Termux sessions
 
-    /** Opens the graphical Termux terminal (2D ANSI screen + Termux keys + optional live CPU/RAM bars) and runs [cmd]. */
-    fun openInteractive(cmd: String = "", cwd: String? = null, title: String = "") {
+    /** Ensures at least one live interactive bash PTY session is running (kept warm in background across `$` toggles). */
+    fun ensureInteractiveSession() {
+        ptyActive = true
+        val existing = activeSession()
+        if (existing != null && (existing.running || existing.job?.isActive == true)) {
+            syncActiveSnapshot()
+            return
+        }
+        if (existing != null && !existing.running) {
+            startSessionLoop(existing, cmd = "", cwd = null)
+            return
+        }
+        newSession(cmd = "", cwd = null, title = "bash")
+    }
+
+    /** Spawns a new interactive PTY tab (up to 4 background-persistent sessions). */
+    fun newSession(cmd: String = "", cwd: String? = null, title: String = "") {
+        if (sessions.size >= 4) {
+            selectSession(sessions.lastIndex)
+            if (cmd.isNotBlank()) sendInputLine(cmd)
+            return
+        }
         val trimmed = cmd.trim()
         if (trimmed.isNotEmpty()) {
             val d = LinuxRules.decide(trimmed)
             if (d.blocked) {
                 tab = TAB_CONSOLE
-                ptyActive = false
-                append("✖ Blocked by the owner's Linux rules: ${d.reason}")
+                append("✖ Blocked by owner's Linux rules: ${d.reason}")
                 return
             }
             remember(trimmed)
         }
-        ptyJob?.cancel()
-        pty?.let { old -> scope.launch(Dispatchers.IO) { old.stop() } }
+        val id = nextSessionId++
+        val sess = PtySession(
+            id = id,
+            title = title.ifBlank { trimmed.ifBlank { "bash #$id" } },
+            lastCmd = trimmed
+        )
+        sessions.add(sess)
+        activeSessionIdx = sessions.lastIndex
         tab = TAB_CONSOLE
         ptyActive = true
-        ptyRunning = true
-        ptyTitle = title.ifBlank { trimmed.ifBlank { "termux · bash" } }
-        if (TermuxTools.isMonitor(trimmed)) showGraphs = true
-        val session = TermuxPty(cols = 78, rows = 26)
-        pty = session
-        statusLine = "● live · ${ptyTitle.take(44)}"
-        refreshGraphsLoop()
-        ptyJob = scope.launch {
+        if (TermuxTools.isMonitor(trimmed)) {
+            showGraphs = true
+            refreshGraphsLoop()
+        }
+        startSessionLoop(sess, trimmed, cwd)
+    }
+
+    fun selectSession(idx: Int) {
+        if (idx !in sessions.indices) return
+        activeSessionIdx = idx
+        tab = TAB_CONSOLE
+        ptyActive = true
+        syncActiveSnapshot()
+    }
+
+    fun closeSession(idx: Int = activeSessionIdx) {
+        val sess = sessions.getOrNull(idx) ?: return
+        sess.job?.cancel()
+        sess.running = false
+        sessions.removeAt(idx)
+        scope.launch(Dispatchers.IO) { runCatching { sess.pty.stop() } }
+        if (sessions.isEmpty()) {
+            activeSessionIdx = 0
+            ensureInteractiveSession()
+        } else {
+            activeSessionIdx = activeSessionIdx.coerceIn(0, sessions.lastIndex)
+            syncActiveSnapshot()
+        }
+    }
+
+    private fun startSessionLoop(sess: PtySession, cmd: String, cwd: String?) {
+        sess.job?.cancel()
+        sess.running = true
+        sess.pty.screen.clearExitError()
+        failedExitCode = 0
+        syncActiveSnapshot()
+        statusLine = "● live · ${sess.title.take(40)}"
+        sess.job = scope.launch {
             try {
-                withContext(Dispatchers.IO) { session.start(trimmed, cwd) }
-                ptyGrid = session.screen.snapshot()
-                ptyTick++
+                // Always start an interactive login bash shell so the session stays usable even after a command finishes;
+                // if [cmd] was passed, inject it right as bash starts.
+                withContext(Dispatchers.IO) {
+                    sess.pty.start("", cwd)
+                    if (cmd.isNotBlank()) {
+                        sess.lastCmd = cmd
+                        delay(120)
+                        sess.pty.send("$cmd\r")
+                    }
+                }
+                syncActiveSnapshot()
                 while (true) {
                     currentCoroutineContext().ensureActive()
-                    delay(260)
-                    val alive = withContext(Dispatchers.IO) { session.poll() }
-                    ptyGrid = session.screen.snapshot()
-                    ptyTick++
+                    delay(180)
+                    val alive = withContext(Dispatchers.IO) { sess.pty.poll() }
+                    if (sess === activeSession()) syncActiveSnapshot()
                     if (!alive) break
                 }
-                val ex = session.exit ?: 0
-                statusLine = if (ex == 0) "✓ exited (0) · ${ptyTitle.take(36)}" else "✖ exited ($ex) · ${ptyTitle.take(36)}"
+                val ex = sess.pty.exit ?: 0
+                if (ex != 0 && ex != 130) {
+                    failedExitCode = ex
+                    if (sess.lastCmd.isNotBlank()) failedCmd = sess.lastCmd
+                }
+                statusLine = if (ex == 0) "✓ exited (0)" else "✖ exited ($ex)"
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                val msg = e.message ?: "Termux bridge offline"
-                session.screen.feed("\r\n\u001B[31m✖ $msg\u001B[0m\r\n")
-                ptyGrid = session.screen.snapshot()
-                ptyTick++
+                val msg = e.message ?: "Termux bridge offline — open Termux once or check Linux bridge"
+                sess.pty.screen.feed("\r\n\u001B[31m✖ $msg\u001B[0m\r\n")
                 statusLine = "✖ $msg"
             } finally {
-                ptyRunning = false
+                sess.running = false
+                if (sess === activeSession()) syncActiveSnapshot()
             }
+        }
+    }
+
+    /** Opens or sends [cmd] into the live Graphical Termux session without killing existing shells unless needed. */
+    fun openInteractive(cmd: String = "", cwd: String? = null, title: String = "") {
+        val trimmed = cmd.trim()
+        tab = TAB_CONSOLE
+        ptyActive = true
+        if (trimmed.isEmpty()) {
+            ensureInteractiveSession()
+            return
+        }
+        val d = LinuxRules.decide(trimmed)
+        if (d.blocked) {
+            ensureInteractiveSession()
+            append("✖ Blocked by owner's Linux rules: ${d.reason}")
+            return
+        }
+        remember(trimmed)
+        val curSess = activeSession()
+        if (curSess != null && curSess.running) {
+            curSess.lastCmd = trimmed
+            if (title.isNotBlank()) curSess.title = title
+            curSess.pty.screen.clearExitError()
+            failedExitCode = 0
+            val runLine = if (!cwd.isNullOrBlank()) "cd ${TermuxTools.shellQuote(cwd)} && $trimmed" else trimmed
+            if (TermuxTools.isMonitor(trimmed)) {
+                showGraphs = true
+                refreshGraphsLoop()
+            }
+            sendKey("$runLine\r")
+        } else {
+            newSession(cmd = trimmed, cwd = cwd, title = title)
         }
     }
 
@@ -169,77 +315,133 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         }
     }
 
-    /** Sends a keystroke or special Termux key (`ESC`, `TAB`, `UP`, `CTRL+c`, etc.) to the active graphical terminal. */
+    /** Resizes the live PTY grid dynamically to match the phone's screen columns & rows. */
+    fun resizePty(cols: Int, rows: Int) {
+        val c = cols.coerceIn(36, 180)
+        val r = rows.coerceIn(12, 75)
+        val sess = activeSession() ?: return
+        if (sess.pty.screen.cols == c && sess.pty.screen.rows == r) return
+        scope.launch(Dispatchers.IO) {
+            runCatching { sess.pty.resize(c, r) }
+            withContext(Dispatchers.Main) { syncActiveSnapshot() }
+        }
+    }
+
+    /** Sends raw character(s) or Termux extra-key token (`ESC`, `TAB`, `UP`, `F2`, `BKSP`, etc.) straight to the active PTY. */
     fun sendKey(rawKey: String) {
-        val session = pty ?: return
-        if (!ptyRunning) return
+        var sess = activeSession()
+        if (sess == null || !sess.running) {
+            ensureInteractiveSession()
+            sess = activeSession() ?: return
+        }
         val seq = when (rawKey) {
             "ESC" -> "\u001B"
             "TAB" -> "\t"
             "ENTER" -> "\r"
             "BKSP" -> "\u007F"
-            "UP" -> "\u001B[A"
-            "DOWN" -> "\u001B[B"
-            "RIGHT" -> "\u001B[C"
-            "LEFT" -> "\u001B[D"
+            "DEL" -> "\u001B[3~"
+            "UP" -> if (fnArmed) { fnArmed = false; "\u001B[5~" } else "\u001B[A"
+            "DOWN" -> if (fnArmed) { fnArmed = false; "\u001B[6~" } else "\u001B[B"
+            "RIGHT" -> if (fnArmed) { fnArmed = false; "\u001B[F" } else "\u001B[C"
+            "LEFT" -> if (fnArmed) { fnArmed = false; "\u001B[H" } else "\u001B[D"
             "HOME" -> "\u001B[H"
             "END" -> "\u001B[F"
             "PGUP" -> "\u001B[5~"
             "PGDN" -> "\u001B[6~"
-            "CTRL_C" -> "\u0003"
+            "F1" -> "\u001BOP"
+            "F2" -> "\u001BOQ"
+            "F3" -> "\u001BOR"
+            "F4" -> "\u001BOS"
+            "CTRL_C" -> { sess.pty.screen.clearExitError(); failedExitCode = 0; "\u0003" }
             "CTRL_D" -> "\u0004"
             "CTRL_Z" -> "\u001A"
             "CTRL_L" -> "\u000C"
             else -> {
                 var out = rawKey
-                if (ctrlArmed && out.length == 1) {
-                    val ch = out[0].uppercaseChar()
-                    if (ch in '@'..'_') out = (ch.code - 64).toChar().toString()
-                    ctrlArmed = false
-                }
-                if (altArmed) {
-                    out = "\u001B$out"
-                    altArmed = false
+                if (fnArmed && out.length == 1 && out[0] in '1'..'9') {
+                    fnArmed = false
+                    out = when (out[0]) {
+                        '1' -> "\u001BOP"
+                        '2' -> "\u001BOQ"
+                        '3' -> "\u001BOR"
+                        '4' -> "\u001BOS"
+                        '5' -> "\u001B[15~"
+                        '6' -> "\u001B[17~"
+                        '7' -> "\u001B[18~"
+                        '8' -> "\u001B[19~"
+                        else -> "\u001B[20~"
+                    }
+                } else {
+                    if (ctrlArmed && out.length == 1) {
+                        val ch = out[0].uppercaseChar()
+                        if (ch == 'C') { sess.pty.screen.clearExitError(); failedExitCode = 0 }
+                        if (ch in '@'..'_') out = (ch.code - 64).toChar().toString()
+                        ctrlArmed = false
+                    }
+                    if (altArmed) {
+                        out = "\u001B$out"
+                        altArmed = false
+                    }
                 }
                 out
             }
         }
+        // Track user's typed command line locally so if the command exits non-zero, the Diagnose button knows what ran!
+        for (ch in seq) {
+            when (ch) {
+                '\r', '\n' -> {
+                    val line = sess.typedBuf.toString().trim()
+                    if (line.isNotEmpty()) {
+                        sess.lastCmd = line
+                        remember(line)
+                    }
+                    sess.typedBuf.clear()
+                    sess.pty.screen.clearExitError()
+                    failedExitCode = 0
+                }
+                '\u007F', '\b' -> {
+                    if (sess.typedBuf.isNotEmpty()) sess.typedBuf.deleteCharAt(sess.typedBuf.length - 1)
+                }
+                '\u0003', '\u0015' -> sess.typedBuf.clear()
+                else -> if (ch >= ' ' && seq.length <= 64 && !seq.startsWith("\u001B")) {
+                    sess.typedBuf.append(ch)
+                }
+            }
+        }
         scope.launch(Dispatchers.IO) {
-            session.send(seq)
-            delay(80)
-            session.poll()
+            runCatching {
+                sess.pty.send(seq)
+                delay(45)
+                sess.pty.poll()
+            }
             withContext(Dispatchers.Main) {
-                ptyGrid = session.screen.snapshot()
-                ptyTick++
+                if (sess === activeSession()) syncActiveSnapshot()
             }
         }
     }
 
-    /** Sends a typed input line into the active PTY (or launches a new PTY command when the previous one exited). */
+    /** Pastes clipboard text cleanly into the active PTY (without auto-executing unless text contains newline). */
+    fun pasteText(clip: String) {
+        if (clip.isEmpty()) return
+        val normalized = clip.replace("\r\n", "\r").replace('\n', '\r')
+        sendKey(normalized)
+    }
+
+    /** Sends a typed input line into the active PTY (or launches a session if none is active). */
     fun sendInputLine(line: String) {
-        if (ptyActive && ptyRunning && pty != null) {
-            val payload = if (ctrlArmed && line.length == 1) {
-                ctrlArmed = false
-                val ch = line[0].uppercaseChar()
-                if (ch in '@'..'_') (ch.code - 64).toChar().toString() else "$line\r"
-            } else "$line\r"
-            sendKey(payload)
+        val sess = activeSession()
+        if (sess != null && sess.running) {
+            sendKey("$line\r")
         } else {
-            val cmd = line.trim()
-            if (cmd.isNotEmpty()) openInteractive(cmd) else openInteractive("")
+            openInteractive(line)
         }
     }
 
     fun closeInteractive() {
-        ptyJob?.cancel()
-        ptyJob = null
-        val s = pty
-        pty = null
-        ptyRunning = false
-        ptyActive = false
+        // Keep sessions alive when untoggling `$`; only explicit session close kills a PTY.
         ctrlArmed = false
         altArmed = false
-        if (s != null) scope.launch(Dispatchers.IO) { s.stop() }
+        fnArmed = false
     }
 
     // ------------------------------------------------------------------ run
@@ -266,20 +468,16 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         }
     }
 
-    /** Stops the running command (kills the real process in Termux too). */
+    /** Stops the running command (sends SIGINT ^C to active PTY and stops any background install job). */
     fun stop() {
         val j = cur
-        val s = pty
         job?.cancel()
         job = null
-        ptyJob?.cancel()
-        ptyJob = null
         running = false
-        ptyRunning = false
         installing = null
         if (statusLine.startsWith("●")) statusLine = "■ stopped"
         if (j != null) scope.launch(Dispatchers.IO) { j.stop() }
-        if (s != null) scope.launch(Dispatchers.IO) { s.stop() }
+        if (activeSession()?.running == true) sendKey("CTRL_C")
     }
 
     /** One command: start, then poll the bridge every 0.7 s, streaming new lines. Returns the exit code. */
@@ -397,10 +595,11 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
     /** Installs a guide: every step runs in order in a persistent cwd, then auto-launches the tool in the Graphical Termux UI. */
     fun install(g: Guide, autoRun: Boolean = true) {
         if (running || installing != null || g.steps.isEmpty()) return
-        closeInteractive()
+        ensureInteractiveSession()
         tab = TAB_CONSOLE
         installing = g.title
         installStep = 0
+        failedExitCode = 0
         val n = g.steps.size
         append("📦 ${g.emoji} ${g.title} — $n step${if (n == 1) "" else "s"}${if (g.source.isNotBlank() && g.source != "web") " · ${g.source}" else ""}")
         job?.cancel()
@@ -426,7 +625,7 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                 exit == null -> "stopped"
                 exit == 0 && g.usage != null -> "Installed ✓ — launching ${g.usage}…"
                 exit == 0 -> "Installed ✓"
-                else -> "Step failed — MAGIN X can diagnose it"
+                else -> "Step failed — tap Diagnose with AI"
             }
             job = null
             if (exit == 0 && g.usage != null) {
@@ -436,20 +635,34 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                     openInteractive(cmd = g.usage, cwd = workDir, title = "${g.title} · ${g.usage}")
                 }
             } else if (exit != null && exit != 0 && failedStep.isNotBlank()) {
-                append("✖ Failed at: $failedStep (tap 'Ask MAGIN X' below to diagnose)")
+                failedExitCode = exit
+                failedCmd = failedStep
+                append("✖ Failed (exit $exit): $failedStep")
             }
         }
     }
 
-    /** A failed run or install: MAGIN X searches the web for another way (goes to the chat, answer comes back there). */
+    /** Sends a failed command + exit code + terminal tail to MAGIN X AI and switches cleanly out of Termux mode. */
     fun askFix() {
-        val cmd = history.firstOrNull() ?: return
-        val tail = lines.takeLast(12).joinToString("\n").take(900)
+        val code = failedExitCode
+        val sess = activeSession()
+        val cmd = failedCmd.ifBlank { sess?.lastCmd.orEmpty() }.ifBlank { history.firstOrNull().orEmpty() }.ifBlank { "(last terminal command)" }
+        val screenTail = sess?.pty?.screen?.plainText()
+            ?.lines()
+            ?.filter { it.isNotBlank() }
+            ?.takeLast(24)
+            ?.joinToString("\n")
+            .orEmpty()
+        val logTail = lines.takeLast(14).joinToString("\n")
+        val tail = (if (screenTail.isNotBlank()) screenTail else logTail).takeLast(1400)
+        dismissFailure()
+        vm.setTermuxModePref(false)
+        vm.showTermux = false
         vm.send(
-            "/web This failed in my Termux Linux:\n\$ $cmd\n\n```\n$tail\n```\n" +
-                "Say why it failed in one line, then give ONE alternative that works on Android Termux — a single command I can run."
+            "This command failed in my Termux terminal${if (code != 0) " (exit $code)" else ""}:\n" +
+                "`$ $cmd`\n\n```\n$tail\n```\n" +
+                "Diagnose exactly why it failed on Android Termux, explain the fix clearly, and give the best working Termux command or alternative."
         )
-        vm.toast = "MAGIN X is finding another way — open the chat to see it"
     }
 
     // ------------------------------------------------------------------ phone control (adb over wireless debugging)

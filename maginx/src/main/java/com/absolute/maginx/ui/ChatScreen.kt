@@ -177,14 +177,24 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onVoic
                 verticalAlignment = Alignment.CenterVertically
             ) { PixelWordmark(17.dp) }
             Spacer(Modifier.weight(1f))
-            // Termux mode: borderless soft ink pill matching the concept art.
+            // `$` toggle: opens Full Isolated Graphical Termux immediately; tiny green dot shows when a background PTY is warm.
+            val warmShell = vm.termux.sessions.any { it.running }
             Box(
                 Modifier.size(34.dp).clip(RoundedCornerShape(50))
                     .background(if (vm.termuxMode) Mx.Brand.copy(alpha = 0.20f) else Color(0xFF080F1C))
-                    .clickable { vm.setTermuxModePref(!vm.termuxMode) },
+                    .clickable {
+                        vm.termux.tab = com.absolute.maginx.termux.TermuxConsole.TAB_CONSOLE
+                        vm.setTermuxModePref(true)
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Text("$", color = if (vm.termuxMode) Mx.Brand else Mx.Sub, fontSize = 14.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                if (warmShell) {
+                    Box(
+                        Modifier.align(Alignment.TopEnd).padding(5.dp)
+                            .size(5.dp).clip(CircleShape).background(Mx.Ok)
+                    )
+                }
             }
             Spacer(Modifier.size(8.dp))
             Row(
@@ -899,16 +909,11 @@ private fun Composer(
                 Box(Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onPlus), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Add, "Add", tint = Mx.Faint, modifier = Modifier.size(20.dp))
                 }
-                if (vm.termuxMode) {
-                    Text("$ ", color = Mx.Teal, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
-                } else {
-                    Icon(Icons.Outlined.AutoAwesome, null, tint = Mx.Brand, modifier = Modifier.size(20.dp).padding(3.dp))
-                    Spacer(Modifier.size(6.dp))
-                }
+                Icon(Icons.Outlined.AutoAwesome, null, tint = Mx.Brand, modifier = Modifier.size(20.dp).padding(3.dp))
+                Spacer(Modifier.size(6.dp))
                 Box(Modifier.weight(1f).padding(vertical = 13.dp)) {
                     if (text.isEmpty()) Text(
                         when {
-                            vm.termuxMode -> "termux command…"
                             vm.imageMode -> "Describe an image"
                             vm.agentMode -> "Give MAGIN X a job"
                             else -> "Ask MAGIN X or type /…"

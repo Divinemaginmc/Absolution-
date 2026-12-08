@@ -37,6 +37,9 @@ object TermuxTools {
     /** True when [cmd] is a live system resource monitor (htop, top, btop, atop). */
     fun isMonitor(cmd: String): Boolean = firstWord(cmd) in MONITORS_CMD
 
+    /** Safely quotes a path or token for POSIX sh/bash. */
+    fun shellQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+
     /**
      * Makes a catalog/guide install step resilient when re-run:
      *  - `git clone <url> [dir]` pulls instead of failing with exit 128 when `<dir>` is already cloned.
@@ -111,6 +114,12 @@ object TermuxTools {
             private set
         var cy = 0
             private set
+        var cursorVisible = true
+            private set
+        var lastExitCode = 0
+            private set
+        private var scrollTop = 0
+        private var scrollBot = rows - 1
         private var savedX = 0
         private var savedY = 0
         private var fg = 0
@@ -122,6 +131,11 @@ object TermuxTools {
         private val grid: Array<Array<Cell>> get() = if (onAlt) altGrid else mainGrid
 
         @Synchronized
+        fun clearExitError() {
+            lastExitCode = 0
+        }
+
+        @Synchronized
         fun reset(newCols: Int = cols, newRows: Int = rows) {
             cols = newCols.coerceIn(20, 220)
             rows = newRows.coerceIn(8, 100)
@@ -130,6 +144,9 @@ object TermuxTools {
             onAlt = false
             scrollback.clear()
             cx = 0; cy = 0; savedX = 0; savedY = 0
+            cursorVisible = true
+            lastExitCode = 0
+            scrollTop = 0; scrollBot = rows - 1
             fg = 0; bg = 0; bold = false; reverse = false; carry = ""
         }
 
@@ -138,23 +155,33 @@ object TermuxTools {
             return Cell(' ', 0, effBg, false)
         }
 
-        private fun scrollUp() {
+        private fun scrollUp(top: Int = scrollTop, bot: Int = scrollBot) {
             val g = grid
-            if (!onAlt) {
+            val t = top.coerceIn(0, rows - 1)
+            val b = bot.coerceIn(t, rows - 1)
+            if (!onAlt && t == 0 && b == rows - 1) {
                 scrollback.addLast(g[0].copyOf())
-                while (scrollback.size > 240) scrollback.removeFirst()
+                while (scrollback.size > 300) scrollback.removeFirst()
             }
-            for (r in 0 until rows - 1) g[r] = g[r + 1]
-            g[rows - 1] = Array(cols) { Cell() }
+            for (r in t until b) g[r] = g[r + 1]
+            g[b] = Array(cols) { Cell() }
+        }
+
+        private fun scrollDown(top: Int = scrollTop, bot: Int = scrollBot) {
+            val g = grid
+            val t = top.coerceIn(0, rows - 1)
+            val b = bot.coerceIn(t, rows - 1)
+            for (r in b downTo t + 1) g[r] = g[r - 1]
+            g[t] = Array(cols) { Cell() }
         }
 
         private fun putChar(ch: Char) {
             if (cx >= cols) {
                 cx = 0
-                cy++
-                if (cy >= rows) { cy = rows - 1; scrollUp() }
+                if (cy == scrollBot) scrollUp()
+                else if (cy < rows - 1) cy++
             }
-            val effFg = if (reverse) (if (bg != 0) bg else 0xFF060B14.toInt()) else fg
+            val effFg = if (reverse) (if (bg != 0) bg else 0xFF000000.toInt()) else fg
             val effBg = if (reverse) (if (fg != 0) fg else 0xFFE6EDF3.toInt()) else bg
             grid[cy][cx] = Cell(ch, effFg, effBg, bold)
             cx++
@@ -185,12 +212,17 @@ object TermuxTools {
                             ']' -> {
                                 var j = i + 2
                                 var closed = false
+                                var endIdx = i + 2
                                 while (j < n) {
-                                    if (s[j] == '\u0007') { j++; closed = true; break }
-                                    if (s[j] == '\u001B' && j + 1 < n && s[j + 1] == '\\') { j += 2; closed = true; break }
+                                    if (s[j] == '\u0007') { endIdx = j; j++; closed = true; break }
+                                    if (s[j] == '\u001B' && j + 1 < n && s[j + 1] == '\\') { endIdx = j; j += 2; closed = true; break }
                                     j++
                                 }
                                 if (!closed) { carry = s.substring(i); return }
+                                val osc = s.substring(i + 2, endIdx)
+                                if (osc.startsWith("777;mx_exit;")) {
+                                    lastExitCode = osc.removePrefix("777;mx_exit;").trim().toIntOrNull() ?: 0
+                                }
                                 i = j
                             }
                             '(', ')', '*', '+' -> {
@@ -200,14 +232,18 @@ object TermuxTools {
                             '7' -> { savedX = cx; savedY = cy; i += 2 }
                             '8' -> { cx = savedX.coerceIn(0, cols - 1); cy = savedY.coerceIn(0, rows - 1); i += 2 }
                             'c' -> { reset(cols, rows); i += 2 }
-                            'M' -> { if (cy > 0) cy--; i += 2 }
+                            'M' -> {
+                                if (cy == scrollTop) scrollDown()
+                                else if (cy > 0) cy--
+                                i += 2
+                            }
                             else -> i += 2
                         }
                     }
                     c == '\r' -> { cx = 0; i++ }
                     c == '\n' -> {
-                        cy++
-                        if (cy >= rows) { cy = rows - 1; scrollUp() }
+                        if (cy == scrollBot) scrollUp()
+                        else if (cy < rows - 1) cy++
                         i++
                     }
                     c == '\b' -> { if (cx > 0) cx--; i++ }
@@ -229,14 +265,17 @@ object TermuxTools {
             fun p(idx: Int, def: Int) = nums.getOrNull(idx)?.takeIf { it > 0 } ?: def
             val g = grid
             if (priv) {
-                val mode = nums.firstOrNull() ?: 0
-                if (fin == 'h' && (mode == 1049 || mode == 47 || mode == 1047)) {
-                    savedX = cx; savedY = cy
-                    altGrid = Array(rows) { Array(cols) { Cell() } }
-                    onAlt = true; cx = 0; cy = 0
-                } else if (fin == 'l' && (mode == 1049 || mode == 47 || mode == 1047)) {
-                    onAlt = false
-                    cx = savedX.coerceIn(0, cols - 1); cy = savedY.coerceIn(0, rows - 1)
+                for (mode in nums) {
+                    if (fin == 'h' && (mode == 1049 || mode == 47 || mode == 1047)) {
+                        savedX = cx; savedY = cy
+                        altGrid = Array(rows) { Array(cols) { Cell() } }
+                        onAlt = true; cx = 0; cy = 0; scrollTop = 0; scrollBot = rows - 1
+                    } else if (fin == 'l' && (mode == 1049 || mode == 47 || mode == 1047)) {
+                        onAlt = false; scrollTop = 0; scrollBot = rows - 1
+                        cx = savedX.coerceIn(0, cols - 1); cy = savedY.coerceIn(0, rows - 1)
+                    } else if (mode == 25) {
+                        cursorVisible = (fin == 'h')
+                    }
                 }
                 return
             }
@@ -287,6 +326,38 @@ object TermuxTools {
                     val row = g[cy.coerceIn(0, rows - 1)]
                     for (x in cx until minOf(cols, cx + count)) row[x] = blank
                 }
+                'P' -> {
+                    val count = p(0, 1)
+                    val blank = currentBlank()
+                    val row = g[cy.coerceIn(0, rows - 1)]
+                    val start = cx.coerceIn(0, cols - 1)
+                    for (x in start until cols) {
+                        row[x] = if (x + count < cols) row[x + count] else blank
+                    }
+                }
+                '@' -> {
+                    val count = p(0, 1)
+                    val blank = currentBlank()
+                    val row = g[cy.coerceIn(0, rows - 1)]
+                    val start = cx.coerceIn(0, cols - 1)
+                    for (x in cols - 1 downTo start) {
+                        row[x] = if (x - count >= start) row[x - count] else blank
+                    }
+                }
+                'L' -> {
+                    val count = p(0, 1)
+                    if (cy in scrollTop..scrollBot) repeat(count.coerceAtMost(rows)) { scrollDown(cy, scrollBot) }
+                }
+                'M' -> {
+                    val count = p(0, 1)
+                    if (cy in scrollTop..scrollBot) repeat(count.coerceAtMost(rows)) { scrollUp(cy, scrollBot) }
+                }
+                'r' -> {
+                    val top = (p(0, 1) - 1).coerceIn(0, rows - 1)
+                    val bot = (p(1, rows) - 1).coerceIn(top, rows - 1)
+                    scrollTop = top; scrollBot = bot
+                    cx = 0; cy = top
+                }
                 's' -> { savedX = cx; savedY = cy }
                 'u' -> { cx = savedX.coerceIn(0, cols - 1); cy = savedY.coerceIn(0, rows - 1) }
                 'm' -> applySgr(if (nums.isEmpty()) listOf(0) else nums)
@@ -329,9 +400,9 @@ object TermuxTools {
             }
         }
 
-        /** Snapshot of visible lines (includes scrollback when on main screen, trimmed of trailing blank rows). */
+        /** Snapshot of visible lines (includes scrollback when on main screen, with optional solid block cursor). */
         @Synchronized
-        fun snapshot(includeScrollback: Boolean = true): List<List<Cell>> {
+        fun snapshot(includeScrollback: Boolean = true, renderCursor: Boolean = false): List<List<Cell>> {
             val out = ArrayList<List<Cell>>(rows + if (includeScrollback && !onAlt) scrollback.size else 0)
             if (includeScrollback && !onAlt) {
                 for (r in scrollback) out.add(r.toList())
@@ -341,8 +412,20 @@ object TermuxTools {
             for (y in g.indices) {
                 if (g[y].any { it.ch != ' ' || it.bg != 0 } || y == cy) lastNonBlank = y
             }
-            val limit = if (onAlt) rows - 1 else maxOf(lastNonBlank, cy)
-            for (y in 0..limit.coerceAtMost(rows - 1)) out.add(g[y].toList())
+            val limit = if (onAlt) rows - 1 else maxOf(lastNonBlank, cy).coerceAtLeast(0)
+            val showCur = renderCursor && cursorVisible
+            val curX = cx.coerceIn(0, cols - 1)
+            val curY = cy.coerceIn(0, rows - 1)
+            for (y in 0..limit.coerceAtMost(rows - 1)) {
+                if (showCur && y == curY) {
+                    val copy = g[y].copyOf()
+                    val orig = copy[curX]
+                    copy[curX] = Cell(orig.ch, 0xFF000000.toInt(), 0xFFFFFFFF.toInt(), true)
+                    out.add(copy.toList())
+                } else {
+                    out.add(g[y].toList())
+                }
+            }
             return out
         }
 

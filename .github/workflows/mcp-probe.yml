@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/mcp-probe.yml'
       - 'tools/mcp_probe/**'
+  workflow_dispatch:
 
 jobs:
   probe:
@@ -31,6 +32,14 @@ jobs:
             | jq -r '.plugins[] | [.id, .url, (.transport // "auto")] | @tsv' > plugins.tsv
           cut -f1 plugins.tsv
       - name: Compile the app's plugin code + probe
-        run: kotlinc maginx/src/main/java/com/absolute/maginx/plugins/*.kt tools/mcp_probe/Probe.kt -d probe.jar 2>&1 | grep -v '^warning' || true
+        run: |
+          kotlinc -nowarn \
+            maginx/src/main/java/com/absolute/maginx/plugins/*.kt \
+            maginx/src/main/java/com/absolute/maginx/linux/LinuxRules.kt \
+            maginx/src/main/java/com/absolute/maginx/linux/Linux.kt \
+            maginx/src/main/java/com/absolute/maginx/linux/LinuxServer.kt \
+            tools/kt/stubs/*.kt \
+            tools/mcp_probe/Probe.kt \
+            -d probe.jar
       - name: Refresh every plugin like a phone does
         run: java -cp "probe.jar:$RUNNER_TEMP/kotlinc/lib/kotlin-stdlib.jar" com.absolute.maginx.plugins.ProbeKt plugins.tsv

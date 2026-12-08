@@ -118,7 +118,8 @@ fun StatusPanel(
                         "wireless debugging + adb + accessibility"
                     ) {
                         vm.termux.tab = TermuxConsole.TAB_PHONE
-                        onGo(Page.Termux)
+                        vm.setTermuxModePref(true)
+                        onGo(Page.Home)
                     }
                 }
                 item {
@@ -140,35 +141,46 @@ fun StatusPanel(
                 }
                 item { StatusRow("deep think", if (vm.deep) "on" else "off", if (vm.deep) Mx.Ok else Mx.Faint, "longer, heavier answers") { vm.setDeepPref(!vm.deep) } }
                 item {
-                    StatusRow("terminal", if (vm.termuxMode) "on — every message" else "off — $ prefix", if (vm.termuxMode) Mx.Brand else Mx.Faint, "runs on this phone's Termux") {
+                    StatusRow(
+                        "terminal ($)",
+                        if (vm.termuxMode) "on · full termux" else "off · ai mode",
+                        if (vm.termuxMode) Mx.Brand else Mx.Faint,
+                        "isolated graphical Termux ($ toggle)"
+                    ) {
+                        vm.termux.tab = TermuxConsole.TAB_CONSOLE
                         vm.setTermuxModePref(!vm.termuxMode)
+                        onClose()
                     }
                 }
 
                 // Full Termux suite restored right in the right menu.
                 item { SectionHdr("termux") }
                 item {
-                    NavRow("termux console", "graphical terminal · keys · graphs") {
+                    NavRow("termux console", "isolated pure-black terminal · live cursor") {
                         vm.termux.tab = TermuxConsole.TAB_CONSOLE
-                        onGo(Page.Termux)
+                        vm.setTermuxModePref(true)
+                        onGo(Page.Home)
                     }
                 }
                 item {
                     NavRow("plugins & ai clis", "claude · codex · freellmapi · htop · btm") {
                         vm.termux.tab = TermuxConsole.TAB_PLUGINS
-                        onGo(Page.Termux)
+                        vm.setTermuxModePref(true)
+                        onGo(Page.Home)
                     }
                 }
                 item {
                     NavRow("search tools & guides", "install any tool & launch its ui") {
                         vm.termux.tab = TermuxConsole.TAB_SEARCH
-                        onGo(Page.Termux)
+                        vm.setTermuxModePref(true)
+                        onGo(Page.Home)
                     }
                 }
                 item {
                     NavRow("phone wireless & accessibility", "pair · adb · keyboard · speed lab") {
                         vm.termux.tab = TermuxConsole.TAB_PHONE
-                        onGo(Page.Termux)
+                        vm.setTermuxModePref(true)
+                        onGo(Page.Home)
                     }
                 }
                 item { NavRow("linux bridge", "node + mcp servers") { onGo(Page.Linux) } }
