@@ -169,15 +169,15 @@ private fun Shell(vm: MxViewModel) {
     fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     fun home() { while (stack.size > 1) stack.removeAt(stack.lastIndex); menuOpen = false; statusOpen = false }
 
-    // Back NEVER closes the app: panels close first, then pages pop, and at Home the app steps aside
-    // into recents (moveTaskToBack) instead of finishing — state stays, like Termux.
-    val activity = LocalContext.current as? android.app.Activity
+    // Back NEVER leaves the app (the owner's rule): panels close first, pages pop, and at Home the
+    // press is consumed and does nothing at all — MAGIN X stays exactly where it is. moveTaskToBack
+    // still shows the launcher, which reads as "closed", so Home back is a no-op.
     BackHandler(enabled = true) {
         when {
             menuOpen -> menuOpen = false
             statusOpen -> statusOpen = false
             stack.size > 1 -> back()
-            else -> activity?.moveTaskToBack(true)
+            else -> { /* Home: stay put — the app does not leave */ }
         }
     }
 
@@ -188,7 +188,7 @@ private fun Shell(vm: MxViewModel) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val startX = down.position.x
-            val edge = 36.dp.toPx()
+            val edge = 48.dp.toPx()
             val side = if (startX <= edge) "L" else if (startX >= size.width - edge) "R" else null
             if (side == null) return@awaitEachGesture
             var travelled = 0f
@@ -238,11 +238,45 @@ private fun Shell(vm: MxViewModel) {
             }
         }
         }
-        // Termux-style edges (the owner's call): the middle band of each bezel belongs to MAGIN X, so the
-        // system back gesture can't close the app from there - the swipe reaches the app and opens the
-        // menu (left) / status (right). These strips carry NO pointer input: touches pass straight through.
-        Box(Modifier.height(220.dp).width(28.dp).align(Alignment.CenterStart).systemGestureExclusion())
-        Box(Modifier.height(220.dp).width(28.dp).align(Alignment.CenterEnd).systemGestureExclusion())
+        // Termux-style edges (the owner's call): a 200dp band on each bezel is EXCLUDED from the system
+        // back gesture AND carries its own swipe detector. 200dp = the system's exclusion cap (anything
+        // taller is ignored wholesale), and on gesture nav the system otherwise eats the swipe as "back"
+        // before the app ever sees it — that is exactly why the left menu seemed dead. Swipe in the band
+        // opens that side's panel; the band is gesture-only bezel, like Termux's.
+        Box(
+            Modifier.height(200.dp).width(28.dp).align(Alignment.CenterStart)
+                .systemGestureExclusion()
+                .pointerInput("L") {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        var x = 0f
+                        while (true) {
+                            val e = awaitPointerEvent()
+                            val c = e.changes.firstOrNull() ?: break
+                            if (!c.pressed) break
+                            x += c.positionChange().x
+                            if (x > 60f) { if (!menuOpen && !statusOpen) menuOpen = true; break }
+                        }
+                    }
+                }
+        )
+        Box(
+            Modifier.height(200.dp).width(28.dp).align(Alignment.CenterEnd)
+                .systemGestureExclusion()
+                .pointerInput("R") {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        var x = 0f
+                        while (true) {
+                            val e = awaitPointerEvent()
+                            val c = e.changes.firstOrNull() ?: break
+                            if (!c.pressed) break
+                            x += c.positionChange().x
+                            if (x < -60f) { if (!menuOpen && !statusOpen) statusOpen = true; break }
+                        }
+                    }
+                }
+        )
         // Scrim + panels: the menu slides from the left edge, the status panel from the right edge.
         if (menuOpen || statusOpen) {
             Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable(enabled = true) { menuOpen = false; statusOpen = false })
