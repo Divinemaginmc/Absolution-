@@ -135,6 +135,16 @@ import com.absolute.maginx.data.ChatMsg
 import com.absolute.maginx.util.Media
 import java.io.File
 
+// The assistant workspace has its own palette; the preserved Termux screen keeps its original theme.
+private object WorkspaceColors {
+    val Background = Color(0xFF061512)
+    val Surface = Color(0xFF122D28)
+    val Raised = Color(0xFF1B3B34)
+    val Outline = Color(0xFF335A4F)
+    val Accent = Color(0xFF9DE6C0)
+    val Muted = Color(0xFFAAC4B8)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onVoice: () -> Unit, onImage: (String) -> Unit) {
@@ -166,54 +176,27 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onVoic
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Mx.Bg).imePadding()) {
-        // ------------------------------------------------- top bar: wordmark (menu) + live chip (status)
+    Column(Modifier.fillMaxSize().background(WorkspaceColors.Background).imePadding()) {
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onMenu).padding(horizontal = 4.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) { PixelWordmark(17.dp) }
-            Spacer(Modifier.weight(1f))
-            // `$` toggle: opens Full Isolated Graphical Termux immediately; tiny green dot shows when a background PTY is warm.
-            val warmShell = vm.termux.sessions.any { it.running }
-            Box(
-                Modifier.size(34.dp).clip(RoundedCornerShape(50))
-                    .background(if (vm.termuxMode) Mx.Brand.copy(alpha = 0.20f) else Color(0xFF080F1C))
-                    .clickable {
-                        vm.termux.tab = com.absolute.maginx.termux.TermuxConsole.TAB_CONSOLE
-                        vm.setTermuxModePref(true)
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Text("$", color = if (vm.termuxMode) Mx.Brand else Mx.Sub, fontSize = 14.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-                if (warmShell) {
-                    Box(
-                        Modifier.align(Alignment.TopEnd).padding(5.dp)
-                            .size(5.dp).clip(CircleShape).background(Mx.Ok)
-                    )
-                }
+            RoundIcon(Icons.Outlined.Menu, "Open menu", onMenu, size = 42.dp,
+                bg = WorkspaceColors.Surface, tint = Color.White)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text("MAGIN X", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text("AI workspace", color = WorkspaceColors.Muted, fontSize = 11.sp)
             }
+            RoundIcon(Icons.Outlined.GraphicEq, "Connection status", onStatus, size = 42.dp,
+                bg = WorkspaceColors.Surface, tint = WorkspaceColors.Accent)
             Spacer(Modifier.size(8.dp))
-            Row(
-                Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF080F1C))
-                    .clickable(onClick = onStatus).padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(if (vm.phoneLinkUp) Mx.Ok else Mx.Faint))
-                Spacer(Modifier.size(8.dp))
-                Text("ADB Live", color = Mx.Sub, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-            }
-            Spacer(Modifier.size(4.dp))
-            RoundIcon(Icons.Outlined.EditNote, "New chat", { vm.newChat() }, bg = Color.Transparent, tint = Mx.Faint)
+            RoundIcon(Icons.Outlined.EditNote, "New chat", { vm.newChat() }, size = 42.dp,
+                bg = WorkspaceColors.Surface, tint = Color.White)
         }
 
-        // ---------------------------------------------------------------- body
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (messages.isEmpty()) {
-                EmptyState(persona, vm.aboutName, vm.currentId)
+                WorkspaceWelcome(persona, vm.aboutName, onPrompt = { text = it })
             } else {
                 MessageList(vm, messages, onImage)
             }
@@ -283,63 +266,52 @@ private fun greetingFor(personaId: String, name: String): String {
 }
 
 @Composable
-private fun EmptyState(persona: Persona, name: String, chatKey: String?) {
-    // The concept art (8 Dec): a breathing blue orb, "Hey {name}," with the name lit blue,
-    // "What can I help with?" under it, then the composer. Element positions unchanged -
-    // the visuals caught up to the BLACK+BLUE brand.
-    // Two slow, overlapping loops = the "alive glow" from the concept art: the blob breathes while the
-    // blue bloom behind it pulses out of phase. No abrupt keyframes - Reverse tweens only.
-    val breathe by rememberInfiniteTransition(label = "orb").animateFloat(
-        0.97f, 1.03f, infiniteRepeatable(tween(4200), RepeatMode.Reverse), label = "breathe"
-    )
-    val glow by rememberInfiniteTransition(label = "orbGlow").animateFloat(
-        0.14f, 0.30f, infiniteRepeatable(tween(5200), RepeatMode.Reverse), label = "glow"
-    )
+internal fun WorkspaceWelcome(persona: Persona, name: String, onPrompt: (String) -> Unit) {
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 28.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp),
+        verticalArrangement = Arrangement.Center
     ) {
-        Image(
-            painterResource(R.drawable.mx_orb),
-            null,
-            Modifier
-                .align(Alignment.CenterHorizontally)
-                .fillMaxSize(0.44f)
-                .graphicsLayer { scaleX = breathe; scaleY = breathe }
-                .drawBehind {
-                    drawCircle(
-                        Brush.radialGradient(listOf(Mx.Brand.copy(alpha = glow), Color.Transparent)),
-                        radius = size.maxDimension / 2f
-                    )
-                }
-        )
-        Spacer(Modifier.height(30.dp))
-        Text(buildAnnotatedString {
-            val n = name.trim().substringBefore(' ')
-            if (n.isBlank()) append("Hey") else append("Hey ")
-            if (n.isNotBlank()) withStyle(SpanStyle(color = Mx.Brand, fontWeight = FontWeight.Bold)) { append(n) }
-            append(",")
-        }, color = Mx.Text, fontSize = 26.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.height(6.dp))
-        Text("What can I help with?", color = Mx.Sub, fontSize = 21.sp)
+        Box(
+            Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(WorkspaceColors.Raised),
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Outlined.Code, null, tint = WorkspaceColors.Accent) }
+        Spacer(Modifier.height(22.dp))
+        val firstName = name.trim().substringBefore(' ')
+        Text(if (firstName.isBlank()) "Let's build" else "Let's build, $firstName",
+            color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.SemiBold, lineHeight = 36.sp)
+        Text("something great.", color = WorkspaceColors.Accent, fontSize = 29.sp, lineHeight = 36.sp)
+        Spacer(Modifier.height(10.dp))
+        Text("Describe the task. Review the work. Make it yours.", color = WorkspaceColors.Muted, fontSize = 14.sp, lineHeight = 21.sp)
         if (persona.id != "default") {
-            Spacer(Modifier.height(10.dp))
-            Text("${persona.emoji}  ${persona.name} · ${persona.tagline}", color = Mx.Sub, fontSize = 13.sp)
+            Spacer(Modifier.height(8.dp))
+            Text("${persona.emoji}  ${persona.name} · ${persona.tagline}", color = WorkspaceColors.Muted, fontSize = 12.sp)
         }
         if (persona.id == "psychoroast") {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Analysis and humour, not therapy or a diagnosis. In a crisis, call your local emergency number.",
-                color = Mx.Faint, fontSize = 12.sp
-            )
+            Spacer(Modifier.height(8.dp))
+            Text("Analysis and humour, not therapy or a diagnosis. In a crisis, call your local emergency number.",
+                color = WorkspaceColors.Muted, fontSize = 12.sp)
         }
-        Spacer(Modifier.height(18.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.AutoAwesome, null, tint = Mx.Sub, modifier = Modifier.size(13.dp))
-            Spacer(Modifier.size(6.dp))
-            Text("\$ <command> runs Termux  ·  tap MAGIN X for chats · ADB Live for status", color = Mx.Faint, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-        }
+        Spacer(Modifier.height(24.dp))
+        Text("START A TASK", color = WorkspaceColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+        Spacer(Modifier.height(10.dp))
+        WorkspaceSuggestion("Explore a codebase", "Help me understand this project and its structure.", onPrompt)
+        Spacer(Modifier.height(8.dp))
+        WorkspaceSuggestion("Plan a feature", "Help me plan a feature before making changes.", onPrompt)
+        Spacer(Modifier.height(8.dp))
+        WorkspaceSuggestion("Investigate a bug", "Help me investigate a bug and suggest how to test the fix.", onPrompt)
+        Spacer(Modifier.height(14.dp))
+    }
+}
+
+@Composable
+private fun WorkspaceSuggestion(title: String, prompt: String, onPrompt: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(WorkspaceColors.Surface)
+            .clickable { onPrompt(prompt) }.padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Text("↗", color = WorkspaceColors.Accent, fontSize = 18.sp)
     }
 }
 
@@ -894,22 +866,22 @@ private fun Composer(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(50))
-                    .background(Brush.horizontalGradient(listOf(Color(0xFF0B1E3C), Color(0xFF070F1E))))
+                    .background(WorkspaceColors.Surface)
                     .drawBehind {
                         // the horizon glow: a soft blue halo hugging the pill, like the concept art
                         drawRoundRect(
-                            Mx.Brand.copy(alpha = 0.14f),
+                            WorkspaceColors.Accent.copy(alpha = 0.07f),
                             cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
                             style = Stroke(width = 14f)
                         )
                     }
-                    .border(1.dp, Mx.Brand.copy(alpha = 0.35f), RoundedCornerShape(50)).padding(start = 6.dp, end = 8.dp),
+                    .border(1.dp, WorkspaceColors.Outline, RoundedCornerShape(50)).padding(start = 6.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onPlus), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Add, "Add", tint = Mx.Faint, modifier = Modifier.size(20.dp))
                 }
-                Icon(Icons.Outlined.AutoAwesome, null, tint = Mx.Brand, modifier = Modifier.size(20.dp).padding(3.dp))
+                Icon(Icons.Outlined.AutoAwesome, null, tint = WorkspaceColors.Accent, modifier = Modifier.size(20.dp).padding(3.dp))
                 Spacer(Modifier.size(6.dp))
                 Box(Modifier.weight(1f).padding(vertical = 13.dp)) {
                     if (text.isEmpty()) Text(
@@ -924,14 +896,14 @@ private fun Composer(
                         value = text,
                         onValueChange = onText,
                         textStyle = TextStyle(color = Mx.Text, fontSize = 15.sp, lineHeight = 21.sp),
-                        cursorBrush = SolidColor(Mx.Brand),
+                        cursorBrush = SolidColor(WorkspaceColors.Accent),
                         maxLines = 6,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
                 when {
                     vm.streaming -> RoundIcon(Icons.Outlined.Stop, "Stop", { vm.stop() }, size = 34.dp, bg = Color.Transparent, tint = Mx.Danger)
-                    hasContent -> RoundIcon(Icons.Outlined.ArrowUpward, "Send", onSend, size = 36.dp, bg = Mx.Brand, tint = Color.White)
+                    hasContent -> RoundIcon(Icons.Outlined.ArrowUpward, "Send", onSend, size = 36.dp, bg = WorkspaceColors.Accent, tint = WorkspaceColors.Background)
                     else -> Box(Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onMic), contentAlignment = Alignment.Center) {
                         Icon(Icons.Outlined.Mic, "Dictate", tint = Mx.Faint, modifier = Modifier.size(18.dp))
                     }
@@ -945,12 +917,12 @@ private fun Composer(
 private fun ModeChip(label: String, on: Boolean, onClick: () -> Unit) {
     Text(
         label,
-        color = if (on) Color(0xFFD8E9FF) else Mx.Sub,
+        color = if (on) WorkspaceColors.Accent else WorkspaceColors.Muted,
         fontSize = 12.sp,
         fontFamily = FontFamily.Monospace,
         fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
         modifier = Modifier.clip(RoundedCornerShape(50))
-            .background(if (on) Mx.Brand.copy(alpha = 0.16f) else Color(0xFF080F1C))
+            .background(if (on) WorkspaceColors.Raised else WorkspaceColors.Surface)
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp)
     )
 }

@@ -1064,7 +1064,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     var phoneLinkUp by mutableStateOf(false)
 
     /** `$` toggle: ON = Full Isolated Graphical Termux; OFF = pure MAGIN X AI mode (with background PTYs kept warm). */
-    var termuxMode by mutableStateOf(store.bool("termux_mode", false))
+    // Always start in the assistant; the preserved terminal remains available from Settings.
+    var termuxMode by mutableStateOf(false)
     fun setTermuxModePref(v: Boolean) {
         termuxMode = v
         store.putBool("termux_mode", v)

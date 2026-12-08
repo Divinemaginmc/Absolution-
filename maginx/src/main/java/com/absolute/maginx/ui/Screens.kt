@@ -1160,6 +1160,11 @@ fun ProjectDetailScreen(vm: MxViewModel, id: String, onBack: () -> Unit, onOpenC
     }
 }
 
+@Composable
+internal fun TermuxSettingsEntry(onOpen: () -> Unit) {
+    ListRow(Icons.Outlined.Code, "Termux workspace", "Open the original interactive terminal, plugins and themes", onClick = onOpen)
+}
+
 // =========================================================================== Settings
 
 @Composable
@@ -1222,6 +1227,10 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
                 RowDivider()
                 ListRow(Icons.Outlined.Close, "Dismiss", null, chevron = false) { vm.dismissCrash() }
             }
+        }
+        SectionLabel("Developer tools")
+        Group {
+            TermuxSettingsEntry { go(Page.Termux) }
         }
         SectionLabel("Backup")
         Group {
