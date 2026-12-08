@@ -1,10 +1,13 @@
 package com.absolute.maginx.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,31 +24,62 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Equalizer
+import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.absolute.maginx.MxViewModel
-import com.absolute.maginx.linux.Linux
 import com.absolute.maginx.termux.Guide
 import com.absolute.maginx.termux.TermuxConsole
 import com.absolute.maginx.termux.TermuxStats
@@ -59,20 +93,27 @@ private val Good = Color(0xFF34C759)
 private val Bad = Color(0xFFFF6B6B)
 private val Warn = Color(0xFFFFB020)
 private val Plum = Color(0xFFB98CFF)
-private val TermBg = Color(0xFF040810)
-private val KeyBg = Color(0xFF0E1624)
+private val PureBlack = Color(0xFF000000)
+private val TermBg = Color(0xFF000000)
 private val KeyActive = Color(0xFF2F7CF6)
 
 /**
- * /termux — the full-screen Termux console + Graphical Interactive Terminal.
- * Four tabs: Console (live graphical VT100 terminal with Termux extra keys + CPU/RAM usage graphs + install log),
- * Search (fetches web guides into Install / Run cards), Plugins (AI CLIs, Termux packages, monitors),
- * Phone (Wireless Debugging pairing + Agent Service Accessibility fast lane).
+ * Full Isolated Graphical Termux (`$` toggled ON):
+ * Pure #000000 edge-to-edge terminal with live block cursor `█`, direct Android soft-keyboard typing
+ * right on the canvas (zero bottom text input box), pure-black Termux extra-keys bar + tiny Paste icon,
+ * tiny top-left icons (Terminal, Search, Plugins, Phone, Graphs, +Session) each with its own interface,
+ * top-right `$` toggle returning to MAGIN X AI while keeping PTY sessions alive in background, and a
+ * failure-only "Diagnose with AI" pill when a command exits non-zero.
  */
 @Composable
 fun TermuxConsoleScreen(vm: MxViewModel, onBack: () -> Unit, onLinux: () -> Unit, onChat: () -> Unit) {
     val c = vm.termux
-    LaunchedEffect(Unit) { vm.attachLinux(); vm.linux.refresh(); c.phoneCheck() }
+    LaunchedEffect(Unit) {
+        vm.attachLinux()
+        vm.linux.refresh()
+        c.ensureInteractiveSession()
+        c.phoneCheck()
+    }
     LaunchedEffect(Unit) {
         while (true) {
             delay(3_000)
@@ -80,130 +121,205 @@ fun TermuxConsoleScreen(vm: MxViewModel, onBack: () -> Unit, onLinux: () -> Unit
             if (c.tab == TermuxConsole.TAB_PHONE) c.phoneCheck()
         }
     }
-    Column(Modifier.fillMaxSize().background(Mx.Bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
-        PageBar("Termux", onBack, actions = { StatusChip(vm, onLinux) })
-        Tabs(c)
+    Column(
+        Modifier.fillMaxSize().background(PureBlack).statusBarsPadding().navigationBarsPadding().imePadding()
+    ) {
+        TermuxMicroHeader(
+            c = c,
+            vm = vm,
+            onLinux = onLinux,
+            onExitTermux = {
+                vm.setTermuxModePref(false)
+                vm.showTermux = false
+                onChat()
+            }
+        )
         when (c.tab) {
             TermuxConsole.TAB_SEARCH -> SearchTab(c, vm)
             TermuxConsole.TAB_PLUGINS -> PluginsTab(c, vm)
-            TermuxConsole.TAB_PHONE -> PhoneTab(c, vm, onChat)
-            else -> ConsoleTab(c)
+            TermuxConsole.TAB_PHONE -> PhoneTab(c, vm) {
+                vm.setTermuxModePref(false)
+                vm.showTermux = false
+                onChat()
+            }
+            else -> ConsoleTab(c, vm, onLinux)
         }
     }
 }
 
 @Composable
-private fun StatusChip(vm: MxViewModel, onLinux: () -> Unit) {
-    val lx = vm.linux
-    val label = when {
-        lx.tier.isBlank() -> "Set up Linux ›"
-        lx.connected -> when (lx.tier) {
-            Linux.TERMUX -> "Termux · live ›"
-            Linux.CODESPACE -> "Codespace · live ›"
-            else -> "Cloud · live ›"
-        }
-        else -> "Not running ›"
-    }
-    val ok = lx.connected
+private fun TermuxMicroHeader(
+    c: TermuxConsole,
+    vm: MxViewModel,
+    onLinux: () -> Unit,
+    onExitTermux: () -> Unit
+) {
     Row(
-        Modifier.clip(RoundedCornerShape(50)).background(Mx.Surface2).clickable { onLinux() }.padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().background(PureBlack).padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(if (ok) Good else Warn))
-        Spacer(Modifier.width(6.dp))
-        Text(label, color = Mx.Sub, fontSize = 12.sp)
-    }
-}
+        // Tiny top-left icon strip: each icon opens its own dedicated interface cleanly.
+        TinyTopIcon(
+            icon = Icons.Outlined.Terminal,
+            active = c.tab == TermuxConsole.TAB_CONSOLE,
+            desc = "Terminal"
+        ) { c.tab = TermuxConsole.TAB_CONSOLE; c.ensureInteractiveSession() }
 
-@Composable
-private fun Tabs(c: TermuxConsole) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(
-            TermuxConsole.TAB_CONSOLE to "Console",
-            TermuxConsole.TAB_SEARCH to "Search",
-            TermuxConsole.TAB_PLUGINS to "Plugins",
-            TermuxConsole.TAB_PHONE to "Phone"
-        ).forEach { (id, label) ->
-            val on = c.tab == id
-            Text(
-                label,
-                color = if (on) Color.White else Mx.Sub,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f).clip(RoundedCornerShape(50))
-                    .background(if (on) Mx.Brand.copy(alpha = 0.24f) else Mx.Surface2)
-                    .clickable { c.tab = id }.padding(vertical = 8.dp),
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-}
+        TinyTopIcon(
+            icon = Icons.Outlined.Search,
+            active = c.tab == TermuxConsole.TAB_SEARCH,
+            desc = "Search tools & guides"
+        ) { c.tab = TermuxConsole.TAB_SEARCH }
 
-// ------------------------------------------------------------------ Console + Graphical Termux Terminal
+        TinyTopIcon(
+            icon = Icons.Outlined.Extension,
+            active = c.tab == TermuxConsole.TAB_PLUGINS,
+            desc = "Plugins & AI CLIs"
+        ) { c.tab = TermuxConsole.TAB_PLUGINS }
 
-@Composable
-private fun ConsoleTab(c: TermuxConsole) {
-    val logScroll = rememberScrollState()
-    val ptyVScroll = rememberScrollState()
-    val ptyHScroll = rememberScrollState()
+        TinyTopIcon(
+            icon = Icons.Outlined.PhoneAndroid,
+            active = c.tab == TermuxConsole.TAB_PHONE,
+            desc = "Phone link"
+        ) { c.tab = TermuxConsole.TAB_PHONE }
 
-    Column(Modifier.fillMaxSize()) {
-        // Mode & Graphs control bar
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        TinyTopIcon(
+            icon = Icons.Outlined.Equalizer,
+            active = c.showGraphs,
+            desc = "CPU & RAM HUD"
         ) {
-            Text(
-                if (c.ptyActive) "⌨ ${c.ptyTitle.take(26)}" else "📋 Output log",
-                color = if (c.ptyActive) Mx.Brand else Mx.Text,
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(50))
-                    .background(if (c.ptyActive) Mx.Brand.copy(alpha = 0.16f) else Mx.Surface2)
-                    .clickable {
-                        if (c.ptyActive) c.closeInteractive() else c.openInteractive("")
+            c.tab = TermuxConsole.TAB_CONSOLE
+            c.toggleGraphs()
+        }
+
+        // Multi-session tabs (kept warm in background) + tiny '+' to spawn another shell
+        if (c.sessions.size > 1) {
+            Row(
+                Modifier.padding(start = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                c.sessions.forEachIndexed { idx, sess ->
+                    val sel = idx == c.activeSessionIdx && c.tab == TermuxConsole.TAB_CONSOLE
+                    Row(
+                        Modifier.clip(RoundedCornerShape(6.dp))
+                            .background(if (sel) Mx.Brand.copy(alpha = 0.22f) else Color(0xFF0B0F17))
+                            .clickable { c.selectSession(idx) }
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "${sess.id}",
+                            color = if (sel) Mx.Brand else Mx.Faint,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (sel) {
+                            Spacer(Modifier.width(3.dp))
+                            Icon(
+                                Icons.Outlined.Close,
+                                contentDescription = "Close session",
+                                tint = Mx.Faint,
+                                modifier = Modifier.size(10.dp).clickable { c.closeSession(idx) }
+                            )
+                        }
                     }
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-            )
-            Text(
-                if (c.ptyActive) "Switch to log" else "Open Shell ▸",
-                color = Mx.Sub,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Mx.Surface2)
-                    .clickable { if (c.ptyActive) c.closeInteractive() else c.openInteractive("") }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                "📊 Graphs",
-                color = if (c.showGraphs) Good else Mx.Sub,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier.clip(RoundedCornerShape(50))
-                    .background(if (c.showGraphs) Good.copy(alpha = 0.16f) else Mx.Surface2)
-                    .clickable { c.toggleGraphs() }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            )
-            if (c.running || c.installing != null || c.ptyRunning) {
-                Text(
-                    "■ Stop",
-                    color = Bad,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF2A1212))
-                        .clickable { c.stop() }.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
+                }
+            }
+        }
+        if (c.sessions.size < 4) {
+            TinyTopIcon(
+                icon = Icons.Outlined.Add,
+                active = false,
+                desc = "New shell session"
+            ) { c.newSession() }
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        // Tiny Linux bridge health indicator (tappable -> Linux bridge setup screen if offline)
+        val bridgeOk = vm.linux.connected
+        Row(
+            Modifier.clip(RoundedCornerShape(50))
+                .clickable(onClick = onLinux)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(if (bridgeOk) Good else Warn))
+            if (!bridgeOk) {
+                Spacer(Modifier.width(4.dp))
+                Text("bridge", color = Warn, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
             }
         }
 
-        // Optional live CPU / RAM / Swap graphical usage bars
+        Spacer(Modifier.width(4.dp))
+
+        // `$` toggle: untoggles Full Termux and returns straight to normal MAGIN X AI Chat (keeping PTYs alive in background)
+        Box(
+            Modifier.size(30.dp).clip(RoundedCornerShape(50))
+                .background(Mx.Brand.copy(alpha = 0.24f))
+                .clickable(onClick = onExitTermux),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                "$",
+                color = Mx.Brand,
+                fontSize = 13.5.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun TinyTopIcon(
+    icon: ImageVector,
+    active: Boolean,
+    desc: String,
+    onClick: () -> Unit
+) {
+    Box(
+        Modifier.size(28.dp).clip(RoundedCornerShape(7.dp))
+            .background(if (active) Mx.Brand.copy(alpha = 0.18f) else Color.Transparent)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = desc,
+            tint = if (active) Mx.Brand else Color(0xFF7D8590),
+            modifier = Modifier.size(15.5.dp)
+        )
+    }
+}
+
+// ------------------------------------------------------------------ Pure-Black Isolated Graphical Terminal
+
+@Composable
+private fun ConsoleTab(c: TermuxConsole, vm: MxViewModel, onLinux: () -> Unit) {
+    val ptyVScroll = rememberScrollState()
+    val ptyHScroll = rememberScrollState()
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val clipboard = LocalClipboardManager.current
+    val tapSource = remember { MutableInteractionSource() }
+    var sentinelField by remember { mutableStateOf(TextFieldValue(" ", TextRange(1))) }
+
+    // Auto-focus terminal canvas so user can start typing at the block cursor immediately.
+    LaunchedEffect(Unit) {
+        c.ensureInteractiveSession()
+        delay(120)
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    Column(Modifier.fillMaxSize().background(PureBlack)) {
+        // Optional live CPU / RAM / Swap HUD (toggled via tiny Equalizer icon in top-left)
         if (c.showGraphs) {
             val snap = c.stats
             if (snap != null) {
-                Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                Box(Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) {
                     TermuxUsageStrip(snap)
                 }
             } else {
@@ -211,118 +327,197 @@ private fun ConsoleTab(c: TermuxConsole) {
             }
         }
 
-        // Main terminal viewport: 2D VT100 graphical screen when interactive, streaming log otherwise
-        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
-            if (c.ptyActive) {
-                LaunchedEffect(c.ptyTick) {
-                    if (ptyVScroll.maxValue > 0) ptyVScroll.scrollTo(ptyVScroll.maxValue)
-                }
-                Column(
-                    Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(TermBg)
-                        .verticalScroll(ptyVScroll).horizontalScroll(ptyHScroll).padding(10.dp)
-                ) {
-                    if (c.ptyGrid.isEmpty()) {
-                        Text("starting session…", color = Mx.Faint, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                    } else {
-                        c.ptyGrid.forEach { row ->
-                            Text(
-                                renderVtRow(row),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.5.sp,
-                                lineHeight = 16.5.sp,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-            } else {
-                LaunchedEffect(c.lines.size, c.running) { logScroll.animateScrollTo(logScroll.maxValue) }
-                Column(
-                    Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(TermBg)
-                        .verticalScroll(logScroll).padding(12.dp)
-                ) {
-                    if (c.lines.isEmpty()) {
-                        Text(
-                            "Termux ready.\n\n• Tap 'Open Shell ▸' above for an interactive terminal with Termux keys\n" +
-                                "• Tap '📊 Graphs' for live CPU & RAM bars\n" +
-                                "• Or pick any tool in Plugins / Search — MAGIN X installs every step and opens the tool here.",
-                            color = Mx.Faint, fontSize = 12.sp, fontFamily = FontFamily.Monospace, lineHeight = 18.sp
-                        )
-                    }
-                    c.lines.forEach { l -> LineText(l) }
-                    if (c.running) Text(c.statusLine, color = Mx.Sub, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                }
-            }
-        }
-
-        // Status / Diagnose row
-        if (c.statusLine.isNotBlank() && !c.running && !c.ptyRunning) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Multi-step install progress banner (only visible while a 1-tap Plugin/Guide install is actively running)
+        if (c.installing != null) {
+            Row(
+                Modifier.fillMaxWidth().background(Color(0xFF080D16)).padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CircularProgressIndicator(Modifier.size(12.dp), color = Mx.Brand, strokeWidth = 1.6.dp)
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    c.statusLine,
-                    color = when {
-                        c.statusLine.startsWith("✖") -> Bad
-                        c.statusLine.startsWith("✓") -> Good
-                        else -> Mx.Faint
-                    },
+                    c.installNote.ifBlank { "Installing ${c.installing}…" },
+                    color = Mx.Sub,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                if (c.statusLine.startsWith("✖")) {
+                Text(
+                    "Stop",
+                    color = Bad,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { c.stop() }.padding(start = 8.dp)
+                )
+            }
+        }
+
+        // Edge-to-edge #000000 terminal canvas with direct soft-keyboard input at the solid white block cursor `█`
+        BoxWithConstraints(
+            Modifier.weight(1f).fillMaxWidth().background(PureBlack)
+                .clickable(interactionSource = tapSource, indication = null) {
+                    runCatching { focusRequester.requestFocus() }
+                    keyboard?.show()
+                }
+        ) {
+            val estCols = ((maxWidth.value - 12f) / 7.6f).toInt().coerceIn(40, 160)
+            val estRows = ((maxHeight.value - 8f) / 17.5f).toInt().coerceIn(14, 65)
+            LaunchedEffect(estCols, estRows, c.activeSessionIdx) {
+                c.resizePty(estCols, estRows)
+            }
+            LaunchedEffect(c.ptyTick) {
+                if (ptyVScroll.maxValue > 0) ptyVScroll.scrollTo(ptyVScroll.maxValue)
+            }
+
+            // Hidden 1dp sentinel BasicTextField: captures soft keyboard keystrokes, Backspace, Enter, and hardware keys
+            // without predictive word-buffering, streaming straight into the PTY.
+            BasicTextField(
+                value = sentinelField,
+                onValueChange = { next ->
+                    val s = next.text
+                    when {
+                        s.isEmpty() -> c.sendKey("BKSP")
+                        s == " " -> { /* cursor / selection no-op */ }
+                        s.startsWith(" ") -> {
+                            val typed = s.substring(1).replace("\r\n", "\r").replace('\n', '\r')
+                            if (typed.isNotEmpty()) c.sendKey(typed)
+                        }
+                        else -> {
+                            val typed = s.replace("\r\n", "\r").replace('\n', '\r')
+                            if (typed.isNotEmpty()) c.sendKey(typed)
+                        }
+                    }
+                    sentinelField = TextFieldValue(" ", TextRange(1))
+                },
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.None
+                ),
+                cursorBrush = SolidColor(Color.Transparent),
+                modifier = Modifier.size(1.dp).alpha(0.01f).focusRequester(focusRequester)
+                    .onKeyEvent { ev ->
+                        if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
+                        when (ev.key) {
+                            Key.DirectionUp -> { c.sendKey("UP"); true }
+                            Key.DirectionDown -> { c.sendKey("DOWN"); true }
+                            Key.DirectionLeft -> { c.sendKey("LEFT"); true }
+                            Key.DirectionRight -> { c.sendKey("RIGHT"); true }
+                            Key.Tab -> { c.sendKey("TAB"); true }
+                            Key.Escape -> { c.sendKey("ESC"); true }
+                            Key.MoveHome -> { c.sendKey("HOME"); true }
+                            Key.MoveEnd -> { c.sendKey("END"); true }
+                            Key.PageUp -> { c.sendKey("PGUP"); true }
+                            Key.PageDown -> { c.sendKey("PGDN"); true }
+                            Key.Delete -> { c.sendKey("BKSP"); true }
+                            Key.Enter, Key.NumPadEnter -> { c.sendKey("ENTER"); true }
+                            else -> false
+                        }
+                    }
+            )
+
+            Column(
+                Modifier.fillMaxSize()
+                    .verticalScroll(ptyVScroll)
+                    .horizontalScroll(ptyHScroll)
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            ) {
+                if (c.ptyGrid.isEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (vm.linux.connected) "$ " else "Termux bridge offline — tap ",
+                            color = if (vm.linux.connected) Color(0xFFE6EDF3) else Warn,
+                            fontSize = 13.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        if (vm.linux.connected) {
+                            Text(
+                                " ",
+                                color = PureBlack,
+                                fontSize = 13.sp,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.background(Color.White)
+                            )
+                        } else {
+                            Text(
+                                "Linux bridge setup ›",
+                                color = Mx.Brand,
+                                fontSize = 13.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clickable(onClick = onLinux)
+                            )
+                        }
+                    }
+                } else {
+                    c.ptyGrid.forEach { row ->
+                        Text(
+                            renderVtRow(row),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            lineHeight = 17.sp,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+
+        // Failure-ONLY AI Diagnosis Pill: zero AI inside Termux unless a command exits non-zero!
+        if (c.failedExitCode != 0) {
+            Row(
+                Modifier.fillMaxWidth().background(PureBlack).padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(50))
+                        .background(Color(0xFF1A0D10))
+                        .border(0.8.dp, Bad.copy(alpha = 0.45f), RoundedCornerShape(50))
+                        .clickable { c.askFix() }
+                        .padding(horizontal = 11.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        "Diagnose with MAGIN X ›", color = Warn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { c.askFix() }.padding(start = 8.dp)
+                        "⚡ exit ${c.failedExitCode} · Diagnose with AI ›",
+                        color = Bad,
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
-            }
-        }
-
-        // Authentic 2-row Termux Extra Keys bar (active in interactive PTY mode, or 1-tap quick chips in log mode)
-        if (c.ptyActive) {
-            TermuxExtraKeysBar(
-                ctrlOn = c.ctrlArmed,
-                altOn = c.altArmed,
-                onCtrl = { c.ctrlArmed = !c.ctrlArmed },
-                onAlt = { c.altArmed = !c.altArmed },
-                onKey = { k ->
-                    if (!c.ptyRunning) c.openInteractive("") else c.sendKey(k)
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    Modifier.size(22.dp).clip(CircleShape)
+                        .clickable { c.dismissFailure() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Dismiss", tint = Mx.Faint, modifier = Modifier.size(13.dp))
                 }
-            )
-        } else {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Chip("htop") { c.openInteractive("htop") }
-                (c.history + TermuxConsole.QUICK).distinct().filter { it != "htop" }.take(7).forEach { q -> Chip(q) { c.run(q) } }
             }
         }
 
-        // Command / stdin bar
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            MxField(
-                c.input,
-                { c.input = it },
-                if (c.ptyActive && c.ptyRunning) "Type to terminal (or use keys above)…" else "Command…",
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(8.dp))
-            val busy = !c.ptyActive && (c.running || c.installing != null)
-            Box(
-                Modifier.size(44.dp).clip(CircleShape).background(if (busy) Mx.Surface2 else Mx.Brand)
-                    .clickable(enabled = !busy) {
-                        val t = c.input
-                        c.input = ""
-                        if (c.ptyActive) c.sendInputLine(t) else c.run(t)
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Text("↵", color = if (busy) Mx.Faint else Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        // Sleek single-row pure-black Termux Extra Keys bar + tiny Paste icon (docked right above the Android keyboard)
+        TermuxExtraKeysBar(
+            ctrlOn = c.ctrlArmed,
+            altOn = c.altArmed,
+            fnOn = c.fnArmed,
+            onCtrl = { c.ctrlArmed = !c.ctrlArmed },
+            onAlt = { c.altArmed = !c.altArmed },
+            onFn = { c.fnArmed = !c.fnArmed },
+            onPaste = {
+                val txt = clipboard.getText()?.text.orEmpty()
+                if (txt.isNotEmpty()) c.pasteText(txt)
+                runCatching { focusRequester.requestFocus() }
+            },
+            onKey = { k ->
+                c.sendKey(k)
+                runCatching { focusRequester.requestFocus() }
             }
-        }
+        )
     }
 }
 
@@ -330,34 +525,55 @@ private fun ConsoleTab(c: TermuxConsole) {
 private fun TermuxExtraKeysBar(
     ctrlOn: Boolean,
     altOn: Boolean,
+    fnOn: Boolean,
     onCtrl: () -> Unit,
     onAlt: () -> Unit,
+    onFn: () -> Unit,
+    onPaste: () -> Unit,
     onKey: (String) -> Unit
 ) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(12.dp)).background(Color(0xFF090F1A)).padding(horizontal = 6.dp, vertical = 5.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+    Row(
+        Modifier.fillMaxWidth().background(PureBlack).padding(horizontal = 4.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            TermKey("ESC", Modifier.weight(1f)) { onKey("ESC") }
-            TermKey("TAB", Modifier.weight(1f)) { onKey("TAB") }
-            TermKey("CTRL", Modifier.weight(1.1f), active = ctrlOn, onClick = onCtrl)
-            TermKey("ALT", Modifier.weight(1f), active = altOn, onClick = onAlt)
-            TermKey("-", Modifier.weight(0.8f)) { onKey("-") }
-            TermKey("/", Modifier.weight(0.8f)) { onKey("/") }
-            TermKey("|", Modifier.weight(0.8f)) { onKey("|") }
-            TermKey("^C", Modifier.weight(1f), danger = true) { onKey("CTRL_C") }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            TermKey("HOME", Modifier.weight(1.1f)) { onKey("HOME") }
-            TermKey("↑", Modifier.weight(1f)) { onKey("UP") }
-            TermKey("END", Modifier.weight(1f)) { onKey("END") }
-            TermKey("PGUP", Modifier.weight(1.1f)) { onKey("PGUP") }
-            TermKey("←", Modifier.weight(0.95f)) { onKey("LEFT") }
-            TermKey("↓", Modifier.weight(0.95f)) { onKey("DOWN") }
-            TermKey("→", Modifier.weight(0.95f)) { onKey("RIGHT") }
-            TermKey("q", Modifier.weight(0.85f)) { onKey("q") }
+        if (!fnOn) {
+            TermKey("CTRL", Modifier.weight(1.15f), active = ctrlOn, onClick = onCtrl)
+            TermKey("ESC", Modifier.weight(1.05f)) { onKey("ESC") }
+            TermKey("ALT", Modifier.weight(1.0f), active = altOn, onClick = onAlt)
+            TermKey("←", Modifier.weight(0.88f)) { onKey("LEFT") }
+            TermKey("↓", Modifier.weight(0.88f)) { onKey("DOWN") }
+            TermKey("↑", Modifier.weight(0.88f)) { onKey("UP") }
+            TermKey("→", Modifier.weight(0.88f)) { onKey("RIGHT") }
+            TermKey("F2", Modifier.weight(0.92f)) { onKey("F2") }
+            TermKey("FN", Modifier.weight(0.92f), active = false, onClick = onFn)
+            // Tiny Paste button right on the extra-keys bar ("No.1 plus tiny paste")
+            Box(
+                Modifier.weight(0.88f).height(34.dp).clip(RoundedCornerShape(5.dp))
+                    .clickable(onClick = onPaste),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Outlined.ContentPaste,
+                    contentDescription = "Paste",
+                    tint = Color(0xFFD0D7DE),
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            TermKey("⌫", Modifier.weight(0.92f)) { onKey("BKSP") }
+        } else {
+            // FN layer: instant TAB, ^C, /, -, |, HOME, END, PGUP, PGDN without cluttering the 1-row bar
+            TermKey("^C", Modifier.weight(1.05f), danger = true) { onFn(); onKey("CTRL_C") }
+            TermKey("TAB", Modifier.weight(1.1f)) { onFn(); onKey("TAB") }
+            TermKey("/", Modifier.weight(0.85f)) { onFn(); onKey("/") }
+            TermKey("-", Modifier.weight(0.85f)) { onFn(); onKey("-") }
+            TermKey("|", Modifier.weight(0.85f)) { onFn(); onKey("|") }
+            TermKey("HOME", Modifier.weight(1.2f)) { onKey("LEFT") }
+            TermKey("PGUP", Modifier.weight(1.2f)) { onKey("UP") }
+            TermKey("PGDN", Modifier.weight(1.2f)) { onKey("DOWN") }
+            TermKey("END", Modifier.weight(1.1f)) { onKey("RIGHT") }
+            TermKey("FN", Modifier.weight(0.95f), active = true, onClick = onFn)
+            TermKey("DEL", Modifier.weight(1.0f)) { onFn(); onKey("DEL") }
         }
     }
 }
@@ -365,20 +581,20 @@ private fun TermuxExtraKeysBar(
 @Composable
 private fun TermKey(label: String, modifier: Modifier = Modifier, active: Boolean = false, danger: Boolean = false, onClick: () -> Unit) {
     val bg = when {
-        active -> KeyActive
-        danger -> Color(0xFF281318)
-        else -> KeyBg
+        active -> KeyActive.copy(alpha = 0.28f)
+        danger -> Color(0xFF220D10)
+        else -> PureBlack
     }
     val fg = when {
-        active -> Color.White
+        active -> Mx.Brand
         danger -> Bad
-        else -> Mx.Text
+        else -> Color(0xFFE6EDF3)
     }
     Box(
-        modifier.height(32.dp).clip(RoundedCornerShape(7.dp)).background(bg).clickable(onClick = onClick),
+        modifier.height(34.dp).clip(RoundedCornerShape(5.dp)).background(bg).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = fg, fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(label, color = fg, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -758,11 +974,11 @@ private fun PhoneTab(c: TermuxConsole, vm: MxViewModel, onChat: () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Suggestion("Open Google and search Minecraft") { vm.send("Open Google, search for Minecraft, and tell me what you see on the results screen."); onChat() }
+                Suggestion("Open Google and search Minecraft") { vm.setTermuxModePref(false); vm.send("Open Google, search for Minecraft, and tell me what you see on the results screen."); onChat() }
             }
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Suggestion("Open Instagram and read my new DMs") { vm.send("Open Instagram, check my DMs for new messages, and tell me what they say."); onChat() }
+                Suggestion("Open Instagram and read my new DMs") { vm.setTermuxModePref(false); vm.send("Open Instagram, check my DMs for new messages, and tell me what they say."); onChat() }
             }
             Spacer(Modifier.height(10.dp))
             Text(

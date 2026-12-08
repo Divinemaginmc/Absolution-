@@ -300,4 +300,40 @@ class TermuxToolsTest {
         assertEquals("node mx-bridge.js", dec.processes.single().cmd)
         assertEquals("hi ok", TermuxTools.stripAnsi("\u001B[32mhi\u001B[0m \u001B[1mok\u001B[0m"))
     }
+
+    @Test
+    fun vtCursorOscExitAndMidlineEdit() {
+        val vt = TermuxTools.VtScreen(24, 5)
+        vt.feed("% min")
+        assertEquals(5, vt.cx)
+        assertEquals(0, vt.cy)
+        assertEquals(0, vt.lastExitCode)
+
+        // Block cursor rendered right after `% min` -> `% min█`
+        val withCursor = vt.snapshot(renderCursor = true)
+        assertEquals(0xFFFFFFFF.toInt(), withCursor[0][5].bg)
+        assertEquals(0xFF000000.toInt(), withCursor[0][5].fg)
+
+        // ?25l hides cursor (e.g. inside htop), ?25h restores it
+        vt.feed("\u001B[?25l")
+        assertEquals(0, vt.snapshot(renderCursor = true)[0][5].bg)
+        vt.feed("\u001B[?25h")
+        assertEquals(0xFFFFFFFF.toInt(), vt.snapshot(renderCursor = true)[0][5].bg)
+
+        // Silent OSC 777;mx_exit;<code> records non-zero command failures without printing noise
+        vt.feed("\r\ncommand not found\r\n\u001B]777;mx_exit;127\u0007% ")
+        assertEquals(127, vt.lastExitCode)
+        assertFalse(vt.plainText().contains("777"))
+
+        // Readline mid-line insert (@) and delete (P)
+        vt.feed("ac\u001B[D\u001B[@b")
+        assertTrue(vt.plainText().lines().last().endsWith("% abc"))
+        vt.feed("\u001B[D\u001B[P")
+        assertTrue(vt.plainText().lines().last().endsWith("% ac"))
+
+        // Next successful prompt clears exit error
+        vt.feed("\u001B]777;mx_exit;0\u0007")
+        assertEquals(0, vt.lastExitCode)
+        assertEquals("'a'\\''b'", TermuxTools.shellQuote("a'b"))
+    }
 }

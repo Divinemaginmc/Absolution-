@@ -331,9 +331,12 @@ function ptyStart(body) {
     if (oldest) ptyStop({ id: oldest });
   }
   const id = 't' + (++ptySeq);
+  const promptCmd = '__mx_ec=$?; printf "\\033]777;mx_exit;%d\\007" "$__mx_ec"';
   const env = childEnv(Object.assign({}, body.env || {}, {
-    MX_COLOR: '1', TERM: 'xterm-256color', COLUMNS: String(cols), LINES: String(rows),
-    MX_COLS: String(cols), MX_ROWS: String(rows), MX_PTY_CMD: cmd, MX_PTY_SHELL: SHELL
+    MX_COLOR: '1', TERM: 'xterm-256color', COLORTERM: 'truecolor',
+    COLUMNS: String(cols), LINES: String(rows),
+    MX_COLS: String(cols), MX_ROWS: String(rows), MX_PTY_CMD: cmd, MX_PTY_SHELL: SHELL,
+    PROMPT_COMMAND: promptCmd
   }));
   const py = hasBin('python3') || hasBin('python');
   const scriptBin = hasBin('script');
@@ -361,7 +364,8 @@ function ptyStart(body) {
   };
   child.stdout.on('data', push);
   child.stderr.on('data', push);
-  child.on('error', (e) => push(Buffer.from('\r\n[failed to start: ' + e.message + ']\r\n')));
+  child.on('error', (e) => push(Buffer.from('\r\n\x1b]777;mx_exit;1\x07[failed to start: ' + e.message + ']\r\n')));
+  child.on('close', (code) => { if (typeof code === 'number') push(Buffer.from('\x1b]777;mx_exit;' + code + '\x07')); });
   ptys.set(id, t);
   return { status: 200, json: { id, cmd: t.cmd, cwd, cols, rows, running: true, seq: 0 } };
 }

@@ -164,58 +164,83 @@ private fun Shell(vm: MxViewModel) {
     fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     fun home() { while (stack.size > 1) stack.removeAt(stack.lastIndex); menuOpen = false; statusOpen = false }
 
-    // Back NEVER leaves the app (the owner's rule): panels close first, pages pop, and at Home the
-    // press is consumed and does nothing at all — MAGIN X stays exactly where it is. moveTaskToBack
-    // still shows the launcher, which reads as "closed", so Home back is a no-op.
+    // /termux owner command also switches straight into Full Isolated Graphical Termux (`$` ON).
+    LaunchedEffect(vm.showTermux) {
+        if (vm.showTermux) {
+            vm.showTermux = false
+            vm.setTermuxModePref(true)
+            home()
+        }
+    }
+
+    // Back NEVER leaves the app (the owner's rule): panels close first, pages pop, sub-views in Full Termux
+    // return to the terminal canvas, and at Home/Terminal the press is consumed and does nothing at all.
     BackHandler(enabled = true) {
         when {
             menuOpen -> menuOpen = false
             statusOpen -> statusOpen = false
             stack.size > 1 -> back()
+            vm.termuxMode && vm.termux.tab != com.absolute.maginx.termux.TermuxConsole.TAB_CONSOLE -> {
+                vm.termux.tab = com.absolute.maginx.termux.TermuxConsole.TAB_CONSOLE
+            }
             else -> { /* Home: stay put — the app does not leave */ }
         }
     }
 
     // No swipe gestures anywhere (the owner's call): tapping the MAGIN X wordmark opens the left menu,
-    // tapping the ADB Live chip opens the right status panel. Taps only, nothing else listens.
+    // tapping the ADB Live chip opens the right status panel, and tapping `$` toggles Full Isolated Graphical Termux.
     Box(Modifier.fillMaxSize().background(Mx.Bg)) {
         androidx.compose.runtime.CompositionLocalProvider(
             LocalOpenLink provides { url: String -> vm.openLink(url) },
             LocalOpenTermux provides { cmd: String ->
-                go(Page.Termux)
+                vm.setTermuxModePref(true)
+                home()
                 vm.termux.openInteractive(cmd)
             }
         ) {
         // Pages slide like a stack: deeper slides in from the right, back slides in from the left, same-level fades.
-        AnimatedContent(targetState = stack.size to page, transitionSpec = {
+        AnimatedContent(targetState = Triple(stack.size, page, page == Page.Home && vm.termuxMode), transitionSpec = {
             val d = targetState.first - initialState.first
             when {
                 d > 0 -> (slideInHorizontally(tween(260)) { it / 3 } + fadeIn(tween(260))) togetherWith
                     (slideOutHorizontally(tween(200)) { -it / 5 } + fadeOut(tween(150)))
                 d < 0 -> (slideInHorizontally(tween(260)) { -it / 3 } + fadeIn(tween(260))) togetherWith
                     (slideOutHorizontally(tween(200)) { it / 5 } + fadeOut(tween(150)))
-                else -> fadeIn(tween(220)) togetherWith fadeOut(tween(150))
+                else -> fadeIn(tween(180)) togetherWith fadeOut(tween(140))
             }
-        }, label = "page") { st -> val p = st.second
-            when (p) {
-                Page.Home -> ChatScreen(vm, onMenu = { menuOpen = true }, onStatus = { statusOpen = true }, onVoice = { go(Page.Voice) }, onImage = { viewer = it })
-                Page.Images -> ImagesScreen(vm, onBack = { back() }, onImage = { viewer = it })
-                Page.Library -> LibraryScreen(vm, onBack = { back() }, onImage = { viewer = it }, onAsk = { home() })
-                Page.Customize -> CustomizeScreen(vm, onBack = { back() }, go = { go(it) })
-                Page.Plugins -> PluginsScreen(vm, onBack = { back() }, onTry = { ex -> vm.newChat(); vm.send(ex); home() })
-                Page.Explore -> ExploreScreen(vm, onBack = { back() }, onStart = { home() })
-                Page.Projects -> ProjectsScreen(vm, onBack = { back() }, open = { go(Page.ProjectDetail(it)) })
-                is Page.ProjectDetail -> ProjectDetailScreen(vm, p.id, onBack = { back() }, onOpenChat = { home() })
-                Page.Settings -> SettingsScreen(vm, onBack = { back() }, go = { go(it) })
-                Page.Memory -> MemoryScreen(vm, onBack = { back() })
-                Page.Instructions -> InstructionsScreen(vm, onBack = { back() })
-                Page.Personality -> PersonalityScreen(vm, onBack = { back() })
-                Page.Connect -> ConnectScreen(vm, onBack = { back() })
-                Page.Voice -> VoiceScreen(vm, onClose = { back() }, onVoices = { go(Page.Voices) })
-                Page.Voices -> VoicesScreen(vm, onBack = { back() })
-                Page.Owner -> OwnerScreen(vm, onBack = { back() })
-                Page.Linux -> LinuxScreen(vm, onBack = { back() })
-                Page.Termux -> TermuxConsoleScreen(vm, onBack = { back() }, onLinux = { go(Page.Linux) }, onChat = { home() })
+        }, label = "page") { st ->
+            val p = st.second
+            val fullTermux = st.third
+            when {
+                p == Page.Home && fullTermux -> TermuxConsoleScreen(
+                    vm = vm,
+                    onBack = { vm.setTermuxModePref(false) },
+                    onLinux = { go(Page.Linux) },
+                    onChat = { vm.setTermuxModePref(false); home() }
+                )
+                p == Page.Home -> ChatScreen(vm, onMenu = { menuOpen = true }, onStatus = { statusOpen = true }, onVoice = { go(Page.Voice) }, onImage = { viewer = it })
+                p == Page.Images -> ImagesScreen(vm, onBack = { back() }, onImage = { viewer = it })
+                p == Page.Library -> LibraryScreen(vm, onBack = { back() }, onImage = { viewer = it }, onAsk = { home() })
+                p == Page.Customize -> CustomizeScreen(vm, onBack = { back() }, go = { go(it) })
+                p == Page.Plugins -> PluginsScreen(vm, onBack = { back() }, onTry = { ex -> vm.setTermuxModePref(false); vm.newChat(); vm.send(ex); home() })
+                p == Page.Explore -> ExploreScreen(vm, onBack = { back() }, onStart = { vm.setTermuxModePref(false); home() })
+                p == Page.Projects -> ProjectsScreen(vm, onBack = { back() }, open = { go(Page.ProjectDetail(it)) })
+                p is Page.ProjectDetail -> ProjectDetailScreen(vm, p.id, onBack = { back() }, onOpenChat = { vm.setTermuxModePref(false); home() })
+                p == Page.Settings -> SettingsScreen(vm, onBack = { back() }, go = { go(it) })
+                p == Page.Memory -> MemoryScreen(vm, onBack = { back() })
+                p == Page.Instructions -> InstructionsScreen(vm, onBack = { back() })
+                p == Page.Personality -> PersonalityScreen(vm, onBack = { back() })
+                p == Page.Connect -> ConnectScreen(vm, onBack = { back() })
+                p == Page.Voice -> VoiceScreen(vm, onClose = { back() }, onVoices = { go(Page.Voices) })
+                p == Page.Voices -> VoicesScreen(vm, onBack = { back() })
+                p == Page.Owner -> OwnerScreen(vm, onBack = { back() })
+                p == Page.Linux -> LinuxScreen(vm, onBack = { back() })
+                p == Page.Termux -> TermuxConsoleScreen(
+                    vm = vm,
+                    onBack = { vm.setTermuxModePref(false); back() },
+                    onLinux = { go(Page.Linux) },
+                    onChat = { vm.setTermuxModePref(false); home() }
+                )
             }
         }
         }
@@ -243,9 +268,13 @@ private fun Shell(vm: MxViewModel) {
                 vm,
                 onGo = { go(it) },
                 onClose = { statusOpen = false },
-                onAsk = { cmd -> go(Page.Home); vm.send("$ " + cmd) },
-                onGuideChat = { g -> go(Page.Home); vm.runGuideInChat(g) },
-                onGuideTermux = { g -> go(Page.Termux); vm.termux.install(g, autoRun = true) }
+                onAsk = { cmd ->
+                    vm.setTermuxModePref(false)
+                    go(Page.Home)
+                    vm.send("Explain how `$cmd` works on Termux, compare alternatives, and recommend the best setup.")
+                },
+                onGuideChat = { g -> vm.setTermuxModePref(false); go(Page.Home); vm.runGuideInChat(g) },
+                onGuideTermux = { g -> vm.setTermuxModePref(true); go(Page.Home); vm.termux.install(g, autoRun = true) }
             )
         }
     }
