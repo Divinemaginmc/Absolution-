@@ -68,15 +68,30 @@ jobs:
           target: google_apis
           script: |
             set +e
-            gradle :maginx:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.absolute.maginx.ui.WorkspaceTest,com.absolute.maginx.ui.CodexHeaderTest,com.absolute.maginx.ui.CodexAppNavigationTest
+            gradle :maginx:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.absolute.maginx.ui.WorkspaceTest,com.absolute.maginx.ui.CodexHeaderTest,com.absolute.maginx.ui.CodexAppNavigationTest > maginx-emulator.log 2>&1
             result=$?
-            if [ "$result" -ne 0 ]; then
-              python3 -c 'from pathlib import Path; import xml.etree.ElementTree as E; paths=list(Path("maginx/build/outputs/androidTest-results").rglob("*.xml")); print("Test XML files:", len(paths)); [(print("::error title=Android test failure::" + ((c.get("classname", "") + "." + c.get("name", "") + ": " + f.get("message", "") + " " + (f.text or "")[:3000]).replace("%", "%25").replace("\n", "%0A")))) for p in paths for c in E.parse(p).getroot().iter("testcase") for f in c if f.tag in ("failure", "error")]'
-            fi
+            cat maginx-emulator.log
             mkdir -p maginx/build/ui-screenshots
             adb pull /sdcard/Android/data/com.absolute.maginx/files/maginx-codex-home.png maginx/build/ui-screenshots/ || true
             adb pull /sdcard/Android/data/com.absolute.maginx/files/maginx-codex-chat.png maginx/build/ui-screenshots/ || true
             exit "$result"
+      - name: Surface emulator diagnostics
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for p in Path('maginx/build/outputs/androidTest-results').rglob('*.xml'):
+              for c in ET.parse(p).getroot().iter('testcase'):
+                  for r in c:
+                      if r.tag in ('failure', 'error'):
+                          msg = f"{c.get('classname')}.{c.get('name')}: {r.get('message', '')} {(r.text or '')[:3000]}"
+                          print('::error title=Android test failure::' + msg.replace('%', '%25').replace('\n', '%0A'))
+          log = Path('maginx-emulator.log')
+          if log.exists():
+              lines = log.read_text(errors='replace').splitlines()
+              print('::error title=Emulator log tail::' + ' | '.join(lines[-70:]).replace('%', '%25')[-18000:])
+          PY
       - name: Save test reports
         if: always()
         uses: actions/upload-artifact@v4
