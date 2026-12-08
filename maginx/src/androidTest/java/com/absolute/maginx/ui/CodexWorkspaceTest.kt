@@ -96,7 +96,8 @@ class CodexAppNavigationTest {
         compose.waitUntil(10_000) { runCatching { compose.onNodeWithContentDescription("Plugins & AI CLIs").fetchSemanticsNode() }.isSuccess }
         compose.onNodeWithContentDescription("Terminal").assertIsDisplayed()
         compose.onNodeWithContentDescription("Themes, font & cursor").assertIsDisplayed()
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithContentDescription("Return to chat").performClick()
+        compose.waitUntil(10_000) { runCatching { compose.onNodeWithContentDescription("Open menu").fetchSemanticsNode() }.isSuccess }
         compose.onNodeWithContentDescription("Open menu").performClick()
         compose.onNodeWithText("Settings").performScrollTo().performClick()
         compose.onNodeWithText("UI references").performScrollTo().performClick()

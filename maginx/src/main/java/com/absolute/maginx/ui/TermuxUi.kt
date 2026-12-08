@@ -51,6 +51,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -270,7 +272,7 @@ private fun TermuxMicroHeader(
         Box(
             Modifier.size(30.dp).clip(RoundedCornerShape(50))
                 .background(Mx.Brand.copy(alpha = 0.24f))
-                .clickable(onClick = onExitTermux),
+                .clickable(onClick = onExitTermux).semantics { contentDescription = "Return to chat" },
             contentAlignment = Alignment.Center
         ) {
             Text(
