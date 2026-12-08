@@ -14,21 +14,38 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check image understanding with a synthetic red square
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
           python3 - <<'PY'
+          import os
           from concurrent.futures import ThreadPoolExecutor
           from tools.engine_test import chat, RED, KILO_H
-          models = ['nvidia/nemotron-3.5-super-vl:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free']
+          checks = [
+              ('kilo-vl', 'https://api.kilo.ai/api/openrouter/chat/completions', 'nvidia/nemotron-3.5-super-vl:free', KILO_H),
+              ('kilo-omni', 'https://api.kilo.ai/api/openrouter/chat/completions', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', KILO_H),
+              ('kilo-auto', 'https://api.kilo.ai/api/gateway/chat/completions', 'kilo-auto/free', KILO_H),
+              ('grexlabs-auto', 'https://api.grexlabs.in/v1/chat/completions', 'auto:free', {'Authorization':'Bearer anonymous'}),
+              ('pollinations-openai', 'https://text.pollinations.ai/openai/chat/completions', 'openai', {}),
+              ('pollinations-fast', 'https://text.pollinations.ai/openai/chat/completions', 'openai-fast', {}),
+          ]
+          if os.getenv('GROQ_API_KEY'):
+              checks.append(('groq-scout', 'https://api.groq.com/openai/v1/chat/completions', 'meta-llama/llama-4-scout-17b-16e-instruct', {'Authorization':'Bearer '+os.environ['GROQ_API_KEY']}))
+          if os.getenv('OPENROUTER_API_KEY'):
+              checks.append(('openrouter-gemma', 'https://openrouter.ai/api/v1/chat/completions', 'google/gemma-4-31b-it:free', {'Authorization':'Bearer '+os.environ['OPENROUTER_API_KEY']}))
           messages = [{'role':'user','content':[
               {'type':'text','text':'What single colour fills the image? Reply with one word.'},
               {'type':'image_url','image_url':{'url':RED}}
           ]}]
-          def probe(model):
-              ok, msg, elapsed, text = chat('https://api.kilo.ai/api/openrouter/chat/completions', model, KILO_H,
-                                            messages, extra={'reasoning':{'enabled':False}}, timeout=50)
+          def probe(item):
+              name, url, model, headers = item
+              ok, msg, elapsed, text = chat(url, model, headers, messages, timeout=45)
               good = ok and 'red' in text.lower()
-              print(('::notice' if good else '::warning') + ' title=Live vision probe::' + model +
-                    ' ' + ('PASS' if good else 'FAIL') + ' ' + msg.replace('%','%25').replace('\n',' ')[:150])
-          with ThreadPoolExecutor(max_workers=2) as executor:
-              list(executor.map(probe, models))
+              # Never log headers, keys or response bodies from errors.
+              detail = ('reply=' + text[:40].replace('\n',' ')) if ok else msg.split(' ', 2)[0] + ' ' + msg.split(' ', 2)[1] if ' ' in msg else msg
+              print(('::notice' if good else '::warning') + ' title=Live vision probe::' + name +
+                    ' ' + ('PASS' if good else 'FAIL') + ' ' + detail.replace('%','%25')[:100])
+          with ThreadPoolExecutor(max_workers=len(checks)) as executor:
+              list(executor.map(probe, checks))
           PY
