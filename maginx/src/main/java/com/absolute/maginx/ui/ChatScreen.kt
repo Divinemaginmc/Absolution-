@@ -128,6 +128,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import com.absolute.maginx.MxViewModel
+import com.absolute.maginx.R
 import com.absolute.maginx.ai.Persona
 import com.absolute.maginx.ai.Personas
 import com.absolute.maginx.data.ChatMsg
