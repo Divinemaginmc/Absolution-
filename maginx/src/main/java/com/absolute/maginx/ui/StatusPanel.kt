@@ -113,6 +113,13 @@ fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onAsk: (String) -> Unit, 
                         vm.setTermuxModePref(!vm.termuxMode)
                     }
                 }
+                // The left menu's pages, reachable from here too — no hunting for the other edge.
+                item { SectionHdr("pages") }
+                item { NavRow("Images") { onGo(Page.Images) } }
+                item { NavRow("Library") { onGo(Page.Library) } }
+                item { NavRow("Customize") { onGo(Page.Customize) } }
+                item { NavRow("Projects") { onGo(Page.Projects) } }
+                item { NavRow("Plugins") { onGo(Page.Plugins) } }
             }
         }
         Row(
@@ -145,6 +152,29 @@ private fun GuideRows(g: Guide, onAsk: (String) -> Unit) {
                 Text(c, color = Mx.Sub, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+}
+
+@Composable
+private fun SectionHdr(text: String) {
+    Text(
+        text, color = Mx.Sub, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+        fontFamily = FontFamily.Monospace, letterSpacing = 2.sp,
+        modifier = Modifier.padding(start = 6.dp, top = 16.dp, bottom = 2.dp)
+    )
+}
+
+/** A left-menu page, one tap from the right panel (onGo closes the panel and navigates). */
+@Composable
+private fun NavRow(label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = Mx.Text, fontSize = 14.sp)
+        Spacer(Modifier.weight(1f))
+        Text("›", color = Mx.Faint, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
     }
 }
 
