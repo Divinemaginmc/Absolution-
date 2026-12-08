@@ -137,17 +137,17 @@ import java.io.File
 
 // The assistant workspace has its own palette; the preserved Termux screen keeps its original theme.
 private object WorkspaceColors {
-    val Background = Color(0xFF061512)
-    val Surface = Color(0xFF122D28)
-    val Raised = Color(0xFF1B3B34)
-    val Outline = Color(0xFF335A4F)
-    val Accent = Color(0xFF9DE6C0)
-    val Muted = Color(0xFFAAC4B8)
+    val Background = CodexColors.Background
+    val Surface = CodexColors.Surface
+    val Raised = CodexColors.Raised
+    val Outline = CodexColors.Outline
+    val Accent = CodexColors.Accent
+    val Muted = CodexColors.Muted
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onVoice: () -> Unit, onImage: (String) -> Unit) {
+fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onSettings: () -> Unit, onProjects: () -> Unit, onVoice: () -> Unit, onImage: (String) -> Unit) {
     val ctx = LocalContext.current
     val thread = vm.current
     val messages = thread?.messages.orEmpty()
@@ -155,6 +155,7 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onVoic
     var text by rememberSaveable { mutableStateOf("") }
     var showPlus by remember { mutableStateOf(false) }
     var showPersona by remember { mutableStateOf(false) }
+    var guideExpanded by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(vm.pluginsTick) { vm.refreshLinkChip() }
 
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -177,26 +178,21 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onVoic
     }
 
     Column(Modifier.fillMaxSize().background(WorkspaceColors.Background).imePadding()) {
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            RoundIcon(Icons.Outlined.Menu, "Open menu", onMenu, size = 42.dp,
-                bg = WorkspaceColors.Surface, tint = Color.White)
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text("MAGIN X", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text("AI workspace", color = WorkspaceColors.Muted, fontSize = 11.sp)
-            }
-            RoundIcon(Icons.Outlined.GraphicEq, "Connection status", onStatus, size = 42.dp,
-                bg = WorkspaceColors.Surface, tint = WorkspaceColors.Accent)
-            Spacer(Modifier.size(8.dp))
-            RoundIcon(Icons.Outlined.EditNote, "New chat", { vm.newChat() }, size = 42.dp,
-                bg = WorkspaceColors.Surface, tint = Color.White)
+        val projectId = if (thread != null) thread.projectId else vm.draftProject
+        val projectName = vm.projects.firstOrNull { it.id == projectId }?.name
+        Box(Modifier.statusBarsPadding()) {
+            CodexHeader(
+                projectName = projectName, agentMode = vm.agentMode, expanded = guideExpanded,
+                onMenu = onMenu, onStatus = onStatus, onSettings = onSettings, onNewChat = { vm.newChat() },
+                onExpand = { guideExpanded = !guideExpanded },
+                onAgent = { vm.setAgentModePref(!vm.agentMode) }, onProjects = onProjects,
+                onAttach = { showPlus = true }, onHelp = { text = "/help" }
+            )
         }
-
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (messages.isEmpty()) {
-                WorkspaceWelcome(persona, vm.aboutName, onPrompt = { text = it })
+                Text("What are we building?", color = Mx.Sub, fontSize = 16.sp,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(horizontal = 24.dp, vertical = 20.dp))
             } else {
                 MessageList(vm, messages, onImage)
             }
@@ -385,15 +381,18 @@ private fun MessageList(vm: MxViewModel, messages: List<ChatMsg>, onImage: (Stri
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         itemsIndexed(messages, key = { _, m -> m.id }) { i, m ->
-            if (m.role == "user") UserBubble(vm, m, onImage, showRule = i > 0 && messages.getOrNull(i - 1)?.role != "user")
-            else {
+            if (m.role == "user") CodexMessageLane(isUser = true) {
+                UserBubble(vm, m, onImage, showRule = false)
+            } else {
                 // Earlier versions of the same files (for the artifact Diff tab).
                 val previous = remember(m.id, messages.size) {
                     val idx = messages.indexOfFirst { it.id == m.id }
                     com.absolute.maginx.ai.Artifacts.previousVersions(messages.take(maxOf(idx, 0)).filter { it.role == "assistant" && it.text.contains("```") }.map { it.text })
                 }
                 val studio = if (studioOn && thread != null) StudioInfo(thread.id, thread.title, project) else null
-                AssistantMessage(vm, m, isLast = m.id == lastAssistantId, onImage = onImage, previous = previous, studio = studio)
+                CodexMessageLane(isUser = false) {
+                    AssistantMessage(vm, m, isLast = m.id == lastAssistantId, onImage = onImage, previous = previous, studio = studio)
+                }
             }
         }
     }
@@ -532,9 +531,9 @@ private fun AssistantMessage(
 
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
-            Text("maginx > ", color = Mx.Brand.copy(alpha = 0.9f), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            Text("maginx > ", color = CodexColors.Accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
             if (live && m.text.isEmpty()) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(Mx.Brand))
+                Box(Modifier.size(7.dp).clip(CircleShape).background(CodexColors.Accent))
                 Spacer(Modifier.size(6.dp))
                 Text("working", color = Mx.Faint, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
             }
@@ -868,7 +867,7 @@ private fun Composer(
                 Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(50))
                     .background(WorkspaceColors.Surface)
                     .drawBehind {
-                        // the horizon glow: a soft blue halo hugging the pill, like the concept art
+                        // Subtle red edge to match the Codex workspace.
                         drawRoundRect(
                             WorkspaceColors.Accent.copy(alpha = 0.07f),
                             cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
@@ -888,7 +887,7 @@ private fun Composer(
                         when {
                             vm.imageMode -> "Describe an image"
                             vm.agentMode -> "Give MAGIN X a job"
-                            else -> "Ask MAGIN X or type /…"
+                            else -> "Ask MAGIN X…"
                         },
                         color = Mx.Sub, fontSize = 15.sp
                     )
@@ -903,7 +902,7 @@ private fun Composer(
                 }
                 when {
                     vm.streaming -> RoundIcon(Icons.Outlined.Stop, "Stop", { vm.stop() }, size = 34.dp, bg = Color.Transparent, tint = Mx.Danger)
-                    hasContent -> RoundIcon(Icons.Outlined.ArrowUpward, "Send", onSend, size = 36.dp, bg = WorkspaceColors.Accent, tint = WorkspaceColors.Background)
+                    hasContent -> RoundIcon(Icons.Outlined.ArrowUpward, "Send", onSend, size = 36.dp, bg = WorkspaceColors.Accent, tint = Color.Black)
                     else -> Box(Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onMic), contentAlignment = Alignment.Center) {
                         Icon(Icons.Outlined.Mic, "Dictate", tint = Mx.Faint, modifier = Modifier.size(18.dp))
                     }

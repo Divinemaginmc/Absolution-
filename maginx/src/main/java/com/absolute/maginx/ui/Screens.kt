@@ -133,6 +133,7 @@ sealed class Page {
     object Projects : Page()
     data class ProjectDetail(val id: String) : Page()
     object Settings : Page()
+    object UiReferences : Page()
     object Memory : Page()
     object Instructions : Page()
     object Personality : Page()
@@ -1233,6 +1234,8 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
         SectionLabel("Developer tools")
         Group {
             TermuxSettingsEntry { go(Page.Termux) }
+            RowDivider()
+            ListRow(Icons.Outlined.Image, "UI references", "Browse the saved MAGIN X design images") { go(Page.UiReferences) }
         }
         SectionLabel("Backup")
         Group {

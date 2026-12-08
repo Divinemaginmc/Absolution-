@@ -13,7 +13,7 @@ on:
       - '.github/workflows/maginx-workspace-check.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   test:
@@ -66,7 +66,14 @@ jobs:
           api-level: 29
           arch: x86_64
           target: google_apis
-          script: gradle :maginx:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.absolute.maginx.ui.WorkspaceTest
+          script: |
+            set +e
+            gradle :maginx:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.absolute.maginx.ui.WorkspaceTest,com.absolute.maginx.ui.CodexHeaderTest,com.absolute.maginx.ui.CodexAppNavigationTest
+            result=$?
+            mkdir -p maginx/build/ui-screenshots
+            adb pull /sdcard/Android/data/com.absolute.maginx/files/maginx-codex-home.png maginx/build/ui-screenshots/ || true
+            adb pull /sdcard/Android/data/com.absolute.maginx/files/maginx-codex-chat.png maginx/build/ui-screenshots/ || true
+            exit "$result"
       - name: Save test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -75,4 +82,118 @@ jobs:
           path: |
             maginx/build/reports/tests/
             maginx/build/reports/androidTests/
+            maginx/build/ui-screenshots/
           if-no-files-found: ignore
+
+  test-apk:
+    name: Build signed MAGIN X test APK
+    needs: test
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[maginx-test-release]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - name: Restore existing public debug-only signing seed
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, pathlib, re
+          s = pathlib.Path('.github/workflows/build-apk.yml').read_text()
+          m = re.search(r"base64 -d <<'B64' > ci-debug-seed\.p12\s*\n(.*?)\n\s*B64", s, re.S)
+          if not m: raise SystemExit('Existing CI debug seed not found')
+          pathlib.Path('ci-debug-seed.p12').write_bytes(base64.b64decode(''.join(m.group(1).split()), validate=True))
+          PY
+          keytool -importkeystore -srckeystore ci-debug-seed.p12 -srcstoretype PKCS12 -srcstorepass android \
+            -destkeystore debug.keystore -deststorepass android -destkeypass android -noprompt
+          rm -f ci-debug-seed.p12
+      - name: Build optimized test package
+        env:
+          VERSION_CODE: '271'
+        run: |
+          set -o pipefail
+          gradle :maginx:assembleOptimized --no-build-cache 2>&1 | tee maginx-apk.log
+      - name: Sign and compare against build 270
+        id: sign
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -n 1)
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
+          python3 - <<'PY'
+          import zipfile
+          src = 'maginx/build/outputs/apk/optimized/maginx-optimized.apk'
+          with zipfile.ZipFile(src) as zin, zipfile.ZipFile('mx-unsigned.apk', 'w') as zout:
+              for item in zin.infolist():
+                  up = item.filename.upper()
+                  if up.startswith('META-INF/') and '/' not in up[9:] and (up == 'META-INF/MANIFEST.MF' or up.endswith(('.SF','.RSA','.DSA','.EC')) or up.startswith('META-INF/SIG-')):
+                      continue
+                  info = zipfile.ZipInfo(item.filename, item.date_time)
+                  info.compress_type, info.create_system = item.compress_type, item.create_system
+                  info.external_attr, info.internal_attr = item.external_attr, item.internal_attr
+                  info.flag_bits, info.extra = item.flag_bits & ~0x08, b''
+                  zout.writestr(info, zin.read(item.filename), compress_type=item.compress_type)
+          PY
+          "$ZIPALIGN" -f -P 16 4 mx-unsigned.apk mx-aligned.apk
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_KEY_ALIAS" ] && [ -n "$RELEASE_STORE_PASSWORD" ] && [ -n "$RELEASE_KEY_PASSWORD" ]; then
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > mx-release.jks
+            "$APKSIGNER" sign --ks mx-release.jks --ks-key-alias "$RELEASE_KEY_ALIAS" \
+              --ks-pass env:RELEASE_STORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD --min-sdk-version 24 \
+              --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
+              --out MAGIN-X-Codex-test.apk mx-aligned.apk
+            rm -f mx-release.jks
+          else
+            echo '::warning::Release signing key unavailable; using existing public debug-only signing seed.'
+            "$APKSIGNER" sign --ks debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
+              --min-sdk-version 24 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
+              --out MAGIN-X-Codex-test.apk mx-aligned.apk
+          fi
+          "$APKSIGNER" verify -v --min-sdk-version 24 --print-certs MAGIN-X-Codex-test.apk > mx-cert.txt
+          cat mx-cert.txt
+          "$AAPT2" dump badging MAGIN-X-Codex-test.apk | sed -n '1p'
+          sha256sum MAGIN-X-Codex-test.apk > MAGIN-X-Codex-test-SHA256.txt
+          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' mx-cert.txt | head -n1)
+          [ -n "$cert" ]
+          compatibility=unknown
+          if gh release download apk-build-270 -p 'MAGINX-build-270.apk' -D previous; then
+            "$APKSIGNER" verify --min-sdk-version 24 --print-certs previous/MAGINX-build-270.apk > previous-cert.txt
+            old=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' previous-cert.txt | head -n1)
+            if [ -n "$old" ] && [ "$old" = "$cert" ]; then compatibility=match; else compatibility=different; fi
+          fi
+          echo "compatibility=$compatibility" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Build 270 signing comparison::$compatibility"
+      - name: Publish tested prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPATIBILITY: ${{ steps.sign.outputs.compatibility }}
+        run: |
+          set -euo pipefail
+          tag="maginx-codex-test-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          {
+            echo 'Early MAGIN X Codex test. The app and automated unit/UI checks passed; real-device and live-model quality are not verified.'
+            echo 'Includes settings gallery of available UI references and access to the existing Termux interface. Claude feature parity is not claimed.'
+            echo "Signing comparison against MAGIN X Build 270: $COMPATIBILITY."
+            echo 'Back up chats before installing. If Android refuses the update, do not uninstall without a backup; uninstalling can remove local data.'
+            echo 'Image examples are visual references. No production release is implied.'
+          } > mx-release-notes.md
+          gh release create "$tag" --prerelease --title "MAGIN X · Codex test ${GITHUB_RUN_ID}" --notes-file mx-release-notes.md \
+            MAGIN-X-Codex-test.apk MAGIN-X-Codex-test-SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maginx-codex-test-apk
+          path: |
+            MAGIN-X-Codex-test.apk
+            MAGIN-X-Codex-test-SHA256.txt
+          if-no-files-found: error

@@ -209,7 +209,7 @@ private fun Shell(vm: MxViewModel) {
                     onLinux = { go(Page.Linux) },
                     onChat = { vm.setTermuxModePref(false); home() }
                 )
-                p == Page.Home -> ChatScreen(vm, onMenu = { menuOpen = true }, onStatus = { statusOpen = true }, onVoice = { go(Page.Voice) }, onImage = { viewer = it })
+                p == Page.Home -> ChatScreen(vm, onMenu = { menuOpen = true }, onStatus = { statusOpen = true }, onSettings = { go(Page.Settings) }, onProjects = { go(Page.Projects) }, onVoice = { go(Page.Voice) }, onImage = { viewer = it })
                 p == Page.Images -> ImagesScreen(vm, onBack = { back() }, onImage = { viewer = it })
                 p == Page.Library -> LibraryScreen(vm, onBack = { back() }, onImage = { viewer = it }, onAsk = { home() })
                 p == Page.Customize -> CustomizeScreen(vm, onBack = { back() }, go = { go(it) })
@@ -218,6 +218,7 @@ private fun Shell(vm: MxViewModel) {
                 p == Page.Projects -> ProjectsScreen(vm, onBack = { back() }, open = { go(Page.ProjectDetail(it)) })
                 p is Page.ProjectDetail -> ProjectDetailScreen(vm, p.id, onBack = { back() }, onOpenChat = { vm.setTermuxModePref(false); home() })
                 p == Page.Settings -> SettingsScreen(vm, onBack = { back() }, go = { go(it) })
+                p == Page.UiReferences -> UiReferencesScreen(onBack = { back() })
                 p == Page.Memory -> MemoryScreen(vm, onBack = { back() })
                 p == Page.Instructions -> InstructionsScreen(vm, onBack = { back() })
                 p == Page.Personality -> PersonalityScreen(vm, onBack = { back() })

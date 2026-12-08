@@ -96,11 +96,15 @@ private val PIXELS: Map<Char, List<String>> = mapOf(
  * echo and a cyan ghost — the glitch look the owner drew. ~34 columns wide, 5 tall.
  */
 @Composable
-fun PixelWordmark(height: Dp, modifier: Modifier = Modifier) {
+fun PixelWordmark(height: Dp, modifier: Modifier = Modifier, red: Boolean = false) {
     Canvas(modifier.width((height / 5f) * 34f).height(height)) {
         val p = size.height / 5f
         val gap = p * 0.14f
-        val layers: List<Pair<Color, Offset>> = listOf(
+        val layers: List<Pair<Color, Offset>> = if (red) listOf(
+            Color(0xFF521214) to Offset(p * 0.30f, p * 0.26f),
+            Color(0xFFFF8585).copy(alpha = 0.25f) to Offset(-p * 0.22f, -p * 0.18f),
+            Color(0xFFE34B50) to Offset(0f, 0f)
+        ) else listOf(
             Color(0xFF12275A) to Offset(p * 0.30f, p * 0.26f),
             Color(0xFF19C6D1).copy(alpha = 0.22f) to Offset(-p * 0.22f, -p * 0.18f),
             Mx.Brand to Offset(0f, 0f)
