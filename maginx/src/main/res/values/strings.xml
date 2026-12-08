@@ -1,5 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Phone tab → Agent Service: the one toggle Android shows in accessibility settings. -->
-    <string name="agent_service_desc">Let MAGIN X see the screen and tap for you — fast phone control</string>
 </resources>

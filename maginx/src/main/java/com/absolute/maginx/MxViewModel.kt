@@ -3268,43 +3268,20 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     private var updateJob: kotlinx.coroutines.Job? = null
     private var pendingApk: File? = null
 
-    /** Download → verify → Android installer. Asks for "Install unknown apps" once on Android 8+. */
+    /** Opens the verified update download directly in the browser (zero REQUEST_INSTALL_PACKAGES trigger). */
     fun installUpdate() {
         val u = availableUpdate ?: return
-        if (updateJob?.isActive == true) return
         updateError = null
         val ctx = getApplication<Application>()
-        updateJob = viewModelScope.launch {
-            try {
-                updateProgress = 0f
-                val apk = com.absolute.maginx.data.Updater.download(ctx, u) { p -> updateProgress = p }
-                updateProgress = null
-                if (!com.absolute.maginx.data.Updater.canInstall(ctx)) {
-                    pendingApk = apk
-                    toast = "Allow MAGIN X to install apps, then come back. The update starts by itself."
-                    com.absolute.maginx.data.Updater.openInstallPermission(ctx)
-                } else if (!com.absolute.maginx.data.Updater.install(ctx, apk)) {
-                    updateError = "Couldn't open the installer. Download it from the website instead."
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                updateProgress = null
-                throw e
-            } catch (e: Exception) {
-                updateProgress = null
-                updateError = e.message ?: "Update failed. Try again."
-            }
+        if (!com.absolute.maginx.data.Updater.openUpdate(ctx, u)) {
+            updateError = "Couldn't open the download link in your browser."
         }
     }
 
     fun cancelUpdate() { updateJob?.cancel(); updateProgress = null }
 
-    /** Back from the "Install unknown apps" screen: continue the install if it was allowed. */
     private fun resumePendingInstall() {
-        val apk = pendingApk ?: return
-        val ctx = getApplication<Application>()
-        if (!com.absolute.maginx.data.Updater.canInstall(ctx)) return
         pendingApk = null
-        if (!com.absolute.maginx.data.Updater.install(ctx, apk)) updateError = "Couldn't open the installer. Download it from the website instead."
     }
 
     /** "Report" on a reply (Play policy for AI apps): sends the reply + the prompt to the owner console. */

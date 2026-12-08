@@ -367,5 +367,16 @@ class TermuxToolsTest {
         assertEquals("Roast gemini", com.absolute.maginx.ai.Commands.ask(p))
         assertTrue(com.absolute.maginx.ai.Commands.rule(p).contains("ROAST PROTOCOL"))
         assertEquals("1.1.0", com.absolute.maginx.linux.Linux.BRIDGE_VERSION)
+
+        // VtScreen.resizePreserving keeps prompt & output intact when soft keyboard changes rows/cols
+        val rvt = TermuxTools.VtScreen(40, 12)
+        rvt.feed("line-1\r\nline-2\r\nline-3\r\nline-4\r\nline-5\r\n~/maginx $ ls -la")
+        rvt.resizePreserving(36, 8) // keyboard opens -> fewer rows
+        val shrunk = rvt.plainText()
+        assertTrue("preserves active prompt on keyboard open", shrunk.contains("~/maginx $ ls -la"))
+        assertTrue("preserves scrollback lines", shrunk.contains("line-1") && shrunk.contains("line-5"))
+        rvt.resizePreserving(44, 16) // keyboard closes -> more rows
+        val grown = rvt.plainText()
+        assertTrue("preserves prompt on keyboard close", grown.contains("~/maginx $ ls -la"))
     }
 }

@@ -287,6 +287,46 @@ object TermuxTools {
             fg = 0; bg = 0; bold = false; reverse = false; carry = ""
         }
 
+        /**
+         * Resizes the terminal screen WITHOUT wiping existing text, prompt, or scrollback when the soft keyboard
+         * opens or closes on Android (`imePadding()`).
+         */
+        @Synchronized
+        fun resizePreserving(newCols: Int, newRows: Int) {
+            val nc = newCols.coerceIn(20, 220)
+            val nr = newRows.coerceIn(8, 100)
+            if (nc == cols && nr == rows) return
+            var startRow = 0
+            if (!onAlt && nr < rows && cy >= nr) {
+                startRow = (cy - nr + 1).coerceAtMost(rows - 1)
+                for (r in 0 until startRow) {
+                    scrollback.addLast(mainGrid[r].copyOf())
+                    while (scrollback.size > 300) scrollback.removeFirst()
+                }
+            }
+            val nextMain = Array(nr) { r ->
+                val srcRow = startRow + r
+                Array(nc) { c ->
+                    if (srcRow < rows && c < cols) mainGrid[srcRow][c] else Cell()
+                }
+            }
+            val nextAlt = Array(nr) { r ->
+                Array(nc) { c ->
+                    if (r < rows && c < cols) altGrid[r][c] else Cell()
+                }
+            }
+            cols = nc
+            rows = nr
+            mainGrid = nextMain
+            altGrid = nextAlt
+            cy = (cy - startRow).coerceIn(0, nr - 1)
+            cx = cx.coerceIn(0, nc - 1)
+            savedX = savedX.coerceIn(0, nc - 1)
+            savedY = (savedY - startRow).coerceIn(0, nr - 1)
+            scrollTop = 0
+            scrollBot = nr - 1
+        }
+
         private fun currentBlank(): Cell {
             val effBg = if (reverse) (if (fg != 0) fg else 0xFFE6EDF3.toInt()) else bg
             return Cell(' ', 0, effBg, false)

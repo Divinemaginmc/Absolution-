@@ -177,7 +177,7 @@ fun StatusPanel(
                     }
                 }
                 item {
-                    NavRow("phone wireless & accessibility", "pair · adb · keyboard · speed lab") {
+                    NavRow("phone wireless adb", "pair · adb · keyboard · speed lab") {
                         vm.termux.tab = TermuxConsole.TAB_PHONE
                         vm.setTermuxModePref(true)
                         onGo(Page.Home)
@@ -211,26 +211,23 @@ fun StatusPanel(
         AlertDialog(
             onDismissRequest = { laneInfo = false },
             containerColor = Mx.Surface2,
-            title = { Text("Fast lane (Accessibility)", color = Mx.Text) },
+            title = { Text("Phone Control (Wireless ADB)", color = Mx.Text) },
             text = {
                 Text(
-                    if (fastLane) "Agent Service is live on this phone: screen reads and taps complete in milliseconds with zero adb round-trip."
-                    else "Off — phone commands go over wireless adb. Turn on MAGIN X in Android Accessibility Settings for instant screen reads & taps, or use Phone Setup to clear Android's restricted-settings lock.",
+                    "Phone actions run cleanly over Termux Wireless Debugging (adb 127.0.0.1) with zero Accessibility permissions — keeping MAGIN X 100% free of Play Protect prompts.",
                     color = Mx.Sub
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     laneInfo = false
-                    vm.openAgentServiceSettings()
-                }) { Text(if (fastLane) "Accessibility settings" else "Enable Agent Service") }
+                    vm.termux.tab = TermuxConsole.TAB_PHONE
+                    vm.setTermuxModePref(true)
+                    onGo(Page.Home)
+                }) { Text("Phone setup") }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    laneInfo = false
-                    vm.termux.tab = TermuxConsole.TAB_PHONE
-                    onGo(Page.Termux)
-                }) { Text("Phone setup") }
+                TextButton(onClick = { laneInfo = false }) { Text("Close") }
             }
         )
     }
