@@ -2172,7 +2172,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
                     val execCmd = if (total > 1) com.absolute.maginx.termux.TermuxTools.prepareStep(rawStep) else rawStep
                     val j = com.absolute.maginx.termux.TermuxJob(
-                        command = execCmd,
+                        cmd = execCmd,
                         color = !com.absolute.maginx.termux.TermuxTools.isTui(rawStep),
                         cwd = cwd
                     )
