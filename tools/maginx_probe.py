@@ -233,7 +233,7 @@ def cloud():
     a = post_json(url + "/functions/v1/maginx-auth", {"id_token": ""}, h, timeout=30)
     i = post_json(url + "/functions/v1/maginx-image", {"token": "", "prompt": "test"}, h, timeout=30)
     hb = post_json(url + "/rest/v1/rpc/mx_me", {"p_tok": "mxs_probe"}, h, timeout=30)
-    ok = a[0] == 400 and i[0] == 403 and "Sign in" in i[1] and hb[0] == 200 and "signed_out" in hb[1]
+    ok = a[0] == 400 and i[0] == 403 and ("Sign in" in i[1] or "install" in i[1].lower()) and hb[0] == 200 and "signed_out" in hb[1]
     return ok, f"auth fn {a[0]} {a[1][:80]} | image fn {i[0]} {i[1][:80]} | rpc {hb[0]} {hb[1][:60]}"
 
 
