@@ -207,7 +207,10 @@ class VibeTest {
         val story = Pictures.personaTurn("story")
         assertTrue(story.web)
         assertEquals(Pictures.STORY_NOTE, story.webNote)
-        assertTrue(Pictures.personaTurn("default").isEmpty)
+        // default used to ship with no pictures; since 8 Dec it carries the EXPLAINER signature.
+        val explain = Pictures.personaTurn("default")
+        assertTrue(explain.web)
+        assertEquals(Pictures.EXPLAIN_NOTE, explain.webNote)
         assertEquals(6, Pictures.merge(Pictures.Turn(), Pictures.personaTurn("creative")).max)
         assertTrue(Pictures.promptBlock(Pictures.personaTurn("creative"), false).contains("Mood board"))
         assertTrue(Pictures.promptBlock(Pictures.personaTurn("story"), false).contains("ILLUSTRATED STORY"))
