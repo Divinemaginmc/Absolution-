@@ -11,7 +11,7 @@ This is the proposed full scope, grouped in the order we can build and test it. 
 
 ## 2. Export — build this before claiming a complete editor
 
-- **In progress:** export the selected clip to MP4 with video and source audio when supported; allow choosing where to save it. The app must report errors and validate the output.
+- **Done, early test:** export one selected clip to a chosen MP4 destination, including source audio when supported. Output is validated before success. An API 29 emulator exported and inspected a trimmed H.264/AAC sample; a physical-phone test is still needed.
 - **Planned:** include all clips and motion text, make export match preview, add audio mixing, progress/cancel, background execution and recovery.
 - **Planned:** resolution and frame-rate choices, codec checks, 720p, 1080p and 4K on capable devices.
 
@@ -47,4 +47,4 @@ This is the proposed full scope, grouped in the order we can build and test it. 
 - **Planned:** performance and real-device tests for codecs, orientation, low memory, long exports and preview/export consistency.
 - **Planned:** asset and model license review, privacy information, stable production signing and a release APK.
 
-**Current priority:** a real, verified single-clip export first, then make motion text render into that export. The full scope is not yet complete.
+**Current priority:** test single-clip export on your phone, then make motion text render into that export. The full scope is not yet complete.

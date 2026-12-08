@@ -24,7 +24,7 @@ The [Jack Roberts reel](https://www.instagram.com/reel/DePLcw_Dbwo/) discusses G
 
 - Multiple clip-bound text layers are stored in Room with a schema migration. Rise, Pop, Fade and Typewriter presets evaluate from source-media microseconds; top, center and bottom placement is relative to the fitted video viewport.
 - During split, the right-hand clip receives copies with unchanged source-relative timing, preserving their animation phase. Editing a copied layer affects that half only.
-- Native Compose overlays are synced to player position in selected-clip preview (roughly 33 ms while playing, 150 ms while paused). This is not frame-accurate GPU compositing or export.
+- Native Compose overlays are synced to player position in selected-clip preview (roughly 33 ms while playing, 150 ms while paused). This is not frame-accurate GPU compositing or title export.
 - Text, preset and position are editable; duration is the original clip range at creation. Drag-to-position, per-property keyframes, individual timing and text styling controls are not yet implemented.
 - GitHub Actions compiled the debug app and Android test APK; 10 unit tests and 3 API 29 emulator tests passed, including launch, project reopening and database migration. Playback, title rendering and physical devices remain unverified. KSP 2.3.5 emitted a known non-fatal upstream AWT exception during CI; its shared version has not been changed.
 
@@ -40,4 +40,4 @@ The [Jack Roberts reel](https://www.instagram.com/reel/DePLcw_Dbwo/) discusses G
 
 ## Explicit limitations
 
-The current slices are not CapCut-comparable, do not export, and do not support audio editing, image layers, GPU effects, transitions, editable keyframes or multitrack preview. Basic motion text is preview-only. There is no claim of device validation. SAF providers and codecs vary; inaccessible or unsupported files must surface an error. No guarantee of zero data loss can be made; storage failures must be reported.
+The current slices are not CapCut-comparable; the basic single-clip exporter does not include titles or other clips, and the app does not support audio editing, image layers, GPU effects, transitions, editable keyframes or multitrack preview. Basic motion text is preview-only. There is no claim of device validation. SAF providers and codecs vary; inaccessible or unsupported files must surface an error. No guarantee of zero data loss can be made; storage failures must be reported.

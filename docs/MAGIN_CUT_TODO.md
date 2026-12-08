@@ -4,7 +4,7 @@ Research and planning snapshot: 29 November 2026. Checked items describe verifie
 
 ## Where we are now
 
-The repository has an **unreleased foundation**: native project screens, Room storage, video document import, selected-clip Media3 preview, basic split/trim operations and four animated-title preview presets. Motion text is only a Compose preview overlay; it is **not exported**. GitHub Actions built the debug and instrumentation APKs, passed 10 unit tests and three API 29 emulator tests covering launch/project reopening and database recovery/migration ([run 48097942384](https://github.com/Divinemaginmc/Absolution-/actions/runs/48097942384)). Import, playback, editing and motion preview still need emulator and physical-device verification. An early debug APK is available as a prerelease; no production MAGIN CUT APK exists yet.
+The repository has an **unreleased foundation**: native project screens, Room storage, video document import, selected-clip Media3 preview, basic split/trim operations and four animated-title preview presets. Motion text is only a Compose preview overlay; it is **not exported**. GitHub Actions built the debug and instrumentation APKs, passed 10 unit tests and three API 29 emulator tests covering launch/project reopening and database recovery/migration ([run 48097942384](https://github.com/Divinemaginmc/Absolution-/actions/runs/48097942384)). A separate API 29 emulator test exported a trimmed H.264/AAC MP4 and verified its tracks and duration ([run 48115245076](https://github.com/Divinemaginmc/Absolution-/actions/runs/48115245076)). Export, import, playback and editing need broader physical-device verification; the user reported that text preview works on their phone. An early debug APK is available as a prerelease; no production MAGIN CUT APK exists yet.
 
 ## Phase 0 — Make the foundation trustworthy
 
@@ -34,9 +34,10 @@ The repository has an **unreleased foundation**: native project screens, Room st
 
 ### First real export
 
-- [ ] Implement a real 9:16 MP4 export with H.264 video and AAC audio where the device supports them; start with 720p/30 and 1080p/30, with honest capability checks.
+- [x] First single-clip MP4 export, with H.264 and source AAC audio where supported, and a passing emulator export test.
+- [ ] Add 9:16 output and resolution/frame-rate choices (720p/30, 1080p/30) with capability checks.
 - [ ] Export the edited clip **including motion graphics**, preserve audio synchronization and write to Android media storage.
-- [ ] Add progress, cancel, cleanup, meaningful errors and output validation. Handle the applicable Android foreground-service requirements and timeout.
+- [ ] Harden progress, cancellation, cleanup, validation and error handling, and add the applicable Android foreground-service behavior and timeout. The initial exporter runs while the app is open and may leave an empty or incomplete destination if cancelled or interrupted.
 - [ ] Verify the exported file plays in a different Android app and matches the preview at representative frames.
 - [ ] Save/reopen a project and successfully export it after the app has been closed.
 
@@ -105,4 +106,4 @@ The repository has an **unreleased foundation**: native project screens, Room st
 
 ## Next recommended work
 
-**Run and repair the Android build first, then implement one vertical slice: one clip + one animated title + H.264/AAC MP4 export.** A phone-playable, preview-matching output is the foundation on which the advanced features can safely grow.
+**Test the single-clip exporter on a physical phone, then add animated titles to export and verify preview/export consistency.** A phone-playable, preview-matching output is the foundation on which the advanced features can safely grow.
