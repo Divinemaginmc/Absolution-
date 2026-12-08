@@ -76,7 +76,11 @@ fun PageBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() 
 
 @Composable
 fun SectionLabel(text: String) {
-    Text(text, color = Mx.Sub, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp))
+    Text(
+        text.lowercase(), color = Mx.Sub, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+        fontFamily = FontFamily.Monospace, letterSpacing = 2.sp,
+        modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp)
+    )
 }
 
 /** A grouped list card, like the Customize / Settings lists. */

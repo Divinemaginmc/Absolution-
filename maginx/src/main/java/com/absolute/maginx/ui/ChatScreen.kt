@@ -306,15 +306,15 @@ private fun EmptyState(persona: Persona, name: String, chatKey: String?) {
                     )
                 }
         )
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(30.dp))
         Text(buildAnnotatedString {
             val n = name.trim().substringBefore(' ')
             if (n.isBlank()) append("Hey") else append("Hey ")
             if (n.isNotBlank()) withStyle(SpanStyle(color = Mx.Brand, fontWeight = FontWeight.Bold)) { append(n) }
             append(",")
-        }, color = Mx.Text, fontSize = 24.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.height(4.dp))
-        Text("What can I help with?", color = Mx.Text, fontSize = 21.sp)
+        }, color = Mx.Text, fontSize = 26.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(6.dp))
+        Text("What can I help with?", color = Mx.Sub, fontSize = 21.sp)
         if (persona.id != "default") {
             Spacer(Modifier.height(10.dp))
             Text("${persona.emoji}  ${persona.name} · ${persona.tagline}", color = Mx.Sub, fontSize = 13.sp)
@@ -330,7 +330,7 @@ private fun EmptyState(persona: Persona, name: String, chatKey: String?) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.AutoAwesome, null, tint = Mx.Sub, modifier = Modifier.size(13.dp))
             Spacer(Modifier.size(6.dp))
-            Text("\$ <command> runs Termux  ·  swipe ← chats · status →", color = Mx.Faint, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Text("\$ <command> runs Termux  ·  tap MAGIN X for chats · ADB Live for status", color = Mx.Faint, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
         }
     }
 }
@@ -890,12 +890,12 @@ private fun Composer(
                     .drawBehind {
                         // the horizon glow: a soft blue halo hugging the pill, like the concept art
                         drawRoundRect(
-                            Mx.Brand.copy(alpha = 0.20f),
+                            Mx.Brand.copy(alpha = 0.14f),
                             cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
                             style = Stroke(width = 14f)
                         )
                     }
-                    .border(1.dp, Mx.Brand.copy(alpha = 0.45f), RoundedCornerShape(50)).padding(start = 6.dp, end = 8.dp),
+                    .border(1.dp, Mx.Brand.copy(alpha = 0.35f), RoundedCornerShape(50)).padding(start = 6.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onPlus), contentAlignment = Alignment.Center) {

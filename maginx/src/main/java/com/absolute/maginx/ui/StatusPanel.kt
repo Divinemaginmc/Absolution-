@@ -23,8 +23,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,11 +37,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.widget.Toast
 import com.absolute.maginx.MxViewModel
 import com.absolute.maginx.agent.AgentService
 import com.absolute.maginx.termux.Guide
@@ -57,6 +63,9 @@ fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onAsk: (String) -> Unit, 
     val fastLane = AgentService.live != null
     val engines = vm.installedPlugins()
     val active = engines.count { it.second }
+    val ctx = LocalContext.current
+    val clip = LocalClipboardManager.current
+    var laneInfo by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     LaunchedEffect(query) {
         val q = query.trim()
@@ -97,7 +106,7 @@ fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onAsk: (String) -> Unit, 
                 }
             } else {
                 item { StatusRow("phone link", if (vm.phoneLinkUp) "live" else "off", if (vm.phoneLinkUp) Mx.Ok else Mx.Faint, "adb + tools") { onGo(Page.Connect) } }
-                item { StatusRow("fast lane", if (fastLane) "on · ms actions" else "off · adb only", if (fastLane) Mx.Ok else Mx.Faint, "agent service") { onGo(Page.Connect) } }
+                item { StatusRow("fast lane", if (fastLane) "on · ms actions" else "off · adb only", if (fastLane) Mx.Ok else Mx.Faint, "what it is + how to turn it on") { laneInfo = true } }
                 item { StatusRow("engines", "$active active · ${engines.size} installed", if (active > 0) Mx.Text else Mx.Faint, "manage them from the left menu") {} }
                 item { StatusRow("memory", if (vm.memoryOn) "on" else "off", if (vm.memoryOn) Mx.Ok else Mx.Faint, "what MAGIN X remembers") { vm.setMemoryPref(!vm.memoryOn) } }
                 item { StatusRow("voice", vm.activeVoice.name, Mx.Text, "pick voices in the + menu") {} }
@@ -113,6 +122,21 @@ fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onAsk: (String) -> Unit, 
                         vm.setTermuxModePref(!vm.termuxMode)
                     }
                 }
+                // The Termux settings the old console owned, back where they belong (the owner's ask).
+                item { SectionHdr("termux") }
+                item {
+                    NavRow("allow external apps") {
+                        clip.setText(AnnotatedString(com.absolute.maginx.linux.Termux.ALLOW_LINE))
+                        Toast.makeText(ctx, "Copied — paste it in Termux once and MAGIN X can send it commands", Toast.LENGTH_LONG).show()
+                    }
+                }
+                item {
+                    NavRow("paste setup") {
+                        clip.setText(AnnotatedString(com.absolute.maginx.linux.Termux.pasteLine(vm.linux.secret)))
+                        Toast.makeText(ctx, "Copied — paste it in Termux to install the bridge with this phone's key", Toast.LENGTH_LONG).show()
+                    }
+                }
+                item { NavRow("linux bridge") { onGo(Page.Linux) } }
                 // The left menu's pages, reachable from here too — no hunting for the other edge.
                 item { SectionHdr("pages") }
                 item { NavRow("Images") { onGo(Page.Images) } }
@@ -122,14 +146,31 @@ fun StatusPanel(vm: MxViewModel, onGo: (Page) -> Unit, onAsk: (String) -> Unit, 
                 item { NavRow("Plugins") { onGo(Page.Plugins) } }
             }
         }
+        // No links here anymore — the old settings live in the left menu's system section, not behind this bar.
         Row(
-            Modifier.fillMaxWidth().clickable { onGo(Page.Settings) }.padding(horizontal = 16.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("settings ›", color = Mx.Sub, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+            Text("MAGIN X", color = Mx.Sub, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
             Spacer(Modifier.weight(1f))
             Text("MAGIN X", color = Mx.Brand, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
         }
+    }
+    if (laneInfo) {
+        AlertDialog(
+            onDismissRequest = { laneInfo = false },
+            containerColor = Mx.Surface2,
+            title = { Text("Fast lane", color = Mx.Text) },
+            text = {
+                Text(
+                    if (fastLane) "The agent service is live on this phone: phone tools answer in milliseconds without an adb round-trip."
+                    else "Off — phone commands go over adb only. Install the agent service from phone link (Connect) and fast lane lights up.",
+                    color = Mx.Sub
+                )
+            },
+            confirmButton = { TextButton(onClick = { laneInfo = false; onGo(Page.Connect) }) { Text(if (fastLane) "Open Connect" else "Set it up") } },
+            dismissButton = { TextButton(onClick = { laneInfo = false }) { Text("Close") } }
+        )
     }
 }
 

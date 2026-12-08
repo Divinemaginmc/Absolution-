@@ -22,8 +22,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,7 +39,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -60,8 +57,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -181,30 +176,9 @@ private fun Shell(vm: MxViewModel) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Mx.Bg).pointerInput(Unit) {
-        // Edge swipes (Home only), observed on the ROOT: children (buttons, lists) get their events first,
-        // and unconsumed drags bubble up here — nothing is ever blocked. (A full-screen overlay modifier
-        // would sit on top in hit-testing and eat every tap — that froze the whole UI once.)
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            val startX = down.position.x
-            val edge = 48.dp.toPx()
-            val side = if (startX <= edge) "L" else if (startX >= size.width - edge) "R" else null
-            if (side == null) return@awaitEachGesture
-            var travelled = 0f
-            while (true) {
-                val e = awaitPointerEvent()
-                val change = e.changes.firstOrNull() ?: break
-                if (!change.pressed) break
-                travelled += change.positionChange().x
-                if (kotlin.math.abs(travelled) > 72f) {
-                    if (side == "L" && travelled > 0 && !menuOpen && !statusOpen) menuOpen = true
-                    if (side == "R" && travelled < 0 && !menuOpen && !statusOpen) statusOpen = true
-                    break
-                }
-            }
-        }
-    }) {
+    // No swipe gestures anywhere (the owner's call): tapping the MAGIN X wordmark opens the left menu,
+    // tapping the ADB Live chip opens the right status panel. Taps only, nothing else listens.
+    Box(Modifier.fillMaxSize().background(Mx.Bg)) {
         androidx.compose.runtime.CompositionLocalProvider(LocalOpenLink provides { url: String -> vm.openLink(url) }) {
         // Pages slide like a stack: deeper slides in from the right, back slides in from the left, same-level fades.
         AnimatedContent(targetState = stack.size to page, transitionSpec = {
@@ -238,45 +212,7 @@ private fun Shell(vm: MxViewModel) {
             }
         }
         }
-        // Termux-style edges (the owner's call): a 200dp band on each bezel is EXCLUDED from the system
-        // back gesture AND carries its own swipe detector. 200dp = the system's exclusion cap (anything
-        // taller is ignored wholesale), and on gesture nav the system otherwise eats the swipe as "back"
-        // before the app ever sees it — that is exactly why the left menu seemed dead. Swipe in the band
-        // opens that side's panel; the band is gesture-only bezel, like Termux's.
-        Box(
-            Modifier.height(200.dp).width(28.dp).align(Alignment.CenterStart)
-                .systemGestureExclusion()
-                .pointerInput("L") {
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
-                        var x = 0f
-                        while (true) {
-                            val e = awaitPointerEvent()
-                            val c = e.changes.firstOrNull() ?: break
-                            if (!c.pressed) break
-                            x += c.positionChange().x
-                            if (x > 60f) { if (!menuOpen && !statusOpen) menuOpen = true; break }
-                        }
-                    }
-                }
-        )
-        Box(
-            Modifier.height(200.dp).width(28.dp).align(Alignment.CenterEnd)
-                .systemGestureExclusion()
-                .pointerInput("R") {
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
-                        var x = 0f
-                        while (true) {
-                            val e = awaitPointerEvent()
-                            val c = e.changes.firstOrNull() ?: break
-                            if (!c.pressed) break
-                            x += c.positionChange().x
-                            if (x < -60f) { if (!menuOpen && !statusOpen) statusOpen = true; break }
-                        }
-                    }
-                }
-        )
+        // (Edge gesture strips removed 8 Dec — taps own the menus now.)
         // Scrim + panels: the menu slides from the left edge, the status panel from the right edge.
         if (menuOpen || statusOpen) {
             Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable(enabled = true) { menuOpen = false; statusOpen = false })

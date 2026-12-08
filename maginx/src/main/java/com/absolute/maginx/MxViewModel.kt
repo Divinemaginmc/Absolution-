@@ -1257,6 +1257,27 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         toast = "Signed in to GitHub as @$login ✓"
         linux.csScopeOk = null
         refreshGithubQuota()
+        // The name follows the account (the owner's ask): pull the GitHub profile's display name and
+        // make it the name MAGIN X greets. Falls back to the login; also rides the profile sync.
+        viewModelScope.launch(Dispatchers.IO) {
+            val r = runCatching {
+                com.absolute.maginx.plugins.Net.request(
+                    "https://api.github.com/user",
+                    headers = mapOf("Accept" to "application/vnd.github+json", "Authorization" to "Bearer $token"),
+                    timeoutMs = 15_000
+                )
+            }.getOrNull() ?: return@launch
+            if (!r.ok) return@launch
+            val o = runCatching { org.json.JSONObject(r.body ?: return@launch) }.getOrNull() ?: return@launch
+            val name = o.optString("name").trim().ifBlank { o.optString("login").trim() }
+            if (name.isBlank()) return@launch
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                aboutName = name
+                store.putStr("about_name", name)
+                markProfileDirty()
+                toast = "Name synced from your account: $name"
+            }
+        }
     }
 
     /** Checks a pasted token with GitHub before saving it. */
@@ -2190,6 +2211,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             learnCount = 0
             store.putStr("mind_pending", "0")
             var added = 0
+            // Guard against small engines echoing a fact back as BOTH add and forget.
+            up.forget.removeAll { f -> up.add.any { it.equals(f, ignoreCase = true) } }
             up.forget.forEach { f -> memories.removeAll { it.text.equals(f, ignoreCase = true) } }
             up.add.forEach { a ->
                 if (memories.none { it.text.equals(a, ignoreCase = true) }) {
@@ -2639,9 +2662,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             if (aboutMore.isBlank()) aboutMore = o.optString("about_more")
             if (style.isBlank()) style = o.optString("style")
         } else {
-            memories.addAll(remoteMem)
+            // "Newer side wins as a whole" was costing knowledge: any unrelated change (name, heat, style)
+            // stamps the same blob, so a stale cloud copy could wipe facts learned since. Memories are now
+            // a union (nothing learned here vanishes; forgets made elsewhere still arrive through Mind's
+            // forget flow), and the profile only moves forward, never back.
+            memories.addAll(remoteMem + localMem.filter { l -> remoteMem.none { it.text.equals(l.text, ignoreCase = true) } })
             projects.addAll(remoteProjects)
-            mind = remoteMind
+            mind = if (remoteMind.updated >= mind.updated) remoteMind else mind
             aboutName = o.optString("about_name"); aboutWork = o.optString("about_work")
             aboutMore = o.optString("about_more"); style = o.optString("style")
             o.optString("heat").takeIf { it.isNotBlank() }?.let { heat = it }
