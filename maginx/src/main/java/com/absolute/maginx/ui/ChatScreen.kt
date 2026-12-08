@@ -120,6 +120,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import com.absolute.maginx.MxViewModel
 import com.absolute.maginx.ai.Persona
 import com.absolute.maginx.ai.Personas
@@ -268,17 +275,43 @@ private fun greetingFor(personaId: String, name: String): String {
 
 @Composable
 private fun EmptyState(persona: Persona, name: String, chatKey: String?) {
-    val greeting = remember(persona.id, chatKey, name) { greetingFor(persona.id, name) }
+    // The concept art (8 Dec): a breathing blue orb, "Hey {name}," with the name lit blue,
+    // "What can I help with?" under it, then the composer. Element positions unchanged -
+    // the visuals caught up to the BLACK+BLUE brand.
+    val breathe by rememberInfiniteTransition(label = "orb").animateFloat(
+        0.96f, 1.04f, infiniteRepeatable(tween(3200), RepeatMode.Reverse), label = "breathe"
+    )
     Column(
         Modifier.fillMaxSize().padding(horizontal = 28.dp),
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        BlinkCursor()
-        Spacer(Modifier.height(12.dp))
-        Text(greeting, color = Mx.Sub, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+        Image(
+            painterResource(R.drawable.mx_orb),
+            null,
+            Modifier
+                .align(Alignment.CenterHorizontally)
+                .fillMaxSize(0.44f)
+                .graphicsLayer { scaleX = breathe; scaleY = breathe }
+                .drawBehind {
+                    drawCircle(
+                        Brush.radialGradient(listOf(Mx.Brand.copy(alpha = 0.26f), Color.Transparent)),
+                        radius = size.maxDimension / 2f
+                    )
+                }
+        )
+        Spacer(Modifier.height(24.dp))
+        Text(buildAnnotatedString {
+            val n = name.trim().substringBefore(' ')
+            if (n.isBlank()) append("Hey") else append("Hey ")
+            if (n.isNotBlank()) withStyle(SpanStyle(color = Mx.Brand, fontWeight = FontWeight.Bold)) { append(n) }
+            append(",")
+        }, color = Mx.Text, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(4.dp))
+        Text("What can I help with?", color = Mx.Text, fontSize = 21.sp)
         if (persona.id != "default") {
-            Spacer(Modifier.height(6.dp))
-            Text("${persona.emoji}  ${persona.name} · ${persona.tagline}", color = Mx.Faint, fontSize = 12.sp)
+            Spacer(Modifier.height(10.dp))
+            Text("${persona.emoji}  ${persona.name} · ${persona.tagline}", color = Mx.Sub, fontSize = 13.sp)
         }
         if (persona.id == "psychoroast") {
             Spacer(Modifier.height(10.dp))
@@ -287,8 +320,12 @@ private fun EmptyState(persona: Persona, name: String, chatKey: String?) {
                 color = Mx.Faint, fontSize = 12.sp
             )
         }
-        Spacer(Modifier.height(14.dp))
-        Text("\$ <command> runs Termux  ·  swipe ← chats · status →", color = Mx.Faint, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+        Spacer(Modifier.height(18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.AutoAwesome, null, tint = Mx.Sub, modifier = Modifier.size(13.dp))
+            Spacer(Modifier.size(6.dp))
+            Text("\$ <command> runs Termux  ·  swipe ← chats · status →", color = Mx.Faint, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+        }
     }
 }
 
@@ -842,21 +879,28 @@ private fun Composer(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(50)).background(Mx.Surface)
+                Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(50))
+                    .background(Brush.horizontalGradient(listOf(Color(0xFF0B1E3C), Color(0xFF070F1E))))
                     .drawBehind {
+                        // the horizon glow: a soft blue halo hugging the pill, like the concept art
                         drawRoundRect(
-                            Mx.Teal.copy(alpha = 0.16f),
+                            Mx.Brand.copy(alpha = 0.20f),
                             cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
-                            style = Stroke(width = 5f)
+                            style = Stroke(width = 14f)
                         )
                     }
-                    .border(1.2.dp, Mx.Teal.copy(alpha = 0.6f), RoundedCornerShape(50)).padding(start = 6.dp, end = 8.dp),
+                    .border(1.dp, Mx.Brand.copy(alpha = 0.45f), RoundedCornerShape(50)).padding(start = 6.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onPlus), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Add, "Add", tint = Mx.Faint, modifier = Modifier.size(20.dp))
                 }
-                Text(if (vm.termuxMode) "$ " else "maginx > ", color = Mx.Teal, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+                if (vm.termuxMode) {
+                    Text("$ ", color = Mx.Teal, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+                } else {
+                    Icon(Icons.Outlined.AutoAwesome, null, tint = Mx.Brand, modifier = Modifier.size(20.dp).padding(3.dp))
+                    Spacer(Modifier.size(6.dp))
+                }
                 Box(Modifier.weight(1f).padding(vertical = 13.dp)) {
                     if (text.isEmpty()) Text(
                         when {
@@ -871,14 +915,14 @@ private fun Composer(
                         value = text,
                         onValueChange = onText,
                         textStyle = TextStyle(color = Mx.Text, fontSize = 15.sp, lineHeight = 21.sp),
-                        cursorBrush = SolidColor(Mx.Ok),
+                        cursorBrush = SolidColor(Mx.Brand),
                         maxLines = 6,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
                 when {
                     vm.streaming -> RoundIcon(Icons.Outlined.Stop, "Stop", { vm.stop() }, size = 34.dp, bg = Color.Transparent, tint = Mx.Danger)
-                    hasContent -> RoundIcon(Icons.Outlined.ArrowUpward, "Send", onSend, size = 34.dp, bg = Mx.Teal, tint = Color(0xFF06162B))
+                    hasContent -> RoundIcon(Icons.Outlined.ArrowUpward, "Send", onSend, size = 36.dp, bg = Mx.Brand, tint = Color.White)
                     else -> Box(Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onMic), contentAlignment = Alignment.Center) {
                         Icon(Icons.Outlined.Mic, "Dictate", tint = Mx.Faint, modifier = Modifier.size(18.dp))
                     }
