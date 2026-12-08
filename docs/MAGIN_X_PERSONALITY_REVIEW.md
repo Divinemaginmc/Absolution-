@@ -11,4 +11,4 @@ The user's [human-centred constitution](MAGIN_X_HUMAN_CENTRED_PERSONALITY_CONSTI
 
 ## Verification
 
-Unit tests cover identity prompt composition and priority, explicit personality selection, chat versus agent routing, and recent image-reference selection. They do not establish actual personality quality, provider compliance, screenshot understanding, latency, or real-device operation. Test these with the user's actual examples and compare model outputs before making claims about improvement.
+[CI run 48134095730](https://github.com/Divinemaginmc/Absolution-/actions/runs/48134095730) passed the Android debug build, unit tests and the two existing API 29 workspace UI component tests. The unit tests cover identity prompt composition and priority, explicit personality selection, chat versus agent routing, and recent image-reference selection. They do not establish actual personality quality, provider compliance, screenshot understanding, latency, or real-device operation. Test these with the user's actual examples and compare model outputs before making claims about improvement. No update-ready APK was released; CI used a temporary test-only signing key.
