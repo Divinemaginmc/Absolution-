@@ -606,9 +606,12 @@ class ChatEngine(
                     val type = r.header("Content-Type").orEmpty()
                     if (!type.contains("event-stream")) {
                         val raw = source.readUtf8()
-                        val msg = runCatching {
-                            JSONObject(raw).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
+                        val choice = runCatching {
+                            JSONObject(raw).optJSONArray("choices")?.optJSONObject(0)
                         }.getOrNull()
+                        val msg = choice?.optJSONObject("message")
+                        val reason = choice?.optString("finish_reason")?.takeUnless { it.isBlank() || it == "null" }
+                        val cut = reason != null && reason !in setOf("stop", "tool_calls", "function_call", "content_filter")
                         val content = msg?.optString("content")?.takeIf { it != "null" }.orEmpty()
                         val reasoning = msg?.optString("reasoning_content")?.takeIf { it != "null" }.orEmpty()
                         val calls = ArrayList<ToolCall>()
@@ -622,6 +625,11 @@ class ChatEngine(
                                     name, f.optString("arguments").takeIf { it != "null" }.orEmpty(), c.optJSONObject("extra_content")?.toString()
                                 )
                             }
+                        }
+                        if (cut) {
+                            val safeText = visible(content)
+                            withContext(Dispatchers.Main) { onDelta(safeText, reasoning, false) }
+                            return@withContext Out(safeText, reasoning, emptyList(), cut = true)
                         }
                         return@withContext finish(content, reasoning, calls, known, onDelta)
                     }
