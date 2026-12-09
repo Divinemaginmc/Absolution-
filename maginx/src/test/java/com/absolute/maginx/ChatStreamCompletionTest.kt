@@ -128,6 +128,22 @@ class ChatStreamCompletionTest {
         }
     }
 
+    @Test fun lengthFinishIsPartialAndCannotExecuteTruncatedToolCalls() = withMain {
+        val hold = CountDownLatch(1)
+        Server { s ->
+            event(s, """{"choices":[{"delta":{"content":"Partial ","tool_calls":[{"index":0,"id":"call1","function":{"name":"lookup","arguments":"{"}}]},"finish_reason":"length"}]}""")
+            hold.await(6, TimeUnit.SECONDS)
+        }.use { server ->
+            val engine = ChatEngine(gatewayProvider = { listOf(gateway("cut", server.url)) }, keyOf = { "" })
+            val tools = listOf(mapOf<String, Any?>("type" to "function", "function" to mapOf("name" to "lookup")))
+            val result = withTimeout(4_000) { engine.complete(messages, 0.0, "auto", false, tools = tools) { _, _ -> } }
+            assertEquals("Partial ", result?.text)
+            assertTrue(result!!.partial)
+            assertTrue(result.toolCalls.isEmpty())
+            hold.countDown()
+        }
+    }
+
     @Test fun keepalivesDoNotPreventStallRecovery() = withMain {
         Server { s ->
             event(s, """{"choices":[{"delta":{"content":"Partial"},"finish_reason":null}]}""")
