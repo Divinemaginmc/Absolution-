@@ -161,7 +161,7 @@ jobs:
           PY
       - name: Build optimized test package
         env:
-          VERSION_CODE: '274'
+          VERSION_CODE: '275'
         run: |
           set -o pipefail
           gradle :maginx:assembleOptimized --no-build-cache 2>&1 | tee maginx-apk.log

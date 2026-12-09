@@ -704,6 +704,7 @@ internal fun CodexTab(vm: MxViewModel, onTry: (String) -> Unit, modifier: Modifi
 fun MemoryScreen(vm: MxViewModel, onBack: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    var appearanceOpen by remember { mutableStateOf(false) }
     var confirmForget by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<com.absolute.maginx.data.Memory?>(null) }
@@ -1181,6 +1182,24 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
     val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.restoreBackup(uri)
     }
+    if (appearanceOpen) {
+        AlertDialog(
+            onDismissRequest = { appearanceOpen = false },
+            title = { Text("Appearance") },
+            text = {
+                Column {
+                    listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (value, label) ->
+                        Row(Modifier.fillMaxWidth().clickable { vm.setAppearancePref(value); appearanceOpen = false }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(label, color = Mx.Text, modifier = Modifier.weight(1f))
+                            if (vm.appearance == value) Text("✓", color = Mx.Blue)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { appearanceOpen = false }) { Text("Cancel") } }
+        )
+    }
     LaunchedEffect(vm.backupMessage) {
         val msg = vm.backupMessage
         if (msg != null) {
@@ -1195,6 +1214,8 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
         AccountGroup(vm)
         SectionLabel("Personalization")
         Group {
+            ListRow(Icons.Outlined.Tune, "Appearance", "System, light or dark", value = vm.appearance.replaceFirstChar { it.uppercase() }) { appearanceOpen = true }
+            RowDivider()
             ListRow(Icons.Outlined.Tune, "Customize", null) { go(Page.Customize) }
             RowDivider()
             ListRow(Icons.Outlined.Person, "Custom instructions", null) { go(Page.Instructions) }

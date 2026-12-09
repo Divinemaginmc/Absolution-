@@ -9,6 +9,10 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
+import androidx.core.view.WindowCompat
+import com.absolute.maginx.ui.appearanceDark
 import com.absolute.maginx.ui.MxApp
 import com.absolute.maginx.ui.MxTheme
 import java.io.File
@@ -24,7 +28,16 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
-        setContent { MxTheme { MxApp(vm) } }
+        setContent {
+            val dark = appearanceDark(vm.appearance, isSystemInDarkTheme())
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+            MxTheme(mode = vm.appearance) { MxApp(vm) }
+        }
         if (savedInstanceState == null) handleLink(intent)
         askNotificationsOnce()
     }

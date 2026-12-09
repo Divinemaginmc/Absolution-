@@ -1,5 +1,8 @@
 package com.absolute.maginx.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.graphicsLayer
+
 import android.content.Intent
 import android.net.Uri
 import android.graphics.Bitmap
@@ -137,12 +140,12 @@ import java.io.File
 
 // The assistant workspace has its own palette; the preserved Termux screen keeps its original theme.
 private object WorkspaceColors {
-    val Background = CodexColors.Background
-    val Surface = CodexColors.Surface
-    val Raised = CodexColors.Raised
-    val Outline = CodexColors.Outline
-    val Accent = CodexColors.Accent
-    val Muted = CodexColors.Muted
+    val Background get() = CodexColors.Background
+    val Surface get() = CodexColors.Surface
+    val Raised get() = CodexColors.Raised
+    val Outline get() = CodexColors.Outline
+    val Accent get() = CodexColors.Accent
+    val Muted get() = CodexColors.Muted
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -425,10 +428,6 @@ private fun UserBubble(vm: MxViewModel, m: ChatMsg, onImage: (String) -> Unit, s
             Box {
                 Row(verticalAlignment = Alignment.Top) {
                     Text(
-                        "you >", color = Mx.Faint, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(top = 3.dp, end = 8.dp)
-                    )
-                    Text(
                         m.text,
                         color = Mx.Text,
                         fontSize = 15.sp,
@@ -522,14 +521,15 @@ private fun AssistantMessage(
             else -> m.text
         }
     }
+    val textOpacity = remember(m.id) { Animatable(if (live) 0f else 1f) }
+    LaunchedEffect(m.id, shown.isNotBlank()) {
+        if (shown.isNotBlank()) textOpacity.animateTo(1f, tween(160))
+    }
     val studioVersion = studio?.project?.version(m.id)
     val writingFile = if (studio != null && live) com.absolute.maginx.ai.Studio.writing(m.text) else null
     val openLink = LocalOpenLink.current
 
     Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
-            Text("maginx > ", color = CodexColors.Accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-        }
         if (research != null) {
             ResearchCard(vm, m, research, live, isLast)
             Spacer(Modifier.height(10.dp))
@@ -571,7 +571,7 @@ private fun AssistantMessage(
                 LocalOpenImage provides onImage
             ) {
                 if (research?.plan?.layout == "deck" && !live) ResearchDeck(shown, previous)
-                else if (shown.isNotBlank()) Markdown(shown, previous = previous)
+                else if (shown.isNotBlank()) Markdown(shown, modifier = Modifier.graphicsLayer { alpha = textOpacity.value }, previous = previous)
             }
         }
         if (writingFile != null) {
@@ -834,7 +834,7 @@ private fun Composer(
             Modifier.horizontalScroll(rememberScrollState()).padding(start = 10.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            ModeChip("${persona.emoji} ${persona.name}", true, onPersona)
+            ModeChip(persona.name, true, onPersona)
             activeCode?.let { c -> ModeChip("${c.cmd.emoji} ${c.cmd.title} ✕", true) { onText(c.rest) } }
             val vibe = vm.current?.vibe.orEmpty()
             if (vibe.isNotBlank()) ModeChip("🎭 ${vibe.take(22)} ✕", true) { vm.clearVibe() }

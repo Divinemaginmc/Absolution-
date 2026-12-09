@@ -146,6 +146,13 @@ object BuildKeys {
 class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     val store = Store(app)
+    var appearance by mutableStateOf(store.str("appearance", "system"))
+        private set
+    fun setAppearancePref(value: String) {
+        if (value !in setOf("system", "light", "dark")) return
+        appearance = value
+        store.putStr("appearance", value)
+    }
     private val engine = ChatEngine { name -> keyFor(name) }
     /** Chosen voice preset id ("auto" = matches the personality). Default: the Shadow Monarch voice. */
     var voiceChoice by mutableStateOf(store.str("voice_preset", "shadow"))

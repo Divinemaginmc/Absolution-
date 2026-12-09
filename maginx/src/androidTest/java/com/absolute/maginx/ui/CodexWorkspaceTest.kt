@@ -63,8 +63,9 @@ class CodexHeaderTest {
         }
         val user = compose.onNodeWithTag("user-message-lane").getUnclippedBoundsInRoot()
         val assistant = compose.onNodeWithTag("assistant-message-lane").getUnclippedBoundsInRoot()
-        assertTrue("User should be to the left of the assistant", user.left < assistant.left)
-        assertTrue("Assistant should be farther right", assistant.right > user.right)
+        assertTrue("User should be inset on the right", user.left > assistant.left)
+        assertTrue("Assistant should occupy the full conversation width", assistant.width > user.width)
+        assertEquals("Both should end at the right edge", assistant.right, user.right)
     }
 }
 
@@ -100,6 +101,14 @@ class CodexAppNavigationTest {
         compose.waitUntil(10_000) { runCatching { compose.onNodeWithContentDescription("Open menu").fetchSemanticsNode() }.isSuccess }
         compose.onNodeWithContentDescription("Open menu").performClick()
         compose.onNodeWithText("Settings").performScrollTo().performClick()
+        compose.onNodeWithText("Appearance").performScrollTo().performClick()
+        compose.onNodeWithText("Light").performClick()
+        compose.waitUntil(5_000) { !Mx.isDark }
+        compose.onNodeWithText("Appearance").performClick()
+        compose.onNodeWithText("Dark").performClick()
+        compose.waitUntil(5_000) { Mx.isDark }
+        compose.onNodeWithText("Appearance").performClick()
+        compose.onNodeWithText("System").performClick()
         compose.onNodeWithText("UI references").performScrollTo().performClick()
         compose.onNodeWithText("Chosen Codex chat").assertIsDisplayed()
     }

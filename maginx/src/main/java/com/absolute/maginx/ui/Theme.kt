@@ -9,6 +9,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,38 +28,34 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.absolute.maginx.R
 
+/** App chrome follows appearance; the interactive Termux canvas retains its own selected theme. */
 object Mx {
-    val Bg = Color(0xFF000000)
-    val Surface = Color(0xFF171717)
-    val Surface2 = Color(0xFF212121)
-    val Pill = Color(0xFF2A2A2A)
-    val Line = Color(0xFF303030)
-    val Text = Color(0xFFECECEC)
-    val Sub = Color(0xFF9B9B9B)
-    val Faint = Color(0xFF6B6B6B)
+    private val darkState = mutableStateOf(true)
+    val isDark: Boolean get() = darkState.value
+    internal fun setDark(dark: Boolean) { darkState.value = dark }
+    val Bg get() = if (isDark) Color(0xFF101010) else Color(0xFFFAF9F7)
+    val Surface get() = if (isDark) Color(0xFF1C1C1C) else Color(0xFFF0EEEB)
+    val Surface2 get() = if (isDark) Color(0xFF292929) else Color(0xFFE6E3DF)
+    val Pill get() = if (isDark) Color(0xFF303030) else Color(0xFFE6E3DF)
+    val Line get() = if (isDark) Color(0xFF383838) else Color(0xFFD2CECA)
+    val Text get() = if (isDark) Color(0xFFEFEFEE) else Color(0xFF242321)
+    val Sub get() = if (isDark) Color(0xFFB4B2AE) else Color(0xFF635F5B)
+    val Faint get() = if (isDark) Color(0xFF918E89) else Color(0xFF77716C)
     val Blue = Color(0xFF2F7CF6)
     val BlueSoft = Color(0xFF1E3A66)
     val Danger = Color(0xFFFF6B6B)
-    val UserBubble = Color(0xFF2F2F2F)
-    // MAGIN X is strip BLACK + BLUE - the owner's call. Ok (live dots) and the cyan glitch ghost are
-    // the only colours outside the family.
+    val UserBubble get() = if (isDark) Color(0xFF292829) else Color(0xFFE9E6E2)
     val Brand = Color(0xFF2F7CF6)
     val Teal = Color(0xFF2F7CF6)
     val Ok = Color(0xFF34C759)
 }
 
-private val scheme = darkColorScheme(
-    primary = Mx.Blue,
-    onPrimary = Color.White,
-    background = Mx.Bg,
-    onBackground = Mx.Text,
-    surface = Mx.Surface,
-    onSurface = Mx.Text,
-    surfaceVariant = Mx.Surface2,
-    onSurfaceVariant = Mx.Sub,
-    outline = Mx.Line,
-    error = Mx.Danger
-)
+/** Persisted values are stable; unknown values behave like System. */
+fun appearanceDark(mode: String, systemDark: Boolean): Boolean = when (mode) {
+    "light" -> false
+    "dark" -> true
+    else -> systemDark
+}
 
 private val type = Typography(
     bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp),
@@ -66,7 +66,18 @@ private val type = Typography(
 )
 
 @Composable
-fun MxTheme(content: @Composable () -> Unit) {
+fun MxTheme(mode: String = "system", content: @Composable () -> Unit) {
+    val dark = appearanceDark(mode, isSystemInDarkTheme())
+    SideEffect { Mx.setDark(dark) }
+    val scheme = if (dark) darkColorScheme(
+        primary = Mx.Blue, onPrimary = Color.White, background = Color(0xFF101010), onBackground = Color(0xFFEFEFEE),
+        surface = Color(0xFF1C1C1C), onSurface = Color(0xFFEFEFEE), surfaceVariant = Color(0xFF292929),
+        onSurfaceVariant = Color(0xFFB4B2AE), outline = Color(0xFF383838), error = Mx.Danger
+    ) else lightColorScheme(
+        primary = Color(0xFF8C3035), onPrimary = Color.White, background = Color(0xFFFAF9F7), onBackground = Color(0xFF242321),
+        surface = Color(0xFFF0EEEB), onSurface = Color(0xFF242321), surfaceVariant = Color(0xFFE6E3DF),
+        onSurfaceVariant = Color(0xFF635F5B), outline = Color(0xFFD2CECA), error = Color(0xFFB3261E)
+    )
     MaterialTheme(colorScheme = scheme, typography = type, content = content)
 }
 

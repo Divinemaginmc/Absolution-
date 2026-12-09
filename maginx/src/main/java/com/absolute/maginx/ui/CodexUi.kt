@@ -33,12 +33,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal object CodexColors {
-    val Background = Color(0xFF000000)
-    val Surface = Color(0xFF171717)
-    val Raised = Color(0xFF291719)
-    val Outline = Color(0xFF8D292C)
-    val Accent = Color(0xFFFF6A6C)
-    val Muted = Color(0xFFB3A7A7)
+    val Background get() = Mx.Bg
+    val Surface get() = Mx.Surface
+    val Raised get() = Mx.Surface2
+    val Outline get() = Mx.Line
+    val Accent get() = if (Mx.isDark) Color(0xFFFF8588) else Color(0xFF9B343A)
+    val Muted get() = Mx.Sub
 }
 
 /** Compact controls and live state. Tool counts mean available tools, not a claim that an MCP is connected. */
@@ -52,9 +52,9 @@ internal fun CodexHeader(
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).heightIn(min = 44.dp).clickable(onClick = onMenu)
                 .semantics { contentDescription = "Open menu" }, contentAlignment = Alignment.CenterStart) {
-                PixelWordmark(20.dp, red = true)
+                Text("MAGIN X", color = Mx.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             }
-            RoundIcon(Icons.Outlined.EditNote, "New chat", onNewChat, size = 44.dp, bg = Color.Transparent, tint = Color.White)
+            RoundIcon(Icons.Outlined.EditNote, "New chat", onNewChat, size = 44.dp, bg = Color.Transparent, tint = Mx.Text)
             Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onTermux)
                 .semantics { contentDescription = "Open full Termux" }, contentAlignment = Alignment.Center) {
                 Text("$", color = CodexColors.Accent, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
@@ -66,7 +66,7 @@ internal fun CodexHeader(
                 fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
                 modifier = Modifier.clickable(onClick = onAgent).padding(horizontal = 10.dp, vertical = 9.dp)
                     .semantics { contentDescription = "Toggle agent mode" })
-            Text(if (working) status.ifBlank { "Working…" } else "Idle", color = Color.White,
+            Text(if (working) status.ifBlank { "Working…" } else "Idle", color = Mx.Text,
                 fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Monospace,
                 modifier = Modifier.weight(1f).clickable(onClick = onStatus).padding(vertical = 9.dp))
             Text(mcpLabel, color = CodexColors.Muted, fontSize = 10.sp, maxLines = 1,
@@ -76,12 +76,13 @@ internal fun CodexHeader(
     }
 }
 
-/** Separate message lanes keep conversation orientation independent of rich content rendering. */
+/** User turns sit on the right; assistant answers use the conversation width without a bubble. */
 @Composable
 internal fun CodexMessageLane(isUser: Boolean, content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = if (isUser) Alignment.CenterStart else Alignment.CenterEnd) {
-        Column(Modifier.fillMaxWidth(0.92f).testTag(if (isUser) "user-message-lane" else "assistant-message-lane")
-            .clip(RoundedCornerShape(12.dp)).background(if (isUser) Color(0xFF181818) else Color(0xFF1D1515))
-            .padding(12.dp)) { content() }
+    Box(Modifier.fillMaxWidth(), contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart) {
+        val lane = if (isUser) Modifier.fillMaxWidth(0.84f).clip(RoundedCornerShape(22.dp))
+            .background(Mx.UserBubble).padding(horizontal = 16.dp, vertical = 13.dp)
+        else Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 5.dp)
+        Column(lane.testTag(if (isUser) "user-message-lane" else "assistant-message-lane")) { content() }
     }
 }
