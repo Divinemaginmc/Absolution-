@@ -24,6 +24,13 @@ class WorkspaceTest {
         compose.runOnIdle { assertEquals("Help me plan a feature before making changes.", prompt) }
     }
 
+    @Test fun websiteTemplatePrefillsWithoutSending() {
+        var prompt = ""
+        compose.setContent { MxTheme { WebsiteTemplates(onPick = { prompt = it }) } }
+        compose.onNodeWithText("Portfolio website").performClick()
+        compose.runOnIdle { assertEquals("Build a portfolio website for ", prompt) }
+    }
+
     @Test fun settingsEntryInvokesTerminalNavigation() {
         var opened = false
         compose.setContent { MxTheme { TermuxSettingsEntry { opened = true } } }

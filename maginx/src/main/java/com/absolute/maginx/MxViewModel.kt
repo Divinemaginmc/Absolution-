@@ -314,6 +314,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         if (currentId == id) newChat()
         threads.removeAll { it.id == id }
         store.deleteThread(id)
+        viewModelScope.launch(Dispatchers.IO) {
+            com.absolute.maginx.ai.WebsiteFiles.delete(File(getApplication<Application>().filesDir, "websites"), id)
+        }
         markDirty(id)
     }
 
@@ -1595,6 +1598,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         val ids = threads.map { it.id }
         threads.clear()
         store.deleteAllThreads()
+        viewModelScope.launch(Dispatchers.IO) {
+            File(getApplication<Application>().filesDir, "websites").deleteRecursively()
+        }
         ids.forEach { markDirty(it) }
     }
 
@@ -1977,6 +1983,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val skillIndex = Skills.index(userSkills.filter { skillOn(it) }, canLoad = localRun.keys.any { it.endsWith("load_skill") })
                 val agentNote = if (agent) agentRules(wantInstaller) else ""
                 val activeSkills = Skills.active({ skillOn(it) }, persona.id, user.text + " " + (user.fileName ?: ""), webUsed)
+                    .filterNot { studio && it.id in setOf("android_app_builder", "android_apk_exporter") } +
+                    listOfNotNull(Skills.byId("website_brief")?.takeIf { studio && skillOn(it) })
                 // Owner Console skills → Pictures & media: pictures by rule, random picks, drawing, web photos, chat cards.
                 // + the personality's own pictures: Storyteller illustrates, Creative Director ends with a mood board.
                 val picTurn = Pictures.merge(
@@ -2203,6 +2211,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     updateMsg(threadId, reply.id, persist = true) {
                         it.copy(
                             text = shownSoFar + "\n\n_(The connection dropped before the end — tap **Retry** for the rest.)_",
+                            error = studio,
                             sources = sources, tools = used,
                             thinkMs = if (isAgentTurn) (if (thinkMs > 0) thinkMs else System.currentTimeMillis() - startedAt) else 0L
                         )
@@ -2221,6 +2230,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     updateMsg(threadId, reply.id, persist = true) {
                         it.copy(
                             text = result.text + if (result.partial) "\n\n_(This reply was interrupted before completion. Use Retry to try again.)_" else "",
+                            error = studio && result.partial,
                             reasoning = if (isAgentTurn) result.reasoning else "", ms = result.ms, sources = sources, tools = used, images = toolPics,
                             thinkMs = if (isAgentTurn) (if (thinkMs > 0) thinkMs else System.currentTimeMillis() - startedAt) else 0L,
                             via = (if (agent) "🤖 Agent · " else "") + (if (autoMode) "${persona.emoji} ${persona.name} · ${result.via}" else result.via)
@@ -2271,7 +2281,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 ReplyService.stop(app)
                 // Cancelled by the system (not the Stop button): keep it "pending" so the next launch resumes it.
                 val resumeLater = cancelled && !stopRequested
-                if (!resumeLater) updateMsg(threadId, reply.id) { it.copy(pending = false) }
+                if (!resumeLater) updateMsg(threadId, reply.id) { it.copy(pending = false, error = it.error || (studio && cancelled)) }
                 // ChatGPT-style creative finish: one cover illustration appears under the story after it is done.
                 val doneMsg = threads.firstOrNull { it.id == threadId }?.messages?.firstOrNull { it.id == reply.id }
                 if (creative && !cancelled && doneMsg != null && !doneMsg.error && doneMsg.images.isEmpty() && doneMsg.text.length > 600) {

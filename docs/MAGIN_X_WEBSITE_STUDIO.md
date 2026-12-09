@@ -1,0 +1,15 @@
+# MAGIN X website studio
+
+Coding builds focus on websites rather than native Android/iOS apps. Start with a website request or `/vibe` and optionally tap a portfolio, business or landing-page starter to prefill the composer. Starters are editable and do not send themselves. Chat and other MAGIN X features remain separate.
+
+The website builder asks the model for a complete single `index.html` with inline CSS and JavaScript. The existing Studio protocol receives model output as named fenced files internally and hides the file blocks from the build chat. After a complete, non-error reply appears in the project card, the app validates the basic structure and writes a real `index.html` in private app storage. **Save HTML** opens Android's document picker to export a copy wherever the user chooses. Preview is optional and uses the existing in-app WebView; it is not a localhost server. Publishing and GitHub actions are separate, user-initiated actions.
+
+The checks detect missing HTML boundaries, oversized content, additional files and some local resource references. They do not prove HTML correctness, accessibility, functionality, security, or absence of every external request. Model output can be wrong. Older multi-file project versions remain viewable in Studio, but single-file export refuses them rather than silently producing a broken file. External HTTPS resources, if present, may require connectivity. Backups and chat sync preserve chat contents; exported HTML is separate. Private copies are removed when the related chat is deleted, but user-exported files remain.
+
+## How the brief skill works
+
+**Website Brief** is a built-in, switchable MAGIN X skill. Like other built-ins, it is Kotlin `Skill` metadata plus a plain-language instruction. Imported skills use `SKILL.md`: optional simple YAML front matter (`name`, `description`) followed by Markdown instructions; the existing parser is intentionally a limited front-matter parser, not a full YAML implementation.
+
+For website builds only, the enabled Website Brief instruction is added to the system context **before** the model receives the user's normal message. It asks the model to organize purpose, audience, style, constraints and acceptance criteria without changing the user's intent. It does **not** run a separate rewriting model, modify the user's saved message, or guarantee the model will obey. It doesn't send the prompt to an extra provider. Higher-priority safety and user instructions remain in force. No blanket automation or deployment is authorized by the skill.
+
+Real model behavior, SAF export and rendering on an actual phone still need device tests. HTML/CSS/JS is not a native Android app, a backend or a deployed service; a standalone HTML file is not proof those capabilities exist.

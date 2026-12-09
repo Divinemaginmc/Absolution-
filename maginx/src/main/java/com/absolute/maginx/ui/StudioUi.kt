@@ -1,5 +1,7 @@
 package com.absolute.maginx.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,6 +39,11 @@ import androidx.compose.ui.unit.sp
 import com.absolute.maginx.MxViewModel
 import com.absolute.maginx.ai.Commands
 import com.absolute.maginx.ai.Studio
+import com.absolute.maginx.ai.WebsiteFiles
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /** Typing "/" in the message box: every cheat code with a one-line description (like Discord). */
 @Composable
@@ -76,6 +86,30 @@ fun StudioCard(vm: MxViewModel, threadId: String, title: String, project: Studio
     val link = vm.studioLink(threadId)
     val repo = vm.studioRepo(threadId)
     val html = remember(v.msgId, v.files) { Studio.bundle(v.files) }
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var savedFile by remember(v.msgId, v.files) { mutableStateOf<File?>(null) }
+    var fileStatus by remember(v.msgId, v.files) { mutableStateOf("Preparing HTML file…") }
+    LaunchedEffect(v.msgId, v.files) {
+        val outcome = withContext(Dispatchers.IO) {
+            runCatching { WebsiteFiles.save(File(ctx.filesDir, "websites"), threadId, v.msgId, v.files) }
+        }
+        savedFile = outcome.getOrNull()
+        fileStatus = if (savedFile != null) "HTML file saved privately · export a copy to your phone" else
+            outcome.exceptionOrNull()?.message ?: "Couldn't save the HTML file."
+    }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
+        val file = savedFile
+        if (uri != null && file != null) scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val output = ctx.contentResolver.openOutputStream(uri, "wt") ?: error("Couldn't open destination")
+                    output.use { out -> file.inputStream().use { it.copyTo(out) } }
+                }
+            }
+            fileStatus = if (result.isSuccess) "HTML exported successfully" else "Export failed. Please choose a destination and try again."
+        }
+    }
     if (preview) {
         HtmlPreviewDialog(html, title = "$title · v${v.n}", onFix = if (isHead) { errs -> vm.studioFix(errs) } else null) { preview = false }
     }
@@ -97,7 +131,8 @@ fun StudioCard(vm: MxViewModel, threadId: String, title: String, project: Studio
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StudioButton("▶ Preview", primary = true) { preview = true }
+            if (savedFile != null) StudioButton("Save HTML", primary = true) { export.launch(Studio.slug(title) + ".html") }
+            StudioButton("▶ Preview") { preview = true }
             StudioButton("📄 Files") { files = !files }
             if (isHead) {
                 if (project.versions.size > 1) StudioButton("🕘 Versions") { history = !history }
@@ -107,6 +142,7 @@ fun StudioCard(vm: MxViewModel, threadId: String, title: String, project: Studio
                 StudioButton("↩️ Restore v${v.n}") { vm.studioRestore(threadId, v.msgId) }
             }
         }
+        Text(fileStatus, color = if (savedFile != null) Mx.Sub else Mx.Danger, fontSize = 12.sp)
         if (isHead && link != null) {
             Text("🌐 " + link.removePrefix("https://"), color = Color(0xFF58A6FF), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { vm.openLink(link) }.padding(vertical = 2.dp))

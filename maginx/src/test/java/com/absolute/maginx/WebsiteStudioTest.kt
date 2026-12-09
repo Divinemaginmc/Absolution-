@@ -1,0 +1,60 @@
+package com.absolute.maginx
+
+import com.absolute.maginx.ai.Skills
+import com.absolute.maginx.ai.Studio
+import com.absolute.maginx.ai.WebsiteFiles
+import com.absolute.maginx.data.ChatMsg
+import org.junit.Assert.*
+import org.junit.Test
+import java.nio.file.Files
+
+class WebsiteStudioTest {
+    private val page = "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><h1>Hello</h1></body></html>"
+    private fun msg(id: String, role: String, text: String, pending: Boolean = false, error: Boolean = false) =
+        ChatMsg(id = id, role = role, text = text, time = 1L, pending = pending, error = error)
+
+    @Test fun websiteRoutingKeepsQuestionsAndNativeRequestsOut() {
+        assertTrue(Studio.wants("Build a website for my bakery"))
+        assertTrue(Studio.wants("Create a landing page for my product"))
+        assertTrue(Studio.wants("Build a website for Android phones"))
+        assertFalse(Studio.wants("How do I create a website?"))
+        assertFalse(Studio.wants("Build an Android app for my business"))
+        assertFalse(Studio.wants("Build an APK for my website"))
+        assertEquals(-1, Studio.start(listOf(msg("u", "user", "/vibe build an Android app")), "coder"))
+    }
+
+    @Test fun briefIsAnOptInSwitchableSkillAndDoesNotRewriteTheUser() {
+        val skill = Skills.byId("website_brief")!!
+        assertTrue(skill.defaultOn)
+        assertTrue(skill.instruction.contains("Preserve explicit names"))
+        assertTrue(skill.instruction.contains("Never silently change the goal"))
+        assertFalse(skill.applies("default", "hello"))
+        assertTrue(Studio.promptBlock(Studio.Project(emptyList())).contains("one complete index.html"))
+    }
+
+    @Test fun writesActualFileAndDoesNotUseUntrustedIdsAsPaths() {
+        val root = Files.createTempDirectory("website-test").toFile()
+        try {
+            val result = WebsiteFiles.save(root, "../../other", "../one", mapOf("index.html" to page))
+            assertTrue(result.isFile)
+            assertEquals(page, result.readText())
+            assertTrue(result.canonicalPath.startsWith(root.canonicalPath + java.io.File.separator))
+            WebsiteFiles.delete(root, "../../other")
+            assertFalse(result.exists())
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun rejectsIncompleteAndMultiFileProjects() {
+        assertThrows(IllegalArgumentException::class.java) { WebsiteFiles.html(mapOf("index.html" to "<html>incomplete")) }
+        assertThrows(IllegalArgumentException::class.java) { WebsiteFiles.html(mapOf("index.html" to page, "app.js" to "x")) }
+        assertThrows(IllegalArgumentException::class.java) { WebsiteFiles.html(mapOf("index.html" to page.replace("</body>", "<script src='app.js'></script></body>"))) }
+    }
+
+    @Test fun interruptedRepliesDoNotBecomeWebsiteVersions() {
+        val request = msg("u", "user", "Build a website for my bakery")
+        val response = "```html\n<!-- index.html -->\n$page\n```"
+        assertTrue(Studio.project(listOf(request, msg("p", "assistant", response, pending = true)), "coder").versions.isEmpty())
+        assertTrue(Studio.project(listOf(request, msg("e", "assistant", response, error = true)), "coder").versions.isEmpty())
+        assertEquals(1, Studio.project(listOf(request, msg("a", "assistant", response)), "coder").versions.size)
+    }
+}

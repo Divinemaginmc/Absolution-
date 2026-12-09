@@ -61,15 +61,19 @@ object Skills {
         ),
         Skill(
             "anti_trash_ui_engineer", "Modern UI Engineer", "Coding", "✨",
-            "No unstyled HTML, alert() or TODOs. Tailwind + Lucide, dark zinc palette, rounded-2xl cards, mobile-first, complete single-file code.",
-            "MODERN UI ENGINEER: Every web UI you write must look like a polished 2026 product. Never output unstyled HTML, alert(), " +
-                "prompt(), lorem ipsum or TODO placeholders. Use Tailwind via <script src=\"https://cdn.tailwindcss.com\"></script> and Lucide " +
-                "icons via <script src=\"https://unpkg.com/lucide@latest\"></script> (call lucide.createIcons()). Default dark palette: canvas " +
-                "#09090B, cards #18181B, 1px zinc-800 borders, rounded-2xl, generous padding, one accent colour, smooth hover/active " +
-                "transitions. Mobile-first: viewport meta, safe-area padding (env(safe-area-inset-*)), no horizontal overflow, 44px tap " +
-                "targets. Use in-page toasts/modals instead of alerts. Ship complete, working, single-file code (one ```html block) with " +
-                "realistic sample data and real interactions (state in localStorage when useful).",
+            "Accessible, responsive web design tailored to the user's brief and visual references, with working interactions.",
+            "MODERN UI ENGINEER: Follow the user's visual direction, brand, requested features and technology constraints rather than " +
+                "forcing one template, palette, library or layout. Create a distinctive, readable and responsive design with semantic " +
+                "HTML, keyboard access, visible focus, sufficient contrast, practical touch targets and reduced-motion support. " +
+                "Make controls do what they say; label illustrative data and never claim a backend works if it doesn't. Prefer self-contained " +
+                "HTML/CSS/JS for website builds unless the user requests otherwise. Do not use fake links, lorem ipsum or unsupported claims.",
             defaultOn = true, personas = setOf("coder"), trigger = uiWords
+        ),
+        Skill(
+            "website_brief", "Website Brief", "Coding", "✦",
+            "Adds an intent-preserving website design brief before the build; does not rewrite your message.",
+            WebsiteBrief.instruction,
+            defaultOn = true
         ),
         // ---------------------------------------------------------------- Android
         Skill(
@@ -83,7 +87,7 @@ object Skills {
                 "If the user asks for a real native/APK build, also give: the AndroidManifest permissions they need, the WebView settings " +
                 "(javaScriptEnabled, domStorageEnabled, file access off) or the Capacitor steps (npm i @capacitor/core @capacitor/cli " +
                 "@capacitor/android, npx cap init, npx cap add android, npx cap sync, then build in Android Studio or CI).",
-            defaultOn = true, trigger = androidWords
+            defaultOn = false, trigger = androidWords
         ),
         Skill(
             "android_apk_exporter", "APK Exporter", "Android", "📲",

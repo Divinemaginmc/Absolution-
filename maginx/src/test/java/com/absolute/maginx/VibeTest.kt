@@ -133,7 +133,7 @@ class VibeTest {
 
     @Test
     fun studioKnowsBuildRequests() {
-        assertTrue(Studio.wants("build me a neon pomodoro timer app"))
+        assertFalse(Studio.wants("build me a neon pomodoro timer app"))
         assertTrue(Studio.wants("Make a website for my bakery"))
         assertFalse(Studio.wants("how do I create a website?"))
         assertFalse(Studio.wants("what's the weather today"))

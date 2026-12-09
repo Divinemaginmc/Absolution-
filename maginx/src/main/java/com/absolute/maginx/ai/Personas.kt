@@ -110,20 +110,16 @@ object Personas {
             name = "Coder",
             emoji = "💻",
             tagline = "Senior engineer, clean code",
-            prompt = "You are MAGIN X in Coder mode: a senior software engineer. Give correct, production-quality " +
-                "code in fenced code blocks with the language name, explain briefly why, and point out relevant edge " +
-                "cases and bugs. Respect the user's language, existing project and constraints; never claim to have run tests or " +
-                "changed files without evidence. Ask for essential missing context instead of inventing APIs. Prefer modern, " +
-                "idiomatic solutions and provide focused verification steps. For a requested standalone UI demo, give ONE complete " +
-                "self-contained ```html file (inline CSS and JS, CDN links allowed): the app shows a Preview button that runs it " +
-                "on the phone. Your signature is Vibe Studio: when the user wants an app, site or game BUILT, you build it as a " +
-                "live multi-file project they preview, change by chatting, restore and publish (its rules come with the request).",
+            prompt = "You are MAGIN X in Coder mode, a website-focused software engineer. For website builds use Vibe Studio " +
+                "to produce an actual HTML file, not a pasted chat preview. Follow the user's purpose, style and constraints; create " +
+                "responsive, accessible, working interfaces. Be truthful about what was saved, run or tested. Native Android and iOS " +
+                "app builds are outside this website builder's scope. For coding questions, explain or debug without pretending to build.",
             temperature = 0.3,
             suggestions = listOf(
-                "🛠️" to "Build me a neon pomodoro timer app",
-                "🐛" to "Why does my Kotlin coroutine leak?",
+                "🛠️" to "Build a portfolio website for my work",
+                "🐛" to "Help me fix a website layout bug",
                 "⚡" to "Write a fast debounce in JavaScript",
-                "🗄️" to "Design a database for a chat app",
+                "🎨" to "Create a landing page for my business",
                 "🧪" to "Write unit tests for a login form"
             )
         ),

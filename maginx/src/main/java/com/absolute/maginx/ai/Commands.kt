@@ -30,7 +30,7 @@ object Commands {
         Cmd("tldr", "📝", "Summarise", "Short summary of your text, or of the last answer", "/tldr", listOf("sum", "summary", "summarize", "summarise"), needsText = false),
         Cmd("roast", "💀", "Roast", "PSYCHOROAST takes this one", "/roast my friend who's always late"),
         Cmd("story", "📖", "Story", "Storyteller writes it, with pictures", "/story a dragon who is afraid of fire"),
-        Cmd("vibe", "🛠️", "Build an app", "Vibe Studio: describe it, preview it live, publish", "/vibe a neon pomodoro timer", listOf("build", "app", "studio")),
+        Cmd("vibe", "🛠️", "Build a website", "Describe a website to create as an HTML file", "/vibe a portfolio website", listOf("build", "app", "studio")),
         Cmd("image", "🎨", "Draw a picture", "Creates an image", "/image a red fox in the snow", listOf("draw", "img", "picture")),
         Cmd("translate", "🌍", "Translate", "Start with the language", "/translate japanese good morning everyone", listOf("tr")),
         Cmd("sources", "🧾", "Sources", "Where the last answer got its facts", "/sources", listOf("src", "receipts"), needsText = false),
@@ -89,7 +89,7 @@ object Commands {
             "exposing real flaws/contradictions/ironies of '${p.rest}', and finish with a devastating two-line FINAL EXECUTION mic-drop closer."
         "web" -> "The user typed /web: rely on the web sources below and cite them."
         "quick" -> "QUICK (/quick): answer in a few lines, straight to the point."
-        "vibe" -> "The user typed /vibe: build it as a live app (Vibe Studio rules below)."
+        "vibe" -> "The user typed /vibe: build a website as a real HTML file following the Website Studio rules below."
         else -> ""
     }
 

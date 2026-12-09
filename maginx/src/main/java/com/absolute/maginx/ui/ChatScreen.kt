@@ -193,6 +193,9 @@ fun ChatScreen(vm: MxViewModel, onMenu: () -> Unit, onStatus: () -> Unit, onTerm
             if (messages.isEmpty()) {
                 Text("What are we building?", color = Mx.Sub, fontSize = 16.sp,
                     modifier = Modifier.align(Alignment.TopEnd).padding(horizontal = 24.dp, vertical = 20.dp))
+                if (persona.id in setOf("coder", "auto", "default")) {
+                    WebsiteTemplates(onPick = { text = it }, modifier = Modifier.align(Alignment.Center))
+                }
             } else {
                 MessageList(vm, messages, onImage)
             }
@@ -296,6 +299,17 @@ internal fun WorkspaceWelcome(persona: Persona, name: String, onPrompt: (String)
         Spacer(Modifier.height(8.dp))
         WorkspaceSuggestion("Investigate a bug", "Help me investigate a bug and suggest how to test the fix.", onPrompt)
         Spacer(Modifier.height(14.dp))
+    }
+}
+
+/** Starter briefs are editable; selecting one never sends a message. */
+@Composable
+internal fun WebsiteTemplates(onPick: (String) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("START WITH A WEBSITE", color = Mx.Sub, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        WorkspaceSuggestion("Portfolio website", "Build a portfolio website for ", onPick)
+        WorkspaceSuggestion("Business website", "Build a website for my business: ", onPick)
+        WorkspaceSuggestion("Product landing page", "Create a landing page for ", onPick)
     }
 }
 

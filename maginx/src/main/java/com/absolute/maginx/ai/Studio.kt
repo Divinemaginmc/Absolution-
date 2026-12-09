@@ -34,7 +34,7 @@ object Studio {
     private val webExt = setOf("html", "htm", "css", "js", "mjs", "json", "svg", "txt", "md", "webmanifest")
     private val buildRx = Regex(
         "(?i)(?<![a-z])(build|make|create|code|develop|design|generate)\\s+(me\\s+|us\\s+)?(a|an|my|the|some)?\\s*([a-z0-9'-]+\\s+){0,4}" +
-            "(app|apps|website|web ?site|web ?app|site|landing page|game|dashboard|tool|calculator|timer|tracker|to-?do list|portfolio|quiz app|clone|page|ui)(?![a-z])"
+            "(app|apps|website|web ?site|web ?app|site|landing page|game|dashboard|tool|calculator|timer|tracker|to-?do list|portfolio|quiz app|clone|page|ui|html file|webpage)(?![a-z])"
     )
 
     /** Questions about building ("how do I make a website?") are answered, not built. */
@@ -43,11 +43,25 @@ object Studio {
     )
 
     /** "build me a pomodoro app", "make a website for my bakery". */
-    fun wants(text: String): Boolean = text.length in 8..1200 && buildRx.containsMatchIn(text) && !askRx.containsMatchIn(text)
+    private val nativeAppRx = Regex("(?i)\\b(apk|android app|ios app|iphone app|native app|play store|app store)\\b")
+    private val websiteRx = Regex("(?i)\\b(website|web ?site|web ?app|webpage|web page|site|landing page|portfolio|html|browser|dashboard)\\b")
+
+    private val desireRx = Regex("(?i)\\b(i want|i need|i would like|i'd like|please make|need me)\\b")
+
+    fun wants(text: String): Boolean = text.length in 8..8000 &&
+        (buildRx.containsMatchIn(text) || desireRx.containsMatchIn(text)) &&
+        websiteRx.containsMatchIn(text) && !nativeAppRx.containsMatchIn(text) && !askRx.containsMatchIn(text)
+
+    /** Keep existing web-project chats usable, but do not start native Android/iOS projects. */
+    private fun legacyBuild(text: String): Boolean = text.length in 8..8000 && buildRx.containsMatchIn(text) &&
+        !nativeAppRx.containsMatchIn(text) && !askRx.containsMatchIn(text)
 
     /** Index of the message that started the build in this chat (a /vibe code, or a build request in a coding chat), else -1. */
     fun start(messages: List<ChatMsg>, persona: String): Int = messages.indexOfFirst { m ->
-        m.role == "user" && (Commands.parse(m.text)?.cmd?.id == "vibe" || (persona in setOf("coder", "auto", "default") && wants(m.text)))
+        if (m.role != "user" || nativeAppRx.containsMatchIn(m.text)) false
+        else Commands.parse(m.text)?.cmd?.id == "vibe" ||
+            (persona in setOf("coder", "auto", "default") && (wants(m.text) ||
+                (legacyBuild(m.text) && messages.dropWhile { it.id != m.id }.drop(1).any { it.role == "assistant" && !it.error && filesIn(it.text).isNotEmpty() })))
     }
 
     // ------------------------------------------------------------------ files in a reply
@@ -88,7 +102,7 @@ object Studio {
         val versions = mutableListOf<Version>()
         var cur: Map<String, String> = emptyMap()
         messages.drop(from).forEach { m ->
-            if (m.role != "assistant" || m.error) return@forEach
+            if (m.role != "assistant" || m.error || m.pending) return@forEach
             if (m.studio.startsWith(RESTORE)) {
                 val target = versions.firstOrNull { it.msgId == m.studio.removePrefix(RESTORE) } ?: return@forEach
                 cur = target.files
@@ -186,17 +200,20 @@ object Studio {
 
     /** Build rules + the current files, inside [budget] characters. */
     fun promptBlock(p: Project, budget: Int = 18_000): String = buildString {
-        append("# VIBE STUDIO (you are building a LIVE app the user previews and publishes from their phone)\n")
-        append("- Plain HTML + CSS + JavaScript that runs in a phone browser with NO build step. CDN libraries over https are fine ")
-        append("(e.g. Tailwind CDN, GSAP, Chart.js, Three.js). No backend and no API keys: keep data in localStorage.\n")
-        append("- Make it look stunning: mobile-first, touch-friendly, modern UI, smooth animations, good empty states, dark-mode friendly.\n")
-        append("- Files: index.html (entry), style.css, app.js; more files only when it really helps. Link them relatively: ")
-        append("<link rel=\"stylesheet\" href=\"style.css\"> and <script src=\"app.js\"></script>. One page (use sections or #hash routes, not extra .html pages).\n")
-        append("- Output EVERY file you create or change as the COMPLETE file in its own fenced block whose FIRST line is a comment with the path: ")
-        append("<!-- index.html -->, /* style.css */, // app.js. Never partial files, diffs or \"rest unchanged\". Files you don't change: don't repeat them (they are kept).\n")
-        append("- Before the files: one or two short lines on what you built or changed (no code talk). After the files, the LAST line is exactly: ")
-        append("`Next: idea | idea | idea` with 3 short follow-up ideas the user can tap.\n")
-        append("- If the user pastes an error, find the root cause and fix it. Keep everything that already works.\n")
+        append("# WEBSITE STUDIO · HTML delivery\n")
+        append("Build websites only, not native Android or iOS apps. Preserve the user's requested purpose, content, style and constraints. ")
+        append("If they request an unsupported native app, explain the website-only scope without pretending to build it.\n")
+        append("For a new website provide one complete index.html containing its CSS and JavaScript inline. ")
+        append("No build step, package installation or required external assets; a saved file should open in a browser. ")
+        append("Do not claim a live server, published site, tested code or external backend unless a tool actually confirms it.\n")
+        append("Use accessible semantic HTML, responsive layouts, meaningful copy, functioning controls and reduced-motion support. ")
+        append("Adapt the visual direction to the user's brief and references; avoid generic repeated templates. ")
+        append("Do not invent real customer data, credentials, transactions or working integrations.\n")
+        append("Return the full file as one fenced html block with <!-- index.html --> as its first line; the app saves it as a file. ")
+        append("Never return partial files or say 'rest unchanged'. Give one short description before it. ")
+        append("Do not use separate local CSS, JS, images or fonts in new projects.\n")
+        append("For existing multi-file projects, preserve their architecture unless asked to change it; return changed files in complete named fences. ")
+        append("On follow-ups retain existing features and revise only what the user asks.\n")
         val head = p.head
         if (head == null) {
             append("\nNEW PROJECT: no files yet. Build the first complete version now (don't ask questions unless the request is truly unclear).\n")
