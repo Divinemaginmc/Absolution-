@@ -538,7 +538,7 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
     /** Pastes clipboard text cleanly into the active PTY (without auto-executing unless text contains newline). */
     fun pasteText(clip: String) {
         if (clip.isEmpty()) return
-        val normalized = clip.replace("\r\n", "\r").replace('\n', '\r')
+        val normalized = TerminalText.normalizePaste(clip)
         sendText(normalized, modifiers = false)
     }
 

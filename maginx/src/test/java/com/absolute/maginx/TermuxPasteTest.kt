@@ -2,6 +2,7 @@ package com.absolute.maginx
 
 import com.absolute.maginx.linux.LinuxController
 import com.absolute.maginx.linux.Termux
+import com.absolute.maginx.termux.TerminalText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -9,6 +10,12 @@ import java.io.File
 
 /** Paste mode for Google Play Termux (no RUN_COMMAND): the line MAGIN X shows must match the script the site serves. */
 class TermuxPasteTest {
+
+    @Test
+    fun clipboardTextPreservesKeyNamesAndNormalizesLineEndings() {
+        assertEquals("ENTER", TerminalText.normalizePaste("ENTER"))
+        assertEquals("TAB\rUP\rF1\r", TerminalText.normalizePaste("TAB\r\nUP\nF1\r"))
+    }
 
     @Test
     fun pasteLineRunsTheServedScriptWithThisPhonesKey() {
