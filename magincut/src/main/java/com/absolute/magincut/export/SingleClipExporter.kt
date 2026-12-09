@@ -15,6 +15,7 @@ import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.SpeedChangeEffect
+import androidx.media3.effect.TextureOverlay
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
@@ -96,7 +97,9 @@ class SingleClipExporter(private val context: Context) {
             if (layers.isNotEmpty() && source.width > 0 && source.height > 0) {
                 videoEffects.add(
                     OverlayEffect(
-                        ImmutableList.of(TitleBurnInOverlay(layers, clip.inUs, speed, source.width, source.height))
+                        ImmutableList.of<TextureOverlay>(
+                            TitleBurnInOverlay(layers, clip.inUs, speed, source.width, source.height)
+                        )
                     )
                 )
             }
@@ -164,7 +167,7 @@ class SingleClipExporter(private val context: Context) {
                             }
                         }
                         val engine = Transformer.Builder(context).setVideoMimeType(MimeTypes.VIDEO_H264)
-                            .setAudioMimeType(MimeTypes.AAC).addListener(listener).build()
+                            .setAudioMimeType(MimeTypes.AUDIO_AAC).addListener(listener).build()
                         transformer = engine
                         reporter = launch {
                             val holder = ProgressHolder()
@@ -197,7 +200,7 @@ class SingleClipExporter(private val context: Context) {
             var width = 0
             var height = 0
             for (i in 0 until extractor.trackCount) {
-                val format = extractor.trackFormat(i)
+                val format = extractor.getTrackFormat(i)
                 val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
                 if (mime.startsWith("video/")) {
                     video = true
@@ -222,7 +225,7 @@ class SingleClipExporter(private val context: Context) {
         var video = false
         var audio = false
         for (i in 0 until extractor.trackCount) {
-            val format = extractor.trackFormat(i)
+            val format = extractor.getTrackFormat(i)
             val mime = format.getString(MediaFormat.KEY_MIME)
             val duration = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
             if (mime == "video/avc" && duration > 0) video = true
