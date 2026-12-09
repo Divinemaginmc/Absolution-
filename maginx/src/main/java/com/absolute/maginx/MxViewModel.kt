@@ -92,7 +92,7 @@ private const val MAX_MEMORIES = 150
 
 /** Rides in the system prompt while the phone-control tools are connected: act, never narrate. */
 private const val PHONE_ACT_RULES =
-    "\n\nPHONE CONTROL IS LIVE: the phone__* tools (open_app, google_search, tap_label, read_screen, type_message…) " +
+    "\n\nPHONE CONTROL IS LIVE: the phone__* tools (open_app, tap_label, read_screen, type_message…) " +
         "really control this phone. For any request about opening apps, checking DMs or messages, reading the screen, or " +
         "searching inside a phone app, your FIRST action must be a phone__ tool call. NEVER describe or imagine what an " +
         "app shows: if you didn't call a tool this turn, nothing happened on the phone and any \"results\" you write are " +
@@ -100,17 +100,18 @@ private const val PHONE_ACT_RULES =
         "act, don't deliberate; call the next tool immediately after each result; write the full answer only at the end. " +
         "FASTEST PATH: for any multi-step flow (open an app then search / tap / read), call run_task ONCE with the whole " +
         "step list (open, wait_text, tap_text, type, key, read) instead of one tool per step — it runs like a user doing " +
-        "it, no pauses. Use app_search for YouTube/Maps/Play searches and google_search for web searches: each is the " +
-        "whole flow in one call. " +
+        "it, no pauses. Start by opening the selected app if it is not already focused, then read the verified screen. " +
         "COORDINATE DISCIPLINE: tap only labels (tap_label) or coordinates that appear in your LAST tool result — a tap " +
         "from memory or a guess is a random click on the owner's phone. If a result says the screen is loading, empty or " +
         "half-drawn, call wait_seconds 1 then read_screen — never tap. If a tap landed somewhere unexpected, press_key " +
-        "back once, read_screen, and continue from what you actually see."
+        "back once, read_screen, and continue from what you actually see. The app scope is selected only from the user's " +
+        "explicit request. Work only in the verified focused target package reported by tools; if focus changes, stop. " +
+        "Do not open another app, use external links, system navigation or notification tools. Do not guess an app or coordinates."
 
 /** The forced-retry prompt after an answer described phone actions without running a single tool. */
 private const val PHONE_REAL_NUDGE =
     "YOUR LAST ANSWER WAS INVENTED: you described phone actions but called no tools, so NOTHING happened on the " +
-        "phone. Do not narrate. Call the phone__ tools now (open_app, google_search, tap_label, read_screen, " +
+        "phone. Do not narrate. Call the phone__ tools now (open_app, tap_label, read_screen, " +
         "type_message…), one real step at a time, and report only what their results show. If a tool fails, say so " +
         "and try another way — never fill gaps from imagination."
 
@@ -1896,6 +1897,29 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val phoneAsk = phoneFollowUp || com.absolute.maginx.termux.TermuxTools.PHONE_ASK.containsMatchIn(
                     com.absolute.maginx.termux.TermuxTools.executeAsk(userIn.text) ?: userIn.text
                 )
+                val scopeRequest = if (phoneFollowUp) previousUserMessages.asReversed().firstOrNull {
+                    !com.absolute.maginx.termux.TermuxTools.isPhoneRetry(it)
+                } ?: userIn.text else userIn.text
+                val scopes = if (phoneAsk) com.absolute.maginx.termux.TermuxTools.explicitPhoneScopes(scopeRequest) else emptySet()
+                if (phoneControl && phoneAsk && scopes.isEmpty()) {
+                    updateMsg(threadId, reply.id, persist = true) { it.copy(text = "Which app should I control? Name one supported app, for example Instagram. I haven't run a phone action.", error = true) }
+                    return@launch
+                }
+                if (phoneControl && scopes.size > 1) {
+                    updateMsg(threadId, reply.id, persist = true) { it.copy(text = "Please name one target app at a time. I haven't run a phone action.", error = true) }
+                    return@launch
+                }
+                if (phoneControl && scopes.size == 1) {
+                    val ok = withContext(Dispatchers.IO) {
+                        runCatching {
+                            com.absolute.maginx.linux.Linux.call("/write", mapOf("path" to "~/.maginx/phone-app-scope", "content" to (scopes.first() + "\n" + UUID.randomUUID().toString())), timeoutMs = 15_000)
+                        }.isSuccess
+                    }
+                    if (!ok) {
+                        updateMsg(threadId, reply.id, persist = true) { it.copy(text = "I couldn't set the target app safely, so no phone action was sent. Reconnect Phone and try again.", error = true) }
+                        return@launch
+                    }
+                }
                 val agent = isAgentTurn || (phoneControl && phoneAsk)
                 val pureChatCmd = cmdId in setOf("roast", "eli5", "pro", "story", "quick", "tldr", "translate")
                 val wantToolLoop = agent || execIntent || phoneAsk || repoNote.isNotEmpty() || user.fileName != null ||
@@ -1911,11 +1935,21 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     pluginTools = withContext(Dispatchers.IO) { runCatching { h.exposed() }.getOrDefault(pluginTools) }
                     pluginsTick++
                 }
+                if (phoneControl && phoneAsk && pluginTools.any { it.fn.startsWith("phone__") } &&
+                    pluginTools.none { it.fn == "phone__read_screen" && it.tool.description.contains("[app-scope-v1]") }) {
+                    updateMsg(threadId, reply.id, persist = true) { it.copy(text = "The Phone server needs the app-scope update. Open Termux → Phone and tap Connect, then retry; no phone action was sent.", error = true) }
+                    return@launch
+                }
                 val wantInstaller = h != null
                 val wantSkillTools = h != null && userSkills.isNotEmpty()
                 val (localList, localRun) = if (h != null) localTools(h, wantInstaller, wantSkillTools, agent)
                     else emptyList<ExposedTool>() to emptyMap<String, suspend (Map<String, Any?>) -> ToolResult>()
-                val exposed = if (wantToolLoop) pluginTools + localList else emptyList()
+                // Phone turns only expose Phone tools: shell/file tools could otherwise bypass the app guard.
+                // Other turns do not inherit access to a stale Phone scope from another conversation.
+                fun turnTools(tools: List<ExposedTool>): List<ExposedTool> =
+                    if (phoneAsk && phoneControl) tools.filter { it.fn.startsWith("phone__") && !it.fn.endsWith("__speed_test") }
+                    else tools.filterNot { it.fn.startsWith("phone__") }
+                val exposed = if (wantToolLoop) turnTools(pluginTools + localList) else emptyList()
                 val skillIndex = Skills.index(userSkills.filter { skillOn(it) }, canLoad = localRun.keys.any { it.endsWith("load_skill") })
                 val agentNote = if (agent) agentRules(wantInstaller) else ""
                 val activeSkills = Skills.active({ skillOn(it) }, persona.id, user.text + " " + (user.fileName ?: ""), webUsed)
@@ -2005,7 +2039,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     val phoneKeys = exposed.filter { it.fn.startsWith("phone__") }.map { it.plugin.name to it.tool.name }.toSet()
                     fun phoneUses(list: List<ToolUse>): List<ToolUse> = list.filter { (it.plugin to it.tool) in phoneKeys }
                     val toolSystem = system + (if (phoneLive) PHONE_ACT_RULES else "") +
-                        (if (phoneFollowUp) "\n\nThis is a retry of the preceding phone task. First read the current screen. " +
+                        (if (phoneFollowUp) "\n\nThis is a retry of the preceding phone task. Open the selected app, then read its verified screen. " +
                             "Do not blindly repeat a previous side effect or send, post, buy or delete anything without the user's confirmation." else "") +
                         (if (execAsk != null) EXECUTE_RULES else "") +
                         (if (!phoneLive && phoneControl && phoneAsk) PHONE_OFFLINE_RULES else "")
@@ -2027,7 +2061,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             saveImage = { img -> saveToolImage(img) },
                             onImages = { list -> toolPics = list; updateMsg(threadId, reply.id) { it.copy(images = list) } },
                             local = localRun,
-                            refresh = { withContext(Dispatchers.IO) { h.exposed() } + localList },
+                            refresh = { turnTools(withContext(Dispatchers.IO) { h.exposed() } + localList) },
                             maxRounds = if (agent) PluginAgent.AGENT_ROUNDS else PluginAgent.MAX_ROUNDS,
                             maxCalls = if (agent) PluginAgent.AGENT_CALLS else PluginAgent.MAX_CALLS,
                             confirm = if (confirmActions) { t, args -> askToolOk(t, args) } else null,

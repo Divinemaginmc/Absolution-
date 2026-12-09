@@ -44,7 +44,8 @@ class DmSafety(unittest.TestCase):
 
     def test_failed_task_is_an_mcp_error(self):
         msg = {'id': 1, 'method': 'tools/call', 'params': {'name': 'run_task', 'arguments': {'steps': [{'action': 'bad'}]}}}
-        with patch.object(phone, 'ensure', return_value=None), patch.object(phone, 'read_screen_text', return_value='screen'):
+        with patch.object(phone, 'ensure', return_value=None), patch.object(phone, 'scoped_package', return_value='com.instagram.android'), \
+             patch.object(phone, 'foreground_package', return_value='com.instagram.android'), patch.object(phone, 'read_screen_text', return_value='screen'):
             result = phone.handle(msg)['result']
         self.assertTrue(result['isError'])
         self.assertIn('FAIL —', result['content'][0]['text'])

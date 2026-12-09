@@ -21,6 +21,58 @@ import urllib.request
 HOME = os.path.expanduser("~")
 CONF = os.path.join(HOME, ".maginx", "phone.json")
 STOP_FILE = os.path.join(HOME, ".maginx", "phone-stopped")
+SCOPE_FILE = os.path.join(HOME, ".maginx", "phone-app-scope")
+_scope_mode = False
+_scope_selected = None
+_scope_stamp = None
+_paused_scope = None
+
+class ScopeError(Exception):
+    pass
+
+def scoped_package():
+    try:
+        with open(SCOPE_FILE) as f:
+            pkg = f.read(200).splitlines()[0].strip()
+        if re.fullmatch(r"[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+", pkg):
+            return pkg
+    except (OSError, IndexError):
+        pass
+    return None
+
+def scope_stamp():
+    try:
+        with open(SCOPE_FILE) as f:
+            return f.read(200)
+    except OSError:
+        return None
+
+def foreground_package():
+    # Only focused window, never a substring search or a stale accessibility event.
+    out = sh("dumpsys window | grep -E 'mCurrentFocus' | head -1", timeout=10)
+    m = re.search(r"\s([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+)/[A-Za-z0-9_.$]+", out or "")
+    return m.group(1) if m else None
+
+def require_scope(focus=True):
+    if not _scope_mode:
+        return None
+    global _paused_scope
+    target = _scope_selected
+    if not target:
+        raise ScopeError("No app selected. Ask MAGIN X to open a specific app first.")
+    if _paused_scope == _scope_stamp and _scope_stamp is not None:
+        raise ScopeError("App control is paused after focus was lost. Ask again to resume the selected app.")
+    if scoped_package() != target or scope_stamp() != _scope_stamp:
+        _paused_scope = _scope_stamp
+        raise ScopeError("App selection changed during this action; control paused.")
+    if focus:
+        actual = foreground_package()
+        if actual != target:
+            _paused_scope = _scope_stamp
+            raise ScopeError("App control paused: target " + target + "; focused app " + (actual or "unknown") +
+                             ". Return to the target app or explicitly request another app; no further action was taken.")
+    return target
+
 DUMP = "/sdcard/mx_screen.xml"
 
 KEYCODES = {"home": "3", "back": "4", "enter": "66", "tab": "61", "vol_up": "24", "vol_down": "25", "power": "26"}
@@ -28,7 +80,7 @@ DUMP_PLAIN = "uiautomator dump " + DUMP + " >/dev/null 2>&1 && cat " + DUMP
 # --compressed skips insignificant nodes: a faster dump AND fewer lines to parse.
 DUMP_CMD = "uiautomator dump --compressed " + DUMP + " >/dev/null 2>&1 && cat " + DUMP
 ALIASES = {
-    "google": "com.google.android.googlequicksearchbox", "instagram": "com.instagram.android",
+    "google": "com.google.android.googlequicksearchbox", "instagram": "com.instagram.android", "insta": "com.instagram.android",
     "whatsapp": "com.whatsapp", "youtube": "com.google.android.youtube", "chrome": "com.android.chrome",
     "gmail": "com.google.android.gm", "settings": "com.android.settings", "camera": "com.android.camera2",
     "telegram": "org.telegram.messenger", "facebook": "com.facebook.katana",
@@ -290,10 +342,13 @@ def xml_to_lines(xml_text, cap=60):
     except Exception:
         return None
     out = []
+    target = _scope_selected if _scope_mode else None
     for n in root.iter("node"):
         text = (n.get("text") or "").strip()
         desc = (n.get("content-desc") or "").strip()
         label = text or desc
+        if _scope_mode and (n.get("package") != target or n.get("password") == "true"):
+            continue
         if not label:
             continue
         m = re.match(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", n.get("bounds") or "")
@@ -329,7 +384,9 @@ def read_screen_text():
     """The screen, readable: the a11y fast path first, an empty/half-drawn screen gets one more try (the app is
     still animating), so the AI never plans taps against a splash screen (that was the 30 s of random clicking).
     Every answer carries its path+time tag, so the user sees which path each step took."""
+    target = require_scope()
     lines, via = raw_lines()
+    require_scope()
     text = finish_lines(lines)
     junk = "still loading" in text or "no readable text" in text or "Could not read" in text
     if via == "[adb]" and junk:
@@ -339,31 +396,40 @@ def read_screen_text():
     elif junk and via != "[adb]" and not via.startswith("[ARTEMIS"):
         # A legacy in-app agent can get an ADB second opinion.
         text = parse_screen(sh(DUMP_CMD))
-    return text + "\n(via " + via + ")"
+    require_scope()
+    return (("Active app: " + target + " (verified focused)\n") if target else "") + text + "\n(via " + via + ")"
 
 def tap_xy(x, y):
     """One tap on the fastest path; returns (ok, path tag)."""
+    require_scope()
     r = agent("tap", {"x": int(x), "y": int(y)})
     if r:
         return True, ms_tag(r)
+    require_scope()
     sh("input tap " + str(int(x)) + " " + str(int(y)))
     return True, "[adb]"
 
 def swipe_xy(x1, y1, x2, y2, ms):
+    require_scope()
     r = agent("swipe", {"x1": int(x1), "y1": int(y1), "x2": int(x2), "y2": int(y2), "ms": int(ms)})
     if r:
         return True, ms_tag(r)
+    require_scope()
     sh("input swipe " + " ".join(str(int(v)) for v in (x1, y1, x2, y2, int(ms))))
     return True, "[adb]"
 
 def screen_size():
-    """Cached: the screen doesn't change size mid-session, and a spare adb spawn costs half a second."""
-    global _screen
-    if _screen:
-        return _screen
-    m = re.search(r"(\d+)x(\d+)", sh("wm size", timeout=10))
-    _screen = (int(m.group(1)), int(m.group(2))) if m else (1080, 2400)
-    return _screen
+    """Read current display dimensions and rotation each time; never change the user's rotation setting."""
+    size = sh("wm size", timeout=10)
+    matches = re.findall(r"(?:Physical|Override) size:\s*(\d+)x(\d+)", size or "")
+    if not matches:
+        return None
+    rotation = sh("dumpsys input | grep -E 'SurfaceOrientation|SurfaceRotation' | head -1", timeout=10)
+    m = re.search(r"(?:SurfaceOrientation|SurfaceRotation)\s*:\s*([0-3])\b", rotation or "")
+    if not m:
+        return None
+    w, h = map(int, matches[-1])
+    return (h, w) if int(m.group(1)) in (1, 3) else (w, h)
 
 def clamp(v, lo, hi):
     try:
@@ -378,20 +444,42 @@ def t_read_screen(a):
     return read_screen_text()
 
 def t_tap_screen(a):
-    w, h = screen_size()
-    x, y = clamp(a.get("x"), 0, w), clamp(a.get("y"), 0, h)
+    require_scope()
+    size = screen_size()
+    if not size:
+        return "ERROR: couldn't determine current display rotation and size; tap not sent."
+    w, h = size
+    x, y = int(a.get("x", -1)), int(a.get("y", -1))
+    if not (0 <= x < w and 0 <= y < h):
+        return "ERROR: coordinates are outside the current display; tap not sent."
+    if _scope_mode:
+        lines, _ = raw_lines()
+        require_scope()
+        visible = {(int(m.group(3)), int(m.group(4))) for line in lines if (m := LINE_RX.match(line.strip()))}
+        if (x, y) not in visible:
+            return "ERROR: coordinates are not a visible target-app element on the current screen; tap not sent."
     ok, tag = tap_xy(x, y)
     return ("Tapped (" + str(x) + "," + str(y) + ") " + tag + "\n" + read_screen_text()) if ok else "Tap failed."
 
 def t_swipe_screen(a):
-    w, h = screen_size()
-    x1, y1 = clamp(a.get("x1"), 0, w), clamp(a.get("y1"), 0, h)
-    x2, y2 = clamp(a.get("x2"), 0, w), clamp(a.get("y2"), 0, h)
+    require_scope()
+    size = screen_size()
+    if not size:
+        return "ERROR: couldn't determine current display rotation and size; swipe not sent."
+    w, h = size
+    x1, y1 = int(a.get("x1", -1)), int(a.get("y1", -1))
+    x2, y2 = int(a.get("x2", -1)), int(a.get("y2", -1))
+    if not all((0 <= x1 < w, 0 <= x2 < w, 0 <= y1 < h, 0 <= y2 < h)):
+        return "ERROR: coordinates are outside the current display; swipe not sent."
+    if _scope_mode and not all((w * 0.1 <= x1 < w * 0.9, w * 0.1 <= x2 < w * 0.9,
+                                h * 0.1 <= y1 < h * 0.9, h * 0.1 <= y2 < h * 0.9)):
+        return "ERROR: edge swipes can open system controls; swipe not sent."
     ms = clamp(a.get("ms", 300), 50, 3000)
     ok, tag = swipe_xy(x1, y1, x2, y2, ms)
     return ("Swiped " + tag + "\n" + read_screen_text()) if ok else "Swipe failed."
 
 def type_text(text):
+    require_scope()
     global _kb
     if _kb is None:
         _kb = "com.android.adbkeyboard" in sh("ime list -s", timeout=10)
@@ -406,6 +494,7 @@ def t_type_message(a):
     text = str(a.get("text") or "")[:2000]
     if not text:
         return "ERROR: text is required."
+    require_scope()
     r = agent("type", {"text": text})
     if not r:
         # No editable focus (or service off): ADBKeyBoard types into whatever is focused.
@@ -419,8 +508,12 @@ def t_type_message(a):
 
 def press_keycode(code):
     """Global keys through the service (ms), everything else through adb keyevent."""
+    require_scope()
+    if _scope_mode and code not in (4, 61, 66):
+        raise ScopeError("Global device keys are blocked while an app is selected.")
     if code in (3, 4, 187) and agent("key", {"code": int(code)}):
         return "[a11y]"
+    require_scope()
     sh("input keyevent " + str(code))
     return "[adb]"
 
@@ -433,10 +526,9 @@ def t_press_key(a):
     return "Pressed " + key + " " + tag + "\n" + read_screen_text()
 
 def wait_focus(pkg, timeout=4.0):
-    """Polls the focused window instead of a fixed sleep: returns as soon as the app is up (usually <1 s)."""
     end = time.time() + timeout
     while time.time() < end:
-        if pkg in sh("dumpsys window | grep mCurrentFocus", timeout=10):
+        if foreground_package() == pkg:
             return True
         time.sleep(0.3)
     return False
@@ -446,7 +538,7 @@ def raw_lines():
     fast = artemis_screen()
     if fast:
         return fast
-    r = agent("screen")
+    r = None if _scope_mode else agent("screen")  # legacy plain lines lack package attribution
     if r and r.get("lines"):
         return r["lines"].split("\n"), ms_tag(r)
     return adb_lines(), "[adb]"
@@ -460,11 +552,14 @@ def adb_lines():
 
 def find_label(label):
     """A visible label on the CURRENT screen → (score, (x, y), shown) or None. Exact-ish matches win."""
+    require_scope()
     label = (label or "").strip().lower()
     if not label:
         return None
     best = None
-    for line in raw_lines()[0]:
+    lines = raw_lines()[0]
+    require_scope()
+    for line in lines:
         m = LINE_RX.match(line.strip())
         if not m:
             continue
@@ -493,9 +588,14 @@ def wait_for_text(label, timeout=6.0):
 def open_app_core(name):
     """Launch an app and wait for it to be focused → (ok, note). The a11y launch (real intent) first, adb second."""
     pkg = ALIASES.get(name.lower(), name)
+    target = require_scope(focus=False)
+    if not re.fullmatch(r"[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+", pkg):
+        return False, "Invalid package name."
+    if target and pkg != target:
+        return False, "App scope is " + target + "; cannot launch " + pkg + ". Ask the user to request the other app explicitly."
     if agent("app", {"pkg": pkg}):
-        wait_focus(pkg)
-        return True, pkg
+        return (True, pkg) if wait_focus(pkg) else (False, "Could not verify " + pkg + " is in the foreground.")
+    require_scope(focus=False)
     out = sh("monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1 2>&1 | tail -1")
     if "No activities found" in out or "Error" in out:
         hits = sh("pm list packages | grep -i " + json.dumps(name.lower().replace("'", "")))
@@ -503,8 +603,7 @@ def open_app_core(name):
             return False, "Couldn't open " + pkg + ". Packages matching '" + name + "':\n" + hits[:400] + \
                 "\nCall open_app again with the full package name."
         return False, "Couldn't open " + pkg + " and no installed package matches '" + name + "'."
-    wait_focus(pkg)
-    return True, pkg
+    return (True, pkg) if wait_focus(pkg) else (False, "Could not verify " + pkg + " is in the foreground.")
 
 def t_open_app(a):
     name = str(a.get("app") or "").strip()
@@ -538,6 +637,8 @@ def default_browser():
 def t_google_search(a):
     """The whole search flow in ONE call: the results screen opens directly — no 'open with' chooser
     (the WEB_SEARCH intent caused exactly that on phones without a default search app)."""
+    if _scope_mode:
+        return "ERROR: external search shortcuts are disabled while an app is selected; search inside the selected app."
     q = str(a.get("query") or "").strip()[:120]
     if not q:
         return "ERROR: query is required."
@@ -567,6 +668,8 @@ DEEP_SEARCH = {
 
 def t_app_search(a):
     """Search INSIDE a known app the way a user's link would jump there: one intent, results on screen."""
+    if _scope_mode:
+        return "ERROR: external search shortcuts are disabled while an app is selected; search inside the selected app."
     app = str(a.get("app") or "").strip().lower()
     q = str(a.get("query") or "").strip()[:120]
     if not app or not q:
@@ -618,9 +721,11 @@ def t_tap_label(a):
     ok, tag = tap_xy(x, y)
     return "Tapped '" + (best[2] or label) + "' (" + str(x) + "," + str(y) + ") " + tag + ".\n" + read_screen_text()
 
-STEP_ACTIONS = "open, deep, tap_text, type, key, wait_text, wait, read"
+STEP_ACTIONS = "open, tap_text, type, key, wait_text, wait, read (deep links blocked)"
 
 def step_deep(uri):
+    if _scope_mode:
+        return False, "External deep links are blocked while an app is selected."
     u = str(uri or "").strip()
     if not u or " " in u or not (u.startswith("http") or "://" in u):
         return False, "deep needs a clean URI (no spaces)"
@@ -641,6 +746,7 @@ def t_run_task(a):
         act = str(s.get("action") or "").strip().lower()
         ok, out = True, ""
         try:
+            require_scope(focus=act != "open")
             if act == "open":
                 ok, out = open_app_core(str(s.get("app") or ""))
             elif act == "deep":
@@ -655,6 +761,7 @@ def t_run_task(a):
                     ok, out = True, "tapped '" + (best[2] or s.get("label")) + "' (" + str(x) + "," + str(y) + ") " + tag
             elif act == "type":
                 text = str(s.get("text") or "")[:2000]
+                require_scope()
                 r = agent("type", {"text": text})
                 if not r:
                     type_text(text)
@@ -682,12 +789,17 @@ def t_run_task(a):
                 out = read_screen_text()
             else:
                 ok, out = False, "unknown action '" + act + "' (use " + STEP_ACTIONS + ")"
+            if ok:
+                require_scope()
         except Exception as e:
-            ok, out = False, str(e)[:150]
+            ok, out = False, str(e)[:200]
         results.append(str(i + 1) + ". " + act + ": " + ("OK — " if ok else "FAIL — ") + str(out).split("\n")[0][:120])
-        if not ok and a.get("continue_on_error") is not True:
+        if not ok and (_scope_mode or a.get("continue_on_error") is not True):
             break
-    results.append("FINAL SCREEN:\n" + read_screen_text())
+    try:
+        results.append("FINAL SCREEN:\n" + read_screen_text())
+    except ScopeError as e:
+        results.append("FINAL SCREEN NOT READ: " + str(e))
     return "\n".join(results)[:3000]
 
 def t_find_app(a):
@@ -786,6 +898,10 @@ def t_check_dms(a):
     for i, s in enumerate(DM_FLOWS[app]):
         act, arg = s
         ok, out = True, ""
+        try:
+            require_scope(focus=act != "open")
+        except ScopeError as e:
+            return "ERROR: " + str(e)
         if act == "open":
             ok, out = open_app_core(arg["app"])
         elif act == "wait_text":
@@ -817,12 +933,16 @@ def t_phone_stop(a):
     os.makedirs(os.path.dirname(STOP_FILE), mode=0o700, exist_ok=True)
     with open(STOP_FILE, "w") as f:
         f.write("stopped\n")
+    try:
+        os.unlink(SCOPE_FILE)
+    except FileNotFoundError:
+        pass
     session.kill()
     run(["adb", "disconnect"], timeout=8)
     return "MAGIN X disconnected adb. The separate ARTEMIS helper may still be enabled in Android Accessibility settings; disable it there to revoke its access."
 
 TOOLS = [
-    ("read_screen", "Reads the phone's current screen: every visible text, button and input as [T]/[C] 'label' (x,y). "
+    ("read_screen", "[app-scope-v1] Reads only the verified target app's current screen: every visible text, button and input as [T]/[C] 'label' (x,y). "
         "RULES: always call this (or another tool — every tool's answer ALREADY contains the fresh screen) before tapping; "
         "never guess coordinates; after acting, read the screen the tool returned instead of calling read_screen again.", t_read_screen,
      {"type": "object", "properties": {}}),
@@ -837,13 +957,12 @@ TOOLS = [
     ("type_message", "Types text into the focused input box (handles emojis/spaces/quotes safely), optionally presses "
         "Enter (send=true), then returns the fresh screen.", t_type_message,
      {"type": "object", "properties": {"text": {"type": "string"}, "send": {"type": "boolean"}}, "required": ["text"]}),
-    ("press_key", "Presses a phone key: home, back, enter, tab, vol_up, vol_down, power. Returns the fresh screen.",
+    ("press_key", "Presses back, enter, or tab within the selected app. Global device keys are blocked.",
      t_press_key, {"type": "object", "properties": {"key": {"type": "string"}}, "required": ["key"]}),
     ("open_app", "Opens an app by package name or a common name (google, instagram, whatsapp, youtube, settings…), "
         "waits for it to load, then returns the fresh screen. On failure it lists matching installed packages.",
      t_open_app, {"type": "object", "properties": {"app": {"type": "string"}}, "required": ["app"]}),
-    ("google_search", "FAST PATH for searches: opens Google with the query already typed and returns the results "
-        "screen in ONE step. Always prefer this over open_app + tapping the search box.",
+    ("google_search", "Unavailable while app-scoped; search in the selected app using its on-screen controls.",
      t_google_search, {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}),
     ("tap_label", "Taps a visible text or button BY ITS LABEL, e.g. label \"Messages\" — use this instead of "
         "tap_screen whenever the last screen showed the label, it can't miss. Returns the fresh screen.",
@@ -857,8 +976,7 @@ TOOLS = [
     ("wait_for_text", "Waits until a label appears on screen (max 8 s) instead of blind guessing. Honest on timeout.",
      t_wait_for_text, {"type": "object", "properties": {"label": {"type": "string"}, "timeout": {"type": "number"}},
          "required": ["label"]}),
-    ("app_search", "Search INSIDE a known app in one call (deep link straight to the results): youtube, maps, play. "
-        "Google/chrome/web route to google_search.",
+    ("app_search", "Unavailable while app-scoped; search in the selected app using its on-screen controls.",
      t_app_search, {"type": "object", "properties": {"app": {"type": "string"}, "query": {"type": "string"}},
          "required": ["app", "query"]}),
     ("find_app", "Finds an app's package name by keyword (for open_app).", t_find_app,
@@ -903,6 +1021,7 @@ def handle(msg):
         return result(msg, {"tools": [
             {"name": n, "description": d, "inputSchema": s} for (n, d, f, s) in TOOLS]})
     if method == "tools/call":
+        global _scope_mode, _scope_selected, _scope_stamp
         p = msg.get("params") or {}
         name = p.get("name") or ""
         fn = next((f for (n, d, f, s) in TOOLS if n == name), None)
@@ -911,12 +1030,27 @@ def handle(msg):
         args = p.get("arguments") or {}
         try:
             down = None if name == "phone_stop" else ensure()
+            exempt = name in ("phone_stop", "speed_test", "current_app", "find_app", "wait_seconds")
+            _scope_mode = not exempt
+            _scope_selected = scoped_package() if _scope_mode else None
+            _scope_stamp = scope_stamp() if _scope_mode else None
+            if not down and _scope_mode:
+                require_scope(focus=name not in ("open_app", "run_task", "check_dms"))
+            if not down and name in ("read_notifications", "speed_test"):
+                raise ScopeError("Notification and action diagnostics are blocked during app-scoped control.")
             text = ("✖ " + down) if down else fn(args)
+            if not down and _scope_mode and not str(text).startswith("ERROR"):
+                target = require_scope()
+                text = "[Target app: " + target + " · foreground verified]\n" + str(text)
             return result(msg, {"content": [{"type": "text", "text": str(text)[:1400]}],
                                 "isError": bool(down) or str(text).startswith("ERROR") or
                                     (name == "run_task" and "FAIL —" in str(text).split("FINAL SCREEN:")[0])})
         except Exception as e:
-            return result(msg, {"content": [{"type": "text", "text": "✖ " + str(e)[:300]}], "isError": True})
+            return result(msg, {"content": [{"type": "text", "text": "ERROR: " + str(e)[:300]}], "isError": True})
+        finally:
+            _scope_mode = False
+            _scope_selected = None
+            _scope_stamp = None
     return error(msg, -32601, "Method not supported: " + method)
 
 def main():

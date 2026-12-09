@@ -20,11 +20,11 @@ const SCREEN_XML = `<?xml version="1.0"?><hierarchy rotation="0"><node index="0"
 <node text="Search" resource-id="" class="android.widget.EditText" content-desc="" clickable="true" bounds="[40,100][800,200]"/>
 <node text="" resource-id="" class="android.widget.ImageView" content-desc="Messages" clickable="true" bounds="[900,150][1080,250]"/>
 <node text="Hey, are you free today?" resource-id="" class="android.widget.TextView" content-desc="" clickable="false" bounds="[100,800][900,860]"/>
-<node text="Send" resource-id="" class="android.widget.Button" content-desc="" clickable="true" bounds="[940,2100][1060,2200]"/></node></hierarchy>`.replace(/\n/g, '');
+<node text="Send" resource-id="" class="android.widget.Button" content-desc="" clickable="true" bounds="[940,2100][1060,2200]"/></node></hierarchy>`.replace(/\n/g, '').replace(/ package="x"/g, '').replace(/<node /g, '<node package="com.instagram.android" ');
 fs.writeFileSync(path.join(tmp, 'screen.xml'), SCREEN_XML);
 // A half-drawn screen (an app still animating): served once, then the real screen (tests the loading guard).
 const SPARSE_XML = '<?xml version="1.0"?><hierarchy rotation="0"><node index="0" text="" content-desc="" bounds="[0,0][1080,2400]"><node text="Home" content-desc="" clickable="true" bounds="[0,2200][200,2400]"/></node></hierarchy>';
-fs.writeFileSync(path.join(tmp, 'sparse.xml'), SPARSE_XML);
+fs.writeFileSync(path.join(tmp, 'sparse.xml'), SPARSE_XML.replace(/<node /g, '<node package="com.instagram.android" '));
 const fakeAdb = [
   '#!/bin/sh',
   'cmd="$1"; shift',
@@ -35,6 +35,7 @@ const fakeAdb = [
   '    *"uiautomator dump"*)',
   '      if [ -f "$MX_SPARSE_FLAG" ]; then cat "$MX_SPARSE"; else cat "$MX_SCREEN"; fi;;',
   '    *wm\\ size*) echo "Physical size: 1080x2400";;',
+  '    *dumpsys\\ input*) echo "SurfaceOrientation: 0";;',
   '    *"ime list"*) echo "com.android.adbkeyboard";;',
   '    *ADB_INPUT_B64*) ;;',
   '    *am\\ start*) echo "Starting: Intent { act=android.intent.action.WEB_SEARCH }";;',
@@ -81,6 +82,7 @@ fs.chmodSync(path.join(tmp, 'adb'), 0o755);
 const AGENT_KEY = 'testkey-9182';
 const AGENT_PORT = 8766;
 fs.mkdirSync(path.join(tmp, '.maginx'), { recursive: true });
+fs.writeFileSync(path.join(tmp, '.maginx', 'phone-app-scope'), 'com.instagram.android');
 fs.writeFileSync(path.join(tmp, '.maginx', 'phone.json'), JSON.stringify({ port: 4444, agent_port: AGENT_PORT, agent_key: AGENT_KEY }));
 const http = require('http');
 const AGENT_SCREEN = "[C] 'AgentFast' (990,120)\n[T] 'FastLane text' (500,600)\n[T] 'another row' (500,900)";
@@ -137,23 +139,22 @@ const call = async (name, args = {}) => {
 
   // --- the Agent Service fast path: the tool answers must carry the [a11y] tag and the fake a11y content ---
   const fast = await call('read_screen');
-  ok(fast.includes("[C] 'AgentFast' (990,120)") && fast.includes('(via [a11y'), 'read_screen uses the Agent Service (a11y tag + a11y content) → ' + fast.split('\n')[0]);
-  const fastTap = await call('tap_label', { label: 'AgentFast' });
-  ok(fastTap.includes('Tapped') && fastTap.includes('[a11y'), "tap_label finds the label and taps in milliseconds → " + fastTap.split('\n')[0]);
+  ok(fast.includes("[C] 'Search' (420,150)") && fast.includes('com.instagram.android') && !fast.includes('AgentFast'), 'scoped reads use package-attributed screen data → ' + fast.split('\n')[0]);
+  const fastTap = await call('tap_label', { label: 'Search' });
+  ok(fastTap.includes('Tapped') && fastTap.includes('[a11y'), "tap_label uses scoped package content → " + fastTap.split('\n')[0]);
   const fastType = await call('type_message', { text: 'hello fast' });
   ok(fastType.includes('[a11y') && fastType.includes('Typed 10 chars'), 'type_message goes through the service → ' + fastType.split('\n')[0]);
   const fastKey = await call('press_key', { key: 'back' });
   ok(fastKey.includes('Pressed back [a11y'), 'press_key goes through the service → ' + fastKey.split('\n')[0]);
   const fastApp = await call('open_app', { app: 'instagram' });
-  ok(fastApp.includes('[a11y') || fastApp.includes('Instagram'), 'open_app tries the a11y launch → ' + fastApp.split('\n')[0]);
-  const fastRun = await call('run_task', { steps: [{ action: 'tap_text', label: 'AgentFast' }, { action: 'read' }] });
+  ok(fastApp.includes('foreground verified') && fastApp.includes('com.instagram.android'), 'open_app verifies the target app is focused → ' + fastApp.split('\n')[0]);
+  const fastRun = await call('run_task', { steps: [{ action: 'tap_text', label: 'Search' }, { action: 'read' }] });
   ok(fastRun.includes('1. tap_text: OK') && fastRun.includes('[a11y') && fastRun.includes('2. read: OK') && fastRun.includes('FINAL SCREEN'), 'run_task rides the fast path → ' + fastRun.split('\n')[0]);
   const lab = await call('speed_test');
-  ok(lab.includes('SPEED LAB') && lab.includes('agent service is ON') && lab.includes('battery 71%'), 'speed_test reports the comparison + native extras → ' + lab.split('\n')[1]);
+  ok(lab.includes('blocked'), 'speed_test cannot run unscoped diagnostic actions');
   ok(agentHits > 0, 'the fake service actually received calls (' + agentHits + ')');
   const fastSearch = await call('google_search', { query: 'minecraft' });
-  ok(fastSearch.includes("Results for 'minecraft'") && fastSearch.includes('com.fastlane.browser') && fastSearch.includes('[a11y'),
-      'google_search opens the DEFAULT browser explicitly (no chooser) via the service → ' + fastSearch.split('\n')[0]);
+  ok(fastSearch.includes('external search shortcuts are disabled'), 'external searches cannot escape the selected app');
   ok(!fs.readFileSync(MX_CMDS, 'utf8').includes('WEB_SEARCH'), 'no WEB_SEARCH intent while the service is on (that was the chooser bug)');
   // --- background-safe DM checks ---
   fs.writeFileSync(path.join(tmp, 'locked-now'), '1');
@@ -162,8 +163,8 @@ const call = async (name, args = {}) => {
      'locked DM check never misattributes unfiltered notifications → ' + lockedDm.split('\n')[0]);
   fs.unlinkSync(path.join(tmp, 'locked-now'));
   const freeDm = await call('check_dms', { app: 'instagram' });
-  ok(freeDm.includes('DM navigation failed') && freeDm.includes('inbox was not verified') && !freeDm.includes('inbox opened'),
-     'failed DM navigation never claims inbox opened → ' + freeDm.split('\n')[0]);
+  ok(freeDm.includes('unread status are NOT verified') && !freeDm.includes('inbox opened'),
+     'DM navigation never claims inbox or unread state without verification → ' + freeDm.split('\n')[0]);
   const badDm = await call('check_dms', { app: 'tiktok' });
   ok(badDm.toUpperCase().includes('ERROR'), 'check_dms is honest about apps it cannot check');
 
@@ -202,7 +203,7 @@ const call = async (name, args = {}) => {
   ok(/\[C\] 'Messages'/.test(tapped), 'tap_screen returns the fresh screen (verify in one step)');
 
   const clamped = await call('tap_screen', { x: 99999, y: -5 });
-  ok(clamped.length > 0 && !clamped.startsWith('✖'), 'coordinates are clamped, not rejected');
+  ok(clamped.includes('outside the current display'), 'out-of-bounds coordinates are rejected, not clamped');
 
   const typed = await call('type_message', { text: 'Yes, around 5! 🎮', send: true });
   ok(typed.includes('Send') && typed.includes('[T]'), 'type_message (emoji-safe) answers with the screen');
@@ -210,10 +211,10 @@ const call = async (name, args = {}) => {
   const open = await call('open_app', { app: 'instagram' });
   ok(open.includes('Search') || open.includes('[C]'), 'open_app with an alias opens and returns the screen');
   const unknown = await call('open_app', { app: 'definitelynotinstalled' });
-  ok(unknown.includes('pm') || unknown.includes('no installed package') || unknown.includes("matches 'definitelynotinstalled'"), 'open_app of a missing app suggests packages instead of failing blindly');
+  ok(unknown.includes('Invalid package name'), 'invalid package names are rejected');
 
   const search = await call('google_search', { query: 'minecraft' });
-  ok(search.includes("Results for 'minecraft'") && search.includes('[C]'), 'google_search (adb fallback): one call opens + searches + returns the results screen');
+  ok(search.includes('external search shortcuts are disabled'), 'google_search cannot escape app scope');
   const emptyQ = await call('google_search', { query: '   ' });
   ok(emptyQ.toUpperCase().includes('ERROR'), 'google_search rejects an empty query');
 
@@ -231,7 +232,7 @@ const call = async (name, args = {}) => {
   ok(wait.startsWith('Waited'), 'wait_seconds works');
 
   const notes = await call('read_notifications');
-  ok(notes.includes('Ana'), 'read_notifications reads titles');
+  ok(notes.includes('blocked'), 'notification shade is blocked while app-scoped');
 
   const focus = await call('current_app');
   ok(focus.includes('com.instagram.android'), 'current_app reports the focused app');
@@ -253,9 +254,9 @@ const call = async (name, args = {}) => {
   ok(badSteps.includes("FAIL — unknown action 'teleport'"), 'run_task rejects unknown actions');
 
   const yt = await call('app_search', { app: 'youtube', query: 'minecraft' });
-  ok(yt.includes("Results for 'minecraft' in youtube") && yt.includes('[C]'), 'app_search: youtube deep link to results in one call');
+  ok(yt.includes('external search shortcuts are disabled'), 'cross-app search is blocked');
   const noSearch = await call('app_search', { app: 'tiktok', query: 'x' });
-  ok(noSearch.toUpperCase().includes('ERROR') && noSearch.includes('run_task'), 'app_search is honest about apps without search deep links');
+  ok(noSearch.toUpperCase().includes('ERROR'), 'external app_search is blocked');
 
   const appeared = await call('wait_for_text', { label: 'search', timeout: 2 });
   ok(appeared.includes("Found 'search' at (420,150)"), 'wait_for_text reports where the label appeared');
@@ -266,7 +267,8 @@ const call = async (name, args = {}) => {
   ok(stop.includes('disconnected adb'), 'phone_stop is the emergency brake');
   const stopped = await call('read_screen');
   ok(stopped.toLowerCase().includes('phone control stopped'), 'stop persists and prevents automatic reconnection');
-  fs.unlinkSync(path.join(tmp, '.maginx', 'phone-stopped')); // Simulate the user pressing Connect.
+  fs.unlinkSync(path.join(tmp, '.maginx', 'phone-stopped')); // Simulate Connect and a fresh user app selection.
+  fs.writeFileSync(path.join(tmp, '.maginx', 'phone-app-scope'), 'com.instagram.android');
 
   // half-drawn screen guard: while the app is still animating (sparse dumps), answers WARN and forbid guessed taps;
   // once the screen is really drawn, everything returns to normal.

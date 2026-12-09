@@ -223,6 +223,15 @@ class TermuxToolsTest {
     }
 
     @Test
+    fun phoneScopeComesOnlyFromExplicitUserTargets() {
+        assertEquals(setOf("com.instagram.android"), TermuxTools.explicitPhoneScopes("Open Instagram and check my DMs"))
+        assertEquals(setOf("com.whatsapp"), TermuxTools.explicitPhoneScopes("check whatsapp messages"))
+        assertEquals(2, TermuxTools.explicitPhoneScopes("open Instagram then open YouTube").size)
+        assertTrue(TermuxTools.explicitPhoneScopes("retry").isEmpty())
+        assertTrue(TermuxTools.explicitPhoneScopes("what is instagram").isEmpty())
+    }
+
+    @Test
     fun retryOnlyContinuesTheNearestPhoneTask() {
         val phone = "Open Instagram and check my DMs"
         assertTrue(TermuxTools.phoneFollowUp("retry", listOf(phone)))

@@ -933,12 +933,30 @@ object TermuxTools {
             "maps|play store|google\\b|\\bdm\\b|\\bdms\\b|direct message|my phone|my screen|this phone)"
     )
 
+    /** Only explicit user phone requests can change the app scope, never model-generated tool arguments. */
+    private val PHONE_SCOPE_APPS = mapOf(
+        "instagram" to "com.instagram.android", "insta" to "com.instagram.android",
+        "whatsapp" to "com.whatsapp", "youtube" to "com.google.android.youtube",
+        "tiktok" to "com.zhiliaoapp.musically", "facebook" to "com.facebook.katana",
+        "telegram" to "org.telegram.messenger", "gmail" to "com.google.android.gm",
+        "chrome" to "com.android.chrome", "camera" to "com.android.camera2",
+        "spotify" to "com.spotify.music", "maps" to "com.google.android.apps.maps",
+        "google" to "com.google.android.googlequicksearchbox", "settings" to "com.android.settings"
+    )
+    fun explicitPhoneScopes(raw: String): Set<String> {
+        val text = executeAsk(raw) ?: raw
+        if (!PHONE_ASK.containsMatchIn(text)) return emptySet()
+        return PHONE_SCOPE_APPS.filterKeys { name -> Regex("(?i)(?<![a-z0-9_])" + Regex.escape(name) + "(?![a-z0-9_])").containsMatchIn(text) }
+            .values.toSet()
+    }
+
     /** A bare retry refers only to the nearest preceding phone task (not arbitrary conversation). */
     private val PHONE_RETRY = Regex("(?i)^\\s*(?:(?:yes|ok|okay|please)[,\\s]+)?(?:retry|try (?:it |that )?again|try once more)(?:\\s+please)?[.!?]*\\s*$")
+    fun isPhoneRetry(text: String): Boolean = PHONE_RETRY.matches(text)
     fun phoneFollowUp(text: String, previousUserMessages: List<String>): Boolean {
-        if (!PHONE_RETRY.matches(text)) return false
+        if (!isPhoneRetry(text)) return false
         for (previous in previousUserMessages.asReversed().take(4)) {
-            if (PHONE_RETRY.matches(previous)) continue
+            if (isPhoneRetry(previous)) continue
             return PHONE_ASK.containsMatchIn(previous)
         }
         return false
