@@ -40,7 +40,8 @@ class OrderedPtyInputTest {
         val input = OrderedPtyInput(this) { written.add(it) }
         input.enqueue("must not run")
         input.close()
-        // Closing an unstarted session must not start a consumer that drains stale input.
+        // A late startup callback must not drain stale input from a closed session.
+        input.start()
         assertFalse(input.enqueue("also lost"))
         assertTrue(written.isEmpty())
     }

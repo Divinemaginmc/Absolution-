@@ -10,20 +10,22 @@ import kotlinx.coroutines.launch
 internal class OrderedPtyInput(private val scope: CoroutineScope, private val send: (String) -> Unit) {
     private val queue = Channel<String>(Channel.UNLIMITED)
     private var worker: Job? = null
+    @Volatile private var closed = false
 
     fun enqueue(data: String): Boolean = queue.trySend(data).isSuccess
 
     /** Start only after the PTY is ready: early keystrokes wait instead of racing startup. */
-    fun start() {
-        if (worker != null) return
+    @Synchronized fun start() {
+        if (closed || worker != null) return
         worker = scope.launch(Dispatchers.IO) {
             for (data in queue) send(data)
         }
     }
 
     /** A closed/disconnected session must never replay unsent keys into a future shell. */
-    fun close() {
-        queue.close()
+    @Synchronized fun close() {
+        closed = true
+        queue.cancel()
         worker?.cancel()
     }
 }
