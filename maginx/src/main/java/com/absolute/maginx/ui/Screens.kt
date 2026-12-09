@@ -704,7 +704,6 @@ internal fun CodexTab(vm: MxViewModel, onTry: (String) -> Unit, modifier: Modifi
 fun MemoryScreen(vm: MxViewModel, onBack: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    var appearanceOpen by remember { mutableStateOf(false) }
     var confirmForget by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<com.absolute.maginx.data.Memory?>(null) }
@@ -1172,6 +1171,7 @@ internal fun TermuxSettingsEntry(onOpen: () -> Unit) {
 @Composable
 fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
     var confirmClear by remember { mutableStateOf(false) }
+    var appearanceOpen by remember { mutableStateOf(false) }
     var aboutTaps by remember { mutableIntStateOf(0) }
     var ownerAsk by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
