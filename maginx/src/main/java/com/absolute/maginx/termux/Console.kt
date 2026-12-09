@@ -55,6 +55,7 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
     val results = mutableStateListOf<Guide>()
 
     val lines = mutableStateListOf<String>()
+    var showJobLog by mutableStateOf(false)
     var running by mutableStateOf(false)
     var statusLine by mutableStateOf("")
     var installing by mutableStateOf<String?>(null)
@@ -71,7 +72,9 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         var job: Job? = null,
         val typedBuf: StringBuilder = StringBuilder(),
         var lastCmd: String = ""
-    )
+    ) {
+        internal var inputQueue: OrderedPtyInput? = null
+    }
 
     val sessions = mutableStateListOf<PtySession>()
     var activeSessionIdx by mutableIntStateOf(0)
@@ -209,7 +212,8 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         val clean = TermuxTools.cleanTerminal(s.replace("\t", "  "))
         lines.add(clean.trimEnd())
         while (lines.size > 500) lines.removeAt(0)
-        activeSession()?.let { sess ->
+        // Background install output is not terminal output: mixing both corrupts the live prompt.
+        if (installing == null && !showJobLog) activeSession()?.let { sess ->
             sess.pty.screen.feed(s.replace("\n", "\r\n") + "\r\n")
             syncActiveSnapshot()
         }
@@ -283,6 +287,8 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
     fun closeSession(idx: Int = activeSessionIdx) {
         val sess = sessions.getOrNull(idx) ?: return
         sess.job?.cancel()
+        sess.inputQueue?.close()
+        sess.inputQueue = null
         sess.running = false
         sessions.removeAt(idx)
         scope.launch(Dispatchers.IO) { runCatching { sess.pty.stop() } }
@@ -297,6 +303,9 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
 
     private fun startSessionLoop(sess: PtySession, cmd: String, cwd: String?) {
         sess.job?.cancel()
+        sess.inputQueue?.close()
+        val inputs = OrderedPtyInput(scope) { sess.pty.send(it) }
+        sess.inputQueue = inputs
         sess.running = true
         sess.pty.screen.clearExitError()
         failedExitCode = 0
@@ -325,6 +334,7 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                         sess.pty.send("$cmd\r")
                     }
                 }
+                inputs.start()
                 statusLine = "● live · ${sess.title.take(40)}"
                 refreshInstalledPlugins()
                 syncActiveSnapshot()
@@ -348,8 +358,12 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                 sess.pty.screen.feed("\r\n\u001B[31m✖ $msg\u001B[0m\r\n")
                 statusLine = "✖ $msg"
             } finally {
-                sess.running = false
-                if (sess === activeSession()) syncActiveSnapshot()
+                inputs.close()
+                if (sess.inputQueue === inputs) {
+                    sess.inputQueue = null
+                    sess.running = false
+                    if (sess === activeSession()) syncActiveSnapshot()
+                }
             }
         }
     }
@@ -504,16 +518,9 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                 }
             }
         }
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                sess.pty.send(seq)
-                delay(45)
-                sess.pty.poll()
-            }
-            withContext(Dispatchers.Main) {
-                if (sess === activeSession()) syncActiveSnapshot()
-            }
-        }
+        // One consumer sends keys in arrival order; the session's existing poll loop is the sole screen reader.
+        // Concurrent HTTP calls could otherwise reorder characters and feed the same PTY output twice.
+        if (sess.inputQueue?.enqueue(seq) != true) statusLine = "✖ Terminal is disconnected; reopen the session"
     }
 
     /** Pastes clipboard text cleanly into the active PTY (without auto-executing unless text contains newline). */
@@ -567,13 +574,17 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
     /** Stops the running command (sends SIGINT ^C to active PTY and stops any background install job). */
     fun stop() {
         val j = cur
+        val background = job?.isActive == true || installing != null || running
+        val phoneInstall = installing == "Phone control"
         job?.cancel()
         job = null
         running = false
         installing = null
+        if (phoneInstall) phoneBusy = false
         if (statusLine.startsWith("●")) statusLine = "■ stopped"
         if (j != null) scope.launch(Dispatchers.IO) { j.stop() }
-        if (activeSession()?.running == true) sendKey("CTRL_C")
+        // Stop a background install OR interrupt the interactive shell, never both.
+        if (!background && activeSession()?.running == true) sendKey("CTRL_C")
     }
 
     /** One command: start, then poll the bridge every 0.7 s, streaming new lines. Returns the exit code. */
@@ -883,11 +894,14 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         if (running || installing != null || phoneBusy) return
         tab = TAB_CONSOLE
         installing = "Phone control"
+        showJobLog = true
+        installNote = ""
         phoneBusy = true
         append("📱 Phone control — installing adb, python and the agent server")
         job?.cancel()
         job = scope.launch {
-            var exit = stream("pkg install -y python android-tools")
+            // Reuse installed tools; don't wait forever for another package manager or remove its lock.
+            var exit = stream(PhoneSetup.INSTALL_COMMAND)
             if (exit == 0) {
                 try {
                     withContext(Dispatchers.IO) {
@@ -902,7 +916,7 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
             installing = null
             phoneBusy = false
             installNote = if (exit == 0) "Next: Developer options → Wireless debugging → Pair device with pairing code"
-                else if (exit == null) "stopped" else "The adb install failed — ask MAGIN X for another way"
+                else if (exit == null) "stopped" else "Install failed or package manager is busy. Let the other install finish, then retry."
             phoneCheck()
             job = null
         }

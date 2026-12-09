@@ -21,9 +21,9 @@ CONF = os.path.join(HOME, ".maginx", "phone.json")
 DUMP = "/sdcard/mx_screen.xml"
 
 KEYCODES = {"home": "3", "back": "4", "enter": "66", "tab": "61", "vol_up": "24", "vol_down": "25", "power": "26"}
-DUMP_PLAIN = "uiautomator dump " + DUMP + " >/dev/null 2>&1; cat " + DUMP
+DUMP_PLAIN = "uiautomator dump " + DUMP + " >/dev/null 2>&1 && cat " + DUMP
 # --compressed skips insignificant nodes: a faster dump AND fewer lines to parse.
-DUMP_CMD = "uiautomator dump --compressed " + DUMP + " >/dev/null 2>&1; cat " + DUMP
+DUMP_CMD = "uiautomator dump --compressed " + DUMP + " >/dev/null 2>&1 && cat " + DUMP
 ALIASES = {
     "google": "com.google.android.googlequicksearchbox", "instagram": "com.instagram.android",
     "whatsapp": "com.whatsapp", "youtube": "com.google.android.youtube", "chrome": "com.android.chrome",
@@ -602,9 +602,18 @@ def t_current_app(a):
 
 def t_speed_test(a):
     """The Speed Lab: the SAME zero-side-effect operations timed on every path, so the user can compare."""
+    down = ensure()
+    if down:
+        return "SPEED LAB: no valid measurement — " + down
     rows = []
-    # 1) Read the screen: adb = one spawn + uiautomator dump; agent = the live a11y tree.
-    t0 = time.time(); xml = sh(DUMP_CMD); adb_ms = int((time.time() - t0) * 1000); adb_n = len(xml_to_lines(xml) or [])
+    # A fast error or an empty hierarchy is not a successful screen read.
+    t0 = time.time(); xml = sh(DUMP_CMD); adb_ms = int((time.time() - t0) * 1000)
+    parsed = xml_to_lines(xml)
+    if not parsed:
+        return ("SPEED LAB: no valid measurement — adb could not read any screen elements. "
+                "Unlock the phone, open a screen with visible text, and try again. "
+                "If it persists, check wireless debugging and the device connection.")
+    adb_n = len(parsed)
     r = agent("screen"); a_ms = int(r.get("ms", 0)) if r and r.get("lines") else -1; a_n = len(str(r.get("lines") or "").split("\n")) if r and r.get("lines") else 0
     rows.append("read screen   adb " + str(adb_ms) + "ms (" + str(adb_n) + " elements) | agent " + (str(a_ms) + "ms (" + str(a_n) + ")" if a_ms >= 0 else "OFF"))
     # 2) Find a label that never exists (pure search cost — nothing gets tapped).
@@ -620,7 +629,7 @@ def t_speed_test(a):
     rows.append("native        battery " + (str(b.get("pct")) + "%" if b and b.get("pct") is not None else "?") + " | service " + ("ON" if b or (r and r.get("lines")) else "OFF"))
     verdict = ("VERDICT: agent service is ON — every tool used it first (ms-level), adb stays as fallback."
                if a_ms >= 0 else
-               "VERDICT: agent service OFF — everything ran on adb. Phone tab → 'Enable Agent Service' → flip the toggle → run this again.")
+               "VERDICT: agent service OFF — this measurement used adb only; no accessibility comparison was made.")
     return "SPEED LAB (same ops, zero side effects)\n" + "\n".join(rows) + "\n" + verdict
 
 def t_wait_seconds(a):

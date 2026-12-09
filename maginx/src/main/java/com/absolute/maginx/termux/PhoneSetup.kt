@@ -11,6 +11,8 @@ object PhoneSetup {
     const val PY_ASSET = "linux/phone-mcp.py"
     const val SERVER_PATH = "~/.maginx/phone-mcp.py"
     const val SERVER_CMD = "python ~/.maginx/phone-mcp.py"
+    /** No need to invoke the package manager when both are present. Never wait indefinitely for its lock. */
+    const val INSTALL_COMMAND = "if command -v python >/dev/null 2>&1 && command -v adb >/dev/null 2>&1; then echo 'Python and adb already installed'; else pkg install -y -o DPkg::Lock::Timeout=0 python android-tools; fi"
     const val MCP_NAME = "phone"
     const val IME_PKG = "com.android.adbkeyboard"
     const val IME_ID = "com.android.adbkeyboard/.AdbIME"

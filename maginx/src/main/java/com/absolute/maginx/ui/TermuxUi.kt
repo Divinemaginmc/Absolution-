@@ -321,10 +321,14 @@ private fun ConsoleTab(c: TermuxConsole, vm: MxViewModel, onLinux: () -> Unit) {
     var sentinelField by remember { mutableStateOf(TextFieldValue(" ", TextRange(1))) }
 
     // Auto-focus terminal canvas so user can start typing at the block cursor immediately.
-    LaunchedEffect(Unit) {
+    LaunchedEffect(c.showJobLog) {
         c.ensureInteractiveSession()
-        delay(120)
-        runCatching { focusRequester.requestFocus() }
+        if (!c.showJobLog) {
+            delay(120)
+            runCatching { focusRequester.requestFocus() }
+        } else {
+            keyboard?.hide()
+        }
     }
 
     Column(Modifier.fillMaxSize().background(PureBlack)) {
@@ -357,6 +361,10 @@ private fun ConsoleTab(c: TermuxConsole, vm: MxViewModel, onLinux: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                if (!c.showJobLog) {
+                    Text("Log", color = Mx.Brand, fontSize = 11.sp,
+                        modifier = Modifier.clickable { c.showJobLog = true }.padding(horizontal = 8.dp))
+                }
                 Text(
                     "Stop",
                     color = Bad,
@@ -366,6 +374,24 @@ private fun ConsoleTab(c: TermuxConsole, vm: MxViewModel, onLinux: () -> Unit) {
                     modifier = Modifier.clickable { c.stop() }.padding(start = 8.dp)
                 )
             }
+        }
+
+        if (c.showJobLog) {
+            val logScroll = rememberScrollState()
+            LaunchedEffect(c.lines.size) { logScroll.scrollTo(logScroll.maxValue) }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Install log", color = Mx.Sub, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+                Text("Terminal", color = Mx.Brand, modifier = Modifier.clickable { c.showJobLog = false }.padding(6.dp))
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(logScroll).padding(horizontal = 12.dp)) {
+                c.lines.forEach { line ->
+                    Text(line, color = Mx.Text, fontSize = c.fontSp.sp, fontFamily = FontFamily.Monospace)
+                }
+            }
+            return@Column
         }
 
         val theme = c.activeTheme()

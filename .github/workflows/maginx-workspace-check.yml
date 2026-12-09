@@ -33,6 +33,10 @@ jobs:
           keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \
             -alias androiddebugkey -dname 'CN=Android Debug,O=Android,C=US' \
             -keyalg RSA -keysize 2048 -validity 30
+      - name: Test phone-control protocol and diagnostics
+        run: |
+          python3 tools/phone_speed_lab_test.py
+          node tools/phone_mcp_test.js
       - name: Build and run unit tests
         run: |
           set -o pipefail
@@ -161,7 +165,7 @@ jobs:
           PY
       - name: Build optimized test package
         env:
-          VERSION_CODE: '276'
+          VERSION_CODE: '277'
         run: |
           set -o pipefail
           gradle :maginx:assembleOptimized --no-build-cache 2>&1 | tee maginx-apk.log
