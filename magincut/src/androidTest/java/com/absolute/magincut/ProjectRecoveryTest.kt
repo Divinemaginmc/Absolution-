@@ -64,14 +64,16 @@ class ProjectRecoveryTest {
             assertEquals(1f, upgradedClip.volume, 0f)
             assertEquals(0, upgradedClip.rotate)
             assertEquals("NONE", upgradedClip.filter)
+            // motion_layers was created empty by MIGRATION_1_2, so style-column reads are
+            // verified on the first inserted row (a missing ALTER would fail this insert).
+            migrated.dao().insertLayer(MotionLayerEntity("l", "c", "New title", "POP", "TOP", 0, 1000, 0))
             val upgradedLayer = migrated.dao().layers("c").single()
+            assertEquals("New title", upgradedLayer.text)
             assertNull(upgradedLayer.colorHex)
             assertEquals(0, upgradedLayer.bgMode)
             assertEquals(0, upgradedLayer.sizeMode)
             assertEquals(0, upgradedLayer.uppercase)
             assertEquals(0, upgradedLayer.outlined)
-            migrated.dao().insertLayer(MotionLayerEntity("l", "c", "New title", "POP", "TOP", 0, 1000, 0))
-            assertEquals("New title", migrated.dao().layers("c").single().text)
         } finally { migrated.close() }
     }
 }
