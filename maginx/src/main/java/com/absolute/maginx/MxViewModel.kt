@@ -2236,6 +2236,18 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             via = (if (agent) "🤖 Agent · " else "") + (if (autoMode) "${persona.emoji} ${persona.name} · ${result.via}" else result.via)
                         )
                     }
+                    // Materialize completed websites even if the user isn't viewing the chat. Never save partial replies.
+                    if (studio && !result.partial) {
+                        val changed = com.absolute.maginx.ai.Studio.filesIn(result.text)
+                        if (changed.isNotEmpty()) withContext(Dispatchers.IO) {
+                            runCatching {
+                                com.absolute.maginx.ai.WebsiteFiles.save(
+                                    File(getApplication<Application>().filesDir, "websites"), threadId, reply.id,
+                                    studioProject?.head?.files.orEmpty() + changed
+                                )
+                            }.onFailure { android.util.Log.w("MaginX", "Website file was not saved", it) }
+                        }
+                    }
                     research?.let { r ->
                         val st = r.state
                         saveResearch(threadId, reply.id, st.copy(stage = "done", ms = System.currentTimeMillis() - startedAt,
