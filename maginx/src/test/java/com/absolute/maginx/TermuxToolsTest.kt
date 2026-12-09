@@ -140,6 +140,8 @@ class TermuxToolsTest {
         assertEquals("{\"port\":43517}", ps.confJson(43517))
         val j = ps.confJson(43517, "secret-key-1")
         assertTrue(j.contains("\"port\":43517"))
+        assertTrue("ARTEMIS opt-in defaults off", j.contains("\"artemis_enabled\":false"))
+        assertTrue("ARTEMIS can be enabled explicitly", ps.confJson(43517, "secret-key-1", true).contains("\"artemis_enabled\":true"))
         assertTrue("agent port baked", j.contains("\"agent_port\":" + ps.AGENT_PORT))
         assertTrue("agent key baked", j.contains("\"agent_key\":\"secret-key-1\""))
         assertTrue("quotes and backslashes stripped from the key", !ps.confJson(1, "a\"b\\c").contains("\\"))

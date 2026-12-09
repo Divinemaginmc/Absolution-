@@ -263,7 +263,10 @@ const call = async (name, args = {}) => {
   ok(never.includes('never appeared within 1.0s') && never.includes('[C]'), 'wait_for_text timeouts are honest and show the real screen');
 
   const stop = await call('phone_stop');
-  ok(stop.includes('Disconnected'), 'phone_stop is the emergency brake');
+  ok(stop.includes('disconnected adb'), 'phone_stop is the emergency brake');
+  const stopped = await call('read_screen');
+  ok(stopped.toLowerCase().includes('phone control stopped'), 'stop persists and prevents automatic reconnection');
+  fs.unlinkSync(path.join(tmp, '.maginx', 'phone-stopped')); // Simulate the user pressing Connect.
 
   // half-drawn screen guard: while the app is still animating (sparse dumps), answers WARN and forbid guessed taps;
   // once the screen is really drawn, everything returns to normal.

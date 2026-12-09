@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -1381,6 +1382,23 @@ private fun PhoneTab(c: TermuxConsole, vm: MxViewModel, onChat: () -> Unit) {
             StepRow("4", "For typing emojis and spaces safely (recommended)")
             Row(Modifier.padding(start = 14.dp, bottom = 10.dp)) {
                 CardButton("Install typing keyboard") { c.phoneInstallKeyboard() }
+            }
+        }
+
+        SectionLabel("ARTEMIS screen reading")
+        Group {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Use ARTEMIS helper", color = Mx.Text, fontSize = 14.sp)
+                    Text("Optional · use the separately installed helper with Termux on this phone. " +
+                        "Screen contents may be sent to your AI provider during phone tasks. Actions still use ADB.",
+                        color = Mx.Sub, fontSize = 11.sp, lineHeight = 15.sp)
+                }
+                Switch(checked = c.phoneArtemis, onCheckedChange = { c.setPhoneArtemis(it) }, enabled = !c.phoneBusy)
+            }
+            StepRow("i", "This does not install or enable ARTEMIS. To revoke its access entirely, disable it in Android Accessibility settings.")
+            Row(Modifier.padding(start = 14.dp, bottom = 10.dp)) {
+                CardButton("Accessibility settings") { vm.openAgentServiceSettings() }
             }
         }
 

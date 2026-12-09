@@ -5,9 +5,11 @@
 # MAGIN X installs this to ~/.maginx/phone-mcp.py and starts it as an MCP server (bridge /mcp/start).
 
 import base64
+import fcntl
 import json
 import os
 import re
+import secrets
 import select
 import subprocess
 import sys
@@ -18,6 +20,7 @@ import urllib.request
 
 HOME = os.path.expanduser("~")
 CONF = os.path.join(HOME, ".maginx", "phone.json")
+STOP_FILE = os.path.join(HOME, ".maginx", "phone-stopped")
 DUMP = "/sdcard/mx_screen.xml"
 
 KEYCODES = {"home": "3", "back": "4", "enter": "66", "tab": "61", "vol_up": "24", "vol_down": "25", "power": "26"}
@@ -56,10 +59,108 @@ def load_port():
     except Exception:
         return ""
 
-# ------------------------------------------------------------------ the in-app fast path (Agent Service)
-# MAGIN X itself runs an AccessibilityService behind a localhost HTTP door (127.0.0.1:8766, shared secret from
-# phone.json). It reads the UI tree and dispatches gestures in MILLISECONDS — no adb spawn, no uiautomator dump.
-# Every action tries this first and falls back to adb automatically when it's off (secure screens, no toggle yet).
+# ------------------------------------------------------------------ optional external ARTEMIS screen reader
+# ARTEMIS is a separate app; it is never installed or enabled here. Once the user enables it in Android
+# and opts in to MAGIN X's Phone settings, its authenticated loopback API may supply the UI hierarchy.
+# Gestures and typing still use the existing ADB path. If the helper fails, ADB remains the fallback.
+
+ARTEMIS_URL = "http://127.0.0.1:18888"
+ARTEMIS_TOKEN_FILE = os.path.join(HOME, ".maginx", "artemis-token")
+ARTEMIS_LOCK_FILE = os.path.join(HOME, ".maginx", "artemis-token.lock")
+_artemis_token = None
+_artemis_retry_at = 0.0
+
+
+def artemis_enabled():
+    try:
+        with open(CONF) as f:
+            return json.load(f).get("artemis_enabled") is True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def artemis_http(path, token=None, timeout=2):
+    headers = {"X-Artemis-Token": token} if token else {}
+    req = urllib.request.Request(ARTEMIS_URL + path, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read(2_000_001)
+    if len(raw) > 2_000_000:
+        raise ValueError("helper response too large")
+    return raw
+
+
+def artemis_ping(token=None):
+    p = json.loads(artemis_http("/ping", token))
+    if p.get("service") != "ArtemisAccessibilityService" or p.get("protocol_version") != 2:
+        raise ValueError("unrecognized helper")
+    return p
+
+
+def artemis_auth():
+    """Reuse our private token; never replace another client's live helper session."""
+    global _artemis_token
+    os.makedirs(os.path.dirname(ARTEMIS_TOKEN_FILE), mode=0o700, exist_ok=True)
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    lockfd = os.open(ARTEMIS_LOCK_FILE, flags, 0o600)
+    try:
+        fcntl.flock(lockfd, fcntl.LOCK_EX)
+        token = _artemis_token
+        if not token:
+            try:
+                with open(ARTEMIS_TOKEN_FILE) as f:
+                    candidate = f.read(200).strip()
+                token = candidate if re.fullmatch(r"[0-9a-f]{64}", candidate) else None
+            except OSError:
+                token = None
+        state = artemis_ping(token)
+        if state.get("authenticated") and token:
+            _artemis_token = token
+            return token
+        if state.get("token_set"):
+            return None  # Another Artemis client owns it; do not take over.
+        if not token:
+            token = secrets.token_hex(32)
+        # Write the private token before pushing it so a later process can reattach safely.
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(ARTEMIS_TOKEN_FILE, flags, 0o600)
+        with os.fdopen(fd, "w") as f:
+            os.fchmod(f.fileno(), 0o600)
+            f.write(token)
+        r = subprocess.run(["adb", "shell", "am", "broadcast", "-n", "com.artemis.helper/.TokenReceiver",
+                            "-a", "com.artemis.helper.SET_TOKEN", "--es", "token", token],
+                           capture_output=True, timeout=10)
+        if r.returncode != 0 or not artemis_ping(token).get("authenticated"):
+            return None
+        _artemis_token = token
+        return token
+    finally:
+        fcntl.flock(lockfd, fcntl.LOCK_UN)
+        os.close(lockfd)
+
+
+def artemis_screen():
+    global _artemis_retry_at
+    if not artemis_enabled() or time.monotonic() < _artemis_retry_at:
+        return None
+    try:
+        start = time.monotonic()
+        token = artemis_auth()
+        if not token:
+            _artemis_retry_at = time.monotonic() + 10
+            return None
+        xml = artemis_http("/dump_xml", token, timeout=4)
+        root = ET.fromstring(xml)
+        if root.tag != "hierarchy":
+            return None
+        lines = xml_to_lines(xml)
+        if not lines:
+            return None
+        return lines, "[ARTEMIS %dms]" % int((time.monotonic() - start) * 1000)
+    except (OSError, ValueError, TypeError, ET.ParseError, subprocess.SubprocessError):
+        _artemis_retry_at = time.monotonic() + 10
+        return None
+
+# Legacy hook for existing installations. The current APK has no in-app accessibility service.
 
 def agent(op, data=None, timeout=3):
     """One call into the app's Agent Service → dict, or None when unavailable (then adb handles it)."""
@@ -97,6 +198,8 @@ def lost(out):
 def ensure():
     """Connected (cached for a minute), or connect once from the saved port. Error string or None."""
     global _dev_ok_until
+    if os.path.exists(STOP_FILE):
+        return "Phone control stopped. Tap Connect in MAGIN X to resume."
     if time.time() < _dev_ok_until:
         return None
     if device_lines():
@@ -233,8 +336,8 @@ def read_screen_text():
         time.sleep(0.7)
         text = parse_screen(sh(DUMP_CMD))
         via = "[adb re-dump]"
-    elif junk and via != "[adb]":
-        # Secure screen or empty a11y tree → the adb dump is the honest second opinion.
+    elif junk and via != "[adb]" and not via.startswith("[ARTEMIS"):
+        # A legacy in-app agent can get an ADB second opinion.
         text = parse_screen(sh(DUMP_CMD))
     return text + "\n(via " + via + ")"
 
@@ -340,6 +443,9 @@ def wait_focus(pkg, timeout=4.0):
 
 def raw_lines():
     """The CURRENT screen as raw lines: the a11y fast path first (ms), the adb dump when it's off."""
+    fast = artemis_screen()
+    if fast:
+        return fast
     r = agent("screen")
     if r and r.get("lines"):
         return r["lines"].split("\n"), ms_tag(r)
@@ -616,6 +722,8 @@ def t_speed_test(a):
     adb_n = len(parsed)
     r = agent("screen"); a_ms = int(r.get("ms", 0)) if r and r.get("lines") else -1; a_n = len(str(r.get("lines") or "").split("\n")) if r and r.get("lines") else 0
     rows.append("read screen   adb " + str(adb_ms) + "ms (" + str(adb_n) + " elements) | agent " + (str(a_ms) + "ms (" + str(a_n) + ")" if a_ms >= 0 else "OFF"))
+    fast = artemis_screen()
+    rows.append("ARTEMIS screen " + (fast[1] + " (" + str(len(fast[0])) + " elements)" if fast else "unavailable or not enabled"))
     # 2) Find a label that never exists (pure search cost — nothing gets tapped).
     t0 = time.time(); find_label("mx-bench-nope"); adb_ms = int((time.time() - t0) * 1000)
     r2 = agent("tap_text", {"label": "mx-bench-nope"}); a_ms = int(r2.get("ms", 0)) if r2 is not None else -1
@@ -629,7 +737,8 @@ def t_speed_test(a):
     rows.append("native        battery " + (str(b.get("pct")) + "%" if b and b.get("pct") is not None else "?") + " | service " + ("ON" if b or (r and r.get("lines")) else "OFF"))
     verdict = ("VERDICT: agent service is ON — every tool used it first (ms-level), adb stays as fallback."
                if a_ms >= 0 else
-               "VERDICT: agent service OFF — this measurement used adb only; no accessibility comparison was made.")
+               ("VERDICT: ARTEMIS screen reads available; actions still use adb."
+                if fast else "VERDICT: agent service OFF — this measurement used adb only; no accessibility comparison was made."))
     return "SPEED LAB (same ops, zero side effects)\n" + "\n".join(rows) + "\n" + verdict
 
 def t_wait_seconds(a):
@@ -714,9 +823,12 @@ def t_check_dms(a):
     return "DM check for " + app + " (screen was free, inbox opened):\n" + "\n".join(results)[:3000]
 
 def t_phone_stop(a):
+    os.makedirs(os.path.dirname(STOP_FILE), mode=0o700, exist_ok=True)
+    with open(STOP_FILE, "w") as f:
+        f.write("stopped\n")
     session.kill()
     run(["adb", "disconnect"], timeout=8)
-    return "Disconnected adb. Nothing is controlling the phone now; tap Connect in the Phone tab to resume."
+    return "MAGIN X disconnected adb. The separate ARTEMIS helper may still be enabled in Android Accessibility settings; disable it there to revoke its access."
 
 TOOLS = [
     ("read_screen", "Reads the phone's current screen: every visible text, button and input as [T]/[C] 'label' (x,y). "
@@ -807,7 +919,7 @@ def handle(msg):
             return error(msg, -32602, "Unknown tool: " + name)
         args = p.get("arguments") or {}
         try:
-            down = ensure()
+            down = None if name == "phone_stop" else ensure()
             text = ("✖ " + down) if down else fn(args)
             return result(msg, {"content": [{"type": "text", "text": str(text)[:1400]}],
                                 "isError": bool(down) or str(text).startswith("ERROR")})

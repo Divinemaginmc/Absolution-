@@ -785,6 +785,7 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
     var phoneBusy by mutableStateOf(false)
     /** The in-app Agent Service (fast path): Android's accessibility toggle, checked on the spot. */
     var agentOn by mutableStateOf(false)
+    var phoneArtemis by mutableStateOf(vm.store.bool("phone_artemis", false))
     /** Speed Lab output: the same ops timed on every path (adb vs the Agent Service). */
     var speedResult by mutableStateOf("")
     var speedBusy by mutableStateOf(false)
@@ -803,26 +804,47 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                     adbOk = PhoneSetup.devices(d.str("stdout").orEmpty()) > 0
                     val ime = Linux.call("/run", mapOf("cmd" to "ime list -s", "timeout" to 15), timeoutMs = 25_000, l = l)
                     kbOk = PhoneSetup.hasKeyboard(ime.str("stdout").orEmpty())
-                    // The toggle flipped off again (ROM dropped the service after an update/close)? With adb up,
-                    // quietly re-enable the service AND clear the restriction, so it sticks.
-                    if (adbOk && !agentOn) runCatching {
-                        Linux.call("/run", mapOf("cmd" to PhoneSetup.agentHealScript(), "timeout" to 20), timeoutMs = 30_000, l = l)
-                    }
+                    // Only the user may enable an accessibility service in Android settings.
                     phoneReady = adbOk
-                    phoneSet(
-                        when {
-                            adbOk && agentOn -> "Connected · fast agent ON · tell MAGIN X a task in the chat"
-                            adbOk && kbOk -> "Connected · typing ready · enable the Agent Service below for full speed"
-                            adbOk -> "Connected · install the typing keyboard for full control"
-                            else -> "Not connected — install, pair and connect below"
-                        }
-                    )
+                    phoneSet(if (adbOk) "Wireless ADB connected · use Connect below to start phone tools"
+                        else "Not connected — install, pair and connect below")
                 } catch (e: Exception) {
                     adbOk = false
                     phoneReady = false
                     phoneSet("Needs the Linux running (${(e.message ?: "no connection").take(50)})")
                 }
             }
+        }
+    }
+
+    /** Opt-in is separate from Android's accessibility toggle. It never installs or enables the helper. */
+    fun setPhoneArtemis(enabled: Boolean) {
+        if (phoneBusy) return
+        phoneBusy = true
+        scope.launch {
+            try {
+                val updated = withContext(Dispatchers.IO) {
+                    val l = Linux.ensure()
+                    val raw = try {
+                        Linux.call("/read", mapOf("path" to PhoneSetup.PORT_FILE), timeoutMs = 15_000, l = l).str("content")
+                    } catch (e: Linux.BridgeError) {
+                        if (e.code == 404) null else throw e
+                    }
+                    if (raw != null) {
+                        val conf = PJson.obj(raw)?.toMutableMap() ?: throw IllegalStateException("Phone configuration is invalid")
+                        conf["artemis_enabled"] = enabled
+                        Linux.call("/write", mapOf("path" to PhoneSetup.PORT_FILE, "content" to PJson.str(conf)), timeoutMs = 15_000, l = l)
+                    }
+                    raw != null
+                }
+                phoneArtemis = enabled
+                vm.store.putBool("phone_artemis", enabled)
+                phoneSet(if (!updated) "Preference saved · Connect to apply"
+                    else if (enabled) "ARTEMIS preferred for screen reads when available · ADB fallback"
+                    else "ARTEMIS screen reads off for MAGIN X · Android helper may still be enabled")
+            } catch (e: Exception) {
+                phoneSet("Couldn't change screen-reader preference: ${(e.message ?: "connection error").take(80)}")
+            } finally { phoneBusy = false }
         }
     }
 
@@ -971,25 +993,20 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         job = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    Linux.call("/write", mapOf("path" to PhoneSetup.PORT_FILE, "content" to PhoneSetup.confJson(port.toInt(), vm.agentKey())), timeoutMs = 30_000)
+                    Linux.call("/write", mapOf("path" to PhoneSetup.PORT_FILE, "content" to PhoneSetup.confJson(port.toInt(), vm.agentKey(), phoneArtemis)), timeoutMs = 30_000)
                     val c = Linux.call("/run", mapOf("cmd" to PhoneSetup.connectScript(port), "timeout" to 20), timeoutMs = 30_000)
                     val out = c.str("stdout").orEmpty()
                     append("$ adb connect 127.0.0.1:$port")
                     append(out.ifBlank { "(no output)" })
                     if (PhoneSetup.connectOk(out)) {
-                        // The Agent Service toggle "keeps turning off" while Android's restricted-settings flag is
-                        // denied (every in-app update re-locks it). adb (shell uid) may clear it — do it now, so the
-                        // toggle sticks without any ashell.
-                        runCatching {
-                            val fix = Linux.call("/run", mapOf("cmd" to PhoneSetup.agentHealScript(), "timeout" to 20), timeoutMs = 30_000)
-                            val out = fix.str("stdout").orEmpty()
-                            append(if (PhoneSetup.restrictOk(out) && PhoneSetup.a11yOk(out))
-                                "✓ fast lane healed — restriction cleared and the Agent Service is enabled (it sticks now)"
-                            else "⚠ couldn't fully heal the fast lane (Android refused part of it) — tap \"Fix: keep the toggle on\" for details")
-                        }
+                        // Update the managed phone server before restarting it so this APK's helper support is used.
+                        Linux.call("/write", mapOf("path" to PhoneSetup.SERVER_PATH, "content" to vm.phoneServerAsset()), timeoutMs = 40_000)
+                        Linux.call("/mcp/stop", mapOf("name" to PhoneSetup.MCP_NAME), timeoutMs = 20_000)
                         val ime = Linux.call("/run", mapOf("cmd" to PhoneSetup.enableKeyboardScript(), "timeout" to 20), timeoutMs = 30_000)
                         kbOk = ime.str("stdout").orEmpty().contains("MX_KB_ON")
                         if (!kbOk) append("⚠ the typing keyboard isn't on yet — tap \"Install typing keyboard\", then Connect again")
+                        val resume = Linux.call("/run", mapOf("cmd" to "rm -f ~/.maginx/phone-stopped", "timeout" to 10), timeoutMs = 20_000)
+                        if ((resume["code"] as? Number)?.toInt() != 0) throw IllegalStateException("Could not resume phone control")
                         Linux.call("/mcp/start", mapOf("name" to PhoneSetup.MCP_NAME, "command" to PhoneSetup.SERVER_CMD), timeoutMs = 40_000)
                         append("✓ agent server started — connecting it to MAGIN X…")
                         val msg = vm.addLinuxMcp(PhoneSetup.MCP_NAME, PhoneSetup.SERVER_CMD)
@@ -1037,7 +1054,7 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         }
     }
 
-    /** The big red brake: stops the agent server and disconnects adb — nothing controls the phone after this. */
+    /** Stop MAGIN X phone tools; the user controls the separate helper in Android settings. */
     fun phoneStop() {
         job?.cancel()
         job = null
@@ -1045,12 +1062,12 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         installing = null
         cur = null
         statusLine = "■ phone control stopped"
-        append("■ STOP — stopping the agent server and disconnecting adb")
+        append("■ STOP — stopping MAGIN X phone tools and disconnecting adb. The ARTEMIS helper may still be enabled in Android Accessibility settings.")
         phoneReady = false
         adbOk = false
         scope.launch(Dispatchers.IO) {
             runCatching {
-                Linux.call("/run", mapOf("cmd" to "pkill -f 'phone-mcp[.]py'; adb disconnect", "timeout" to 15), timeoutMs = 25_000)
+                Linux.call("/run", mapOf("cmd" to "mkdir -p ~/.maginx && echo stopped > ~/.maginx/phone-stopped && pkill -f 'phone-mcp[.]py'; adb disconnect", "timeout" to 15), timeoutMs = 25_000)
             }
         }
     }

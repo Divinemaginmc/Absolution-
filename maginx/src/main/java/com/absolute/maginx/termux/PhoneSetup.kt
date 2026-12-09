@@ -25,8 +25,9 @@ object PhoneSetup {
     fun confJson(port: Int): String = "{\"port\":$port}"
 
     /** With the fast path: the agent key lets phone-mcp.py use MAGIN X's Agent Service (localhost, no adb). */
-    fun confJson(port: Int, agentKey: String): String =
-        "{\"port\":$port,\"agent_port\":$AGENT_PORT,\"agent_key\":\"" + agentKey.replace("\"", "").replace("\\", "").take(100) + "\"}"
+    fun confJson(port: Int, agentKey: String, artemisEnabled: Boolean = false): String =
+        "{\"port\":$port,\"agent_port\":$AGENT_PORT,\"agent_key\":\"" +
+            agentKey.replace("\"", "").replace("\\", "").take(100) + "\",\"artemis_enabled\":$artemisEnabled}"
 
     /** adb devices → how many are actually connected (state "device"). */
     fun devices(out: String): Int = out.lines().count { it.contains('\t') && it.trim().endsWith("device") }
