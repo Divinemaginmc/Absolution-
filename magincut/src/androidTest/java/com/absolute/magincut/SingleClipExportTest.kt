@@ -38,7 +38,8 @@ class SingleClipExportTest {
             ?: error("Could not create test media")
         try {
             val clip = ClipEntity("c", "p", Uri.fromFile(fixture).toString(), "fixture", 500_000, 1_500_000, 0)
-            withTimeout(90_000) { SingleClipExporter(context).export(clip, destination) { } }
+            // Default clip settings keep the plain export path; titles are exercised in isolation.
+            withTimeout(90_000) { SingleClipExporter(context).export(clip, emptyList(), destination) { } }
             val extractor = MediaExtractor()
             try {
                 extractor.setDataSource(context, destination, null)
