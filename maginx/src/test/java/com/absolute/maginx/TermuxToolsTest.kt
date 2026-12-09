@@ -223,6 +223,29 @@ class TermuxToolsTest {
     }
 
     @Test
+    fun retryOnlyContinuesTheNearestPhoneTask() {
+        val phone = "Open Instagram and check my DMs"
+        assertTrue(TermuxTools.phoneFollowUp("retry", listOf(phone)))
+        assertTrue(TermuxTools.phoneFollowUp("Please try it again!", listOf(phone, "retry")))
+        assertFalse(TermuxTools.phoneFollowUp("retry", listOf(phone, "write a poem")))
+        assertFalse(TermuxTools.phoneFollowUp("thanks", listOf(phone)))
+        assertFalse(TermuxTools.phoneFollowUp("retry", emptyList()))
+        assertTrue(TermuxTools.directTask("retry") == null) // no replay of previous actions
+    }
+
+    @Test
+    fun phoneClaimsRequireARealSuccessfulPhoneTool() {
+        val keys = setOf("Phone" to "read_screen")
+        val web = com.absolute.maginx.data.ToolUse("Web", "", "read_screen", "", "invented", true, 1)
+        val failed = com.absolute.maginx.data.ToolUse("Phone", "", "read_screen", "", "Disconnected", false, 1)
+        val ok = failed.copy(ok = true, result = "observed screen")
+        assertTrue(TermuxTools.phoneEvidenceWarning(emptyList(), keys)!!.contains("haven't checked"))
+        assertTrue(TermuxTools.phoneEvidenceWarning(listOf(web), keys)!!.contains("haven't checked"))
+        assertTrue(TermuxTools.phoneEvidenceWarning(listOf(ok, failed), keys)!!.contains("Disconnected"))
+        assertTrue(TermuxTools.phoneEvidenceWarning(listOf(failed, ok), keys) == null)
+    }
+
+    @Test
     fun directTasksCompileKnownAsks() {
         val google = TermuxTools.directTask("Open Google, search for Minecraft, and tell me what you see")!!
         assertEquals("google_search", google.tool)

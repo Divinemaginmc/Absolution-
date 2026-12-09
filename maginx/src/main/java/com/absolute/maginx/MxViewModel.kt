@@ -1690,6 +1690,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         val studio = com.absolute.maginx.ai.Studio.start(thread.messages, thread.persona) >= 0
         val studioProject = if (studio) com.absolute.maginx.ai.Studio.project(thread.messages, thread.persona) else null
         val isAgentTurn = agentMode
+        val previousUserMessages = thread.messages.filter { it.role == "user" && it.id != userIn.id }.map { it.text }
+        val phoneFollowUp = com.absolute.maginx.termux.TermuxTools.phoneFollowUp(userIn.text, previousUserMessages)
         val reply = ChatMsg(
             id = UUID.randomUUID().toString(), role = "assistant", text = "", time = startedAt,
             memoryNote = memoryNote, crisis = crisis, pending = true, agentTurn = isAgentTurn
@@ -1891,7 +1893,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val phoneControl = pluginsOn && runCatching { host().linuxServers().any { it.url == "mxlinux://phone" } }.getOrDefault(false)
                 phoneLinkUp = phoneControl
                 val execIntent = com.absolute.maginx.termux.TermuxTools.executeAsk(userIn.text) != null
-                val phoneAsk = execIntent || com.absolute.maginx.termux.TermuxTools.PHONE_ASK.containsMatchIn(userIn.text)
+                val phoneAsk = phoneFollowUp || com.absolute.maginx.termux.TermuxTools.PHONE_ASK.containsMatchIn(
+                    com.absolute.maginx.termux.TermuxTools.executeAsk(userIn.text) ?: userIn.text
+                )
                 val agent = isAgentTurn || (phoneControl && phoneAsk)
                 val pureChatCmd = cmdId in setOf("roast", "eli5", "pro", "story", "quick", "tldr", "translate")
                 val wantToolLoop = agent || execIntent || phoneAsk || repoNote.isNotEmpty() || user.fileName != null ||
@@ -1987,7 +1991,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 // Buffer vision answers until checked; don't stream a false 'no image' claim into the chat.
-                val visionLive: (String, String) -> Unit = if (encodedImages.isNotEmpty()) { _, _ -> } else live
+                val visionLive: (String, String) -> Unit = if (encodedImages.isNotEmpty() || phoneAsk) { _, _ -> } else live
                 // Real plugins: the AI may call tools (fetch, memory, GitHub, MCP servers...) before it answers.
                 var used: List<ToolUse> = emptyList()
                 var toolPics: List<String> = emptyList()
@@ -1995,23 +1999,29 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     h.resetThinking()
                     // Phone control is live: the AI must ACT, not narrate. A fast chat engine once "described"
                     // opening Instagram and invented the whole DM list — nothing had run. This rule + the
-                    // zero-tool retry below make fiction impossible to pass off as a done task.
+                    // zero-phone-tool guard below prevent a no-tool response from posing as a completed task.
                     val phoneLive = phoneControl && exposed.any { it.fn.startsWith("phone__") }
                     val execAsk = com.absolute.maginx.termux.TermuxTools.executeAsk(user.text)
-                    val toolSystem = system + (if (phoneLive) PHONE_ACT_RULES else "") + (if (execAsk != null) EXECUTE_RULES else "") +
+                    val phoneKeys = exposed.filter { it.fn.startsWith("phone__") }.map { it.plugin.name to it.tool.name }.toSet()
+                    fun phoneUses(list: List<ToolUse>): List<ToolUse> = list.filter { (it.plugin to it.tool) in phoneKeys }
+                    val toolSystem = system + (if (phoneLive) PHONE_ACT_RULES else "") +
+                        (if (phoneFollowUp) "\n\nThis is a retry of the preceding phone task. First read the current screen. " +
+                            "Do not blindly repeat a previous side effect or send, post, buy or delete anything without the user's confirmation." else "") +
+                        (if (execAsk != null) EXECUTE_RULES else "") +
                         (if (!phoneLive && phoneControl && phoneAsk) PHONE_OFFLINE_RULES else "")
                     val withRules = listOf(ChatEngine.Msg("system", toolSystem + "\n\n" + ToolText.rules(exposed))) + msgs.drop(1)
                     // Phone tasks never run the deep tier: deep engines get 60 s per attempt before hedging, which is
                     // exactly how a phone task once took 2 minutes. Phone actions need the fast tier. Same for /execute.
                     val deepNow = useDeep && !phoneLive && execAsk == null
+                    var priorPhoneUses = emptyList<ToolUse>()
                     val agentPass: suspend (List<ChatEngine.Msg>, Long) -> PluginAgent.Outcome = { base, hedge ->
                         PluginAgent(engine, h).run(
                             base, temperature, pin, deepNow, exposed,
                             onText = visionLive,
                             onStatus = { s -> status = s },
                             onTools = { list ->
-                                used = list
-                                updateMsg(threadId, reply.id) { it.copy(tools = list) }
+                                used = priorPhoneUses + list
+                                updateMsg(threadId, reply.id) { it.copy(tools = used) }
                                 if (githubLogin.isBlank() && list.any { !it.ok && it.result.contains("Sign in with GitHub") }) githubNudge = true
                             },
                             saveImage = { img -> saveToolImage(img) },
@@ -2049,7 +2059,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         } ?: ToolResult(direct.tool + " didn't finish within 110 seconds.", true)
                         used = listOf(chip.copy(result = dres.text.take(600), ok = !dres.isError, ms = System.currentTimeMillis() - started))
                         updateMsg(threadId, reply.id) { it.copy(tools = used) }
-                        if (dres.isError) {
+                        if (direct.tool == "check_dms") {
+                            // Inbox status cannot be inferred from navigation steps. Show the tool evidence verbatim.
+                            directResult = ChatEngine.Result(dres.text.take(1400), "", "phone", 0L)
+                        } else if (dres.isError) {
                             // The direct shot failed (adb asleep, app missing…) → the normal agent loop repairs it.
                             status = "Retrying with the agent…"
                         } else {
@@ -2061,7 +2074,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             val fin = engine.complete(
                                 listOf(ChatEngine.Msg("system", system), ChatEngine.Msg("user", ask)),
                                 temperature, pin, false,
-                                hedgeMs = if (phoneLive) 1_500L else Pace.hedgeMs(pace), onDelta = live
+                                hedgeMs = if (phoneLive) 1_500L else Pace.hedgeMs(pace), onDelta = visionLive
                             )
                             pluginsTick++
                             // Every engine hedged out → answer from the real tool result itself, never invented.
@@ -2070,25 +2083,30 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                     if (direct == null || directResult == null) {
+                        priorPhoneUses = used
                         if (execAsk != null) status = "⚡ Executing…"
-                        var out = agentPass(withRules, if (phoneLive) 1_500L else com.absolute.maginx.ai.Pace.hedgeMs(pace))                    // The answer described phone actions but no tool ran → it was invented. One forced retry, unhedged.
-                        if (phoneLive && out.tools.isEmpty() && com.absolute.maginx.termux.TermuxTools.PHONE_ASK.containsMatchIn(user.text)) {
+                        var out = agentPass(withRules, if (phoneLive) 1_500L else com.absolute.maginx.ai.Pace.hedgeMs(pace))
+                        // Retry once if the model answered without using a phone tool.
+                        if (phoneLive && phoneAsk && phoneUses(out.tools).isEmpty()) {
                             status = "Doing it for real on the phone…"
                             out = agentPass(withRules + ChatEngine.Msg("system", PHONE_REAL_NUDGE), 60_000L)
                         }
-                        used = out.tools
+                        used = priorPhoneUses + out.tools
                         toolPics = out.images
                         if (toolPics.isNotEmpty()) refreshLibrary()
                         pluginsTick++
                         directResult = out.result
                     }
-                    directResult
+                    val warning = if (phoneAsk) com.absolute.maginx.termux.TermuxTools.phoneEvidenceWarning(used, phoneKeys) else null
+                    if (warning != null) ChatEngine.Result(warning, "", "phone", 0L) else directResult
+                } else if (phoneAsk) {
+                    ChatEngine.Result("I couldn't access the Phone tool, so I haven't checked or changed anything on your phone. Open Termux → Phone, connect it, and try again.", "", "phone", 0L)
                 } else engine.complete(msgs, temperature, pin, useDeep, hedgeMs = Pace.hedgeMs(pace), tokens = if (creative) 3_800 else null,
                     onContinuation = { status = "Connection interrupted · continuing…" }, onDelta = visionLive)
                 // A canned "I'm sorry, but I can't help with that." is an engine's own filter, not MAGIN X: ask other
                 // engines, with the question framed as the lesson (never in a crisis, where the safety override rules).
                 var res = firstResult
-                if (!crisis && used.isEmpty() && encodedImages.isEmpty() && Refusal.isRefusal(res?.text)) {
+                if (!crisis && !phoneAsk && used.isEmpty() && encodedImages.isEmpty() && Refusal.isRefusal(res?.text)) {
                     val avoid = mutableSetOf<String>()
                     val ask = msgs.dropLast(1) + ChatEngine.Msg("user", Refusal.reframe(persona.id, user.text))
                     for (attempt in 0 until 3) {

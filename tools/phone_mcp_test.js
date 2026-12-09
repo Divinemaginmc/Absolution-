@@ -158,12 +158,12 @@ const call = async (name, args = {}) => {
   // --- background-safe DM checks ---
   fs.writeFileSync(path.join(tmp, 'locked-now'), '1');
   const lockedDm = await call('check_dms', { app: 'instagram' });
-  ok(lockedDm.includes('DM check for instagram') && lockedDm.includes('screen is off') && lockedDm.includes('Ana: hey!!') && lockedDm.includes('NOTIFICATIONS'),
-     'check_dms with the screen locked reports from notifications (never taps the keyguard) → ' + lockedDm.split('\n')[0]);
+  ok(lockedDm.includes('screen is off') && lockedDm.includes('not opened or checked') && !lockedDm.includes('Ana: hey!!'),
+     'locked DM check never misattributes unfiltered notifications → ' + lockedDm.split('\n')[0]);
   fs.unlinkSync(path.join(tmp, 'locked-now'));
   const freeDm = await call('check_dms', { app: 'instagram' });
-  ok(freeDm.includes('screen was free') && freeDm.includes('1. open: OK') && freeDm.includes('FINAL SCREEN'),
-     'check_dms with the screen free opens the inbox like a user → ' + freeDm.split('\n')[0]);
+  ok(freeDm.includes('DM navigation failed') && freeDm.includes('inbox was not verified') && !freeDm.includes('inbox opened'),
+     'failed DM navigation never claims inbox opened → ' + freeDm.split('\n')[0]);
   const badDm = await call('check_dms', { app: 'tiktok' });
   ok(badDm.toUpperCase().includes('ERROR'), 'check_dms is honest about apps it cannot check');
 

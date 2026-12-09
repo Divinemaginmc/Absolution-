@@ -512,7 +512,7 @@ def t_open_app(a):
         return "ERROR: app (package or common name) is required."
     ok, note = open_app_core(name)
     if not ok:
-        return note
+        return "ERROR: " + note
     # Re-dump until something is actually drawn (max ~2 s): focus flips on while the app is still a splash
     # screen, and taps planned against a splash are random clicks.
     return read_screen_text()
@@ -763,20 +763,6 @@ def screen_gated():
     locked = bool(re.search(r"(?i)keyguardshowing=true|mshowinglockscreen=true|mDreamingLockscreen=true", out))
     return asleep, locked
 
-def notifs_for(app):
-    """Notification titles/texts that belong to an app (name or package match), human-readable."""
-    pkg = ALIASES.get(app.lower(), app.lower())
-    out = sh("dumpsys notification --noredact | grep -E 'android.title=|android.text=|android.subtedText=' | head -60")
-    lines = [l for l in out.split("\n") if "=" in l]
-    body = []
-    for l in lines:
-        val = l.split("=", 1)[1].strip()
-        key = l.split("=", 1)[0].strip()
-        if not val or val in ("null", "None"):
-            continue
-        body.append(("• " if key.endswith("title") else "  ") + val[:120])
-    return ("\n".join(body[:20]) if body else "none")
-
 DM_FLOWS = {
     "instagram": [("open", {"app": "instagram"}), ("wait_text", {"label": "messages", "timeout": "6"}),
                   ("tap_text", {"label": "messages"}), ("wait", {"seconds": "1"}), ("read", {})],
@@ -785,17 +771,18 @@ DM_FLOWS = {
 
 def t_check_dms(a):
     """BACKGROUND-SAFE DM check: with the screen free it opens the inbox like a user; with the screen off/locked
-    it reports honestly from the notifications instead of fighting the keyguard (taps would go nowhere)."""
+    it stops without reading unfiltered notifications or tapping through the keyguard."""
     app = str(a.get("app") or "").strip().lower()
     if app not in DM_FLOWS:
         return "ERROR: app must be one of " + ", ".join(DM_FLOWS)
     asleep, locked = screen_gated()
     if asleep or locked:
-        got = notifs_for(app)
-        note = "screen is " + ("off" if asleep else "locked") + " — this is what the NOTIFICATIONS show (honest; the inbox wasn't opened):"
-        return ("DM check for " + app + " (" + note + ")\n" + got
-                + ("\n\nUnlock the screen and ask again to read the full inbox." if got != "none" else ""))
+        # dumpsys notification output is not reliably grouped by package. Never label other apps' messages as
+        # belonging to this app or infer anything about unread DMs from notifications alone.
+        return ("ERROR: the screen is " + ("off" if asleep else "locked") +
+                "; the " + app + " inbox was not opened or checked. Unlock the phone and try again.")
     results = []
+    failed = False
     for i, s in enumerate(DM_FLOWS[app]):
         act, arg = s
         ok, out = True, ""
@@ -818,9 +805,13 @@ def t_check_dms(a):
             out = read_screen_text()
         results.append(str(i + 1) + ". " + act + ": " + ("OK — " if ok else "FAIL — ") + str(out).split("\n")[0][:120])
         if not ok:
+            failed = True
             break
-    results.append("FINAL SCREEN:\n" + read_screen_text())
-    return "DM check for " + app + " (screen was free, inbox opened):\n" + "\n".join(results)[:3000]
+    results.append("FINAL SCREEN (may not be the inbox):\n" + read_screen_text())
+    if failed:
+        return "ERROR: " + app + " DM navigation failed; the inbox was not verified.\n" + "\n".join(results)[:2500]
+    return (app + " navigation steps finished, but opening the inbox and unread status are NOT verified. "
+            "Only describe labels actually visible below; do not claim there are no unread messages.\n" + "\n".join(results))[:3000]
 
 def t_phone_stop(a):
     os.makedirs(os.path.dirname(STOP_FILE), mode=0o700, exist_ok=True)
@@ -883,9 +874,9 @@ TOOLS = [
     ("speed_test", "SPEED LAB: times the same zero-side-effect ops on every path (adb vs the in-app Agent Service) "
         "and reports which is active. Run when the user asks about phone speed or wants to compare paths.",
      t_speed_test, {"type": "object", "properties": {}}),
-    ("check_dms", "BACKGROUND-SAFE DM check for instagram/whatsapp: with the screen free it opens the inbox like a "
-        "user does; with the screen off or locked it reports what the NOTIFICATIONS show instead of tapping into "
-        "the keyguard. Prefer this over run_task whenever the user asks about DMs/messages.",
+    ("check_dms", "Attempts DM navigation for instagram/whatsapp. Returns the observed screen; it does not verify "
+        "the inbox or unread status. If locked or a step fails it stops and reports the failure. Never infer unread status "
+        "or message details unless clearly shown by a verified screen.",
      t_check_dms, {"type": "object", "properties": {"app": {"type": "string"}}, "required": ["app"]}),
 ]
 
@@ -922,7 +913,8 @@ def handle(msg):
             down = None if name == "phone_stop" else ensure()
             text = ("✖ " + down) if down else fn(args)
             return result(msg, {"content": [{"type": "text", "text": str(text)[:1400]}],
-                                "isError": bool(down) or str(text).startswith("ERROR")})
+                                "isError": bool(down) or str(text).startswith("ERROR") or
+                                    (name == "run_task" and "FAIL —" in str(text).split("FINAL SCREEN:")[0])})
         except Exception as e:
             return result(msg, {"content": [{"type": "text", "text": "✖ " + str(e)[:300]}], "isError": True})
     return error(msg, -32601, "Method not supported: " + method)

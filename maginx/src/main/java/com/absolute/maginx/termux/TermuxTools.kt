@@ -933,6 +933,25 @@ object TermuxTools {
             "maps|play store|google\\b|\\bdm\\b|\\bdms\\b|direct message|my phone|my screen|this phone)"
     )
 
+    /** A bare retry refers only to the nearest preceding phone task (not arbitrary conversation). */
+    private val PHONE_RETRY = Regex("(?i)^\\s*(?:(?:yes|ok|okay|please)[,\\s]+)?(?:retry|try (?:it |that )?again|try once more)(?:\\s+please)?[.!?]*\\s*$")
+    fun phoneFollowUp(text: String, previousUserMessages: List<String>): Boolean {
+        if (!PHONE_RETRY.matches(text)) return false
+        for (previous in previousUserMessages.asReversed().take(4)) {
+            if (PHONE_RETRY.matches(previous)) continue
+            return PHONE_ASK.containsMatchIn(previous)
+        }
+        return false
+    }
+
+    /** Null only when the most recent Phone tool ran successfully; never treat a different plugin as evidence. */
+    fun phoneEvidenceWarning(uses: List<com.absolute.maginx.data.ToolUse>, phoneTools: Set<Pair<String, String>>): String? {
+        val last = uses.lastOrNull { (it.plugin to it.tool) in phoneTools }
+            ?: return "I couldn't run a Phone tool for this request, so I haven't checked or changed anything on your phone. Check the Phone connection and try again."
+        if (!last.ok) return "I couldn't verify the phone task. The Phone tool reported:\n\n" + last.result
+        return null
+    }
+
     // ------------------------------------------------------------------ Direct Tasks (a real user's speed)
 
     /** A known phone ask compiled into ONE tool call: zero AI thinking before the phone moves. */
