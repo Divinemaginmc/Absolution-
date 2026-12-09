@@ -304,7 +304,11 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
     private fun startSessionLoop(sess: PtySession, cmd: String, cwd: String?) {
         sess.job?.cancel()
         sess.inputQueue?.close()
-        val inputs = OrderedPtyInput(scope) { sess.pty.send(it) }
+        val inputs = OrderedPtyInput(scope, onFailure = {
+            scope.launch {
+                if (sess === activeSession()) statusLine = "✖ Input delivery uncertain. Check the terminal before retrying; reopen the session."
+            }
+        }) { sess.pty.send(it) }
         sess.inputQueue = inputs
         sess.running = true
         sess.pty.screen.clearExitError()
@@ -466,36 +470,44 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
             "CTRL_D" -> "\u0004"
             "CTRL_Z" -> "\u001A"
             "CTRL_L" -> "\u000C"
-            else -> {
-                var out = rawKey
-                if (fnArmed && out.length == 1 && out[0] in '1'..'9') {
-                    fnArmed = false
-                    out = when (out[0]) {
-                        '1' -> "\u001BOP"
-                        '2' -> "\u001BOQ"
-                        '3' -> "\u001BOR"
-                        '4' -> "\u001BOS"
-                        '5' -> "\u001B[15~"
-                        '6' -> "\u001B[17~"
-                        '7' -> "\u001B[18~"
-                        '8' -> "\u001B[19~"
-                        else -> "\u001B[20~"
-                    }
-                } else {
-                    if (ctrlArmed && out.length == 1) {
-                        val ch = out[0].uppercaseChar()
-                        if (ch == 'C') { sess.pty.screen.clearExitError(); failedExitCode = 0 }
-                        if (ch in '@'..'_') out = (ch.code - 64).toChar().toString()
-                        ctrlArmed = false
-                    }
-                    if (altArmed) {
-                        out = "\u001B$out"
-                        altArmed = false
-                    }
-                }
-                out
-            }
+            else -> applyModifiers(sess, rawKey)
         }
+        sendSequence(sess, seq)
+    }
+
+    private fun applyModifiers(sess: PtySession, text: String): String {
+        var out = text
+        if (fnArmed && out.length == 1 && out[0] in '1'..'9') {
+            fnArmed = false
+            out = when (out[0]) {
+                '1' -> "\u001BOP"; '2' -> "\u001BOQ"; '3' -> "\u001BOR"; '4' -> "\u001BOS"
+                '5' -> "\u001B[15~"; '6' -> "\u001B[17~"; '7' -> "\u001B[18~"; '8' -> "\u001B[19~"
+                else -> "\u001B[20~"
+            }
+        } else {
+            if (ctrlArmed && out.length == 1) {
+                val ch = out[0].uppercaseChar()
+                if (ch == 'C') { sess.pty.screen.clearExitError(); failedExitCode = 0 }
+                if (ch in '@'..'_') out = (ch.code - 64).toChar().toString()
+                ctrlArmed = false
+            }
+            if (altArmed) { out = "\u001B$out"; altArmed = false }
+        }
+        return out
+    }
+
+    /** IME text is not a key name, but still honors armed terminal modifiers. Clipboard paste is literal. */
+    fun sendText(text: String, modifiers: Boolean = true) {
+        if (text.isEmpty()) return
+        var sess = activeSession()
+        if (sess == null || !sess.running) {
+            ensureInteractiveSession()
+            sess = activeSession() ?: return
+        }
+        sendSequence(sess, if (modifiers) applyModifiers(sess, text) else text)
+    }
+
+    private fun sendSequence(sess: PtySession, seq: String) {
         // Track user's typed command line locally so if the command exits non-zero, the Diagnose button knows what ran!
         for (ch in seq) {
             when (ch) {
@@ -527,7 +539,7 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
     fun pasteText(clip: String) {
         if (clip.isEmpty()) return
         val normalized = clip.replace("\r\n", "\r").replace('\n', '\r')
-        sendKey(normalized)
+        sendText(normalized, modifiers = false)
     }
 
     /** Sends a typed input line into the active PTY (or launches a session if none is active). */

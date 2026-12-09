@@ -76,7 +76,12 @@ class Cloud(baseUrl: String, private val apiKey: String) {
             ?: return SignIn.Fail("No connection to the MAGIN X account server.")
         val o = runCatching { JSONObject(res.second) }.getOrNull()
             ?: return SignIn.Fail("Account server error (${res.first}).")
-        if (!o.optBoolean("ok")) return SignIn.Fail(o.optString("error").ifBlank { "Sign-in failed (${res.first})." })
+        if (!o.optBoolean("ok")) {
+            val error = o.optString("error").ifBlank { "Sign-in failed (${res.first})." }
+            return SignIn.Fail(if (error == "This sign-in was made for another app.")
+                "Google sign-in was rejected by the MAGIN X account server: the app's web client ID may not match the server configuration. Please report this to the owner."
+            else error)
+        }
         val tok = o.optString("token")
         if (!tok.startsWith("mxs_")) return SignIn.Fail("Sign-in failed: no session.")
         return SignIn.Ok(tok, MxAccount(o.optString("email"), o.optString("name"), o.optString("picture")))
@@ -212,9 +217,18 @@ class Cloud(baseUrl: String, private val apiKey: String) {
             .put("p_body", body).put("p_version", version).put("p_thread", thread ?: JSONObject.NULL).put("p_debug", debug ?: JSONObject.NULL))
             ?.optBoolean("ok") == true
 
+    /** Returns null on success, otherwise a safe error for the feedback form. */
+    fun feedback(install: String, token: String?, kind: String, body: String, version: String): String? {
+        val result = rpc("mx_report", JSONObject().put("p_install", install).put("p_tok", token ?: JSONObject.NULL)
+            .put("p_kind", kind).put("p_body", body).put("p_version", version))
+            ?: return "Couldn't reach the feedback service. Check your connection and try again."
+        if (result.optBoolean("ok")) return null
+        return result.optString("error").takeIf { it == "Too many reports, try later." }
+            ?: "Couldn't send feedback. Please try again later."
+    }
+
     fun report(install: String, token: String?, kind: String, body: String, version: String): Boolean =
-        rpc("mx_report", JSONObject().put("p_install", install).put("p_tok", token ?: JSONObject.NULL)
-            .put("p_kind", kind).put("p_body", body).put("p_version", version))?.optBoolean("ok") == true
+        feedback(install, token, kind, body, version) == null
 
     // ------------------------------------------------------------------ Cloud FLUX proxy (Cloudflare #1 -> NVIDIA #2)
 

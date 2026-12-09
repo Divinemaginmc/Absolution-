@@ -107,8 +107,10 @@ fun ListRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Icon(icon, null, tint = titleColor, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(14.dp))
+            Box(Modifier.size(36.dp).clip(CircleShape).background(Mx.Pill), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = titleColor, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(title, color = titleColor, fontSize = 16.sp)
@@ -126,8 +128,10 @@ fun ToggleRow(icon: ImageVector?, title: String, subtitle: String?, checked: Boo
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Icon(icon, null, tint = Mx.Text, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(14.dp))
+            Box(Modifier.size(36.dp).clip(CircleShape).background(Mx.Pill), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = Mx.Text, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(title, color = Mx.Text, fontSize = 16.sp)
@@ -149,7 +153,7 @@ fun ToggleRow(icon: ImageVector?, title: String, subtitle: String?, checked: Boo
 
 @Composable
 fun RowDivider() {
-    Box(Modifier.fillMaxWidth().padding(start = 52.dp).height(0.5.dp).background(Mx.Line))
+    Box(Modifier.fillMaxWidth().padding(start = 64.dp).height(0.5.dp).background(Mx.Line))
 }
 
 /** Segmented text tabs (Suggested / Favorites / All, Trending / Templates …). */

@@ -236,7 +236,7 @@ class TermuxPty(cols: Int = 80, rows: Int = 26) {
             sendLineFallback(data)
             return
         }
-        runCatching { Linux.call("/pty/input", mapOf("id" to id, "data" to data), timeoutMs = 8_000) }
+        Linux.call("/pty/input", mapOf("id" to id, "data" to data), timeoutMs = 8_000)
     }
 
     private fun sendLineFallback(data: String) {

@@ -2001,6 +2001,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         if (agent || repoNote.isNotEmpty() || phoneAsk || execIntent) COMMAND_AND_MCP_EXPERT_RULES.trim() else "",
                         if (memoryOn && mindOn) com.absolute.maginx.ai.Mind.promptBlock(mind) else "",
                         brainBlock,
+                        com.absolute.maginx.ai.CreativeAdaptation.rule(if (autoMode && forcedPersona == null) com.absolute.maginx.ai.TopicRouter.route(user.text, prevUser) else persona.id, user.text, prevUser),
                         Pictures.promptBlock(picTurn, webUsed),
                         agentNote, skillIndex, roastExtra, repoNote, research?.prompt.orEmpty(),
                         if (factReceipts) com.absolute.maginx.ai.Cite.receiptsRule(sources.size) else "",
@@ -3403,6 +3404,17 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun resumePendingInstall() {
         pendingApk = null
+    }
+
+    /** Sends only the text entered by the user, not chat history or diagnostic logs. */
+    fun submitFeedback(kind: String, text: String, done: (String?) -> Unit) {
+        val body = text.trim()
+        if (kind !in setOf("bug", "feature")) { done("Choose a report type."); return }
+        if (body.length < 2 || body.length > 5500) { done("Enter between 2 and 5,500 characters."); return }
+        viewModelScope.launch {
+            val error = withContext(Dispatchers.IO) { cloud.feedback(installId, sessionToken, kind, body, BuildConfig.MX_LABEL) }
+            done(error)
+        }
     }
 
     /** "Report" on a reply (Play policy for AI apps): sends the reply + the prompt to the owner console. */

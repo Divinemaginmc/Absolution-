@@ -429,11 +429,11 @@ private fun ConsoleTab(c: TermuxConsole, vm: MxViewModel, onLinux: () -> Unit) {
                         s == " " -> { /* cursor / selection no-op */ }
                         s.startsWith(" ") -> {
                             val typed = s.substring(1).replace("\r\n", "\r").replace('\n', '\r')
-                            if (typed.isNotEmpty()) c.sendKey(typed)
+                            if (typed.isNotEmpty()) c.sendText(typed)
                         }
                         else -> {
                             val typed = s.replace("\r\n", "\r").replace('\n', '\r')
-                            if (typed.isNotEmpty()) c.sendKey(typed)
+                            if (typed.isNotEmpty()) c.sendText(typed)
                         }
                     }
                     sentinelField = TextFieldValue(" ", TextRange(1))

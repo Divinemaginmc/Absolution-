@@ -45,4 +45,19 @@ class OrderedPtyInputTest {
         assertFalse(input.enqueue("also lost"))
         assertTrue(written.isEmpty())
     }
+    @Test fun failedWriteStopsQueueWithoutRetry() = runBlocking {
+        val calls = Collections.synchronizedList(mutableListOf<String>())
+        val failed = CompletableDeferred<Unit>()
+        val input = OrderedPtyInput(this, onFailure = { failed.complete(Unit) }) { data ->
+            calls.add(data)
+            throw java.io.IOException("response lost")
+        }
+        input.enqueue("first")
+        input.enqueue("second")
+        input.start()
+        withTimeout(3_000) { failed.await() }
+        assertEquals(listOf("first"), calls.toList())
+        assertFalse(input.enqueue("third"))
+        input.close()
+    }
 }

@@ -7,7 +7,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 
 /** Serializes keyboard input for a single PTY. Input can be queued while the shell starts. */
-internal class OrderedPtyInput(private val scope: CoroutineScope, private val send: (String) -> Unit) {
+internal class OrderedPtyInput(private val scope: CoroutineScope, private val onFailure: (Exception) -> Unit = {}, private val send: (String) -> Unit) {
     private val queue = Channel<String>(Channel.UNLIMITED)
     private var worker: Job? = null
     @Volatile private var closed = false
@@ -18,7 +18,17 @@ internal class OrderedPtyInput(private val scope: CoroutineScope, private val se
     @Synchronized fun start() {
         if (closed || worker != null) return
         worker = scope.launch(Dispatchers.IO) {
-            for (data in queue) send(data)
+            try {
+                for (data in queue) send(data)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // An input request may have reached the shell even if its response was lost.
+                // Do not retry or send subsequent queued input after an ambiguous failure.
+                closed = true
+                queue.cancel()
+                onFailure(e)
+            }
         }
     }
 

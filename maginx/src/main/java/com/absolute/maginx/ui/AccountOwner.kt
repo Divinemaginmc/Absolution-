@@ -415,6 +415,14 @@ fun OwnerScreen(vm: MxViewModel, onBack: () -> Unit) {
                 }
             }
 
+            SectionLabel("AI Brain · on this device")
+            Group {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("${vm.brain.entries.size} cached entries · version ${vm.brain.ver}", color = Mx.Text, fontWeight = FontWeight.SemiBold)
+                    Text("Owner-edited people, groups, lore and rules sync to the app. Relevant entries are used on normal and deep turns; quick turns omit them. Edit and publish in the web Owner Console.", color = Mx.Sub, fontSize = 13.sp)
+                }
+            }
+
             // ---- models & priority: every engine MAGIN X can answer with, in the order Auto tries them
             SectionLabel("Models · how MAGIN X picks")
             Column(
@@ -598,7 +606,8 @@ private fun OwnerReportRow(r: JSONObject, onDone: () -> Unit) {
             Text(ago(r.optString("at")), color = Mx.Faint, fontSize = 11.sp)
         }
         val who = r.optString("email").takeIf { it.isNotBlank() && it != "null" } ?: "anonymous"
-        Text("$who · ${r.optString("version")}", color = Mx.Sub, fontSize = 12.sp)
+        val kind = when (r.optString("kind")) { "bug" -> "Bug report"; "feature" -> "Feature request"; "reply" -> "Reply report"; else -> r.optString("kind").ifBlank { "Report" } }
+        Text("$kind · $who · ${r.optString("version")}", color = Mx.Sub, fontSize = 12.sp)
         if (open) {
             Spacer(Modifier.height(6.dp))
             Text(r.optString("body"), color = Mx.Sub, fontSize = 13.sp)

@@ -76,6 +76,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -1175,6 +1176,7 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
     var appearanceOpen by remember { mutableStateOf(false) }
     var aboutTaps by remember { mutableIntStateOf(0) }
     var ownerAsk by remember { mutableStateOf(false) }
+    var feedbackKind by remember { mutableStateOf<String?>(null) }
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -1253,6 +1255,12 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
                 ListRow(Icons.Outlined.Close, "Dismiss", null, chevron = false) { vm.dismissCrash() }
             }
         }
+        SectionLabel("Help improve MAGIN X")
+        Group {
+            ListRow(Icons.Outlined.BugReport, "Report a bug", "Tell the owner what went wrong") { feedbackKind = "bug" }
+            RowDivider()
+            ListRow(Icons.Outlined.Lightbulb, "Request a feature", "Share an idea with the owner") { feedbackKind = "feature" }
+        }
         SectionLabel("Developer tools")
         Group {
             TermuxSettingsEntry { go(Page.Termux) }
@@ -1301,6 +1309,9 @@ fun SettingsScreen(vm: MxViewModel, onBack: () -> Unit, go: (Page) -> Unit) {
             "MAGIN X can make mistakes. Check important info. Not affiliated with OpenAI.",
             color = Mx.Faint, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp)
         )
+    }
+    feedbackKind?.let { kind ->
+        FeedbackDialog(vm, kind) { feedbackKind = null }
     }
     if (ownerAsk) OwnerUnlockDialog(vm, onDismiss = { ownerAsk = false }, onOk = { ownerAsk = false; go(Page.Owner) })
     if (confirmClear) {
@@ -1356,4 +1367,39 @@ fun RefreshHint(onClick: () -> Unit) {
         Spacer(Modifier.width(6.dp))
         Text("Refresh", color = Mx.Text)
     }
+}
+
+@Composable
+private fun FeedbackDialog(vm: MxViewModel, kind: String, onDismiss: () -> Unit) {
+    var body by remember(kind) { mutableStateOf("") }
+    var busy by remember(kind) { mutableStateOf(false) }
+    var error by remember(kind) { mutableStateOf<String?>(null) }
+    var sent by remember(kind) { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(if (kind == "bug") "Report a bug" else "Request a feature") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (sent) Text("Thanks! Your feedback was sent to the owner.", color = Mx.Text)
+                else {
+                    Text("Send your description, app version and installation ID to the owner. If signed in, your account is linked. No chat or diagnostic logs are attached automatically. Avoid passwords and private information.", color = Mx.Sub, fontSize = 13.sp)
+                    OutlinedTextField(value = body, onValueChange = { if (it.length <= 5500) body = it },
+                        modifier = Modifier.fillMaxWidth(), enabled = !busy,
+                        label = { Text(if (kind == "bug") "What happened? Steps to reproduce?" else "What would you like to see?") },
+                        minLines = 3, maxLines = 7)
+                    Text("${body.length}/5500", color = Mx.Faint, fontSize = 12.sp)
+                    error?.let { Text(it, color = Mx.Danger, fontSize = 13.sp) }
+                }
+            }
+        },
+        confirmButton = {
+            if (sent) TextButton(onClick = onDismiss) { Text("Done") }
+            else TextButton(enabled = !busy && body.trim().length >= 2, onClick = {
+                busy = true
+                error = null
+                vm.submitFeedback(kind, body) { result -> busy = false; if (result == null) sent = true else error = result }
+            }) { Text(if (busy) "Sending…" else "Send") }
+        },
+        dismissButton = { if (!sent) TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } }
+    )
 }
