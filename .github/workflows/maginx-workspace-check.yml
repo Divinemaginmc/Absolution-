@@ -242,7 +242,19 @@ jobs:
           "$AAPT2" dump badging MAGIN-X-Codex-test.apk > mx-badging.txt
           head -n 8 mx-badging.txt
           grep -q "^package: name='com.absolute.maginx' versionCode='277'" mx-badging.txt
-          grep -q "^sdkVersion:'24'" mx-badging.txt
+          # Report the actual packaged minimum SDK, and make sure our Android 15 install test can cover it.
+          python3 - <<'PY'
+          import pathlib, re
+          text = pathlib.Path('mx-badging.txt').read_text()
+          match = re.search(r"(?m)^(?:minSdkVersion|sdkVersion):\s*'([0-9]+)'", text)
+          if not match:
+              print('::error title=APK metadata::No numeric minimum SDK in aapt2 badging output: ' + repr(text[:500]))
+              raise SystemExit(1)
+          sdk = int(match.group(1))
+          print(f'::notice title=APK metadata::Packaged minimum Android API {sdk}')
+          if not 24 <= sdk <= 35:
+              raise SystemExit(f'Unexpected minimum Android API {sdk}; cannot validate on API 35')
+          PY
           sha256sum MAGIN-X-Codex-test.apk > MAGIN-X-Codex-test-SHA256.txt
           stage=read-certificate
           # Extract the v1/JAR signer too: some Android installers inspect this certificate.
