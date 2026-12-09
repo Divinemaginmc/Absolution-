@@ -33,6 +33,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.absolute.maginx.MxViewModel
 import com.absolute.maginx.plugins.CreativeActivity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -52,6 +53,8 @@ fun VideoStudioScreen(vm: MxViewModel, onBack: () -> Unit, onLinux: () -> Unit) 
     var files by remember { mutableStateOf<List<VideoFiles.Clip>>(emptyList()) }
     var selected by remember { mutableStateOf<VideoFiles.Clip?>(null) }
     var duration by remember { mutableFloatStateOf(0f) }
+    var playerView by remember { mutableStateOf<VideoView?>(null) }
+    var previewing by remember { mutableStateOf(false) }
     var trim by remember { mutableStateOf(0f..0f) }
     var importing by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
@@ -99,8 +102,18 @@ fun VideoStudioScreen(vm: MxViewModel, onBack: () -> Unit, onLinux: () -> Unit) 
     }
     LaunchedEffect(folder) { if (folder != null) refresh() }
     LaunchedEffect(selected?.uri) {
-        duration = 0f; trim = 0f..0f
+        previewing = false; duration = 0f; trim = 0f..0f
         selected?.let { output = it.name.substringBeforeLast('.') + "_edit_" + System.currentTimeMillis().toString().takeLast(7) + ".mp4" }
+    }
+    // This is a playback-only preview of the selected time range, not a rendering preview.
+    LaunchedEffect(previewing, selected?.uri, trim) {
+        while (previewing) {
+            delay(100)
+            val view = playerView
+            if (view == null || view.currentPosition >= (trim.endInclusive * 1000).toInt()) {
+                view?.pause(); previewing = false
+            }
+        }
     }
     // Select only outputs backed by a successful real tool result and found in the granted folder.
     LaunchedEffect(events) {
@@ -150,14 +163,16 @@ fun VideoStudioScreen(vm: MxViewModel, onBack: () -> Unit, onLinux: () -> Unit) 
                             val controls = MediaController(context)
                             controls.setAnchorView(this)
                             setMediaController(controls)
+                            playerView = this
                             setOnPreparedListener { player ->
                                 val d = player.duration / 1000f
                                 duration = d.coerceAtLeast(0f); trim = 0f..duration
+                                seekTo(1)
                             }
                             setOnErrorListener { _, _, _ -> message = "This video can't be played by the phone's preview player. It may still be supported by FFmpeg."; true }
                             setVideoURI(clip.uri)
                         }
-                    }, modifier = Modifier.fillMaxSize(), onRelease = { it.stopPlayback() })
+                    }, modifier = Modifier.fillMaxSize(), onRelease = { it.stopPlayback(); if (playerView === it) playerView = null; previewing = false })
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -192,14 +207,22 @@ fun VideoStudioScreen(vm: MxViewModel, onBack: () -> Unit, onLinux: () -> Unit) 
                     Text("IN  ${time(trim.start)}", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text("OUT  ${time(trim.endInclusive)}", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
-                if (duration > 0f) RangeSlider(value = trim, onValueChange = { trim = it }, valueRange = 0f..duration)
+                if (duration > 0f) RangeSlider(value = trim, onValueChange = {
+                    val changed = if (it.start != trim.start) it.start else it.endInclusive
+                    previewing = false; trim = it
+                    playerView?.seekTo((changed * 1000).toInt())
+                }, valueRange = 0f..duration)
                 else Spacer(Modifier.height(30.dp))
                 Text("Selected ${time((trim.endInclusive - trim.start).coerceAtLeast(0f))}  •  Original ${time(duration)}", color = muted, fontSize = 12.sp)
+                Spacer(Modifier.height(10.dp))
+                StudioButton("Preview selection", Icons.Outlined.PlayArrow, Modifier.fillMaxWidth(), selected != null && duration > 0f && trim.endInclusive - trim.start >= 0.1f) {
+                    playerView?.let { it.seekTo((trim.start * 1000).toInt()); it.start(); previewing = true }
+                }
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(output, { output = it }, label = { Text("New MP4 filename") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(10.dp))
                 StudioButton("Export selection", Icons.Outlined.ContentCut, Modifier.fillMaxWidth(), selected != null && duration > 0f && trim.endInclusive - trim.start >= 0.1f && output.isNotBlank() && !running && !exporting) { confirming = true }
-                Text("Preview plays the original; the new clip appears after export completes. No live render frames or percentage are available yet.", color = muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 8.dp))
+                Text("Preview plays the selected range of the original; the new clip appears after export completes. No live render frames or percentage are available yet.", color = muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 8.dp))
             }
             StudioCard {
                 Text("ASK MAGIN X", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -211,9 +234,15 @@ fun VideoStudioScreen(vm: MxViewModel, onBack: () -> Unit, onLinux: () -> Unit) 
                     val context = if (clip != null) "Selected Creative Studio input filename: ${clip.name}. " else ""
                     vm.send(context + prompt.trim()); prompt = ""
                 }
-                if (vm.streaming) Text(vm.status.ifBlank { "Thinking…" }, color = accent, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                if (vm.streaming) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(vm.status.ifBlank { "Thinking…" }, color = accent, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(top = 8.dp))
+                        TextButton(onClick = { vm.stop() }) { Text("Stop reply", color = Color(0xFFFFB3B3)) }
+                    }
+                    Text("Stopping a reply may not stop a tool already running in Termux.", color = muted, fontSize = 11.sp)
+                }
                 vm.current?.messages?.lastOrNull { it.role == "assistant" }?.let { reply ->
-                    if (reply.text.isNotBlank()) Text(reply.text.take(1500), color = Color.White, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 10.dp))
+                    if (reply.text.isNotBlank()) Text("Current chat · latest reply\n" + reply.text.take(1500), color = Color.White, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 10.dp))
                 }
             }
             StudioCard {
@@ -248,7 +277,7 @@ private fun StudioCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun StudioButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, enabled: Boolean = true, click: () -> Unit) {
+internal fun StudioButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, enabled: Boolean = true, click: () -> Unit) {
     Row(modifier.clip(RoundedCornerShape(14.dp)).background(if (enabled) Color(0xFF393262) else Color(0xFF24283B)).clickable(enabled = enabled, onClick = click).padding(horizontal = 12.dp, vertical = 13.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = if (enabled) Color.White else muted, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
