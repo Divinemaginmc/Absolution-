@@ -126,6 +126,7 @@ sealed class Page {
     object Home : Page()
     object Owner : Page()
     object Images : Page()
+    object Video : Page()
     object Library : Page()
     object Customize : Page()
     object Plugins : Page()

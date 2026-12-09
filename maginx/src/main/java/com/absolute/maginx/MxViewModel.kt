@@ -511,6 +511,22 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { val h = host(); withContext(Dispatchers.IO) { h.uninstall(id) }; pluginsTick++ }
     }
 
+    /** A user-triggered video action uses the same enabled plugin and Linux policy as chat. */
+    suspend fun runVideoTool(tool: String, args: Map<String, Any?>): ToolResult {
+        if (!pluginsOn) return ToolResult("Enable plugins in Settings before using Video Studio.", true)
+        return try {
+            val h = host()
+            withContext(Dispatchers.IO) {
+                val available = h.exposed()
+                val t = available.firstOrNull { it.plugin.id == Catalog.creativeStudio.id && it.tool.name == tool }
+                    ?: return@withContext ToolResult("Enable Creative Studio in Plugins before using video tools.", true)
+                h.call(t.fn, com.absolute.maginx.plugins.PJson.str(args), available).second
+            }
+        } catch (e: Exception) {
+            ToolResult("Video tool failed: " + (e.message ?: e.javaClass.simpleName), true)
+        }
+    }
+
     /** Connects to a remote MCP server and reloads its tools. [onDone] gets null or an error to show. */
     fun refreshPlugin(id: String, onDone: (String?) -> Unit = {}) {
         viewModelScope.launch {

@@ -29,6 +29,15 @@ class CreativeStudioServer(private val script: () -> String?) : NativeRuntime {
     )
 
     override fun call(tool: String, args: Map<String, Any?>): ToolResult {
+        val id = CreativeActivity.start(tool, args)
+        val result = try { callInternal(tool, args) } catch (e: Exception) {
+            ToolResult("Creative Studio couldn't run: " + (e.message ?: e.javaClass.simpleName), true)
+        }
+        CreativeActivity.finish(id, result)
+        return result
+    }
+
+    private fun callInternal(tool: String, args: Map<String, Any?>): ToolResult {
         if (tools.none { it.name == tool }) return ToolResult("Unknown Creative Studio tool.", true)
         val cfg = LinuxRules.config
         if (!cfg.on || !cfg.termux) return ToolResult("Phone Linux is disabled by the owner's settings; Creative Studio did not run.", true)

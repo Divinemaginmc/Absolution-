@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
@@ -142,6 +143,7 @@ fun DrawerContent(vm: MxViewModel, go: (Page) -> Unit, close: () -> Unit) {
                     item { Header("workspace") }
                     item { DrawerItem(Icons.Outlined.EditNote, "New chat") { vm.newChat(); close() } }
                     item { DrawerItem(Icons.Outlined.Image, "Images") { go(Page.Images) } }
+                    item { DrawerItem(Icons.Outlined.Movie, "Video Studio") { go(Page.Video) } }
                     item { DrawerItem(Icons.Outlined.Apps, "Library") { go(Page.Library) } }
                     item { DrawerItem(Icons.Outlined.Tune, "Customize") { go(Page.Customize) } }
                     item { DrawerItem(Icons.Outlined.Folder, "Projects") { go(Page.Projects) } }
