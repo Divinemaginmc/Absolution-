@@ -44,6 +44,7 @@ jobs:
           python3 tools/test_phone_dm_safety.py
           python3 tools/test_phone_scope.py
           python3 tools/test_creative_studio.py
+          python3 tools/test_maginx_apk_check.py
           node tools/phone_mcp_test.js
       - name: Build and run unit tests
         run: |
@@ -234,9 +235,14 @@ jobs:
             echo "key_source=public debug-only test key" >> "$GITHUB_OUTPUT"
           fi
           stage=verify-new-apk
+          python3 tools/check_maginx_apk.py MAGIN-X-Codex-test.apk
+          "$ZIPALIGN" -c -P 16 4 MAGIN-X-Codex-test.apk
           "$APKSIGNER" verify -v --min-sdk-version 24 --print-certs MAGIN-X-Codex-test.apk > mx-cert.txt
           cat mx-cert.txt
-          "$AAPT2" dump badging MAGIN-X-Codex-test.apk | sed -n '1p'
+          "$AAPT2" dump badging MAGIN-X-Codex-test.apk > mx-badging.txt
+          head -n 8 mx-badging.txt
+          grep -q "^package: name='com.absolute.maginx' versionCode='277'" mx-badging.txt
+          grep -q "^sdkVersion:'24'" mx-badging.txt
           sha256sum MAGIN-X-Codex-test.apk > MAGIN-X-Codex-test-SHA256.txt
           stage=read-certificate
           # Extract the v1/JAR signer too: some Android installers inspect this certificate.
@@ -260,6 +266,21 @@ jobs:
           fi
           echo "compatibility=$compatibility" >> "$GITHUB_OUTPUT"
           echo "::notice title=Build 270 signing comparison::$compatibility"
+      - name: Enable KVM for final APK install test
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install final signed APK on Android 15 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          script: |
+            adb install -r MAGIN-X-Codex-test.apk
+            adb shell pm path com.absolute.maginx
+            adb shell dumpsys package com.absolute.maginx | grep 'versionCode=277'
       - name: Download emulator screenshots
         uses: actions/download-artifact@v4
         with:
@@ -280,7 +301,7 @@ jobs:
             echo "Signing comparison against MAGIN X Build 270: $COMPATIBILITY."
             echo "APK SHA-256: $(sha256sum MAGIN-X-Codex-test.apk | cut -d' ' -f1)"
             echo "Certificate SHA-256: $(cat mx-cert-sha256.txt)"
-            echo 'The uploaded APK is downloaded and checked byte-for-byte and with apksigner before this release is published.'
+            echo 'The signed APK passed ZIP CRC, alignment, package metadata and signature checks and installed on an Android 15 x86_64 emulator. The uploaded APK was downloaded and checked again before publication. Samsung/ARM64 device installation is not verified.'
             echo 'Back up chats before installing. If Android refuses the update, do not uninstall without a backup; uninstalling can remove local data.'
             echo 'Image examples are visual references. No production release is implied.'
           } > mx-release-notes.md
@@ -295,6 +316,9 @@ jobs:
           gh release download "$tag" --pattern 'MAGIN-X-Codex-test.apk' --dir uploaded-apk
           cmp MAGIN-X-Codex-test.apk uploaded-apk/MAGIN-X-Codex-test.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -n 1)
+          python3 tools/check_maginx_apk.py uploaded-apk/MAGIN-X-Codex-test.apk
+          "$ZIPALIGN" -c -P 16 4 uploaded-apk/MAGIN-X-Codex-test.apk
           "$APKSIGNER" verify -v --min-sdk-version 24 --print-certs uploaded-apk/MAGIN-X-Codex-test.apk
           gh release edit "$tag" --draft=false
       - uses: actions/upload-artifact@v4
