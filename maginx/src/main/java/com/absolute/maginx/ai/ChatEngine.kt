@@ -5,6 +5,8 @@ import com.absolute.maginx.plugins.PJson
 import com.absolute.maginx.plugins.ToolCall
 import com.absolute.maginx.plugins.ToolText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -166,7 +168,10 @@ object Gateways {
     }
 }
 
-class ChatEngine(private val keyOf: (String) -> String) {
+class ChatEngine(
+    private val gatewayProvider: () -> List<Gateway> = { Gateways.every() },
+    private val keyOf: (String) -> String
+) {
 
     /**
      * One chat message. Plugin tool calling adds: [toolCalls] on an assistant turn, and role "tool" messages that carry
@@ -226,7 +231,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
     /** The (gateway, model) pairs to try, first model of every gateway before any second model. */
     fun candidates(pinned: String, deep: Boolean, vision: Boolean, prefer: Pair<String, String>? = null): List<Pair<Gateway, String>> {
         // [prefer] = (gateway, model) that started a tool-calling turn: keep the follow-up rounds on it.
-        val ready = Gateways.every().filter { ready(it) && (pinned == "auto" || it.id == pinned) }
+        val ready = gatewayProvider().filter { ready(it) && (pinned == "auto" || it.id == pinned) }
             .sortedBy { if (it.id == prefer?.first) 0 else if (it.id == Gateways.OWN_ROUTER) 1 else if (it.id == Gateways.CLOUD) 2 else 3 }
         val now = System.currentTimeMillis()
         val fresh = ready.filter { (benchedUntil[it.id] ?: 0L) < now }
@@ -267,6 +272,8 @@ class ChatEngine(private val keyOf: (String) -> String) {
         avoid: Set<String> = emptySet(),
         /** max_tokens override for this turn (a creative turn wants room for a long story). */
         tokens: Int? = null,
+        /** A real interruption is being continued, not ordinary model thinking. */
+        onContinuation: () -> Unit = {},
         onDelta: (String, String) -> Unit
     ): Result? {
         val vision = messages.any { it.imagesB64.isNotEmpty() }
@@ -288,14 +295,15 @@ class ChatEngine(private val keyOf: (String) -> String) {
         var text = first.text
         var last = first
         val skip = avoid.toMutableSet()
-        for (round in 0 until MAX_CONTINUES) {
+        for (round in 0 until (if (deep) MAX_CONTINUES else 1)) {
             skip += "${last.gatewayId}/${last.model}"
             val more = candidates(pinned, deep, vision, null).filter { (g, m) -> "${g.id}/$m" !in skip }.take(10)
             if (more.isEmpty()) break
+            onContinuation()
             val base = text
             var piece = ""
             val ask = messages + Msg("assistant", base) + Msg("user", CONTINUE_PROMPT)
-            val next = withTimeoutOrNull(CONTINUE_MS) {
+            val next = withTimeoutOrNull(if (deep) CONTINUE_MS else FAST_CONTINUE_MS) {
                 race(more, ask, temperature, deep, emptyList(), "", hedgeMs, tokens) { a, t ->
                     piece = a
                     onDelta(stitchAnswer(base, a), t.ifBlank { first.reasoning })
@@ -562,7 +570,12 @@ class ChatEngine(private val keyOf: (String) -> String) {
                 g.anonymousBearer != null -> rb.header("Authorization", "Bearer ${g.anonymousBearer}")
             }
             val call = client.newCall(rb.build())
-            val handle = currentCoroutineContext().job.invokeOnCompletion { runCatching { call.cancel() } }
+            // A completion handler on the parent runs too late while execute/read is blocked.
+            // A suspended child is cancelled immediately when the attempt loses or the user stops,
+            // closing the socket so coroutineScope doesn't wait for another provider's read timeout.
+            val cancelCall = launch(start = CoroutineStart.UNDISPATCHED) {
+                try { awaitCancellation() } finally { call.cancel() }
+            }
             // Stall watchdog: once words are flowing, a stream that goes silent for [STALL_MS] is closed, and the
             // words so far are kept (the caller continues them on another engine) instead of waiting 30 s for
             // the socket to time out and then losing everything.
@@ -621,6 +634,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
                     val extras = HashMap<Int, String>()
                     var lastEmit = 0L
                     var cut = false
+                    var terminated = false
                     while (true) {
                         val line = try {
                             source.readUtf8Line()
@@ -630,23 +644,25 @@ class ChatEngine(private val keyOf: (String) -> String) {
                             cut = true
                             null
                         } ?: break
-                        if (thinking.isNotEmpty() || answer.isNotEmpty()) lastLine.set(System.currentTimeMillis())
                         val t = line.trim()
                         if (!t.startsWith("data:")) continue
                         val data = t.removePrefix("data:").trim()
-                        if (data == "[DONE]") break
+                        if (data == "[DONE]") { terminated = true; break }
                         if (data.isEmpty()) continue
-                        val delta = runCatching {
-                            JSONObject(data).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")
+                        val choice = runCatching {
+                            JSONObject(data).optJSONArray("choices")?.optJSONObject(0)
                         }.getOrNull() ?: continue
-                        delta.optString("content").takeIf { it.isNotEmpty() && it != "null" }?.let { answer.append(it) }
+                        val delta = choice.optJSONObject("delta") ?: JSONObject()
+                        var madeProgress = false
+                        delta.optString("content").takeIf { it.isNotEmpty() && it != "null" }?.let { answer.append(it); madeProgress = true }
                         (delta.optString("reasoning_content").takeIf { it.isNotEmpty() && it != "null" }
                             ?: delta.optString("reasoning").takeIf { it.isNotEmpty() && it != "null" })
-                            ?.let { thinking.append(it) }
+                            ?.let { thinking.append(it); madeProgress = true }
                         var newCall = false
                         delta.optJSONArray("tool_calls")?.let { arr ->
                             for (k in 0 until arr.length()) {
                                 val c = arr.optJSONObject(k) ?: continue
+                                madeProgress = true
                                 val idx = if (c.has("index")) c.optInt("index", k) else names.size + k
                                 c.optString("id").takeIf { it.isNotBlank() && it != "null" }?.let { ids[idx] = it }
                                 c.optJSONObject("extra_content")?.let { extras[idx] = it.toString() }
@@ -656,13 +672,29 @@ class ChatEngine(private val keyOf: (String) -> String) {
                             }
                         }
                         val now = System.currentTimeMillis()
-                        if (lastLine.get() == 0L && (thinking.isNotEmpty() || answer.isNotEmpty())) lastLine.set(now)
+                        if (madeProgress) lastLine.set(now)
                         if (newCall || now - lastEmit > 40) {
                             lastEmit = now
                             val split = PromptBuilder.splitThink(answer.toString())
                             val th = (thinking.toString() + split.second).trim()
                             withContext(Dispatchers.Main) { onDelta(visible(split.first), th, names.isNotEmpty()) }
                         }
+                        // Many OpenAI-compatible servers send finish_reason but keep the SSE socket open.
+                        // Process the final delta first, then finish without waiting for [DONE] or EOF.
+                        when (choice.optString("finish_reason").takeUnless { it.isBlank() || it == "null" }) {
+                            "stop", "tool_calls", "function_call", "content_filter" -> { terminated = true; break }
+                            null -> Unit
+                            else -> { terminated = true; cut = true; break }
+                        }
+                    }
+                    if (!terminated) {
+                        // Never execute tool calls whose stream ended before the server finished its arguments.
+                        if (names.isNotEmpty()) return@withContext null
+                        cut = true
+                    }
+                    if (cut && (names.isNotEmpty() || answer.contains("<tool_call>") || answer.contains("```tool_call"))) {
+                        val text = visible(PromptBuilder.splitThink(answer.toString()).first)
+                        return@withContext Out(text, thinking.toString(), emptyList(), cut = true)
                     }
                     val calls = names.keys.sorted().map { idx ->
                         ToolCall(ids[idx] ?: "call_${idx + 1}_${System.nanoTime() % 100000}", names[idx]!!, argsOf[idx]?.toString().orEmpty(), extras[idx])
@@ -673,7 +705,7 @@ class ChatEngine(private val keyOf: (String) -> String) {
                 }?.let { return@withContext it }
             } finally {
                 dog.cancel()
-                handle.dispose()
+                cancelCall.cancel()
             }
         }
         null
@@ -707,7 +739,8 @@ class ChatEngine(private val keyOf: (String) -> String) {
         const val STALL_DEEP_MS = 18_000L
         /** How many times a cut-off answer may be continued on another engine, and how long each try may take. */
         const val MAX_CONTINUES = 2
-        const val CONTINUE_MS = 90_000L
+        const val CONTINUE_MS = 30_000L
+        const val FAST_CONTINUE_MS = 12_000L
         const val CONTINUE_PROMPT = "Your previous message was cut off mid-way by a network error. Continue it EXACTLY from " +
             "the last character, as if nothing happened: no greeting, no recap, no apology, do not repeat what is already written, " +
             "keep the same language, format and tone. If it stopped mid-word, finish that word first."

@@ -1582,13 +1582,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     fun stop() {
         stopRequested = true
+        // Keep the turn busy until its finally block finishes saving and clearing state.
+        // Otherwise a new turn can start and the old cleanup can reset the new turn's UI.
         job?.cancel()
-        job = null
-        if (streaming) {
-            streaming = false
-            status = ""
-            current?.let { store.saveThread(it); markDirty(it.id) }
-        }
     }
 
     fun send(raw: String) {
@@ -2087,7 +2083,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         directResult = out.result
                     }
                     directResult
-                } else engine.complete(msgs, temperature, pin, useDeep, hedgeMs = Pace.hedgeMs(pace), tokens = if (creative) 3_800 else null, onDelta = visionLive)
+                } else engine.complete(msgs, temperature, pin, useDeep, hedgeMs = Pace.hedgeMs(pace), tokens = if (creative) 3_800 else null,
+                    onContinuation = { status = "Connection interrupted · continuing…" }, onDelta = visionLive)
                 // A canned "I'm sorry, but I can't help with that." is an engine's own filter, not MAGIN X: ask other
                 // engines, with the question framed as the lesson (never in a crisis, where the safety override rules).
                 var res = firstResult
@@ -2144,7 +2141,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     updateMsg(threadId, reply.id, persist = true) {
                         it.copy(
-                            text = result.text, reasoning = if (isAgentTurn) result.reasoning else "", ms = result.ms, sources = sources, tools = used, images = toolPics,
+                            text = result.text + if (result.partial) "\n\n_(This reply was interrupted before completion. Use Retry to try again.)_" else "",
+                            reasoning = if (isAgentTurn) result.reasoning else "", ms = result.ms, sources = sources, tools = used, images = toolPics,
                             thinkMs = if (isAgentTurn) (if (thinkMs > 0) thinkMs else System.currentTimeMillis() - startedAt) else 0L,
                             via = (if (agent) "🤖 Agent · " else "") + (if (autoMode) "${persona.emoji} ${persona.name} · ${result.via}" else result.via)
                         )
