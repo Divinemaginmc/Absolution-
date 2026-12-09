@@ -1404,7 +1404,7 @@ private fun PhoneTab(c: TermuxConsole, vm: MxViewModel, onChat: () -> Unit) {
 
         SectionLabel("Diagnostics")
         Group {
-            StepRow("⚡", "Speed Lab — benchmark wireless adb screen reads & taps on this phone")
+            StepRow("⚡", "Speed Lab — check ADB and the optional ARTEMIS screen-reading path")
             WideButton(if (c.speedBusy) "Running…" else "Run speed test") { c.phoneSpeedTest() }
             if (c.speedResult.isNotBlank()) {
                 Text(
