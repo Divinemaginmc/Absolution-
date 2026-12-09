@@ -1,0 +1,41 @@
+name: ARTEMIS helper benchmark checks
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    paths:
+      - 'tools/artemis_phone_bench.py'
+      - 'tools/test_artemis_phone_bench.py'
+      - '.github/workflows/artemis-helper-bench-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run fake ADB and helper tests
+        run: python3 tools/test_artemis_phone_bench.py
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test the pinned helper in an Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          arch: x86_64
+          target: google_apis
+          script: |
+            set -e
+            python3 tools/artemis_phone_bench.py --install-helper
+            adb shell settings put secure enabled_accessibility_services com.artemis.helper/.ArtemisAccessibilityService
+            adb shell settings put secure accessibility_enabled 1
+            adb forward tcp:18888 tcp:18888
+            adb shell am start -a android.settings.SETTINGS > /dev/null
+            python3 tools/artemis_phone_bench.py --measure
