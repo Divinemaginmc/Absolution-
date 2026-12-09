@@ -818,7 +818,7 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
     }
 
     /** Opt-in is separate from Android's accessibility toggle. It never installs or enables the helper. */
-    fun setPhoneArtemis(enabled: Boolean) {
+    fun updatePhoneArtemis(enabled: Boolean) {
         if (phoneBusy) return
         phoneBusy = true
         scope.launch {
