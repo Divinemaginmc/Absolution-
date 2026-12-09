@@ -15,6 +15,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -24,6 +25,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.absolute.maginx.MainActivity
+import com.absolute.maginx.MxViewModel
+import com.absolute.maginx.data.MxAccount
+import androidx.lifecycle.ViewModelProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -80,11 +84,10 @@ class CodexAppNavigationTest {
     }
 
     @Test fun compactHomePlusSettingsAndPreservedTerminal() {
-        compose.waitUntil(20_000) {
-            compose.onAllNodesWithText("Skip").fetchSemanticsNodes().isNotEmpty() ||
-                runCatching { compose.onNodeWithContentDescription("Open full Termux").fetchSemanticsNode() }.isSuccess
+        // UI navigation is exercised with an in-memory account fixture, never a real session or backend.
+        compose.runOnUiThread {
+            ViewModelProvider(compose.activity)[MxViewModel::class.java].account = MxAccount("test@example.invalid", "Test", "")
         }
-        if (compose.onAllNodesWithText("Skip").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithText("Skip").performClick()
         compose.waitUntil(20_000) { runCatching { compose.onNodeWithContentDescription("Open full Termux").fetchSemanticsNode() }.isSuccess }
         compose.onNodeWithContentDescription("New chat").performClick()
         compose.onNodeWithText("What are we building?").assertIsDisplayed()
@@ -111,5 +114,55 @@ class CodexAppNavigationTest {
         compose.onNodeWithText("System").performClick()
         compose.onNodeWithText("UI references").performScrollTo().performClick()
         compose.onNodeWithText("Chosen Codex chat").assertIsDisplayed()
+    }
+}
+
+@RunWith(AndroidJUnit4::class)
+class SignInGateTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun gateAppliesToExistingGuestsAndReturnsAfterSessionEnds() {
+        val vm = ViewModelProvider(compose.activity)[MxViewModel::class.java]
+        compose.runOnUiThread { vm.welcomeDone = true; vm.account = null }
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Sign in to continue").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue with Google").assertIsDisplayed()
+        compose.onNodeWithText("Use a MAGIN X account").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("Skip").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithContentDescription("Open full Termux").fetchSemanticsNodes().isEmpty())
+        if (vm.cloudReady) {
+            compose.onNodeWithText("Use a MAGIN X account").performClick()
+            compose.onNodeWithText("Sign in to MAGIN X").assertIsDisplayed()
+            compose.onNodeWithText("Sign in").performClick()
+            compose.onNodeWithText("Enter a valid email.").assertIsDisplayed()
+            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithText("Sign in to continue").assertIsDisplayed()
+        }
+        // Simulate the verified auth callback without any network credentials.
+        compose.runOnUiThread { vm.account = MxAccount("test@example.invalid", "Test", "") }
+        compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription("Open full Termux").fetchSemanticsNodes().isNotEmpty() }
+        // Signing out or a server-confirmed expiry returns the user to the gate, even if welcome is complete.
+        compose.runOnUiThread { vm.account = null }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Sign in to continue").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(compose.onAllNodesWithContentDescription("Open full Termux").fetchSemanticsNodes().isEmpty())
+    }
+}
+
+@RunWith(AndroidJUnit4::class)
+class SignInGateContentTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun bothMethodsAreOfferedAndErrorsDoNotUnlock() {
+        var google = 0; var email = 0
+        val busy = mutableStateOf(false)
+        val configured = mutableStateOf(true)
+        val error = mutableStateOf<String?>(null)
+        compose.setContent { MxTheme { SignInGateContent(configured.value, busy.value, error.value, { google++ }, { email++ }) } }
+        compose.onNodeWithText("Continue with Google").performClick()
+        compose.onNodeWithText("Use a MAGIN X account").performClick()
+        compose.runOnIdle { assertEquals(1, google); assertEquals(1, email); error.value = "Sign-in cancelled. Try again." }
+        compose.onNodeWithText("Sign-in cancelled. Try again.").assertIsDisplayed()
+        compose.onNodeWithText("Sign in to continue").assertIsDisplayed()
+        compose.runOnIdle { configured.value = false }
+        compose.onNodeWithText("Account sign-in isn't configured in this build. Your local chats have not been deleted.").assertIsDisplayed()
     }
 }

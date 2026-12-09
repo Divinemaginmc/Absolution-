@@ -69,23 +69,16 @@ import kotlinx.coroutines.launch
 fun MxApp(vm: MxViewModel) {
     var splash by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { delay(900); splash = false }
+    val ctx = LocalContext.current
+    // Authentication feedback must also be visible while the shell is locked.
+    LaunchedEffect(vm.toast) {
+        vm.toast?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show(); vm.toast = null }
+    }
     Box(Modifier.fillMaxSize().background(Mx.Bg)) {
-        AnimatedContent(
-            targetState = when { splash -> 0; !vm.welcomeDone -> 1; else -> 2 },
-            transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(200)) },
-            label = "root"
-        ) { stage ->
-            when (stage) {
-                0 -> Splash()
-                1 -> {
-                    val act = LocalContext.current as? android.app.Activity
-                    Welcome(
-                        onContinue = { name -> if (name != null) vm.saveInstructions(name, vm.aboutWork, vm.aboutMore, vm.style); vm.finishWelcome() },
-                        onGoogle = if (vm.cloudReady && act != null) ({ vm.signInWithGoogle(act); vm.finishWelcome() }) else null
-                    )
-                }
-                else -> Shell(vm)
-            }
+        when {
+            splash -> Splash()
+            vm.account == null -> SignInGate(vm)
+            else -> Shell(vm)
         }
     }
 }
@@ -101,50 +94,71 @@ private fun Splash() {
     }
 }
 
+/** Both methods establish the same MAGIN X session. There is no guest/skip path. */
 @Composable
-private fun Welcome(onContinue: (String?) -> Unit, onGoogle: (() -> Unit)? = null) {
-    var askName by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding().padding(24.dp)) {
-        Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            MxFace(88.dp)
-            Spacer(Modifier.height(18.dp))
-            PixelWordmark(22.dp)
-            Spacer(Modifier.height(6.dp))
-            Text("Your fun, brilliant AI bestie. Mentor, tutor, roast master, psychologist, or any vibe you want.", color = Mx.Sub, fontSize = 15.sp, textAlign = TextAlign.Center)
+internal fun SignInGate(vm: MxViewModel) {
+    var emailOpen by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    SignInGateContent(
+        configured = vm.cloudReady,
+        busy = vm.signingIn,
+        error = vm.signInError,
+        onGoogle = { ctx.activityForSignIn()?.let { vm.signInWithGoogle(it) }
+            ?: run { vm.signInError = "Couldn't open Google sign-in. Try again." } },
+        onEmail = { emailOpen = true }
+    )
+    if (emailOpen) EmailSignInDialog(vm) { emailOpen = false }
+}
+
+private fun android.content.Context.activityForSignIn(): android.app.Activity? {
+    var current: android.content.Context? = this
+    while (current is android.content.ContextWrapper) {
+        if (current is android.app.Activity) return current
+        current = current.baseContext
+    }
+    return null
+}
+
+@Composable
+internal fun SignInGateContent(configured: Boolean, busy: Boolean, error: String?, onGoogle: () -> Unit, onEmail: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()
+            .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        MxFace(88.dp)
+        Spacer(Modifier.height(18.dp))
+        PixelWordmark(22.dp)
+        Spacer(Modifier.height(18.dp))
+        Text("Sign in to continue", color = Mx.Text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        Text("Use your MAGIN X account or continue with Google.", color = Mx.Sub, fontSize = 15.sp, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(24.dp))
+        SignInButton(if (busy) "Signing in…" else "Continue with Google", Color.White, Color.Black, configured && !busy, onGoogle)
+        Spacer(Modifier.height(10.dp))
+        SignInButton("Use a MAGIN X account", Mx.Surface2, Color.White, configured && !busy, onEmail)
+        if (!configured) {
+            Spacer(Modifier.height(14.dp))
+            Text("Account sign-in isn't configured in this build. Your local chats have not been deleted.",
+                color = Mx.Danger, fontSize = 13.sp, textAlign = TextAlign.Center)
+        } else if (!error.isNullOrBlank()) {
+            Spacer(Modifier.height(14.dp))
+            Text(error, color = Mx.Danger, fontSize = 13.sp, textAlign = TextAlign.Center)
         }
-        if (askName) {
-            MxField(name, { name = it }, "Your name (optional)")
-            Spacer(Modifier.height(12.dp))
-            WelcomeButton("Continue", Color.White, Color.Black) { onContinue(name.trim().ifBlank { null }) }
-        } else {
-            if (onGoogle != null) {
-                WelcomeButton("Continue with Google", Color.White, Color.Black) { onGoogle() }
-                Spacer(Modifier.height(10.dp))
-                WelcomeButton("Get started without an account", Mx.Surface2, Color.White) { askName = true }
-            } else {
-                WelcomeButton("Get started", Color.White, Color.Black) { askName = true }
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Skip",
-                color = Mx.Sub, fontSize = 16.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).clickable { onContinue(null) }.padding(14.dp)
-            )
-        }
-        Text(
-            "By continuing, you agree to the Terms and acknowledge the Privacy Policy. Chats stay on this phone unless you " +
-                "sign in with Google to save them to your account; messages are sent to the MAGIN X AI engines to get answers.",
-            color = Mx.Faint, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-        )
+        Spacer(Modifier.height(20.dp))
+        Text("Sign-in needs an internet connection. Existing chats on this phone will be synced to the account you choose. " +
+            "A saved session can be used offline; your local chats are not deleted when you sign out.",
+            color = Mx.Faint, fontSize = 12.sp, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-private fun WelcomeButton(label: String, bg: Color, fg: Color, onClick: () -> Unit) {
+private fun SignInButton(label: String, bg: Color, fg: Color, enabled: Boolean, onClick: () -> Unit) {
     Text(
-        label, color = fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(bg).clickable(onClick = onClick).padding(vertical = 16.dp)
+        label, color = if (enabled) fg else Mx.Faint, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(if (enabled) bg else Mx.Pill)
+            .clickable(enabled = enabled, onClick = onClick).padding(vertical = 16.dp)
     )
 }
 
@@ -276,10 +290,6 @@ private fun Shell(vm: MxViewModel) {
     if (page == Page.Home) AnnouncementDialog(vm)
     GitHubDialog(vm)
     ToolConfirmDialog(vm)
-    val ctx = LocalContext.current
-    LaunchedEffect(vm.toast) {
-        vm.toast?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show(); vm.toast = null }
-    }
 }
 
 /** Voice mode: tap the orb, talk, MAGIN X answers out loud. Loops until closed. */

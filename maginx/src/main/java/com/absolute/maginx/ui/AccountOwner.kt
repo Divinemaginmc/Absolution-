@@ -160,7 +160,7 @@ fun AccountGroup(vm: MxViewModel) {
         AlertDialog(
             onDismissRequest = { confirmOut = false }, containerColor = Mx.Surface2,
             title = { Text("Sign out?", color = Mx.Text) },
-            text = { Text("Your chats stay on this phone. Sign in again any time to sync.", color = Mx.Sub) },
+            text = { Text("Your chats stay on this phone. You must sign in again to use MAGIN X. Chats on this phone sync to the next account you choose.", color = Mx.Sub) },
             confirmButton = { TextButton(onClick = { vm.signOut(); confirmOut = false }) { Text("Sign out") } },
             dismissButton = { TextButton(onClick = { confirmOut = false }) { Text("Cancel") } }
         )

@@ -2842,6 +2842,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         sessionToken?.let { MxAccount(store.str("mx_email"), store.str("mx_name"), store.str("mx_pic")) }
     )
     var signingIn by mutableStateOf(false)
+    var signInError by mutableStateOf<String?>(null)
     var syncing by mutableStateOf(false)
     var syncLabel by mutableStateOf(store.str("mx_sync_label"))
     var cloudChatCount by mutableIntStateOf(-1)
@@ -3051,9 +3052,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) { cloud.me(tok) }?.let { (_, n) -> if (n >= 0) cloudChatCount = n }
             } else {
                 val me = withContext(Dispatchers.IO) { cloud.me(tok) }
-                if (me != null && me.second < 0) {
+                if (me != null && me.second < 0 && sessionToken == tok) {
                     clearSession()
-                    toast = "Your MAGIN X sign-in ended. Sign in with Google again to keep syncing."
+                    signInError = "Your session ended. Sign in with your MAGIN X account or Google again."
+                    toast = signInError
                 } else {
                     syncLabel = "Offline · will sync later"
                 }
@@ -3064,37 +3066,40 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     fun signInWithGoogle(activity: android.app.Activity) {
         if (signingIn) return
-        if (!cloud.configured) { toast = "Accounts aren't available in this build."; return }
+        if (!cloud.configured) { signInError = "Accounts aren't available in this build."; return }
+        signInError = null
         signingIn = true
         viewModelScope.launch {
-            when (val g = GoogleAuth.signIn(activity, webClientId)) {
-                is GoogleAuth.Result.Cancelled -> Unit
-                is GoogleAuth.Result.Error -> toast = g.message
-                is GoogleAuth.Result.Token -> {
-                    when (val r = withContext(Dispatchers.IO) { cloud.signInWithGoogle(g.idToken) }) {
-                        is Cloud.SignIn.Fail -> toast = r.message
-                        is Cloud.SignIn.Ok -> {
-                            sessionToken = r.token
-                            store.putStr("mx_tok", r.token)
-                            store.putStr("mx_email", r.account.email)
-                            store.putStr("mx_name", r.account.name)
-                            store.putStr("mx_pic", r.account.picture)
-                            store.putStr("mx_since", "0")
-                            store.putStr("mx_provider", "google")
-                            account = r.account
-                            if (aboutName.isBlank() && r.account.name.isNotBlank()) {
-                                saveInstructions(r.account.name.substringBefore(' '), aboutWork, aboutMore, style)
+            try {
+                when (val g = GoogleAuth.signIn(activity, webClientId)) {
+                    is GoogleAuth.Result.Cancelled -> signInError = "Sign-in cancelled. Choose a method to try again."
+                    is GoogleAuth.Result.Error -> signInError = g.message
+                    is GoogleAuth.Result.Token -> {
+                        when (val r = withContext(Dispatchers.IO) { cloud.signInWithGoogle(g.idToken) }) {
+                            is Cloud.SignIn.Fail -> signInError = r.message
+                            is Cloud.SignIn.Ok -> {
+                                sessionToken = r.token
+                                store.putStr("mx_tok", r.token)
+                                store.putStr("mx_email", r.account.email)
+                                store.putStr("mx_name", r.account.name)
+                                store.putStr("mx_pic", r.account.picture)
+                                store.putStr("mx_since", "0")
+                                store.putStr("mx_provider", "google")
+                                account = r.account
+                                finishWelcome()
+                                if (aboutName.isBlank() && r.account.name.isNotBlank()) {
+                                    saveInstructions(r.account.name.substringBefore(' '), aboutWork, aboutMore, style)
+                                }
+                                store.putBool("mx_profile_merge", true)
+                                markAllDirty()
+                                toast = "Signed in as ${r.account.email}. Your chats will sync to your account when connected."
+                                syncNow()
+                                heartbeatOnce()
                             }
-                            store.putBool("mx_profile_merge", true)
-                            markAllDirty()
-                            toast = "Signed in as ${r.account.email}. Your chats are now saved to your account."
-                            syncNow()
-                            heartbeatOnce()
                         }
                     }
                 }
-            }
-            signingIn = false
+            } finally { signingIn = false }
         }
     }
 
@@ -3105,6 +3110,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         val e = email.trim()
         if (!Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(e)) { done("Enter a valid email."); return }
         if (password.length < 8) { done("The password needs at least 8 characters."); return }
+        signInError = null
         signingIn = true
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) { cloud.signInWithPassword(e, password, register, name.trim()) }
@@ -3120,12 +3126,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     store.putStr("mx_since", "0")
                     store.putStr("mx_provider", "email")
                     account = r.account
+                    finishWelcome()
                     if (aboutName.isBlank() && r.account.name.isNotBlank()) {
                         saveInstructions(r.account.name.substringBefore(' '), aboutWork, aboutMore, style)
                     }
                     store.putBool("mx_profile_merge", true)
                     markAllDirty()
-                    toast = (if (register) "Welcome to MAGIN X, " else "Signed in as ") + "${r.account.email}. Your chats are now saved to your account."
+                    toast = (if (register) "Welcome to MAGIN X, " else "Signed in as ") + "${r.account.email}. Your chats will sync to your account when connected."
                     done(null)
                     syncNow()
                     heartbeatOnce()
