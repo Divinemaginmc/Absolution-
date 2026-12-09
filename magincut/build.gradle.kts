@@ -39,6 +39,9 @@ dependencies {
   implementation("androidx.media3:media3-exoplayer:1.6.1")
   implementation("androidx.media3:media3-ui:1.6.1")
   implementation("androidx.media3:media3-transformer:1.6.1")
+  // Preview effects (setVideoEffects) and title burn-in overlays need the effect module on the
+  // runtime classpath; Transformer pulls it in transitively but the requirement is explicit.
+  implementation("androidx.media3:media3-effect:1.6.1")
   testImplementation(libs.junit)
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.junit)

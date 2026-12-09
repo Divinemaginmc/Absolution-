@@ -31,6 +31,20 @@ import java.util.UUID
 
 data class ExportState(val running: Boolean = false, val progress: Int? = null, val message: String? = null)
 
+/** Color filters offered by the clip filter tool; the exporter maps these to media3 effects. */
+val ClipFilters = listOf("NONE", "MONO", "VIVID", "WARM", "COOL", "SOFT")
+
+fun clipFilterLabel(name: String): String = when (name) {
+    "MONO" -> "Mono"
+    "VIVID" -> "Vivid"
+    "WARM" -> "Warm"
+    "COOL" -> "Cool"
+    "SOFT" -> "Soft"
+    else -> "None"
+}
+
+private const val HISTORY_LIMIT = 50
+
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditorViewModel(application: Application) : AndroidViewModel(application) {
@@ -50,6 +64,78 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private val _export = MutableStateFlow(ExportState())
     val export: StateFlow<ExportState> = _export
     private var exportJob: Job? = null
+    private val _canUndo = MutableStateFlow(false)
+    val canUndo: StateFlow<Boolean> = _canUndo
+    private val _canRedo = MutableStateFlow(false)
+    val canRedo: StateFlow<Boolean> = _canRedo
+
+    /** A full copy of the project's clips and titles, taken before each mutating edit. */
+    private data class Snapshot(val clips: List<ClipEntity>, val layers: Map<String, List<MotionLayerEntity>>)
+
+    private val undoStack = ArrayDeque<Snapshot>()
+    private val redoStack = ArrayDeque<Snapshot>()
+
+    private fun refreshHistory() {
+        _canUndo.value = undoStack.isNotEmpty()
+        _canRedo.value = redoStack.isNotEmpty()
+    }
+
+    private fun clearHistory() {
+        undoStack.clear()
+        redoStack.clear()
+        refreshHistory()
+    }
+
+    private fun pushHistory(before: Snapshot) {
+        undoStack.addLast(before)
+        while (undoStack.size > HISTORY_LIMIT) undoStack.removeFirst()
+        redoStack.clear()
+        refreshHistory()
+    }
+
+    private suspend fun snapshotOf(projectId: String): Snapshot {
+        val clips = dao.clipsOnce(projectId)
+        val layers = clips.associate { clip -> clip.id to dao.layers(clip.id) }
+        return Snapshot(clips, layers)
+    }
+
+    private suspend fun restore(projectId: String, snapshot: Snapshot) {
+        db.withTransaction {
+            dao.clearClips(projectId)
+            snapshot.clips.forEach { dao.insertClip(it) }
+            snapshot.layers.values.forEach { list -> list.forEach { dao.insertLayer(it) } }
+        }
+    }
+
+    /** Runs one mutating edit inside a single undo step; failures roll back without history noise. */
+    private fun edit(block: suspend (projectId: String) -> Unit) = launchSafely {
+        val projectId = _projectId.value ?: error("Open a project first.")
+        val before = snapshotOf(projectId)
+        block(projectId)
+        pushHistory(before)
+    }
+
+    fun undo() = launchSafely {
+        val projectId = _projectId.value ?: return@launchSafely
+        if (undoStack.isEmpty()) return@launchSafely
+        val current = snapshotOf(projectId)
+        val target = undoStack.removeLast()
+        restore(projectId, target)
+        redoStack.addLast(current)
+        while (redoStack.size > HISTORY_LIMIT) redoStack.removeFirst()
+        refreshHistory()
+    }
+
+    fun redo() = launchSafely {
+        val projectId = _projectId.value ?: return@launchSafely
+        if (redoStack.isEmpty()) return@launchSafely
+        val current = snapshotOf(projectId)
+        val target = redoStack.removeLast()
+        restore(projectId, target)
+        undoStack.addLast(current)
+        while (undoStack.size > HISTORY_LIMIT) undoStack.removeFirst()
+        refreshHistory()
+    }
 
     fun dismissExport() { if (!_export.value.running) _export.value = ExportState() }
     fun cancelExport() { exportJob?.cancel() }
@@ -58,10 +144,13 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         _export.value = ExportState(running = true)
         exportJob = viewModelScope.launch {
             try {
-                SingleClipExporter(getApplication()).export(clip, destination) { percent ->
+                val titleLayers = dao.layers(clip.id)
+                SingleClipExporter(getApplication()).export(clip, titleLayers, destination) { percent ->
                     _export.value = ExportState(running = true, progress = percent)
                 }
-                _export.value = ExportState(message = "Clip exported and verified. Open the file you selected to review it. Motion titles and other clips were not included.")
+                val titleNote = if (titleLayers.isEmpty()) "This clip has no titles."
+                    else "Motion titles were burned into the video."
+                _export.value = ExportState(message = "Clip exported and verified. Open the file you selected to review it. $titleNote")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 _export.value = ExportState(message = "Export cancelled. An empty or incomplete file may remain in the selected location.")
                 throw e
@@ -72,9 +161,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun dismissMessage() { _message.value = null }
+    fun info(text: String) { _message.value = text }
     fun select(id: String) { _selectedId.value = id }
-    fun open(id: String) { _selectedId.value = null; _projectId.value = id }
-    fun home() { _projectId.value = null; _selectedId.value = null }
+    fun open(id: String) { clearHistory(); _selectedId.value = null; _projectId.value = id }
+    fun home() { clearHistory(); _projectId.value = null; _selectedId.value = null }
     private fun id() = UUID.randomUUID().toString()
     private fun launchSafely(block: suspend () -> Unit) {
         viewModelScope.launch {
@@ -91,12 +181,27 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     fun deleteProject(projectId: String) = launchSafely { dao.deleteProject(projectId) }
 
+    fun renameProject(projectId: String, name: String) = launchSafely {
+        val cleaned = name.trim()
+        require(cleaned.isNotEmpty()) { "Enter a project name." }
+        dao.renameProject(projectId, cleaned.take(60))
+        dao.touch(projectId, System.currentTimeMillis())
+    }
+
     fun importVideos(uris: List<Uri>) {
-        val project = _projectId.value ?: return
         if (uris.isEmpty() || _busy.value) return
         _busy.value = true
         launchSafely {
             try {
+                // Importing from the home screen starts a project first, so picked videos always have a home.
+                val project = _projectId.value ?: run {
+                    val created = ProjectEntity(id(), "Untitled project", System.currentTimeMillis())
+                    dao.insertProject(created)
+                    _selectedId.value = null
+                    _projectId.value = created.id
+                    created.id
+                }
+                val before = snapshotOf(project)
                 var imported = 0
                 val failures = mutableListOf<String>()
                 for (uri in uris.distinct()) {
@@ -111,6 +216,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { failures.add(e.message ?: "Unable to read a video") }
                 }
+                if (imported > 0) pushHistory(before)
                 if (failures.isNotEmpty()) _message.value = "Imported $imported. ${failures.size} file(s) could not be imported: ${failures.first()}"
             } finally { _busy.value = false }
         }
@@ -136,7 +242,15 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         return ClipEntity(id(), projectId, uri.toString(), name, 0, durationMs * 1000, 0)
     }
 
-    fun trimOneSecond(clipId: String) = launchSafely {
+    private suspend fun mutateClip(clipId: String, transform: (ClipEntity) -> ClipEntity) {
+        db.withTransaction {
+            val clip = dao.clip(clipId) ?: return@withTransaction
+            dao.updateClip(transform(clip))
+            dao.touch(clip.projectId, System.currentTimeMillis())
+        }
+    }
+
+    fun trimOneSecond(clipId: String) = edit {
         db.withTransaction {
             val clip = dao.clip(clipId) ?: return@withTransaction
             val range = SourceRange(clip.inUs, clip.outUs)
@@ -146,28 +260,122 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** Removes everything before (keepLeft) or after the playhead inside one clip. */
+    fun deleteSide(clipId: String, clipTimeUs: Long, keepLeft: Boolean) = edit { projectId ->
+        db.withTransaction {
+            val clip = dao.clip(clipId) ?: return@withTransaction
+            require(clip.projectId == projectId)
+            val range = SourceRange(clip.inUs, clip.outUs)
+            // Keep cuts aligned to milliseconds, the precision of Media3 clipping.
+            val offset = (clipTimeUs / 1000) * 1000
+            require(offset > 0 && offset < range.durationUs) { "Move the playhead inside the clip first." }
+            val updated = if (keepLeft) clip.copy(outUs = clip.inUs + offset)
+                else clip.copy(inUs = clip.inUs + offset)
+            dao.updateClip(updated)
+            dao.touch(projectId, System.currentTimeMillis())
+        }
+    }
+
+    fun duplicateClip(clipId: String) = edit { projectId ->
+        db.withTransaction {
+            val clip = dao.clip(clipId) ?: error("The selected clip no longer exists.")
+            require(clip.projectId == projectId)
+            val clips = dao.clipsOnce(projectId)
+            require(clips.any { it.id == clipId }) { "The selected clip no longer exists." }
+            dao.shiftAfter(projectId, clip.position)
+            val copy = clip.copy(id = id(), position = clip.position + 1)
+            dao.insertClip(copy)
+            dao.layers(clipId).forEach { layer -> dao.insertLayer(layer.copy(id = id(), clipId = copy.id)) }
+            dao.touch(projectId, System.currentTimeMillis())
+        }
+    }
+
+    fun deleteClip(clipId: String) = edit { projectId ->
+        db.withTransaction {
+            val clip = dao.clip(clipId) ?: return@withTransaction
+            require(clip.projectId == projectId)
+            dao.deleteClip(clipId)
+            dao.touch(projectId, System.currentTimeMillis())
+        }
+        if (_selectedId.value == clipId) _selectedId.value = null
+    }
+
+    /** Moves the selected clip one slot left (delta -1) or right (+1) in the sequence. */
+    fun moveClip(clipId: String, delta: Int) = edit { projectId ->
+        db.withTransaction {
+            val clips = dao.clipsOnce(projectId)
+            val from = clips.indexOfFirst { it.id == clipId }
+            require(from >= 0) { "The selected clip no longer exists." }
+            val to = from + delta
+            if (to < 0 || to >= clips.size) return@withTransaction
+            val reordered = clips.toMutableList().apply { val item = removeAt(from); add(to, item) }
+            reordered.forEachIndexed { index, clip -> if (clip.position != index) dao.updateClip(clip.copy(position = index)) }
+            dao.touch(projectId, System.currentTimeMillis())
+        }
+    }
+
+    fun setSpeed(clipId: String, speed: Float) = edit {
+        require(speed in 0.25f..4f) { "Speed must be between 0.25x and 4x." }
+        mutateClip(clipId) { it.copy(speed = speed) }
+    }
+
+    fun setVolume(clipId: String, volume: Float) = edit {
+        require(volume in 0f..1f) { "Volume must be between 0% and 100%." }
+        mutateClip(clipId) { it.copy(volume = volume) }
+    }
+
+    fun setRotate(clipId: String, rotate: Int) = edit {
+        val normalized = ((rotate % 360) + 360) % 360
+        require(normalized == 0 || normalized == 90 || normalized == 180 || normalized == 270) {
+            "Rotation must be a quarter turn."
+        }
+        mutateClip(clipId) { it.copy(rotate = normalized) }
+    }
+
+    fun setFilter(clipId: String, filter: String) = edit {
+        require(filter in ClipFilters) { "Unknown filter." }
+        mutateClip(clipId) { it.copy(filter = filter) }
+    }
+
     fun layers(clipId: String) = dao.observeLayers(clipId)
 
-    fun saveTitle(clipId: String, layerId: String?, text: String, preset: MotionPreset, placement: TitlePlacement) = launchSafely {
+    fun saveTitle(
+        clipId: String,
+        layerId: String?,
+        text: String,
+        preset: MotionPreset,
+        placement: TitlePlacement,
+        startOffsetUs: Long,
+        durationUs: Long,
+    ) = edit { _ ->
         val cleaned = text.trim()
         require(cleaned.isNotEmpty() && cleaned.length <= 160) { "Enter a title of up to 160 characters." }
         db.withTransaction {
             val clip = dao.clip(clipId) ?: error("The selected clip no longer exists.")
+            var start = (clip.inUs + startOffsetUs.coerceAtLeast(0L)).coerceIn(clip.inUs, clip.outUs)
+            var end = (start + durationUs.coerceAtLeast(0L)).coerceAtMost(clip.outUs)
+            if (end <= start) { start = clip.inUs; end = clip.outUs }
             val existing = layerId?.let { dao.layer(it) }
             if (layerId != null) {
                 require(existing != null && existing.clipId == clipId) { "The selected title no longer exists." }
-                dao.updateLayer(existing.copy(text = cleaned, preset = preset.name, placement = placement.name))
+                dao.updateLayer(
+                    existing.copy(
+                        text = cleaned, preset = preset.name, placement = placement.name,
+                        startUs = start, endUs = end,
+                    )
+                )
             } else {
                 val next = (dao.layers(clipId).maxOfOrNull { it.zIndex } ?: -1) + 1
-                dao.insertLayer(MotionLayerEntity(id(), clipId, cleaned, preset.name, placement.name, clip.inUs, clip.outUs, next))
+                dao.insertLayer(MotionLayerEntity(id(), clipId, cleaned, preset.name, placement.name, start, end, next))
             }
             dao.touch(clip.projectId, System.currentTimeMillis())
         }
     }
 
-    fun deleteTitle(clipId: String, layerId: String) = launchSafely {
+    fun deleteTitle(clipId: String, layerId: String) = edit { projectId ->
         db.withTransaction {
             val clip = dao.clip(clipId) ?: return@withTransaction
+            require(clip.projectId == projectId)
             val layer = dao.layer(layerId) ?: return@withTransaction
             require(layer.clipId == clipId)
             dao.deleteLayer(layerId)
@@ -175,9 +383,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun splitAt(clipId: String, clipTimeUs: Long) = launchSafely {
+    fun splitAt(clipId: String, clipTimeUs: Long) = edit { projectId ->
         db.withTransaction {
             val clip = dao.clip(clipId) ?: return@withTransaction
+            require(clip.projectId == projectId)
             val range = SourceRange(clip.inUs, clip.outUs)
             require(range.durationUs >= 2_000) { "Clip is too short to split." }
             // Keep cuts aligned to milliseconds, the precision of Media3 clipping.

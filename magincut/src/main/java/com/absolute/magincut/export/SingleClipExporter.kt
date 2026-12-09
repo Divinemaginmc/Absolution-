@@ -4,16 +4,28 @@ import android.content.Context
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import androidx.media3.common.C
+import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.ChannelMixingAudioProcessor
+import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import com.absolute.magincut.data.ClipEntity
+import com.absolute.magincut.data.MotionLayerEntity
+import com.absolute.magincut.effects.spatialEffects
+import com.google.common.collect.ImmutableList
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -28,21 +40,76 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** Exports one clipped video. Text layers and other clips are deliberately not rendered yet. */
+/**
+ * Exports one clipped video with the clip's raw edits applied: speed, volume, rotation, color
+ * filters, and animated motion titles burned into the frames. Clips left at defaults export
+ * through the plain path with no effects attached.
+ */
 @UnstableApi
 class SingleClipExporter(private val context: Context) {
-    suspend fun export(clip: ClipEntity, destination: Uri, progress: (Int?) -> Unit) {
+    private data class SourceInfo(val hasAudio: Boolean, val width: Int, val height: Int)
+
+    suspend fun export(
+        clip: ClipEntity,
+        layers: List<MotionLayerEntity>,
+        destination: Uri,
+        progress: (Int?) -> Unit,
+    ) {
         require(clip.inUs >= 0 && clip.outUs > clip.inUs) { "Invalid clip range." }
         val temp = File.createTempFile("magincut-export-", ".mp4", context.cacheDir)
         var writingDestination = false
         try {
-            val sourceHasAudio = withContext(Dispatchers.IO) { inspectSource(Uri.parse(clip.uri)) }
+            val source = withContext(Dispatchers.IO) { inspectSource(Uri.parse(clip.uri)) }
             val clipping = MediaItem.ClippingConfiguration.Builder()
                 .setStartPositionMs(clip.inUs / 1000).setEndPositionMs(clip.outUs / 1000).build()
             val item = MediaItem.Builder().setUri(Uri.parse(clip.uri)).setClippingConfiguration(clipping).build()
-            render(EditedMediaItem.Builder(item).build(), temp, progress)
+
+            val speed = clip.speed
+            val volume = clip.volume.coerceIn(0f, 1f)
+            val removeAudio = source.hasAudio && volume <= 0f
+            val audioProcessors = mutableListOf<AudioProcessor>()
+            val videoEffects = mutableListOf<Effect>()
+
+            if (speed > 0f && speed != 1f) {
+                val speedProvider = object : SpeedProvider {
+                    override fun getSpeed(timeUs: Long): Float = speed
+                    override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = C.TIME_UNSET
+                }
+                if (source.hasAudio && !removeAudio) {
+                    val paired = Effects.createExperimentalSpeedChangingEffect(speedProvider)
+                    audioProcessors.add(paired.first)
+                    videoEffects.add(paired.second)
+                } else {
+                    videoEffects.add(SpeedChangeEffect(speedProvider))
+                }
+            }
+            if (source.hasAudio && !removeAudio && volume > 0f && volume < 0.999f) {
+                val mixer = ChannelMixingAudioProcessor()
+                for (channels in 1..6) {
+                    mixer.putChannelMixingMatrix(
+                        ChannelMixingMatrix.createForConstantPower(channels, channels).scaleBy(volume)
+                    )
+                }
+                audioProcessors.add(mixer)
+            }
+            videoEffects.addAll(spatialEffects(clip, source.width, source.height))
+            if (layers.isNotEmpty() && source.width > 0 && source.height > 0) {
+                videoEffects.add(
+                    OverlayEffect(
+                        ImmutableList.of(TitleBurnInOverlay(layers, clip.inUs, speed, source.width, source.height))
+                    )
+                )
+            }
+
+            val itemBuilder = EditedMediaItem.Builder(item)
+            if (removeAudio) itemBuilder.setRemoveAudio(true)
+            if (audioProcessors.isNotEmpty() || videoEffects.isNotEmpty()) {
+                itemBuilder.setEffects(Effects(audioProcessors, videoEffects))
+            }
+            render(itemBuilder.build(), temp, progress)
             progress(null) // Validation and destination copy do not have a reliable percentage.
-            withContext(Dispatchers.IO) { validateFile(temp, sourceHasAudio) }
+            val expectAudio = source.hasAudio && !removeAudio
+            withContext(Dispatchers.IO) { validateFile(temp, expectAudio) }
             // Do not touch the user's destination until rendering and local validation have succeeded.
             writingDestination = true
             withContext(Dispatchers.IO) {
@@ -64,7 +131,7 @@ class SingleClipExporter(private val context: Context) {
                     val extractor = MediaExtractor()
                     try {
                         extractor.setDataSource(fd.fileDescriptor)
-                        validateTracks(extractor, sourceHasAudio)
+                        validateTracks(extractor, expectAudio)
                     } finally { extractor.release() }
                 } ?: error("The saved file could not be reopened for verification.")
             }
@@ -97,7 +164,7 @@ class SingleClipExporter(private val context: Context) {
                             }
                         }
                         val engine = Transformer.Builder(context).setVideoMimeType(MimeTypes.VIDEO_H264)
-                            .setAudioMimeType(MimeTypes.AUDIO_AAC).addListener(listener).build()
+                            .setAudioMimeType(MimeTypes.AAC).addListener(listener).build()
                         transformer = engine
                         reporter = launch {
                             val holder = ProgressHolder()
@@ -121,19 +188,26 @@ class SingleClipExporter(private val context: Context) {
             }
         }
 
-    private fun inspectSource(uri: Uri): Boolean {
+    private fun inspectSource(uri: Uri): SourceInfo {
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(context, uri, null)
             var video = false
             var audio = false
+            var width = 0
+            var height = 0
             for (i in 0 until extractor.trackCount) {
-                val mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME).orEmpty()
-                video = video || mime.startsWith("video/")
+                val format = extractor.trackFormat(i)
+                val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+                if (mime.startsWith("video/")) {
+                    video = true
+                    if (format.containsKey(MediaFormat.KEY_WIDTH)) width = format.getInteger(MediaFormat.KEY_WIDTH)
+                    if (format.containsKey(MediaFormat.KEY_HEIGHT)) height = format.getInteger(MediaFormat.KEY_HEIGHT)
+                }
                 audio = audio || mime.startsWith("audio/")
             }
             require(video) { "The source has no readable video track." }
-            return audio
+            return SourceInfo(audio, width, height)
         } finally { extractor.release() }
     }
 
@@ -148,7 +222,7 @@ class SingleClipExporter(private val context: Context) {
         var video = false
         var audio = false
         for (i in 0 until extractor.trackCount) {
-            val format = extractor.getTrackFormat(i)
+            val format = extractor.trackFormat(i)
             val mime = format.getString(MediaFormat.KEY_MIME)
             val duration = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
             if (mime == "video/avc" && duration > 0) video = true

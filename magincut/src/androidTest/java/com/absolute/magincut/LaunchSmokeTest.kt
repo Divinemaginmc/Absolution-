@@ -15,8 +15,8 @@ class LaunchSmokeTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test fun launchCreateProjectAndReopen() {
-        compose.onNodeWithText("MAGIN CUT").assertIsDisplayed()
-        compose.onNodeWithText("+  New project").performClick()
+        compose.onNodeWithText("Get started").assertIsDisplayed()
+        compose.onNodeWithText("New video").performClick()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("EDITOR").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("EDITOR").assertIsDisplayed()
         compose.onNodeWithText("Start with a video").assertIsDisplayed()

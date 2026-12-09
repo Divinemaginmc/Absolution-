@@ -23,24 +23,35 @@ import com.absolute.magincut.data.MotionLayerEntity
 fun MotionOverlay(layers: List<MotionLayerEntity>, sourceTimeUs: Long, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier) {
         val viewportHeightPx = constraints.maxHeight.toFloat()
-        val titleSize = (maxWidth.value / 11f).coerceIn(14f, 34f).sp
+        val viewportWidthPx = constraints.maxWidth.toFloat()
+        val baseSizeSp = (maxWidth.value / 11f).coerceIn(14f, 34f)
         layers.forEach { layer ->
-            val preset = MotionPreset.entries.firstOrNull { it.name == layer.preset } ?: MotionPreset.RISE
-            val placement = TitlePlacement.entries.firstOrNull { it.name == layer.placement } ?: TitlePlacement.CENTER
+            val preset = MotionPreset.fromName(layer.preset)
+            val placement = TitlePlacement.fromName(layer.placement)
             val frame = motionFrame(preset, layer.startUs, layer.endUs, sourceTimeUs)
             if (frame.visible) {
-                val count = layer.text.codePointCount(0, layer.text.length)
+                val source = if (layer.uppercase == 1) layer.text.uppercase() else layer.text
+                val count = source.codePointCount(0, source.length)
                 val shown = (count * frame.revealedFraction).toInt().coerceIn(0, count)
-                val displayed = layer.text.substring(0, layer.text.offsetByCodePoints(0, shown))
+                val displayed = source.substring(0, source.offsetByCodePoints(0, shown))
                 val align = when (placement) {
                     TitlePlacement.TOP -> Alignment.TopCenter
                     TitlePlacement.CENTER -> Alignment.Center
                     TitlePlacement.BOTTOM -> Alignment.BottomCenter
                 }
-                val fill = when (preset) {
-                    MotionPreset.POP -> Color(0xFFCCFF73)
-                    MotionPreset.TYPEWRITER -> Color(0xFFBFF4EE)
-                    else -> Color.White
+                val sizeMul = when (layer.sizeMode) {
+                    1 -> 0.75f
+                    2 -> 1.3f
+                    else -> 1f
+                }
+                val titleSizeSp = baseSizeSp * sizeMul
+                val fill = parseTitleColor(layer.colorHex)?.let { Color(it) }
+                    ?: Color(autoTitleColorArgb(preset))
+                val stroke = layer.outlined == 1
+                val background = when (layer.bgMode) {
+                    1 -> Modifier.background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                    2 -> Modifier.background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(3.dp))
+                    else -> Modifier
                 }
                 Text(
                     text = displayed,
@@ -50,12 +61,24 @@ fun MotionOverlay(layers: List<MotionLayerEntity>, sourceTimeUs: Long, modifier:
                             alpha = frame.alpha
                             scaleX = frame.scale
                             scaleY = frame.scale
+                            translationX = viewportWidthPx * frame.offsetX
                             translationY = viewportHeightPx * frame.offsetY
+                            rotationZ = frame.rotation
                         }
-                        .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                        .then(background)
                         .padding(horizontal = 10.dp, vertical = 6.dp),
-                    style = TextStyle(color = fill, fontWeight = FontWeight.Black, fontSize = titleSize,
-                        textAlign = TextAlign.Center, shadow = Shadow(Color.Black, Offset(1f, 3f), 5f)),
+                    style = TextStyle(
+                        color = fill,
+                        fontWeight = FontWeight.Black,
+                        fontSize = titleSizeSp.sp,
+                        letterSpacing = (frame.letterSpacingEm * titleSizeSp).sp,
+                        textAlign = TextAlign.Center,
+                        shadow = if (stroke) {
+                            Shadow(Color.Black, Offset(0f, 0f), titleSizeSp * 0.22f)
+                        } else {
+                            Shadow(Color.Black, Offset(1f, 3f), 5f)
+                        },
+                    ),
                     maxLines = 4
                 )
             }
