@@ -32,6 +32,11 @@ object Catalog {
         settings = listOf(Setting("token", "GitHub token (optional)", secret = true, hint = "github.com/settings/tokens · fine-grained, read-only is enough for search"))
     )
 
+    val creativeStudio = PluginDef(
+        id = "creative-studio", name = "Creative Studio", icon = "🎬", kind = "native", native = "creative-studio", author = "MAGIN X",
+        description = "Phone-local structured video trimming, image resizing, and basic document tools. Requires Termux and its media packages; files stay in Downloads/MAGIN-X-Creative.",
+        source = "built-in", prefix = "creative"
+    )
     val starter: List<PluginDef> = listOf(fetch, memory, thinking, filesystem, github)
 
     // ------------------------------------------------------------------ Code pack (built-in, keyless developer tools)
@@ -84,7 +89,7 @@ object Catalog {
             "Opens pages or generated apps in a real mobile browser: console errors, overflow, accessibility and HTML problems.", "https://playwright.dev"),
         code("codesandbox", "CodeSandbox", "📦", "sandbox", "sandbox", "CodeSandbox",
             "Turns generated code into a live, editable sandbox link you can open, run and share.", "https://codesandbox.io"),
-        linux
+        linux, creativeStudio
     )
 
     // ------------------------------------------------------------------ featured remote servers (free)

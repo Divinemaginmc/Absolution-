@@ -33,12 +33,17 @@ jobs:
           keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \
             -alias androiddebugkey -dname 'CN=Android Debug,O=Android,C=US' \
             -keyalg RSA -keysize 2048 -validity 30
+      - name: Install test-only creative media engines
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg imagemagick
       - name: Test phone-control protocol and diagnostics
         run: |
           python3 tools/phone_speed_lab_test.py
           python3 tools/test_phone_artemis.py
           python3 tools/test_phone_dm_safety.py
           python3 tools/test_phone_scope.py
+          python3 tools/test_creative_studio.py
           node tools/phone_mcp_test.js
       - name: Build and run unit tests
         run: |

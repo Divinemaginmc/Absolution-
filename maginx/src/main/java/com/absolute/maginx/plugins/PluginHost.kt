@@ -13,6 +13,8 @@ import java.util.concurrent.ConcurrentHashMap
 class PluginHost(private val dir: File, val workspace: File) {
     /** Off-screen browser for the DevTools plugin; the app sets an Android WebView implementation. */
     @Volatile var probe: WebProbe? = null
+    /** Supplied by Android from the bundled, reviewed Creative Studio asset. */
+    @Volatile var creativeScript: (() -> String?)? = null
 
 
     private data class Entry(val def: PluginDef, val enabled: Boolean)
@@ -291,6 +293,7 @@ class PluginHost(private val dir: File, val workspace: File) {
 
     private fun nativeFor(p: PluginDef): NativeRuntime? = natives.getOrPut(p.id) {
         when (p.native) {
+            "creative-studio" -> CreativeStudioServer { creativeScript?.invoke() }
             "fetch" -> FetchServer()
             "memory" -> MemoryServer(memoryFile)
             "thinking" -> ThinkingServer()
@@ -600,6 +603,7 @@ object ToolText {
             if (list.any { it.plugin.native == "memory" }) append("; look in memory for what you know about the user and save new lasting facts (name, projects, preferences) there")
             if (list.any { it.plugin.native == "thinking" }) append("; use sequential thinking for hard, multi-step problems")
             if (list.any { it.plugin.native == "filesystem" }) append("; keep notes, drafts and code in /workspace with the filesystem tools")
+            if (list.any { it.plugin.native == "creative-studio" }) append("; for video/image edits and documents use Creative Studio on user-supplied copies in Downloads/MAGIN-X-Creative; list files before naming one. Only report files a successful output tool actually created, and give its returned location; do not imply it is attached. PDF OCR, video generation, and document layout preservation are not supported")
             val nv = list.mapNotNull { it.plugin.native }.toSet()
             if ("jina" in nv) append("; read pages, docs and GitHub files with the reader")
             if (nv.any { it in setOf("mdn", "devdocs") } || list.any { it.plugin.id.startsWith("context7") }) append("; check real docs before writing code against an API, never guess signatures")

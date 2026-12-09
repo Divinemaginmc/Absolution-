@@ -35,6 +35,7 @@ object Risk {
     fun sensitive(t: ExposedTool?): Boolean {
         if (t == null || t.tool.readOnly) return false
         if (t.plugin.kind == "local") return false
+        if (t.plugin.kind == "native" && t.plugin.native == "creative-studio") return true // writes shared Downloads
         if (t.plugin.kind == "native" && t.plugin.native in safeNatives) return false
         // Phone control (mxlinux://phone, the /termux Phone tab): the owner chose full hands-off — no dialogs.
         // The guards live in the server instead: coordinates are clamped, waits capped, and phone_stop disconnects.

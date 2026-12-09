@@ -443,7 +443,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         synchronized(hostLock) {
             pluginHost ?: PluginHost(File(getApplication<Application>().filesDir, "plugins"), File(getApplication<Application>().filesDir, "workspace"))
                 .also { h ->
+                    h.creativeScript = { runCatching { getApplication<Application>().assets.open("linux/creative-tools.py").bufferedReader().use { it.readText() } }.getOrNull() }
                     h.ensureStarter(); h.probe = AndroidWebProbe(getApplication())
+                    // One-time migration for existing installations; don't reinstall if the user later removes it.
+                    if (!store.bool("creative_studio_seeded", false)) {
+                        if (h.get(Catalog.creativeStudio.id) == null) h.install(Catalog.creativeStudio)
+                        store.putBool("creative_studio_seeded", true)
+                    }
                     runCatching { linux.attach(h) }
                     runCatching {
                         h.refreshFrom(com.absolute.maginx.plugins.Catalog.featured + com.absolute.maginx.plugins.Catalog.remote)
@@ -1920,7 +1926,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         return@launch
                     }
                 }
-                val agent = isAgentTurn || (phoneControl && phoneAsk)
+                val creativeFileAsk = !phoneAsk && com.absolute.maginx.plugins.CreativeStudioIntent.wantsFile(userIn.text)
+                val agent = isAgentTurn || (phoneControl && phoneAsk) || (pluginsOn && creativeFileAsk)
                 val pureChatCmd = cmdId in setOf("roast", "eli5", "pro", "story", "quick", "tldr", "translate")
                 val wantToolLoop = agent || execIntent || phoneAsk || repoNote.isNotEmpty() || user.fileName != null ||
                     (!pureChatCmd && pluginsOn && needsToolPass(userIn.text))
@@ -1948,6 +1955,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 // Other turns do not inherit access to a stale Phone scope from another conversation.
                 fun turnTools(tools: List<ExposedTool>): List<ExposedTool> =
                     if (phoneAsk && phoneControl) tools.filter { it.fn.startsWith("phone__") && !it.fn.endsWith("__speed_test") }
+                    else if (creativeFileAsk) tools.filter { it.plugin.native == "creative-studio" }
                     else tools.filterNot { it.fn.startsWith("phone__") }
                 val exposed = if (wantToolLoop) turnTools(pluginTools + localList) else emptyList()
                 val skillIndex = Skills.index(userSkills.filter { skillOn(it) }, canLoad = localRun.keys.any { it.endsWith("load_skill") })
@@ -2025,7 +2033,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 // Buffer vision answers until checked; don't stream a false 'no image' claim into the chat.
-                val visionLive: (String, String) -> Unit = if (encodedImages.isNotEmpty() || phoneAsk) { _, _ -> } else live
+                val visionLive: (String, String) -> Unit = if (encodedImages.isNotEmpty() || phoneAsk || creativeFileAsk) { _, _ -> } else live
                 // Real plugins: the AI may call tools (fetch, memory, GitHub, MCP servers...) before it answers.
                 var used: List<ToolUse> = emptyList()
                 var toolPics: List<String> = emptyList()
@@ -2139,8 +2147,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     onContinuation = { status = "Connection interrupted · continuing…" }, onDelta = visionLive)
                 // A canned "I'm sorry, but I can't help with that." is an engine's own filter, not MAGIN X: ask other
                 // engines, with the question framed as the lesson (never in a crisis, where the safety override rules).
-                var res = firstResult
-                if (!crisis && !phoneAsk && used.isEmpty() && encodedImages.isEmpty() && Refusal.isRefusal(res?.text)) {
+                val creativeKeys = exposed.filter { it.plugin.native == "creative-studio" }.map { it.plugin.name to it.tool.name }.toSet()
+                val creativeWarning = if (creativeFileAsk) com.absolute.maginx.plugins.CreativeStudioIntent.warning(used, creativeKeys) else null
+                var res = if (creativeWarning != null) ChatEngine.Result(creativeWarning, "", "creative", 0L) else firstResult
+                if (!crisis && !phoneAsk && !creativeFileAsk && used.isEmpty() && encodedImages.isEmpty() && Refusal.isRefusal(res?.text)) {
                     val avoid = mutableSetOf<String>()
                     val ask = msgs.dropLast(1) + ChatEngine.Msg("user", Refusal.reframe(persona.id, user.text))
                     for (attempt in 0 until 3) {
@@ -3658,6 +3668,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             "github|git\\s+|repo|repository|pull\\s+request|commit|branch|issue|" +
             "workspace|folder|directory|create\\s+file|write\\s+file|read\\s+file|save\\s+(to|as|in)|" +
             "diagram|mermaid|flowchart|sequence\\s+diagram|" +
+            "video|videos|ffmpeg|clip|clips|resize|trim|docx|pdf|document|documents|imagemagick|" +
             "cve|vulnerability|arxiv|pypi|" +
             "remember\\s+that|save\\s+to\\s+memory|my\\s+memories|forget\\s+that|" +
             "notion|supabase|slack|discord|gmail|google\\s+drive|dropbox|linear|figma|vercel|sqlite|postgres|scrape|fetch\\s+url" +
