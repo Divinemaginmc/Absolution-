@@ -64,7 +64,7 @@ class CodexHeaderTest {
         val user = compose.onNodeWithTag("user-message-lane").getUnclippedBoundsInRoot()
         val assistant = compose.onNodeWithTag("assistant-message-lane").getUnclippedBoundsInRoot()
         assertTrue("User should be inset on the right", user.left > assistant.left)
-        assertTrue("Assistant should occupy the full conversation width", assistant.width > user.width)
+        assertTrue("Assistant should occupy the full conversation width", (assistant.right - assistant.left) > (user.right - user.left))
         assertEquals("Both should end at the right edge", assistant.right, user.right)
     }
 }
