@@ -239,8 +239,15 @@ jobs:
           "$AAPT2" dump badging MAGIN-X-Codex-test.apk | sed -n '1p'
           sha256sum MAGIN-X-Codex-test.apk > MAGIN-X-Codex-test-SHA256.txt
           stage=read-certificate
-          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' mx-cert.txt | head -n1)
-          if [ -z "$cert" ]; then echo 'No signer certificate fingerprint found' >&2; exit 1; fi
+          # Extract the v1/JAR signer too: some Android installers inspect this certificate.
+          # apksigner above already validates the APK's Android signature schemes.
+          keytool -printcert -jarfile MAGIN-X-Codex-test.apk > mx-v1-cert.txt
+          cert=$(awk '/SHA256:/{gsub(":", "", $2); print tolower($2); exit}' mx-v1-cert.txt)
+          if ! [[ "$cert" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error title=APK signer certificate::Unable to read a v1 signing certificate from the verified APK."
+            exit 1
+          fi
+          echo "$cert" > mx-cert-sha256.txt
           compatibility=unknown
           stage=compare-old-certificate
           if [ -n "$cert" ] && gh release download apk-build-270 -p 'MAGINX-build-270.apk' -D previous; then
@@ -272,7 +279,7 @@ jobs:
             echo "Signing key: $KEY_SOURCE."
             echo "Signing comparison against MAGIN X Build 270: $COMPATIBILITY."
             echo "APK SHA-256: $(sha256sum MAGIN-X-Codex-test.apk | cut -d' ' -f1)"
-            echo "Certificate SHA-256: $(sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' mx-cert.txt | head -n1)"
+            echo "Certificate SHA-256: $(cat mx-cert-sha256.txt)"
             echo 'The uploaded APK is downloaded and checked byte-for-byte and with apksigner before this release is published.'
             echo 'Back up chats before installing. If Android refuses the update, do not uninstall without a backup; uninstalling can remove local data.'
             echo 'Image examples are visual references. No production release is implied.'
