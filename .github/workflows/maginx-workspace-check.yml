@@ -118,7 +118,8 @@ jobs:
   test-apk:
     name: Build signed MAGIN X test APK
     needs: test
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[maginx-test-release]')
+    # Manual runs build a downloadable Actions artifact without publishing a release.
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[maginx-test-release]'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -296,11 +297,13 @@ jobs:
             adb shell pm path com.absolute.maginx
             adb shell dumpsys package com.absolute.maginx | grep 'versionCode=277'
       - name: Download emulator screenshots
+        if: github.event_name == 'push'
         uses: actions/download-artifact@v4
         with:
           name: maginx-workspace-test-reports
           path: test-reports
       - name: Publish tested prerelease
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           COMPATIBILITY: ${{ steps.sign.outputs.compatibility }}
