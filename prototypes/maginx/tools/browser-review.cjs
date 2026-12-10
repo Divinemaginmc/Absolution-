@@ -27,13 +27,16 @@ async function main() {
   // A new directory prevents silently overwriting prior runs or source files.
   await fs.mkdir(output);
   const html = file.toString('utf8');
+  console.error('Preparing Chromium...');
   const executablePath = process.env.CHROMIUM_PATH || await packaged.executablePath();
+  console.error('Launching Chromium...');
   // The bundled serverless Chromium requires no-sandbox; only review trusted inputs.
   const argsForBrowser = packaged.args.filter(arg => !['--disable-web-security', '--allow-running-insecure-content', '--disable-site-isolation-trials'].includes(arg));
   const browser = await chromium.launch({executablePath, headless:true, args: argsForBrowser});
   const report = {file:path.basename(input), javascriptEnabled:js, networkPolicy:'Offline mode, request interception and restrictive CSP; not a security boundary.', limitations:['Review trusted HTML only.', 'External resources and navigation are blocked; this can change appearance and behavior.', 'Screenshots and heuristics do not prove accessibility, correctness, security or functioning interactions.', 'No automated visual comparison or AI revision was performed.'], views:[]};
   try {
     for (const [name, width, height] of [['phone', 390, 844], ['desktop', 1280, 800]]) {
+      console.error(`Reviewing ${name} viewport...`);
       const context = await browser.newContext({viewport:{width,height}, deviceScaleFactor:1, javaScriptEnabled:js, serviceWorkers:'block', acceptDownloads:false, offline:true, reducedMotion:'reduce'});
       const blocked = [];
       await context.route('**/*', route => { blocked.push(route.request().url()); return route.abort(); });
@@ -45,10 +48,13 @@ async function main() {
       const content = /<head(?:\s[^>]*)?>/i.test(html)
         ? html.replace(/<head(?:\s[^>]*)?>/i, match => match + csp)
         : html.replace(/^(\s*<!doctype[^>]*>)?/i, match => match + csp);
+      console.error('Rendering document...');
       await page.setContent(content, {waitUntil:'load', timeout:15000});
       const dimensions = await page.evaluate(() => ({width:document.documentElement.scrollWidth, height:document.documentElement.scrollHeight}));
       if (dimensions.width > 5000 || dimensions.height > 20000) throw Error('Page exceeds the screenshot size limit (5000 × 20000 CSS pixels).');
+      console.error('Taking screenshot...');
       await page.screenshot({path:path.join(output,`${name}.png`), fullPage:true, timeout:15000, animations:'disabled'});
+      console.error('Measuring layout...');
       const measurements = await page.evaluate(() => {
         const doc = document.documentElement;
         const fields = [...document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]), select, textarea')];

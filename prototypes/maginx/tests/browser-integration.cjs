@@ -10,7 +10,7 @@ try {
   const brief = path.join(temp, 'brief.txt');
   fs.writeFileSync(input, '<!doctype html><html lang="en"><head><title>Test</title><meta name="viewport" content="width=device-width"><style>body{margin:0} .wide{width:600px}</style></head><body><h1>Test</h1><div class="wide">wide</div><img><input><script>document.title="Script ran"</script></body></html>');
   fs.writeFileSync(brief, 'Keep my intent exactly.');
-  const run = (dir, extra=[]) => execFileSync(process.execPath, [path.join(root,'tools/browser-review.cjs'), input, '--out',dir,'--trusted','--brief',brief,...extra], {encoding:'utf8', timeout:90000});
+  const run = (dir, extra=[]) => execFileSync(process.execPath, [path.join(root,'tools/browser-review.cjs'), input, '--out',dir,'--trusted','--brief',brief,...extra], {encoding:'utf8', timeout:50000, stdio:'inherit'});
   const output = path.join(temp, 'first');
   console.log('Running default browser review...');
   run(output);
