@@ -56,7 +56,19 @@
           <div id="review-content" hidden>
             <div class="review-grid"><div><div class="review-subhead"><div><span class="overline">SOURCE CHECKS</span><h3>Things to look at</h3></div><span class="review-count" id="review-count"></span></div><ul id="review-results" class="review-results"></ul></div>
               <div><div class="review-subhead"><div><span class="overline">LAYOUT PREVIEW</span><h3 id="review-width-label">Phone · 390 CSS pixels</h3></div><div class="width-switch" role="group" aria-label="Preview width"><button type="button" data-width="390" aria-pressed="true">Phone</button><button type="button" data-width="1280" aria-pressed="false">Desktop</button></div></div><div class="review-frame-scroll"><iframe id="review-frame" title="Script-disabled website layout preview" sandbox referrerpolicy="no-referrer"></iframe></div><p class="review-hint">Scroll inside the frame and sideways for desktop. These are viewport widths, not device tests.</p></div></div>
-            <div class="revision-box"><div><span class="overline">YOUR NEXT ITERATION</span><h3>Keep the original idea.</h3><p>Download a review note with your original brief and the findings. Use it as context for a revision; no AI is connected here.</p></div><button type="button" id="download-review">Download review note ↓</button></div>
+            <section class="manual-review" aria-labelledby="manual-review-title">
+              <div class="manual-review-intro"><span class="overline">YOUR REVIEW · OPTIONAL</span><h3 id="manual-review-title">What should change?</h3><p>Record your own impressions. The preview above cannot test links, forms or scripts; check those separately. Your answers stay here until you download them.</p></div>
+              <div class="manual-review-grid">
+                <label>Phone and desktop layout<select data-review-check="Phone and desktop layout"><option>Not reviewed</option><option>Looks OK (my assessment)</option><option>Needs work (my assessment)</option></select></label>
+                <label>Links, forms and actions<select data-review-check="Links, forms and actions"><option>Not reviewed</option><option>Looks OK (my assessment)</option><option>Needs work (my assessment)</option></select></label>
+                <label>Keyboard, labels and contrast<select data-review-check="Keyboard, labels and contrast"><option>Not reviewed</option><option>Looks OK (my assessment)</option><option>Needs work (my assessment)</option></select></label>
+                <label>Design and original brief<select data-review-check="Design and original brief"><option>Not reviewed</option><option>Looks OK (my assessment)</option><option>Needs work (my assessment)</option></select></label>
+              </div>
+              <label class="manual-review-notes" for="revision-request">Requested changes <span>optional · in your own words</span></label>
+              <textarea id="revision-request" maxlength="4000" rows="4" placeholder="For example: keep the colors, make the menu easier to use, and increase the text size."></textarea>
+              <p class="review-hint">Your assessments are not automated tests. Selecting another file clears this review.</p>
+            </section>
+            <div class="revision-box"><div><span class="overline">YOUR NEXT ITERATION</span><h3>Keep the original idea.</h3><p>Download your unchanged brief, findings and requested changes as a handoff. No AI is connected and the file is not changed.</p></div><button type="button" id="download-review">Download review note ↓</button></div>
           </div>
         </section>
         <div class="section-heading build-gallery-title"><div><span class="overline">A GOOD PLACE TO BEGIN</span><h2>Start with a little inspiration</h2></div><span class="muted small">3 downloadable starters</span></div>

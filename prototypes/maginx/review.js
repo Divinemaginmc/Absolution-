@@ -51,6 +51,8 @@
   fileInput.addEventListener('change', async () => {
     const id = ++generation;
     selected = null;
+    document.querySelectorAll('[data-review-check]').forEach(select => { select.selectedIndex = 0; });
+    document.querySelector('#revision-request').value = '';
     content.hidden = true;
     frame.removeAttribute('srcdoc');
     const file = fileInput.files[0];
@@ -90,7 +92,8 @@
 
   document.querySelector('#download-review').addEventListener('click', () => {
     if (!selected) return;
-    const text = ['MAGIN X — LOCAL WEBSITE REVIEW', '', `File: ${selected.name}`, '', 'ORIGINAL BRIEF (unchanged):', brief.value || '(No brief entered)', '', 'STATIC REVIEW NOTES:', ...selected.findings.map(item => `- ${item}`), '', 'LIMITATIONS: Scripts, forms, links and external resources were disabled in the layout preview. The notes are not proof of functionality, safety, accessibility, visual quality or device compatibility. No automatic revisions were made.', ''].join('\n');
+    const assessments = [...document.querySelectorAll('[data-review-check]')].map(select => `- ${select.dataset.reviewCheck}: ${select.value}`);
+    const text = ['MAGIN X — LOCAL WEBSITE REVIEW', '', `File: ${selected.name}`, '', 'ORIGINAL BRIEF (unchanged):', brief.value || '(No brief entered)', '', 'STATIC REVIEW NOTES:', ...selected.findings.map(item => `- ${item}`), '', 'MANUAL REVIEW (user-reported, not verified):', ...assessments, '', 'REQUESTED CHANGES (unchanged):', document.querySelector('#revision-request').value || '(No changes specified)', '', 'LIMITATIONS: Scripts, forms, links and external resources were disabled in the layout preview. The notes are not proof of functionality, safety, accessibility, visual quality or device compatibility. No automatic revisions were made.', ''].join('\n');
     const url = URL.createObjectURL(new Blob([text], {type: 'text/plain;charset=utf-8'}));
     const link = document.createElement('a');
     link.href = url;

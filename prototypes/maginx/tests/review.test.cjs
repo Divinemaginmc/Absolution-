@@ -32,6 +32,8 @@ test('reviews HTML locally, blocks active preview content, switches viewport, pr
   document.querySelector('[data-width="1280"]').click();
   assert.equal(frame.style.width, '1280px');
   assert.equal(document.querySelector('[data-width="1280"]').getAttribute('aria-pressed'), 'true');
+  document.querySelector('[data-review-check="Design and original brief"]').value = 'Needs work (my assessment)';
+  document.querySelector('#revision-request').value = 'Keep my colours.\n  Make the menu easier.';
   let captured;
   URL.createObjectURL = blob => { captured = blob; return 'blob:test'; };
   URL.revokeObjectURL = () => {};
@@ -41,6 +43,9 @@ test('reviews HTML locally, blocks active preview content, switches viewport, pr
     const reader = new dom.window.FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsText(captured);
   });
   assert.match(text, /Exactly my original brief\./);
+  assert.match(text, /Design and original brief: Needs work \(my assessment\)/);
+  assert.match(text, /REQUESTED CHANGES \(unchanged\):\nKeep my colours\.\n  Make the menu easier\./);
+  assert.match(text, /user-reported, not verified/);
   assert.match(text, /No automatic revisions were made/);
   dom.window.close();
 });
@@ -81,5 +86,19 @@ test('removes svg link attributes and animation from the sandbox preview', async
   await choose(dom, 'svg.html', '<h1>Test</h1><svg><a xlink:href="https://example.com"><text>Go</text></a><animate attributeName="href" to="https://example.com" /></svg>');
   const result = dom.window.document.querySelector('#review-frame').srcdoc;
   assert.doesNotMatch(result, /xlink:href|<animate/i);
+  dom.window.close();
+});
+
+test('changing files clears manual review without altering the original brief', async () => {
+  const dom = setup();
+  const doc = dom.window.document;
+  doc.querySelector('#build-brief').value = 'My exact brief';
+  await choose(dom, 'first.html', '<h1>First</h1>');
+  doc.querySelector('[data-review-check]').selectedIndex = 2;
+  doc.querySelector('#revision-request').value = 'Changes for first only';
+  await choose(dom, 'second.html', '<h1>Second</h1>');
+  assert.equal(doc.querySelector('[data-review-check]').value, 'Not reviewed');
+  assert.equal(doc.querySelector('#revision-request').value, '');
+  assert.equal(doc.querySelector('#build-brief').value, 'My exact brief');
   dom.window.close();
 });
