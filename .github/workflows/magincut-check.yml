@@ -57,7 +57,8 @@ jobs:
       - name: Test timeline and build debug app
         run: |
           set -o pipefail
-          gradle :magincut:testDebugUnitTest :magincut:assembleDebug :magincut:assembleDebugAndroidTest --rerun-tasks 2>&1 | tee magincut-ci.log
+          gradle :magincut:testDebugUnitTest :magincut:assembleDebug :magincut:assembleDebugAndroidTest --rerun-tasks \
+            -PmaginVersionCode="$(date +%s)" -PmaginBuildLabel="${{ github.run_id }}" 2>&1 | tee magincut-ci.log
       - name: Verify test results and surface compiler diagnostics
         if: always()
         run: |
@@ -191,6 +192,8 @@ jobs:
           Available for testing: creating/reopening/renaming/deleting projects, importing videos, selected-clip playback and seeking, a pinch-zoomable multitrack timeline (time ruler, video/audio/text tracks, moving playhead, tap-to-seek across clips), playhead split, one-second trim, delete left/right of the playhead, clip duplicate/move/delete, undo/redo, speed (0.25x–4x), volume/mute, rotation, color filters, and twelve motion-title presets with color, background, size, outline and timing controls. The single-clip MP4 export burns titles in and applies speed, volume, rotation and filters. This build also ships the new MAGIN CUT launcher icon. Media import, playback, titles and export still need physical-device verification. Use copies of your videos.
 
           Export covers **only the selected clip** — other clips are not included. Keep the app open while exporting. Multitrack editing, full timeline playback, transitions, audio mixing, AI editing and production-ready recovery are not available yet.
+
+          **If the installer says "App not installed as package appears to be invalid":** an older MAGIN CUT is likely already installed. Open Settings → Apps → MAGIN CUT → Uninstall (this deletes its projects — export anything you need first), then install this APK again. If it still fails, delete the downloaded file, download it fresh from this release page, and open it only after the download has fully finished.
 
           **Important:** this APK uses a publicly known debug-only key, not a production signing key. The previous early test used a different temporary key, so Android may require uninstalling it first; uninstalling deletes its projects. Later tests using this same debug key should install over this version. Keep original media safe and do not store important work in this build.
 
