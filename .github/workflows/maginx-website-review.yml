@@ -30,6 +30,8 @@ jobs:
       - run: npm test
       - name: Mobile-width review UI integration
         timeout-minutes: 2
+        env:
+          PLUGIN_SCREENSHOT_DIR: plugin-screenshots
         run: |
           set +e
           timeout --kill-after=5s 60s node tests/review-ui-integration.cjs > review-ui-test.log 2>&1
@@ -39,6 +41,12 @@ jobs:
             echo "::error::Review UI test failed (exit $result). $(tail -c 1500 review-ui-test.log | tr '\n' ' ')"
           fi
           exit "$result"
+      - name: Upload plugin design images
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugin-design-mockups
+          path: prototypes/maginx/plugin-screenshots/*.png
+          if-no-files-found: error
       - name: Real Chromium integration
         timeout-minutes: 3
         run: |

@@ -79,8 +79,13 @@ const root = path.resolve(__dirname, '..');
     assert.equal(await page.locator('[data-review-check="Design and original brief"]').inputValue(), 'Not reviewed');
     await page.goto(pathToFileURL(path.join(root, 'plugin-concept/index.html')).href);
     assert.match(await page.locator('body').innerText(), /Concept only/);
+    if (process.env.PLUGIN_SCREENSHOT_DIR) {
+      fs.mkdirSync(process.env.PLUGIN_SCREENSHOT_DIR, {recursive: true});
+      await page.screenshot({path:path.join(process.env.PLUGIN_SCREENSHOT_DIR, 'plugins-installed.png'), fullPage:true});
+    }
     await page.locator('[data-tab="Discover"]').click();
     assert.equal(await page.locator('#heading').innerText(), 'Discover');
+    if (process.env.PLUGIN_SCREENSHOT_DIR) await page.screenshot({path:path.join(process.env.PLUGIN_SCREENSHOT_DIR, 'plugins-discover.png'), fullPage:true});
     await page.locator('#search').fill('Creative');
     assert.match(await page.locator('#list').innerText(), /Creative Studio/);
     const pluginWidth = await page.evaluate(() => ({client:document.documentElement.clientWidth, scroll:document.documentElement.scrollWidth}));
