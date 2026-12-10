@@ -9,7 +9,12 @@ object ActiveChat {
         "(?is)^\\s*(?:please\\s+|can you\\s+|could you\\s+|would you\\s+|use\\s+[^\\n]{1,60}?\\s+to\\s+)*" +
             "(?:send|reply|message|dm|email|forward)\\b"
     )
-    private val messagingService = Regex("(?i)\\b(instagram|zernio|whatsapp|telegram|discord|slack|gmail|email|dm|inbox)\\b")
+    private val messagingService = Regex("(?i)\\b(instagram|insta|zernio|whatsapp|telegram|discord|slack|gmail|email|dm|dms|inbox)\\b")
+    private val inboxRead = Regex("(?i)\\b(read|check|find|list|summari[sz]e|describe|remember|know|messages?|conversations?|chat|inbox)\\b")
+    private val inboxFollowUp = Regex("(?i)\\b(him|her|them|their|his|hers|conversation|messages?|chat|reply)\\b")
+    private val howToSend = Regex("(?i)^\\s*how\\s+(?:can|do)\\s+(?:i|you)\\s+(?:send|reply|dm)\\b")
+    private val phoneControl = Regex("(?i)\\b(open|launch|tap|swipe|click|screen|my phone|this phone|on my phone|use (?:the |my )?phone)\\b")
+    fun explicitlyRequestsPhoneControl(text: String): Boolean = phoneControl.containsMatchIn(text)
     private val explicitSearch = Regex("(?i)^\\s*(?:/web\\b|(?:please\\s+)?(?:search|google|look up|browse)\\b)")
 
     /** Keep the beginning and the recent turns, in order, and never include a pending or blank error reply. */
@@ -20,15 +25,18 @@ object ActiveChat {
     }
 
     /** User-provided private messages must not become search queries merely because the Search toggle is on. */
-    fun suppressAutomaticSearch(text: String): Boolean = sendRequest.containsMatchIn(text) && !explicitSearch.containsMatchIn(text)
+    fun suppressAutomaticSearch(text: String, previous: List<ChatMsg> = emptyList()): Boolean =
+        !explicitSearch.containsMatchIn(text) && (sendRequest.containsMatchIn(text) || needsMessagingTools(text, previous))
 
     /** A messaging action can need installed tools even if it doesn't repeat a plugin's name. */
     fun needsMessagingTools(text: String, previous: List<ChatMsg>): Boolean {
-        if (!sendRequest.containsMatchIn(text)) return false
-        if (messagingService.containsMatchIn(text)) return true
-        return previous.takeLast(8).asReversed().any { m ->
+        if (howToSend.containsMatchIn(text) || explicitSearch.containsMatchIn(text)) return false
+        val recentMessaging = previous.takeLast(8).asReversed().any { m ->
             m.role == "assistant" && m.tools.any { it.ms >= 0 && messagingService.containsMatchIn(it.plugin + " " + it.tool) }
         }
+        if (sendRequest.containsMatchIn(text)) return messagingService.containsMatchIn(text) || recentMessaging
+        if (messagingService.containsMatchIn(text) && inboxRead.containsMatchIn(text)) return true
+        return recentMessaging && inboxRead.containsMatchIn(text) && inboxFollowUp.containsMatchIn(text)
     }
 
     /** Only tool names and status, never arguments, results, tokens or external instructions. */

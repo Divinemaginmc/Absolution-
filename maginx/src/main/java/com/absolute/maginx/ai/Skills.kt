@@ -61,6 +61,13 @@ object Skills {
     private val planWords = rx("\\bbuild\\b", "\\bcreate (an?|the|my)\\b.*\\b(app|site|website|game|bot|api|system|tool)", "architect", "\\bfull[- ]stack\\b", "step by step", "\\bplan\\b", "multi[- ]?file", "\\bsystem\\b", "\\bimplement\\b")
 
     val all: List<Skill> = listOf(
+        Skill(
+            "instagram_inbox", "Instagram Inbox", "Messaging", "💬",
+            "Find conversations, summarize messages and prepare replies using an available Instagram connection.",
+            InstagramInbox.instruction,
+            defaultOn = true,
+            trigger = rx("\\binstagram\\b", "\\binsta\\b", "\\bzernio\\b", "\\binbox\\b", "\\bdms?\\b")
+        ),
         // ---------------------------------------------------------------- Coding
         Skill(
             "live_github_architect", "Live GitHub Architect", "Coding", "🐙",

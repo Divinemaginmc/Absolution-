@@ -1386,7 +1386,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ confirm risky tool actions
 
     /** A tool call waiting for the user's OK (send, post, delete, pay, push...). */
-    class ToolConfirm(val plugin: String, val tool: String, val details: String, val answer: kotlinx.coroutines.CompletableDeferred<Boolean>)
+    class ToolConfirm(
+        val plugin: String, val tool: String, val details: String,
+        val answer: kotlinx.coroutines.CompletableDeferred<Boolean>,
+        val messageReview: Boolean = false, val canAllow: Boolean = true
+    )
 
     var toolConfirm by mutableStateOf<ToolConfirm?>(null)
     var confirmActions by mutableStateOf(store.bool("confirm_actions", true))
@@ -1394,17 +1398,27 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     fun setConfirmActionsPref(v: Boolean) { confirmActions = v; store.putBool("confirm_actions", v) }
 
     fun answerToolConfirm(ok: Boolean) {
-        toolConfirm?.answer?.complete(ok)
+        toolConfirm?.let { it.answer.complete(ok && it.canAllow) }
         toolConfirm = null
     }
 
     /** Shows the Allow / Don't allow dialog and waits (3 minutes, then it counts as "no"). */
     private suspend fun askToolOk(t: com.absolute.maginx.plugins.ExposedTool?, args: String): Boolean {
         val answer = kotlinx.coroutines.CompletableDeferred<Boolean>()
-        val pretty = PluginHost.parseArgs(args)?.entries?.joinToString("\n") { (k, v) ->
-            "$k: " + (if (v is String) v else com.absolute.maginx.plugins.PJson.str(v)).take(400)
+        val isMessage = com.absolute.maginx.ai.InstagramInbox.isSend(t)
+        val parsed = PluginHost.parseArgs(args)
+        val pretty = parsed?.entries?.joinToString("\n") { (k, v) ->
+            val value = if (v is String) v else com.absolute.maginx.plugins.PJson.str(v)
+            "$k: " + if (isMessage) value else value.take(400)
         } ?: args.take(600)
-        toolConfirm = ToolConfirm("${t?.plugin?.icon ?: "🧩"} ${t?.plugin?.name ?: "Plugin"}", t?.tool?.name ?: "action", pretty.take(1500), answer)
+        // A send review must show every argument in full, not silently truncate the message or target.
+        val canAllow = !isMessage || (parsed != null && pretty.length <= 12_000)
+        val details = when {
+            !canAllow -> "This message is too long to review safely or has invalid arguments. Nothing will be sent."
+            isMessage -> pretty
+            else -> pretty.take(1500)
+        }
+        toolConfirm = ToolConfirm("${t?.plugin?.icon ?: "🧩"} ${t?.plugin?.name ?: "Plugin"}", t?.tool?.name ?: "action", details, answer, isMessage, canAllow)
         if (!appVisible) ReplyService.ready(getApplication(), "MAGIN X needs your OK to run ${t?.tool?.name ?: "an action"}.")
         val ok = kotlinx.coroutines.withTimeoutOrNull(180_000L) { answer.await() } ?: false
         if (toolConfirm?.answer === answer) toolConfirm = null
@@ -1866,7 +1880,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         factReceipts = true
                     }
                 } else if (research == null && !quickCmd && !studio && user.text.isNotBlank() &&
-                    (webCmd || !com.absolute.maginx.ai.ActiveChat.suppressAutomaticSearch(user.text)) &&
+                    (webCmd || !com.absolute.maginx.ai.ActiveChat.suppressAutomaticSearch(user.text, thread.messages.filter { it.id != userIn.id })) &&
                     (webToggle || webCmd || persona.alwaysSearch || PromptBuilder.wantsSearch(user.text, persona.id))) {
                     status = "Searching the web…"
                     sources = (sources + WebSearch.search(user.text)).distinctBy { it.url }.take(9)
@@ -1931,9 +1945,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val phoneControl = pluginsOn && runCatching { host().linuxServers().any { it.url == "mxlinux://phone" } }.getOrDefault(false)
                 phoneLinkUp = phoneControl
                 val execIntent = com.absolute.maginx.termux.TermuxTools.executeAsk(userIn.text) != null
-                val phoneAsk = phoneFollowUp || com.absolute.maginx.termux.TermuxTools.PHONE_ASK.containsMatchIn(
+                val inboxTurn = com.absolute.maginx.ai.ActiveChat.needsMessagingTools(userIn.text, thread.messages.filter { it.id != userIn.id })
+                val phoneCandidate = phoneFollowUp || com.absolute.maginx.termux.TermuxTools.PHONE_ASK.containsMatchIn(
                     com.absolute.maginx.termux.TermuxTools.executeAsk(userIn.text) ?: userIn.text
                 )
+                // An inbox request uses the connected messaging tools, not phone tapping, unless explicitly requested.
+                val phoneAsk = phoneCandidate && (!inboxTurn || execIntent || phoneFollowUp ||
+                    com.absolute.maginx.ai.ActiveChat.explicitlyRequestsPhoneControl(userIn.text))
                 val scopeRequest = if (phoneFollowUp) previousUserMessages.asReversed().firstOrNull {
                     !com.absolute.maginx.termux.TermuxTools.isPhoneRetry(it)
                 } ?: userIn.text else userIn.text
@@ -1961,8 +1979,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val agent = isAgentTurn || (phoneControl && phoneAsk) || (pluginsOn && creativeFileAsk)
                 val pureChatCmd = cmdId in setOf("roast", "eli5", "pro", "story", "quick", "tldr", "translate")
                 val wantToolLoop = agent || execIntent || phoneAsk || repoNote.isNotEmpty() || user.fileName != null ||
-                    (!pureChatCmd && pluginsOn && (needsToolPass(userIn.text) ||
-                        com.absolute.maginx.ai.ActiveChat.needsMessagingTools(userIn.text, thread.messages.filter { it.id != userIn.id })))
+                    (!pureChatCmd && pluginsOn && (needsToolPass(userIn.text) || inboxTurn))
                 val h = if (wantToolLoop && (pluginsOn || agent)) runCatching { host() }.getOrNull() else null
                 var pluginTools = h?.let { withContext(Dispatchers.IO) { it.exposed() } }.orEmpty()
                 // A phone ask but no phone tools = the link went stale (phone rebooted, Termux killed). It used to
@@ -1995,7 +2012,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val activeSkills = Skills.websiteBuildSkills({ skillOn(it) }, studio) +
                     Skills.active({ skillOn(it) }, persona.id, user.text + " " + (user.fileName ?: ""), webUsed, websiteBuild = studio)
                         .filterNot { studio && it.id in setOf("android_app_builder", "android_apk_exporter") }
-                val scopedSkills = activeSkills.distinctBy { it.id }
+                val inboxSkill = if (inboxTurn) Skills.byId("instagram_inbox")?.takeIf { skillOn(it) } else null
+                val scopedSkills = (activeSkills + listOfNotNull(inboxSkill)).distinctBy { it.id }
                 // Owner Console skills → Pictures & media: pictures by rule, random picks, drawing, web photos, chat cards.
                 // + the personality's own pictures: Storyteller illustrates, Creative Director ends with a mood board.
                 val picTurn = Pictures.merge(
@@ -2084,7 +2102,14 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     val execAsk = com.absolute.maginx.termux.TermuxTools.executeAsk(user.text)
                     val phoneKeys = exposed.filter { it.fn.startsWith("phone__") }.map { it.plugin.name to it.tool.name }.toSet()
                     fun phoneUses(list: List<ToolUse>): List<ToolUse> = list.filter { (it.plugin to it.tool) in phoneKeys }
-                    val toolSystem = system + historyNote + (if (phoneLive) PHONE_ACT_RULES else "") +
+                    val inboxReviewHint = if (inboxTurn && confirmActions && scopedSkills.any { it.id == "instagram_inbox" } &&
+                        exposed.any { com.absolute.maginx.ai.InstagramInbox.isSend(it) })
+                        "\n\nINSTAGRAM REVIEW: This app displays a review dialog for the Zernio send tool before it runs. " +
+                            "When the user requests a reply be sent after review, resolve the exact conversation and compose the draft, " +
+                            "then call that send tool once; the dialog shows its complete arguments and is the user's approval. " +
+                            "Do not ask for a separate chat approval as well. If the user requests only a draft, do not call send. " +
+                            "If the recipient is ambiguous, ask the user to identify them before proposing any send." else ""
+                    val toolSystem = system + historyNote + inboxReviewHint + (if (phoneLive) PHONE_ACT_RULES else "") +
                         (if (phoneFollowUp) "\n\nThis is a retry of the preceding phone task. Open the selected app, then read its verified screen. " +
                             "Do not blindly repeat a previous side effect or send, post, buy or delete anything without the user's confirmation." else "") +
                         (if (execAsk != null) EXECUTE_RULES else "") +

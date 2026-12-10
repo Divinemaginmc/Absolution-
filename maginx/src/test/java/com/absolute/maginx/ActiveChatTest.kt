@@ -32,15 +32,26 @@ class ActiveChatTest {
         val previous = listOf(msg("result", "assistant", tools = listOf(use())))
         assertTrue(ActiveChat.needsMessagingTools("Send this message to person: hello", previous))
         assertTrue(ActiveChat.needsMessagingTools("send an Instagram DM to person", emptyList()))
+        assertTrue(ActiveChat.needsMessagingTools("DM this to fragsspeed: hello", emptyList()))
+        assertTrue(ActiveChat.needsMessagingTools("On Instagram, how do I know fragsspeed? Describe him", emptyList()))
+        assertTrue(ActiveChat.needsMessagingTools("describe him based on our messages", previous))
+        assertFalse(ActiveChat.needsMessagingTools("describe him based on our messages", emptyList()))
         assertFalse(ActiveChat.needsMessagingTools("hello", previous))
         assertFalse(ActiveChat.needsMessagingTools("send this message to person", emptyList()))
         assertFalse(ActiveChat.needsMessagingTools("send this message to person", listOf(msg("x", "assistant", tools = listOf(use(ms = -1))))))
+    }
+
+    @Test fun inboxReadsDoNotImplyPhoneTapping() {
+        assertFalse(ActiveChat.explicitlyRequestsPhoneControl("Check my Instagram DMs"))
+        assertTrue(ActiveChat.explicitlyRequestsPhoneControl("Open Instagram and check my DMs"))
+        assertTrue(ActiveChat.explicitlyRequestsPhoneControl("Read my phone screen"))
     }
 
     @Test fun privateSendingDoesNotBecomeAutomaticWebSearch() {
         assertTrue(ActiveChat.suppressAutomaticSearch("Send this message to person: private text"))
         assertTrue(ActiveChat.suppressAutomaticSearch("use Zernio to Send this message to person: private text"))
         assertTrue(ActiveChat.suppressAutomaticSearch("Please email them a private note"))
+        assertTrue(ActiveChat.suppressAutomaticSearch("On Instagram, how do I know fragsspeed? Describe him"))
         assertFalse(ActiveChat.suppressAutomaticSearch("Search the web for how to send Instagram messages"))
         assertFalse(ActiveChat.suppressAutomaticSearch("How can I send an Instagram message?"))
     }

@@ -33,6 +33,10 @@ object Risk {
     }
 
     fun sensitive(t: ExposedTool?): Boolean {
+        // Known Zernio inbox reads do not send a message. Never trust a read-only
+        // hint on the known send operation, even if a server incorrectly supplies one.
+        if (InstagramInbox.isSend(t)) return true
+        if (InstagramInbox.isRead(t)) return false
         if (t == null || t.tool.readOnly) return false
         if (t.plugin.kind == "local") return false
         if (t.plugin.kind == "native" && t.plugin.native == "creative-studio") return true // writes shared Downloads

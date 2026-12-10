@@ -115,7 +115,7 @@ fun ToolConfirmDialog(vm: MxViewModel) {
     AlertDialog(
         onDismissRequest = { vm.answerToolConfirm(false) },
         containerColor = Pro.Card,
-        title = { Text("Allow this action?", color = Mx.Text) },
+        title = { Text(if (c.messageReview) "Review message" else "Allow this action?", color = Mx.Text) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${c.plugin} wants to run ${c.tool.replace('_', ' ')}.", color = Mx.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -125,10 +125,14 @@ fun ToolConfirmDialog(vm: MxViewModel) {
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Mx.Pill).padding(10.dp)
                     )
                 }
-                Text("This changes something outside MAGIN X (it can send, post, delete or buy). Nothing happens unless you allow it.", color = Mx.Faint, fontSize = 12.sp)
+                Text(
+                    if (c.messageReview) "Check the account, conversation and complete message above. Sending is one real action; IDs may be shown instead of a name."
+                    else "This changes something outside MAGIN X (it can send, post, delete or buy). Nothing happens unless you allow it.",
+                    color = Mx.Faint, fontSize = 12.sp
+                )
             }
         },
-        confirmButton = { TextButton(onClick = { vm.answerToolConfirm(true) }) { Text("Allow", color = Pro.Green) } },
-        dismissButton = { TextButton(onClick = { vm.answerToolConfirm(false) }) { Text("Don't allow", color = Mx.Sub) } }
+        confirmButton = { TextButton(onClick = { vm.answerToolConfirm(true) }, enabled = c.canAllow) { Text(if (c.messageReview) "Send" else "Allow", color = if (c.canAllow) Pro.Green else Mx.Faint) } },
+        dismissButton = { TextButton(onClick = { vm.answerToolConfirm(false) }) { Text(if (c.messageReview) "Cancel" else "Don't allow", color = Mx.Sub) } }
     )
 }
