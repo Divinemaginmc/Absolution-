@@ -392,15 +392,24 @@ jobs:
       - name: Verify artifact
         run: |
           set -euo pipefail
+          stage=setup
+          trap 'echo "::error title=APK verification::Failed at stage $stage (line $LINENO)"' ERR
           cd tested
+          stage=sha256
           sha256sum -c MAGIN-X-Codex-test-SHA256.txt
+          stage=zip-integrity
           python3 ../tools/check_maginx_apk.py MAGIN-X-Codex-test.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
           ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -n 1)
           AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
+          stage=alignment
           "$ZIPALIGN" -c -P 16 4 MAGIN-X-Codex-test.apk
+          stage=signature
           "$APKSIGNER" verify -v --min-sdk-version 24 --print-certs MAGIN-X-Codex-test.apk > cert.txt
+          stage=certificate
+          echo "::notice title=APK signer::$(grep 'certificate SHA-256 digest' cert.txt | head -1)"
           grep -q 'Signer #1 certificate SHA-256 digest: 317e042c2a080fec9f7aab25f9665148317f6286572ff9eccfc39ad42a03bc43' cert.txt
+          stage=metadata
           "$AAPT2" dump badging MAGIN-X-Codex-test.apk > badging.txt
           grep -q "^package: name='com.absolute.maginx' versionCode='277'" badging.txt
       - name: Publish prerelease after verifying upload
