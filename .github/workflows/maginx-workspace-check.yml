@@ -302,7 +302,7 @@ jobs:
           script: |
             adb install -r MAGIN-X-Codex-test.apk
             adb shell pm path com.absolute.maginx
-            adb shell dumpsys package com.absolute.maginx | grep 'versionCode=277'
+            adb shell dumpsys package com.absolute.maginx | grep 'versionCode=278'
       - name: Download emulator screenshots
         if: github.event_name == 'push'
         uses: actions/download-artifact@v4
