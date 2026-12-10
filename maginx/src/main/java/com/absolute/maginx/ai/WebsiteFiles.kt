@@ -33,15 +33,19 @@ object WebsiteFiles {
         .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     /** Delete only private generated copies for this chat, not files the user exported elsewhere. */
+    @Synchronized
     fun delete(root: File, threadId: String) { File(root, key(threadId)).deleteRecursively() }
 
     /** thread and message IDs are hashed so model/user-controlled names never become paths. */
+    @Synchronized
     fun save(root: File, threadId: String, msgId: String, files: Map<String, String>): File {
         val body = html(files)
         val dir = File(File(root, key(threadId)), key(msgId))
         check(dir.isDirectory || dir.mkdirs()) { "Couldn't create website folder." }
         val target = File(dir, "index.html")
-        val tmp = File(dir, "index.html.tmp")
+        // Background completion and the visible project card may save the same version at once.
+        // Each write gets its own temporary file; the lock also serializes saves with private deletion.
+        val tmp = File.createTempFile("index-", ".tmp", dir)
         try {
             tmp.writeText(body, Charsets.UTF_8)
             check(tmp.renameTo(target)) { "Couldn't save website file." }

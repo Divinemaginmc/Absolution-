@@ -7,6 +7,9 @@ import com.absolute.maginx.data.ChatMsg
 import org.junit.Assert.*
 import org.junit.Test
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class WebsiteStudioTest {
     private val page = "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><h1>Hello</h1></body></html>"
@@ -62,6 +65,31 @@ class WebsiteStudioTest {
             WebsiteFiles.delete(root, "../../other")
             assertFalse(result.exists())
         } finally { root.deleteRecursively() }
+    }
+
+    @Test fun concurrentBackgroundAndCardSavesKeepACompleteFile() {
+        val root = Files.createTempDirectory("website-save-race").toFile()
+        val pool = Executors.newFixedThreadPool(12)
+        try {
+            repeat(5) { attempt ->
+                val start = CountDownLatch(1)
+                val futures = (0 until 12).map {
+                    pool.submit<java.io.File> {
+                        check(start.await(5, TimeUnit.SECONDS))
+                        WebsiteFiles.save(root, "thread", "reply-$attempt", mapOf("index.html" to page))
+                    }
+                }
+                start.countDown()
+                val files = futures.map { it.get(10, TimeUnit.SECONDS) }
+                assertEquals(1, files.map { it.canonicalPath }.distinct().size)
+                assertEquals(page, files.first().readText())
+                assertEquals(listOf("index.html"), files.first().parentFile.list()?.sorted())
+            }
+        } finally {
+            pool.shutdownNow()
+            pool.awaitTermination(5, TimeUnit.SECONDS)
+            root.deleteRecursively()
+        }
     }
 
     @Test fun rejectsIncompleteAndMultiFileProjects() {

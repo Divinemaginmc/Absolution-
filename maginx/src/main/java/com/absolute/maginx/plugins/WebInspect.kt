@@ -18,7 +18,7 @@ class WebInspectServer(private val probe: () -> WebProbe?) : NativeRuntime {
     override val tools = listOf(
         ToolDef(
             "inspect_page", "Open a web page (URL) or your own HTML in a real mobile browser and report console errors, failed requests, horizontal " +
-                "overflow, missing viewport, images without alt text, unlabeled buttons and other problems. Use it to debug or verify generated web apps.",
+                "overflow, missing viewport, images without alt text, unlabeled buttons and other hints. This brief check executes page scripts and may make network requests; it cannot verify all behavior, security or accessibility.",
             obj("url" to s("Page URL (or leave empty and pass html)"), "html" to s("Full HTML document to test instead of a URL"), required = emptyList()), readOnly = true
         ),
         ToolDef(
@@ -29,7 +29,7 @@ class WebInspectServer(private val probe: () -> WebProbe?) : NativeRuntime {
 
     override fun call(tool: String, args: Map<String, Any?>): ToolResult = try {
         when (tool) {
-            "lint_html" -> ToolResult(lint(args.req("html")).ifEmpty { listOf("✅ No problems found.") }.joinToString("\n"))
+            "lint_html" -> ToolResult(lint(args.req("html")).ifEmpty { listOf("No issues detected by these limited static checks; this is not a functionality, security or accessibility audit.") }.joinToString("\n"))
             else -> {
                 val url = args.str("url")?.trim()?.takeIf { it.isNotEmpty() }
                 val html = args.str("html")?.takeIf { it.isNotBlank() }
@@ -39,13 +39,13 @@ class WebInspectServer(private val probe: () -> WebProbe?) : NativeRuntime {
                 val source = html ?: runCatching { Net.request(target!!, timeoutMs = 20_000).body }.getOrDefault("")
                 val live = runCatching { probe()?.inspect(html ?: target!!, html != null, 12_000) }.getOrNull()
                 val out = StringBuilder()
-                if (live != null) {
+                if (live != null && (live.int("width") ?: 0) > 0 && (live.int("scrollWidth") ?: 0) > 0) {
                     out.append("Live browser check (Android WebView, ${live.int("width") ?: 412}px wide)").append(target?.let { " of $it" }.orEmpty()).append('\n')
                     live.str("title")?.let { out.append("Title: ").append(it).append('\n') }
                     live.str("loadMs")?.let { out.append("Loaded in ").append(it).append(" ms\n") }
                     val errors = live.list("errors").map { it.toString() }
                     val console = live.list("console").map { it.toString() }
-                    out.append(if (errors.isEmpty()) "✅ No JavaScript errors\n" else "❌ ${errors.size} error(s):\n" + errors.take(15).joinToString("\n") { "  - $it" } + "\n")
+                    out.append(if (errors.isEmpty()) "No script or loading errors observed during this brief check; interactions were not tested.\n" else "❌ ${errors.size} error(s):\n" + errors.take(15).joinToString("\n") { "  - $it" } + "\n")
                     val warn = console.filter { !errors.contains(it) }.take(10)
                     if (warn.isNotEmpty()) out.append("Console:\n").append(warn.joinToString("\n") { "  - $it" }).append('\n')
                     val w = live.int("width") ?: 0
@@ -55,7 +55,7 @@ class WebInspectServer(private val probe: () -> WebProbe?) : NativeRuntime {
                     live.int("buttonsNoLabel")?.takeIf { it > 0 }?.let { out.append("⚠ $it button(s)/link(s) with no text or aria-label\n") }
                     live.int("smallTargets")?.takeIf { it > 0 }?.let { out.append("⚠ $it tap target(s) smaller than 40px\n") }
                     live.str("note")?.let { out.append("⚠ ").append(it).append('\n') }
-                } else out.append("(No live browser available here; static checks only.)\n")
+                } else out.append("(Live browser check unavailable, incomplete or timed out; static checks only.)\n")
                 val issues = lint(source)
                 if (issues.isNotEmpty()) out.append("\nHTML checks:\n").append(issues.joinToString("\n")).append('\n')
                 ToolResult(out.toString().trim())

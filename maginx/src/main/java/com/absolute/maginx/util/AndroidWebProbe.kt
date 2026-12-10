@@ -90,10 +90,12 @@ class AndroidWebProbe(private val ctx: Context) : WebProbe {
         }
         val finished = done.await(timeoutMs, TimeUnit.MILLISECONDS)
         main.post { runCatching { view?.stopLoading(); view?.destroy() } }
-        if (!finished && console.isEmpty() && errors.isEmpty()) return null
-        return (metrics ?: emptyMap()) + mapOf(
+        // An initialization failure or timeout is not a successful live review.
+        val measured = metrics
+        if (!finished || measured == null) return null
+        return measured + mapOf(
             "console" to console.toList(), "errors" to errors.toList(),
             "loadMs" to (if (loadMs > 0) loadMs else null)
-        ) + (if (!finished) mapOf("note" to "Page was still loading after ${timeoutMs / 1000}s") else emptyMap())
+        )
     }
 }
