@@ -188,9 +188,9 @@ jobs:
 
           This is a **debuggable**, experimental APK for testing the MAGIN CUT foundation. It is not the production release.
 
-          Available for testing: creating/reopening projects, importing videos, selected-clip playback and seeking, splitting at the playhead, one-second end trim, preview-only motion titles, and exporting one selected clip as MP4 with its original audio when supported. Media import, playback, title preview and export still need physical-device verification. Use copies of your videos.
+          Available for testing: creating/reopening/renaming/deleting projects, importing videos, selected-clip playback and seeking, playhead split, one-second trim, delete left/right of the playhead, clip duplicate/move/delete, undo/redo, speed (0.25x–4x), volume/mute, rotation, color filters, and twelve motion-title presets with color, background, size, outline and timing controls. The single-clip MP4 export burns titles in and applies speed, volume, rotation and filters. Media import, playback, titles and export still need physical-device verification. Use copies of your videos.
 
-          The export currently **does not include motion titles or other clips**. Keep the app open while exporting. Multitrack editing, effects, transitions, audio editing, AI editing and production-ready recovery are not available yet.
+          Export covers **only the selected clip** — other clips are not included. Keep the app open while exporting. Multitrack editing, full timeline playback, transitions, audio mixing, AI editing and production-ready recovery are not available yet.
 
           **Important:** this APK uses a publicly known debug-only key, not a production signing key. The previous early test used a different temporary key, so Android may require uninstalling it first; uninstalling deletes its projects. Later tests using this same debug key should install over this version. Keep original media safe and do not store important work in this build.
 

@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -53,12 +54,26 @@ class ProjectRecoveryTest {
             sql.version = 1
         }
         val migrated = Room.databaseBuilder(context, CutDatabase::class.java, name)
-            .addMigrations(CutDatabase.MIGRATION_1_2).build()
+            .addMigrations(CutDatabase.MIGRATION_1_2, CutDatabase.MIGRATION_2_3).build()
         try {
             assertEquals("Old project", migrated.dao().projects().first().single().name)
             assertEquals(1, migrated.dao().clips("p").first().size)
+            // v3 columns arrive with safe defaults for pre-existing rows.
+            val upgradedClip = migrated.dao().clipsOnce("p").single()
+            assertEquals(1f, upgradedClip.speed, 0f)
+            assertEquals(1f, upgradedClip.volume, 0f)
+            assertEquals(0, upgradedClip.rotate)
+            assertEquals("NONE", upgradedClip.filter)
+            // motion_layers was created empty by MIGRATION_1_2, so style-column reads are
+            // verified on the first inserted row (a missing ALTER would fail this insert).
             migrated.dao().insertLayer(MotionLayerEntity("l", "c", "New title", "POP", "TOP", 0, 1000, 0))
-            assertEquals("New title", migrated.dao().layers("c").single().text)
+            val upgradedLayer = migrated.dao().layers("c").single()
+            assertEquals("New title", upgradedLayer.text)
+            assertNull(upgradedLayer.colorHex)
+            assertEquals(0, upgradedLayer.bgMode)
+            assertEquals(0, upgradedLayer.sizeMode)
+            assertEquals(0, upgradedLayer.uppercase)
+            assertEquals(0, upgradedLayer.outlined)
         } finally { migrated.close() }
     }
 }
