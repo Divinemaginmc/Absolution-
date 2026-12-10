@@ -1,18 +1,12 @@
 package com.absolute.magincut.editor
 
-import android.graphics.Bitmap
-import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.Build
 import android.view.LayoutInflater
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -42,13 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -66,15 +56,14 @@ import com.absolute.magincut.data.ClipEntity
 import com.absolute.magincut.data.MotionLayerEntity
 import com.absolute.magincut.motion.MotionOverlay
 import com.absolute.magincut.effects.spatialEffects
-import kotlinx.coroutines.Dispatchers
+import com.absolute.magincut.timeline.TimelineView
+import com.absolute.magincut.timeline.startTimes
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private val EditorBg = Color(0xFF121315)
 private val Panel = Color(0xFF1C1E21)
 private val Line = Color(0xFF2D3033)
-private val Cyan = Color(0xFF59DCD1)
 private val Muted = Color(0xFFA7ACB1)
 
 private const val FRAME_MS = 33L
@@ -82,10 +71,12 @@ private const val FRAME_MS = 33L
 /** Selected-clip editor. The strip is a clip selector, not a multitrack timeline. */
 @Composable
 fun EditorScreen(
-    clips: List<ClipEntity>, selected: ClipEntity?, layers: List<MotionLayerEntity>, busy: Boolean,
+    clips: List<ClipEntity>, selected: ClipEntity?, layers: List<MotionLayerEntity>,
+    allLayers: List<MotionLayerEntity>, busy: Boolean,
     exportRunning: Boolean, canUndo: Boolean, canRedo: Boolean,
     onBack: () -> Unit, onImport: () -> Unit, onSelect: (String) -> Unit,
-    onExport: (ClipEntity) -> Unit, onMotion: () -> Unit, onSplit: (String, Long) -> Unit,
+    onExport: (ClipEntity) -> Unit, onMotion: () -> Unit, onEditTitle: (String) -> Unit,
+    onSplit: (String, Long) -> Unit,
     onTrim: (String) -> Unit, onTrimSide: (String, Long, Boolean) -> Unit,
     onSpeed: (String, Float) -> Unit, onVolume: (String, Float) -> Unit,
     onRotate: (String, Int) -> Unit, onFilter: (String, String) -> Unit,
@@ -129,11 +120,9 @@ fun EditorScreen(
     var playing by remember(player) { mutableStateOf(false) }
     var videoSize by remember(player) { mutableStateOf(VideoSize.UNKNOWN) }
     var error by remember(player) { mutableStateOf<String?>(null) }
-    var dragging by remember(player) { mutableStateOf(false) }
-    var dragFraction by remember(player) { mutableFloatStateOf(0f) }
     LaunchedEffect(player) {
         if (player != null) while (true) {
-            if (!dragging) positionMs = player.currentPosition.coerceAtLeast(0L)
+            positionMs = player.currentPosition.coerceAtLeast(0L)
             playing = player.isPlaying
             delay(if (player.isPlaying) 33L else 150L)
         }
@@ -165,7 +154,7 @@ fun EditorScreen(
     }
     if (help) AlertDialog(
         onDismissRequest = { help = false }, title = { Text("How to edit") },
-        text = { Text("1. Tap Add to import a video.\n\n2. Tap a clip below the preview, then press play, drag the slider, or step frame by frame.\n\n3. The toolbar is your workshop: Text adds animated titles, Split cuts at the playhead, Speed, Volume, Rotate and Filter restyle the clip, Del left/right trims around the playhead, and Undo steps back.\n\nEach clip previews separately. Exports burn the selected clip's titles, speed, volume, rotation and filter into the video. Edits save automatically.") },
+        text = { Text("1. Tap Add to import a video.\n\n2. The timeline is a real multitrack view: pinch to zoom, drag to pan, tap anywhere to seek, tap a clip to select it, and tap a title block to edit it. Audio and text rows sit under the video track.\n\n3. The toolbar is your workshop: Text adds animated titles, Split cuts at the playhead, Speed, Volume, Rotate and Filter restyle the clip, Del left/right trims around the playhead, and Undo steps back.\n\nEach clip previews separately. Exports burn the selected clip's titles, speed, volume, rotation and filter into the video. Edits save automatically.") },
         confirmButton = { TextButton(onClick = { help = false }) { Text("Got it") } }
     )
     if (confirmExport && selected != null) AlertDialog(
@@ -251,11 +240,36 @@ fun EditorScreen(
         confirmButton = { TextButton(onClick = { showFilter = false }) { Text("Done") } },
     )
     val durationMs = selected?.let { (it.outUs - it.inUs) / 1000 }?.coerceAtLeast(1L) ?: 1L
-    val displayedMs = if (dragging) (dragFraction * durationMs).toLong() else positionMs.coerceIn(0L, durationMs)
+    val displayedMs = positionMs.coerceIn(0L, durationMs)
     fun seekTo(targetMs: Long) {
         val target = targetMs.coerceIn(0L, durationMs)
         player?.seekTo(target)
         positionMs = target
+    }
+    val clipStarts = if (clips.isEmpty()) emptyList() else startTimes(clips.map { it.outUs - it.inUs })
+    val selectedIndex = clips.indexOfFirst { it.id == selected?.id }
+    val playheadUs = if (selectedIndex >= 0) clipStarts[selectedIndex] + displayedMs * 1000L else 0L
+    var pendingSeekMs by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(player) {
+        val target = pendingSeekMs ?: return@LaunchedEffect
+        if (player != null) {
+            seekTo(target)
+            pendingSeekMs = null
+        }
+    }
+    /** Maps a project-time tap onto a clip: selects it when needed, then seeks inside it. */
+    fun seekProject(projectUs: Long) {
+        if (clips.isEmpty()) return
+        val starts = startTimes(clips.map { it.outUs - it.inUs })
+        val index = clips.indices.lastOrNull { projectUs >= starts[it] } ?: 0
+        val clip = clips[index]
+        val offsetMs = ((projectUs - starts[index]) / 1000L).coerceAtLeast(0L)
+        if (clip.id != selected?.id) {
+            pendingSeekMs = offsetMs
+            onSelect(clip.id)
+        } else {
+            seekTo(offsetMs)
+        }
     }
 
     Column(Modifier.fillMaxSize().background(EditorBg).statusBarsPadding().navigationBarsPadding()) {
@@ -303,23 +317,18 @@ fun EditorScreen(
             IconButton(onClick = { seekTo(durationMs) }, enabled = player != null) {
                 Icon(Icons.Default.SkipNext, contentDescription = "Jump to end", tint = Color.White)
             }
+            IconButton(onClick = onUndo, enabled = canUndo && !busy) {
+                Icon(Icons.Default.Undo, contentDescription = "Undo", tint = if (canUndo && !busy) Color.White else Color.DarkGray)
+            }
+            IconButton(onClick = onRedo, enabled = canRedo && !busy) {
+                Icon(Icons.Default.Redo, contentDescription = "Redo", tint = if (canRedo && !busy) Color.White else Color.DarkGray)
+            }
         }
         Column(Modifier.fillMaxWidth().background(Panel).padding(top = 4.dp, bottom = 8.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("PLAYHEAD", color = Muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                Text(if (selected == null) "Add a video to begin" else "Drag to seek · step with −1f / +1f", color = Muted, style = MaterialTheme.typography.labelSmall)
+                Text("TIMELINE", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                Text(if (selected == null) "Add a video to begin" else "Pinch zoom · drag pan · tap to seek", color = Muted, style = MaterialTheme.typography.labelSmall)
             }
-            Slider(
-                value = if (dragging) dragFraction else (displayedMs.toFloat() / durationMs).coerceIn(0f, 1f),
-                onValueChange = { dragging = true; dragFraction = it },
-                onValueChangeFinished = {
-                    val target = (dragFraction * durationMs).toLong().coerceIn(0L, durationMs)
-                    player?.seekTo(target)
-                    positionMs = target
-                    dragging = false
-                },
-                enabled = player != null, modifier = Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 16.dp)
-            )
             if (selected != null) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -332,21 +341,20 @@ fun EditorScreen(
                     if (selected.filter != "NONE") StateBadge(com.absolute.magincut.clipFilterLabel(selected.filter))
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("CLIPS", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                Text("Tap a clip to select", color = Muted, style = MaterialTheme.typography.labelSmall)
-            }
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.height(70.dp)) {
-                items(clips, key = { it.id }) { clip -> ClipTile(clip, clip.id == selected?.id, onSelect) }
-                item {
-                    Box(Modifier.width(64.dp).fillMaxHeight().clip(RoundedCornerShape(7.dp)).background(Line).clickable(enabled = !busy, onClick = onImport), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Add, contentDescription = "Add video", tint = Color.White)
-                    }
-                }
-            }
-            if (selected != null) Text(
-                if (layers.isEmpty()) "No text on this clip · tap Text below" else "${layers.size} motion title${if (layers.size == 1) "" else "s"} on this clip · tap Text to edit",
-                Modifier.padding(start = 16.dp, top = 8.dp), color = Muted, style = MaterialTheme.typography.labelSmall
+            TimelineView(
+                clips = clips,
+                layers = allLayers,
+                selectedId = selected?.id,
+                playheadUs = playheadUs,
+                busy = busy,
+                muted = selected?.let { it.volume <= 0f },
+                onSelectClip = onSelect,
+                onSeek = { seekProject(it) },
+                onAddClip = onImport,
+                onAddText = { onMotion() },
+                onEditTitle = onEditTitle,
+                onAudioTap = { selected?.let { volumeDraft = it.volume; showVolume = true } },
+                onToggleMute = { selected?.let { onVolume(it.id, if (it.volume > 0f) 0f else 1f) } },
             )
         }
         Row(Modifier.fillMaxWidth().height(74.dp).background(EditorBg).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -370,8 +378,6 @@ fun EditorScreen(
             Tool("Del left", Icons.Default.ChevronLeft, canSeekInside) { if (selected != null) onTrimSide(selected.id, displayedMs * 1000L, true) }
             Tool("Del right", Icons.Default.ChevronRight, canSeekInside) { if (selected != null) onTrimSide(selected.id, displayedMs * 1000L, false) }
             Tool("Delete", Icons.Default.Delete, selected != null && !busy) { confirmDelete = true }
-            Tool("Undo", Icons.Default.Undo, canUndo && !busy, onUndo)
-            Tool("Redo", Icons.Default.Redo, canRedo && !busy, onRedo)
         }
     }
 }
@@ -415,39 +421,6 @@ private fun VideoViewport(player: ExoPlayer, videoSize: VideoSize, layers: List<
                 val height = (width.value / aspect).dp
                 MotionOverlay(layers, sourceTimeUs, Modifier.width(width).height(height))
             }
-        }
-    }
-}
-
-@Composable
-private fun ClipTile(clip: ClipEntity, selected: Boolean, onSelect: (String) -> Unit) {
-    val context = LocalContext.current
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, clip.uri, clip.inUs) {
-        value = withContext(Dispatchers.IO) {
-            val retriever = MediaMetadataRetriever()
-            try {
-                retriever.setDataSource(context, Uri.parse(clip.uri))
-                val frame = if (Build.VERSION.SDK_INT >= 27) retriever.getScaledFrameAtTime(clip.inUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 192, 108)
-                    else retriever.getFrameAtTime(clip.inUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                frame?.let {
-                    val scaled = if (it.width > 384 || it.height > 216) Bitmap.createScaledBitmap(it, 192, 108, true) else it
-                    if (scaled !== it) it.recycle()
-                    scaled.asImageBitmap()
-                }
-            } catch (_: Exception) { null } finally { retriever.release() }
-        }
-    }
-    Box(Modifier.width(128.dp).fillMaxHeight().clip(RoundedCornerShape(7.dp))
-        .background(Color(0xFF34373A)).border(if (selected) 2.dp else 0.dp, if (selected) Cyan else Color.Transparent, RoundedCornerShape(7.dp))
-        .clickable { onSelect(clip.id) }) {
-        bitmap?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-        Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Color.Black.copy(alpha = 0.68f)).padding(horizontal = 6.dp, vertical = 3.dp)) {
-            Text(clip.name, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val duration = clock((clip.outUs - clip.inUs) / 1000)
-            Text(
-                if (clip.speed != 1f) "${speedLabel(clip.speed)} · $duration" else duration,
-                color = Color.White, style = MaterialTheme.typography.labelSmall,
-            )
         }
     }
 }

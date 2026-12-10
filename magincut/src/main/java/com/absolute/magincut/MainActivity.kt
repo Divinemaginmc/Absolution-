@@ -84,20 +84,25 @@ private fun CutApp(vm: EditorViewModel = viewModel()) {
             val layerFlow = remember(selected?.id) { selected?.let { vm.layers(it.id) } }
             val observedLayers = layerFlow?.collectAsState(initial = emptyList())?.value ?: emptyList()
             val layers = observedLayers.filter { it.clipId == selected?.id }
+            val allLayers by vm.allLayers.collectAsState()
             var showMotion by remember(selected?.id) { mutableStateOf(false) }
+            var motionEditId by remember { mutableStateOf<String?>(null) }
             if (showMotion && selected != null) {
-                MotionEditor(layers = layers, clip = selected, onDismiss = { showMotion = false },
+                MotionEditor(layers = layers, clip = selected, initialEditId = motionEditId, onDismiss = { showMotion = false },
                     onSave = { layerId, text, preset, placement, startOffsetUs, durationUs ->
                         vm.saveTitle(selected.id, layerId, text, preset, placement, startOffsetUs, durationUs)
                     },
                     onDelete = { vm.deleteTitle(selected.id, it) })
             }
             EditorScreen(
-                clips = currentClips, selected = selected, layers = layers, busy = busy || export.running,
+                clips = currentClips, selected = selected, layers = layers, allLayers = allLayers,
+                busy = busy || export.running,
                 exportRunning = export.running, canUndo = canUndo, canRedo = canRedo,
                 onBack = vm::home, onImport = { picker.launch(arrayOf("video/*")) }, onSelect = vm::select,
                 onExport = { clip -> pendingExport = clip; destinationPicker.launch("MAGIN-CUT-clip.mp4") },
-                onMotion = { showMotion = true }, onSplit = vm::splitAt, onTrim = vm::trimOneSecond,
+                onMotion = { motionEditId = null; showMotion = true },
+                onEditTitle = { motionEditId = it; showMotion = true },
+                onSplit = vm::splitAt, onTrim = vm::trimOneSecond,
                 onTrimSide = vm::deleteSide, onSpeed = vm::setSpeed, onVolume = vm::setVolume,
                 onRotate = vm::setRotate, onFilter = vm::setFilter,
                 onDuplicate = vm::duplicateClip, onDeleteClip = vm::deleteClip, onMove = vm::moveClip,

@@ -90,6 +90,7 @@ interface CutDao {
     @Query("DELETE FROM clips WHERE id = :id") suspend fun deleteClip(id: String)
     @Query("DELETE FROM clips WHERE projectId = :projectId") suspend fun clearClips(projectId: String)
     @Query("SELECT * FROM motion_layers WHERE clipId = :clipId ORDER BY zIndex, id") fun observeLayers(clipId: String): Flow<List<MotionLayerEntity>>
+    @Query("SELECT motion_layers.* FROM motion_layers INNER JOIN clips ON clips.id = motion_layers.clipId WHERE clips.projectId = :projectId ORDER BY motion_layers.clipId, motion_layers.zIndex, motion_layers.id") fun observeProjectLayers(projectId: String): Flow<List<MotionLayerEntity>>
     @Query("SELECT * FROM motion_layers WHERE clipId = :clipId ORDER BY zIndex, id") suspend fun layers(clipId: String): List<MotionLayerEntity>
     @Query("SELECT * FROM motion_layers WHERE id = :id") suspend fun layer(id: String): MotionLayerEntity?
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertLayer(layer: MotionLayerEntity)
