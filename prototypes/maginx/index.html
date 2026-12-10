@@ -7,6 +7,7 @@
   <title>MAGIN X · Interface Preview</title>
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
+  <script src="review.js" defer></script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="svg-defs" aria-hidden="true">
@@ -48,6 +49,16 @@
         <div class="build-heading"><div class="eyebrow"><span class="eyebrow-line"></span> MAGIN X · WEBSITE STUDIO</div><h1 id="build-title">Your idea, <span>made real.</span></h1><p>Describe the website you want to make. Start from a blank canvas, or find inspiration below.</p></div>
         <div class="build-compose"><label for="build-brief">Describe your website</label><textarea id="build-brief" placeholder="A portfolio for a photographer with warm colors, a gallery and a contact section..."></textarea><div><span>✦ &nbsp; Website Brief <small>keeps your intent</small></span><button id="build-preview-action" type="button">Build website <span>↗</span></button></div></div>
         <p class="build-disclosure">Interface preview only — AI generation isn’t connected here. The starter HTML files below are real and downloadable.</p>
+        <section class="review-studio" aria-labelledby="review-title">
+          <div class="review-intro"><div><span class="overline">REVIEW LAB · LOCAL TO YOUR BROWSER</span><h2 id="review-title">Make the next version better.</h2><p>Choose a single HTML file to inspect its source and preview its layout. Your file is not uploaded.</p></div><label class="review-file">Choose HTML <input id="review-file" type="file" accept=".html,.htm,text/html"></label></div>
+          <p class="review-caution">Preview disables scripts, forms, links and external resources. Interactive behavior is not tested. Static checks are hints, not a security or accessibility audit.</p>
+          <p id="review-status" role="status">No file selected yet.</p>
+          <div id="review-content" hidden>
+            <div class="review-grid"><div><div class="review-subhead"><div><span class="overline">SOURCE CHECKS</span><h3>Things to look at</h3></div><span class="review-count" id="review-count"></span></div><ul id="review-results" class="review-results"></ul></div>
+              <div><div class="review-subhead"><div><span class="overline">LAYOUT PREVIEW</span><h3 id="review-width-label">Phone · 390 CSS pixels</h3></div><div class="width-switch" role="group" aria-label="Preview width"><button type="button" data-width="390" aria-pressed="true">Phone</button><button type="button" data-width="1280" aria-pressed="false">Desktop</button></div></div><div class="review-frame-scroll"><iframe id="review-frame" title="Script-disabled website layout preview" sandbox referrerpolicy="no-referrer"></iframe></div><p class="review-hint">Scroll inside the frame and sideways for desktop. These are viewport widths, not device tests.</p></div></div>
+            <div class="revision-box"><div><span class="overline">YOUR NEXT ITERATION</span><h3>Keep the original idea.</h3><p>Download a review note with your original brief and the findings. Use it as context for a revision; no AI is connected here.</p></div><button type="button" id="download-review">Download review note ↓</button></div>
+          </div>
+        </section>
         <div class="section-heading build-gallery-title"><div><span class="overline">A GOOD PLACE TO BEGIN</span><h2>Start with a little inspiration</h2></div><span class="muted small">3 downloadable starters</span></div>
         <div class="build-gallery">
           <article class="build-card"><a class="build-thumb portfolio" href="templates/portfolio.html" target="_blank" rel="noopener" aria-label="Open portfolio starter"><span>YOUR NAME / DESIGN</span><strong>Thoughtful work<br><i>for a better world.</i></strong><small>Selected work ↗</small></a><div class="build-card-footer"><div><strong>Portfolio</strong><small>For your work and ideas</small></div><a href="templates/portfolio.html" download="portfolio.html">Save HTML ↓</a></div></article>
