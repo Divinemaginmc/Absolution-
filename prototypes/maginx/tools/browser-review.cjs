@@ -31,7 +31,7 @@ async function main() {
   const executablePath = process.env.CHROMIUM_PATH || await packaged.executablePath();
   console.error('Launching Chromium...');
   // The bundled serverless Chromium requires no-sandbox; only review trusted inputs.
-  const argsForBrowser = packaged.args.filter(arg => !['--disable-web-security', '--allow-running-insecure-content', '--disable-site-isolation-trials'].includes(arg));
+  const argsForBrowser = packaged.args.filter(arg => !['--disable-web-security', '--allow-running-insecure-content', '--disable-site-isolation-trials', '--single-process'].includes(arg));
   const browser = await chromium.launch({executablePath, headless:true, args: argsForBrowser});
   const report = {file:path.basename(input), javascriptEnabled:js, networkPolicy:'Offline mode, request interception and restrictive CSP; not a security boundary.', limitations:['Review trusted HTML only.', 'External resources and navigation are blocked; this can change appearance and behavior.', 'Screenshots and heuristics do not prove accessibility, correctness, security or functioning interactions.', 'No automated visual comparison or AI revision was performed.'], views:[]};
   try {
