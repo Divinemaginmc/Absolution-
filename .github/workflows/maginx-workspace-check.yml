@@ -89,7 +89,7 @@ jobs:
           arch: x86_64
           target: google_apis
           script: |
-            gradle :maginx:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.absolute.maginx.ui.WorkspaceTest,com.absolute.maginx.ui.WebsiteStudioUiTest,com.absolute.maginx.ui.TerminalControlsTest,com.absolute.maginx.ui.CodexHeaderTest,com.absolute.maginx.ui.CodexAppNavigationTest,com.absolute.maginx.ui.SignInGateTest,com.absolute.maginx.ui.SignInGateContentTest,com.absolute.maginx.ui.VideoFolderTest,com.absolute.maginx.ui.VideoStudioUiTest > maginx-emulator.log 2>&1 || { cat maginx-emulator.log; exit 1; }
+            gradle :maginx:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.absolute.maginx.ui.WorkspaceTest,com.absolute.maginx.ui.WebsiteStudioUiTest,com.absolute.maginx.ui.TerminalControlsTest,com.absolute.maginx.ui.CodexHeaderTest,com.absolute.maginx.ui.CodexAppNavigationTest,com.absolute.maginx.ui.SignInGateTest,com.absolute.maginx.ui.SignInGateContentTest,com.absolute.maginx.ui.VideoFolderTest,com.absolute.maginx.ui.VideoStudioUiTest,com.absolute.maginx.ui.PluginUiTest,com.absolute.maginx.ui.PluginScreenTest > maginx-emulator.log 2>&1 || { cat maginx-emulator.log; exit 1; }
             cat maginx-emulator.log
             mkdir -p maginx/build/ui-screenshots
             adb pull /sdcard/Android/data/com.absolute.maginx/files/maginx-codex-home.png maginx/build/ui-screenshots/ || true
@@ -184,7 +184,7 @@ jobs:
           PY
       - name: Build optimized test package
         env:
-          VERSION_CODE: '277'
+          VERSION_CODE: '278'
         run: |
           set -o pipefail
           gradle :maginx:assembleOptimized --no-build-cache 2>&1 | tee maginx-apk.log
@@ -251,7 +251,7 @@ jobs:
           cat mx-cert.txt
           "$AAPT2" dump badging MAGIN-X-Codex-test.apk > mx-badging.txt
           head -n 8 mx-badging.txt
-          grep -q "^package: name='com.absolute.maginx' versionCode='277'" mx-badging.txt
+          grep -q "^package: name='com.absolute.maginx' versionCode='278'" mx-badging.txt
           # Report the actual packaged minimum SDK, and make sure our Android 15 install test can cover it.
           python3 - <<'PY'
           import pathlib, re
@@ -411,7 +411,7 @@ jobs:
           grep -Eiq 'certificate SHA-256 digest: *317e042c2a080fec9f7aab25f9665148317f6286572ff9eccfc39ad42a03bc43$' cert.txt
           stage=metadata
           "$AAPT2" dump badging MAGIN-X-Codex-test.apk > badging.txt
-          grep -q "^package: name='com.absolute.maginx' versionCode='277'" badging.txt
+          grep -q "^package: name='com.absolute.maginx' versionCode='278'" badging.txt
       - name: Publish prerelease after verifying upload
         env:
           GH_TOKEN: ${{ github.token }}
@@ -423,7 +423,7 @@ jobs:
           trap 'echo "::error title=Release publication::Failed at $stage (line $LINENO)"' ERR
           tag="maginx-website-test-${SOURCE_RUN}"
           {
-            echo 'Early test of the existing MAGIN X Android app. The new Design Guide, Coder, Super Prompt and website polish handoff remain HTML prototypes and are not in this APK.'
+            echo 'Early MAGIN X Android test with the approved plugin interface. Other website-design prototypes are not Android integrations.'
             echo 'This APK is signed with a public debug-only key. It is for testing, not secure production use.'
             echo 'The build passed unit and emulator UI tests and installed on an Android 15 x86_64 emulator; physical Samsung/ARM64 installation is not verified.'
             echo 'Back up chats before installing. If an update fails, do not uninstall without a backup; uninstalling may delete local data. Signing compatibility with your installed version is unknown.'
@@ -432,7 +432,7 @@ jobs:
             echo "APK SHA-256: $(sha256sum tested/MAGIN-X-Codex-test.apk | cut -d' ' -f1)"
           } > release-notes.md
           stage=create
-          if ! gh release create "$tag" --target "$SOURCE_SHA" --draft --prerelease --title 'MAGIN X · Android website test' --notes-file release-notes.md tested/MAGIN-X-Codex-test.apk tested/MAGIN-X-Codex-test-SHA256.txt > release-create.log 2>&1; then
+          if ! gh release create "$tag" --target "$SOURCE_SHA" --draft --prerelease --title 'MAGIN X · Android plugin test' --notes-file release-notes.md tested/MAGIN-X-Codex-test.apk tested/MAGIN-X-Codex-test-SHA256.txt > release-create.log 2>&1; then
             echo "::error title=Release creation::$(tail -c 1200 release-create.log | tr '\n' ' ')"
             exit 1
           fi

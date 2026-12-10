@@ -17,16 +17,19 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,6 +55,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -67,6 +73,100 @@ import com.absolute.maginx.plugins.Catalog
 import com.absolute.maginx.plugins.Manifest
 import com.absolute.maginx.plugins.PluginDef
 import kotlinx.coroutines.launch
+
+/** Visual language shared by the approved plugin screens; actions still use the existing plugin host. */
+internal object PluginStyle {
+    val Background get() = if (Mx.isDark) Color(0xFF090B11) else Color(0xFFF7F7FB)
+    val Surface get() = if (Mx.isDark) Color(0xFF151B27) else Color(0xFFFFFFFF)
+    val Outline get() = if (Mx.isDark) Color(0xFF303849) else Color(0xFFD5D9E5)
+    val Accent get() = if (Mx.isDark) Color(0xFFAAB8FF) else Color(0xFF4959A9)
+    val Muted get() = if (Mx.isDark) Color(0xFFA0ACBE) else Color(0xFF555F70)
+    val White get() = if (Mx.isDark) Color(0xFFF2F4FB) else Color(0xFF1A2030)
+    val Gradient = Brush.linearGradient(listOf(Color(0xFF282E59), Color(0xFF1B1C33)))
+}
+
+@Composable
+internal fun PluginHeader(onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        RoundIcon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack, bg = PluginStyle.Surface)
+        Column(Modifier.padding(start = 12.dp)) {
+            Text("MAGIN X / WORKSPACE", color = PluginStyle.Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+            Text("Plugins", color = PluginStyle.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+internal fun PluginTabs(selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Installed", "Discover", "Skills", "Add", "Codex").forEachIndexed { index, name ->
+            val active = selected == index
+            Text(name, color = if (active) Color(0xFF1B2030) else PluginStyle.Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (active) Color(0xFFF0F2FF) else PluginStyle.Surface)
+                    .selectable(selected = active, role = Role.Tab, onClick = { onSelect(index) }).padding(horizontal = 16.dp, vertical = 10.dp))
+        }
+    }
+}
+
+@Composable
+internal fun PluginIntro(kicker: String, title: String, description: String) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+        if (kicker.isNotBlank()) Text(kicker, color = PluginStyle.Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+        Text(title, color = PluginStyle.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, lineHeight = 30.sp, modifier = Modifier.padding(top = 5.dp))
+        Text(description, color = PluginStyle.Muted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 7.dp))
+    }
+}
+
+@Composable
+internal fun PluginBanner(title: String, description: String, trailing: @Composable (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(PluginStyle.Gradient)
+        .border(1.dp, Color(0xFF444A79), RoundedCornerShape(19.dp)).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFF7F8EF0)), contentAlignment = Alignment.Center) {
+            Text("✦", color = Color(0xFF151733), fontSize = 22.sp)
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(title, color = Color(0xFFF2F4FB), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(description, color = Color(0xFFB6BED8), fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 4.dp))
+        }
+        trailing?.invoke()
+    }
+}
+
+@Composable
+internal fun PluginSearch(value: String, onChange: (String) -> Unit, label: String, onSearch: () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PluginStyle.Surface)
+        .border(1.dp, PluginStyle.Outline, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.Search, null, tint = PluginStyle.Muted, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) Text(label, color = PluginStyle.Muted, fontSize = 14.sp)
+            BasicTextField(value, onChange, singleLine = true, textStyle = TextStyle(color = PluginStyle.White, fontSize = 14.sp),
+                cursorBrush = SolidColor(PluginStyle.Accent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearch() }), modifier = Modifier.fillMaxWidth().semantics { contentDescription = label })
+        }
+    }
+}
+
+@Composable
+internal fun PluginListCard(p: PluginDef, status: String?, onClick: () -> Unit, onTry: ((String) -> Unit)? = null, trailing: @Composable () -> Unit) {
+    val look = com.absolute.maginx.plugins.Looks.of(p)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(PluginStyle.Surface)
+        .border(1.dp, PluginStyle.Outline, RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(Color(look.accent).copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                Text(p.icon, fontSize = 21.sp)
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(p.name, color = PluginStyle.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(p.description, color = PluginStyle.Muted, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            }
+            trailing()
+        }
+        if (!status.isNullOrBlank()) Text(status, color = if (status.startsWith("⚠") || status.startsWith("Needs")) Color(0xFFFFB74D) else PluginStyle.Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+        if (onTry != null) Text("Try: “${look.example}”", color = PluginStyle.Accent, fontSize = 12.sp, maxLines = 2,
+            modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(50)).clickable { onTry(look.example) }.padding(vertical = 4.dp))
+    }
+}
 
 /**
  * The plugin store: Installed / Discover / Add for real plugins (tools the AI calls: built-in MCP servers, remote MCP
@@ -88,9 +188,9 @@ fun PluginsScreen(vm: MxViewModel, onBack: () -> Unit, onTry: (String) -> Unit =
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Mx.Bg)) {
-        PageBar("Plugins", onBack)
-        TextTabs(listOf("Installed", "Discover", "Skills", "Add", "Codex"), tab, { tab = it }, Modifier.horizontalScroll(rememberScrollState()))
+    Column(Modifier.fillMaxSize().background(PluginStyle.Background)) {
+        PluginHeader(onBack)
+        PluginTabs(tab) { tab = it }
         Spacer(Modifier.height(8.dp))
         toast?.let { t ->
             Row(
@@ -98,8 +198,8 @@ fun PluginsScreen(vm: MxViewModel, onBack: () -> Unit, onTry: (String) -> Unit =
                     .clickable { toast = null }.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(t, color = Mx.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                Text("✕", color = Mx.Sub, fontSize = 13.sp)
+                Text(t, color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text("✕", color = Color.White, fontSize = 13.sp)
             }
             Spacer(Modifier.height(6.dp))
         }
@@ -128,35 +228,27 @@ fun PluginsScreen(vm: MxViewModel, onBack: () -> Unit, onTry: (String) -> Unit =
 
 @Composable
 private fun InstalledTab(vm: MxViewModel, onOpen: (String) -> Unit, onDiscover: () -> Unit, modifier: Modifier) {
-    val list = vm.installedPlugins()
+    var query by rememberSaveable { mutableStateOf("") }
+    val all = vm.installedPlugins()
+    val list = all.filter { query.isBlank() || it.first.name.contains(query.trim(), true) || it.first.description.contains(query.trim(), true) }
     val tools = vm.exposedToolCount()
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = modifier.navigationBarsPadding()) {
+        item { PluginIntro("", "Make more possible.", "Find the right tools and skills for your conversations, all in one place.") }
+        item { PluginSearch(query, { query = it }, "Search installed plugins") }
         item {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF14324A), Color(0xFF2B1F55)))).padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Plugins", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            if (vm.pluginsOn) "$tools tools ready · MAGIN X decides when to use them" else "Off · MAGIN X answers without tools",
-                            color = Color(0xFFCFD8FF), fontSize = 13.sp
-                        )
-                    }
-                    NeonToggle(vm.pluginsOn, Pro.Green) { vm.setPluginsOnPref(it) }
+            PluginBanner("Your tools, your choice.", if (vm.pluginsOn) "$tools tools ready · Turn off tools you don't need." else "Plugins are off · MAGIN X answers without tools.") {
+                Box(Modifier.semantics(mergeDescendants = true) { contentDescription = "All plugins" }) {
+                    NeonToggle(vm.pluginsOn, PluginStyle.Accent) { vm.setPluginsOnPref(it) }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Real tools the AI calls by itself, like ChatGPT apps: open links, remember you, think step by step, keep files, read GitHub, " +
-                        "and any MCP server you add. Every reply shows which plugins it used.",
-                    color = Color(0xFFB8C4F0), fontSize = 12.sp
-                )
             }
         }
-        if (list.isEmpty()) {
-            item { Text("Loading your plugins…", color = Mx.Sub, modifier = Modifier.padding(8.dp)) }
-        }
+        item { Section("Installed · ${list.size}") }
+        if (list.isEmpty()) item { Text(if (all.isEmpty()) "No installed plugins yet, or still loading." else "No installed plugins match your search.", color = PluginStyle.Muted, modifier = Modifier.padding(8.dp)) }
         items(list, key = { it.first.id }) { (p, on) ->
-            ProPluginCard(p, vm.pluginStatus(p.id), showCode = false, onClick = { onOpen(p.id) }) {
-                NeonToggle(on, Color(com.absolute.maginx.plugins.Looks.of(p).accent)) { vm.setPluginEnabled(p.id, it) }
+            PluginListCard(p, vm.pluginStatus(p.id), onClick = { onOpen(p.id) }) {
+                Box(Modifier.semantics(mergeDescendants = true) { contentDescription = "Enable ${p.name}" }) {
+                    NeonToggle(on, PluginStyle.Accent) { vm.setPluginEnabled(p.id, it) }
+                }
             }
         }
         item {
@@ -189,25 +281,9 @@ private fun DiscoverTab(vm: MxViewModel, onInstall: (PluginDef) -> Unit, onOpen:
     fun match(p: PluginDef) = q.isEmpty() || p.name.lowercase().contains(q) || p.description.lowercase().contains(q)
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = modifier.navigationBarsPadding()) {
-        item {
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Mx.Surface2).padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Outlined.Search, null, tint = Mx.Sub, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text("Search plugins and the MCP Registry", color = Mx.Sub, fontSize = 16.sp)
-                    BasicTextField(
-                        query, { query = it }, singleLine = true,
-                        textStyle = TextStyle(color = Mx.Text, fontSize = 16.sp), cursorBrush = SolidColor(Mx.Blue),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { submitted = query.trim() }),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        }
+        item { PluginIntro("EXPLORE", "Make more possible.", "Find the right tools for your conversations. Review setup before connecting.") }
+        item { PluginSearch(query, { query = it }, "Search plugins and the MCP Registry") { submitted = query.trim() } }
+        item { PluginBanner("Your tools, your choice.", "Connections and permissions depend on the plugin and its server.") }
         val cats = (Catalog.starter + Catalog.code + Catalog.featuredAll).map { com.absolute.maginx.plugins.Looks.of(it).category }.distinct()
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -268,8 +344,8 @@ private fun DiscoverTab(vm: MxViewModel, onInstall: (PluginDef) -> Unit, onOpen:
 @Composable
 private fun StoreCard(vm: MxViewModel, p: PluginDef, onInstall: (PluginDef) -> Unit, onOpen: (String) -> Unit, onTry: ((String) -> Unit)? = null) {
     val installed = vm.isPluginInstalled(p)
-    ProPluginCard(
-        p, null, showCode = true,
+    PluginListCard(
+        p, null,
         onClick = { if (installed) vm.installedPlugins().firstOrNull { it.first.id == p.id || (p.url != null && it.first.url == p.url) }?.let { onOpen(it.first.id) } },
         onTry = if (installed) onTry else null
     ) {
@@ -297,18 +373,17 @@ private fun AddTab(vm: MxViewModel, onInstall: (PluginDef) -> Unit, modifier: Mo
         scope.launch { result = vm.previewImport(text); busy = false }
     }
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp).navigationBarsPadding()) {
-        Text("Add anything", color = Mx.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        PluginIntro("ADD TO YOUR WORKSPACE", "Bring your own tools.", "Preview a supported plugin or skill before you choose to add it.")
         Spacer(Modifier.height(4.dp))
         Text(
-            "Paste an npx / npm / uvx / pip / docker command, a package name, a Claude plugin command, a GitHub repo, a SKILL.md link, " +
-                "an MCP server URL or MCP JSON. MAGIN X works out what it is and converts it for your phone: servers run on the phone or in " +
-                "the cloud (plugins = upgrades with new tools), skills plug straight into the AI's brain. Or just ask in chat: “install the Notion plugin”.",
+            "Paste a command, package, GitHub repo, SKILL.md link, MCP server URL or JSON. Checking may contact its source. " +
+                "Some tools need the existing external Termux or a reachable server; compatibility varies. Review the result and permissions before installing.",
             color = Mx.Sub, fontSize = 13.sp
         )
         Spacer(Modifier.height(12.dp))
         MxField(text, { text = it; result = null }, "Command, package, repo, link or JSON", minLines = 4)
         Spacer(Modifier.height(8.dp))
-        Text("Examples", color = Mx.Faint, fontSize = 12.sp)
+        Text("Examples · tap to fill, then choose Check", color = Mx.Faint, fontSize = 12.sp)
         Spacer(Modifier.height(6.dp))
         listOf(
             "npx -y @modelcontextprotocol/server-memory",
@@ -323,7 +398,7 @@ private fun AddTab(vm: MxViewModel, onInstall: (PluginDef) -> Unit, modifier: Mo
             Text(
                 sample, color = Mx.Text, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(bottom = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Mx.Surface)
-                    .clickable { text = sample; result = null; check() }.padding(horizontal = 10.dp, vertical = 8.dp)
+                    .clickable { text = sample; result = null }.padding(horizontal = 10.dp, vertical = 8.dp)
             )
         }
         Spacer(Modifier.height(12.dp))
@@ -587,10 +662,11 @@ private fun PluginDetail(vm: MxViewModel, id: String, onClose: () -> Unit, onTry
     }
     AlertDialog(
         onDismissRequest = onClose,
-        containerColor = Mx.Surface,
+        containerColor = PluginStyle.Surface,
         title = {
             Column {
-                Text("${p.icon} ${p.name}", color = Mx.Text)
+                Text("PLUGIN DETAILS", color = PluginStyle.Accent, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+                Text("${p.icon} ${p.name}", color = PluginStyle.White)
                 Text(listOf(p.kindLabel, p.author, "v" + p.version).filter { it.isNotBlank() }.joinToString(" · "), color = Mx.Faint, fontSize = 12.sp)
             }
         },
@@ -711,20 +787,8 @@ private fun SkillsTab(vm: MxViewModel, modifier: Modifier) {
     val count = vm.activeSkillCount()
     vm.skillTick
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = modifier.navigationBarsPadding()) {
-        item {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF0B2A1C), Color(0xFF0D1117)))).border(1.dp, Pro.GlassLine, RoundedCornerShape(22.dp)).padding(18.dp)) {
-                Text("Skills", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("$count of ${com.absolute.maginx.ai.Skills.every().size} on · each joins only when it fits your message", color = Color(0xFFB7F7CF), fontSize = 13.sp)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Expert playbooks MAGIN X follows: real-repo coding, polished UI, Android apps, art direction, vector graphics, " +
-                        "execution plans and roast receipts. Add more from any GitHub repo, `npx skills add …` or a Claude plugin in the Add tab " +
-                        "(or ask in chat). Installed skills are listed in the AI's prompt and their full playbook joins when your message fits. " +
-                        "Safety, truth and your own instructions always come first.",
-                    color = Color(0xFF9FB8A8), fontSize = 12.sp
-                )
-            }
-        }
+        item { PluginIntro("YOUR INSTRUCTIONS", "Make every answer yours.", "Skills add guidance when a request fits. Review the rules and choose what is on.") }
+        item { PluginBanner("Guidance, not a tool", "$count of ${com.absolute.maginx.ai.Skills.every().size} skills on · Safety, truth and your instructions come first.") }
         com.absolute.maginx.ai.Skills.categories.forEach { cat ->
             item(key = "cat_$cat") { Section(cat) }
             items(com.absolute.maginx.ai.Skills.every().filter { it.category == cat }, key = { "sk_" + it.id }) { sk -> SkillCard(vm, sk) }
@@ -753,8 +817,8 @@ private fun SkillCard(vm: MxViewModel, sk: com.absolute.maginx.ai.Skill) {
     }
     var open by remember { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Pro.Card)
-            .border(1.dp, if (on) accent.copy(alpha = 0.35f) else Pro.Zinc800, RoundedCornerShape(18.dp)).clickable { open = !open }.padding(14.dp)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(PluginStyle.Surface)
+            .border(1.dp, if (on) PluginStyle.Accent.copy(alpha = 0.45f) else PluginStyle.Outline, RoundedCornerShape(18.dp)).clickable { open = !open }.padding(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Pro.Glass).border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {

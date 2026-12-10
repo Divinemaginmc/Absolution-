@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -621,31 +622,9 @@ internal fun CodexTab(vm: MxViewModel, onTry: (String) -> Unit, modifier: Modifi
 
     Column(modifier) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f).navigationBarsPadding()) {
-            item {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF1B2A4A), Color(0xFF3A1F4F)))).padding(20.dp)) {
-                    Text("Codex", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text("Instant skills: live data and built-in features. All free, no sign-up.", color = Color(0xFFCFD8FF), fontSize = 14.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Text("$installed codex skills on · they switch on by themselves when your message needs them", color = Color(0xFFB8C4F0), fontSize = 12.sp)
-                }
-            }
-            item {
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Mx.Surface2).padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Outlined.Search, null, tint = Mx.Sub, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Box(Modifier.weight(1f)) {
-                        if (query.isEmpty()) Text("Search the codex", color = Mx.Sub, fontSize = 16.sp)
-                        BasicTextField(
-                            query, { query = it }, singleLine = true,
-                            textStyle = TextStyle(color = Mx.Text, fontSize = 16.sp), cursorBrush = SolidColor(Mx.Blue),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
+            item { PluginIntro("BUILT-IN CAPABILITIES", "Quick answers, ready to go.", "Explore the Codex tools that can help with everyday questions.") }
+            item { PluginSearch(query, { query = it }, "Search the codex") }
+            item { PluginBanner("Instant tools", "$installed Codex tools on · Some tools need internet access.") }
             if (shown.isEmpty()) {
                 item { Text("Nothing in the codex matches \"$query\".", color = Mx.Sub, modifier = Modifier.padding(8.dp)) }
             }
@@ -654,7 +633,8 @@ internal fun CodexTab(vm: MxViewModel, onTry: (String) -> Unit, modifier: Modifi
                 items(list, key = { it.id }) { p ->
                     val on = isOn(p)
                     val locked = p.builtInKey == "always"
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Mx.Surface).padding(14.dp)) {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(PluginStyle.Surface)
+                        .border(1.dp, PluginStyle.Outline, RoundedCornerShape(18.dp)).padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(Mx.Surface2), contentAlignment = Alignment.Center) {
                                 if (p.icon != null) Icon(p.icon, null, tint = Mx.Text, modifier = Modifier.size(24.dp))
