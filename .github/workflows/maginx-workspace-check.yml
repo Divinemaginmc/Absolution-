@@ -419,6 +419,8 @@ jobs:
           SOURCE_SHA: ${{ steps.source.outputs.sha }}
         run: |
           set -euo pipefail
+          stage=notes
+          trap 'echo "::error title=Release publication::Failed at $stage (line $LINENO)"' ERR
           tag="maginx-website-test-${SOURCE_RUN}"
           {
             echo 'Early test of the existing MAGIN X Android app. The new Design Guide, Coder, Super Prompt and website polish handoff remain HTML prototypes and are not in this APK.'
@@ -429,9 +431,16 @@ jobs:
             echo "Source workflow run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN"
             echo "APK SHA-256: $(sha256sum tested/MAGIN-X-Codex-test.apk | cut -d' ' -f1)"
           } > release-notes.md
-          gh release create "$tag" --target "$SOURCE_SHA" --draft --prerelease --title 'MAGIN X · Android website test' --notes-file release-notes.md tested/MAGIN-X-Codex-test.apk tested/MAGIN-X-Codex-test-SHA256.txt
+          stage=create
+          if ! gh release create "$tag" --target "$SOURCE_SHA" --draft --prerelease --title 'MAGIN X · Android website test' --notes-file release-notes.md tested/MAGIN-X-Codex-test.apk tested/MAGIN-X-Codex-test-SHA256.txt > release-create.log 2>&1; then
+            echo "::error title=Release creation::$(tail -c 1200 release-create.log | tr '\n' ' ')"
+            exit 1
+          fi
+          stage=download
           mkdir uploaded
           gh release download "$tag" --pattern 'MAGIN-X-Codex-test.apk' --dir uploaded
+          stage=compare
           cmp tested/MAGIN-X-Codex-test.apk uploaded/MAGIN-X-Codex-test.apk
           python3 tools/check_maginx_apk.py uploaded/MAGIN-X-Codex-test.apk
+          stage=publish
           gh release edit "$tag" --draft=false
