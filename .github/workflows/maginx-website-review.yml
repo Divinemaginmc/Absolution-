@@ -26,7 +26,15 @@ jobs:
       - run: npm test
       - name: Mobile-width review UI integration
         timeout-minutes: 2
-        run: timeout --kill-after=5s 60s node tests/review-ui-integration.cjs
+        run: |
+          set +e
+          timeout --kill-after=5s 60s node tests/review-ui-integration.cjs > review-ui-test.log 2>&1
+          result=$?
+          cat review-ui-test.log
+          if [ "$result" -ne 0 ]; then
+            echo "::error::Review UI test failed (exit $result). $(tail -c 1500 review-ui-test.log | tr '\n' ' ')"
+          fi
+          exit "$result"
       - name: Real Chromium integration
         timeout-minutes: 3
         run: |
