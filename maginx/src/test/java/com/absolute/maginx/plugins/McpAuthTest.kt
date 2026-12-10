@@ -100,6 +100,7 @@ class McpAuthTest {
             registrations++
             val req = PJson.obj(x.body)!!
             assertEquals(listOf(McpAuth.REDIRECT), req["redirect_uris"])
+            assertEquals("native", req.str("application_type"))
             assertEquals("none", req.str("token_endpoint_auth_method"))
             json(201, mapOf("client_id" to "cli_test", "redirect_uris" to req["redirect_uris"]))
         }

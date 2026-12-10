@@ -35,6 +35,26 @@ import org.junit.runner.RunWith
 class PluginUiTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun signInFeedbackStaysInsideThePanelAndLinkCanBeCopied() {
+        var busy by mutableStateOf(false)
+        var message by mutableStateOf<String?>(null)
+        var hasLink by mutableStateOf(false)
+        var copies = 0
+        compose.setContent {
+            MxTheme {
+                PluginSignInPanel("InstantReply", busy, message, hasLink,
+                    onSignIn = { busy = true }, onCopy = { copies++ })
+            }
+        }
+        compose.onNodeWithText("Sign in").performClick()
+        compose.onNodeWithText("Preparing sign-in", substring = true).assertIsDisplayed()
+        compose.runOnIdle { busy = false; message = "Couldn't start sign-in: registration refused" }
+        compose.onNodeWithText("registration refused", substring = true).assertIsDisplayed()
+        compose.runOnIdle { hasLink = true }
+        compose.onNodeWithText("Copy sign-in link").performClick()
+        compose.runOnIdle { assertEquals(1, copies) }
+    }
+
     @Test fun mobileTabsSearchAndPluginActionsRemainIndependent() {
         var tab by mutableIntStateOf(0)
         var text by mutableStateOf("")

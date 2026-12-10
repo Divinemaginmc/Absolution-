@@ -1,5 +1,7 @@
 package com.absolute.maginx.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,6 +56,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -650,19 +653,30 @@ private fun PluginDetail(vm: MxViewModel, id: String, onClose: () -> Unit, onTry
     var refreshing by remember { mutableStateOf(false) }
     var signingIn by remember { mutableStateOf(false) }
     var signInLink by remember { mutableStateOf<String?>(null) }
+    var signInMessage by remember(id) { mutableStateOf<String?>(null) }
     val clip = LocalClipboardManager.current
+    val context = LocalContext.current
     val status = vm.pluginStatus(id)
     val needsSignIn = p.kind == "mcp" && vm.pluginNeedsSignIn(id)
     val signedIn = p.kind == "mcp" && vm.pluginSignedIn(id)
     fun startSignIn() {
         if (signingIn) return
         signingIn = true
+        signInMessage = null
+        signInLink = null
         vm.signInPlugin(id) { link, err ->
             signingIn = false
-            if (link == null) { onToast("⚠ ${err ?: "Sign-in isn't available for this server."}"); return@signInPlugin }
+            if (link == null) {
+                signInMessage = "Couldn't start sign-in: ${err ?: "The server didn't provide a sign-in page."}"
+                return@signInPlugin
+            }
             signInLink = link
-            if (runCatching { uri.openUri(link) }.isSuccess) onToast("Sign in on ${p.name}'s page and tap Allow. You'll come straight back here.")
-            else onToast("Couldn't open a browser. Copy the sign-in link below and open it in your browser.")
+            // OAuth must leave the app, not be routed into its own WebView. Keep failures visible in this dialog.
+            val opened = runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.isSuccess
+            signInMessage = if (opened) "Complete sign-in in your browser, then return to MAGIN X."
+                else "Couldn't open a browser. Copy the sign-in link below and open it in your browser."
         }
     }
     AlertDialog(
@@ -691,27 +705,8 @@ private fun PluginDetail(vm: MxViewModel, id: String, onClose: () -> Unit, onTry
                 )
                 p.url?.let { u -> Text(u, color = Mx.Faint, fontSize = 12.sp, fontFamily = FontFamily.Monospace) }
                 if (needsSignIn) {
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x22FFB74D)).padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text("Sign in to connect", color = Mx.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Text(
-                            "${p.name} wants you to sign in before it shares its tools. MAGIN X opens its sign-in page in your browser. " +
-                                "Sign in there and tap Allow, then you come straight back and the tools load. MAGIN X never sees your password.",
-                            color = Mx.Sub, fontSize = 12.sp
-                        )
-                        Text(
-                            if (signingIn) "Opening…" else "Sign in", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White).clickable { startSignIn() }.padding(horizontal = 16.dp, vertical = 8.dp)
-                        )
-                        signInLink?.let { link ->
-                            Text(link, color = Mx.Faint, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                "Copy sign-in link", color = Mx.Blue, fontSize = 13.sp,
-                                modifier = Modifier.clickable { clip.setText(AnnotatedString(link)); onToast("Sign-in link copied.") }
-                            )
-                        }
+                    PluginSignInPanel(p.name, signingIn, signInMessage, signInLink != null, ::startSignIn) {
+                        signInLink?.let { clip.setText(AnnotatedString(it)); signInMessage = "Sign-in link copied. Open it in your browser; don't share it." }
                     }
                 } else if (signedIn) Text("✓ Signed in", color = Color(0xFF81C784), fontSize = 12.sp)
                 if (p.homepage.startsWith("http")) Text(
@@ -782,6 +777,25 @@ private fun PluginDetail(vm: MxViewModel, id: String, onClose: () -> Unit, onTry
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Done") } }
     )
+}
+
+@Composable
+internal fun PluginSignInPanel(name: String, busy: Boolean, message: String?, canCopy: Boolean, onSignIn: () -> Unit, onCopy: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x22FFB74D)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text("Sign in to connect", color = Mx.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text("$name requires sign-in. MAGIN X will open its authorization page in your phone's browser.", color = Mx.Sub, fontSize = 12.sp)
+        if (busy) Text("Preparing sign-in… this can take a moment.", color = Mx.Sub, fontSize = 12.sp)
+        message?.let { Text(it, color = Color(0xFFFFB74D), fontSize = 12.sp) }
+        Text(
+            if (busy) "Opening…" else "Sign in", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White)
+                .clickable(enabled = !busy, onClick = onSignIn).padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+        if (canCopy) Text("Copy sign-in link", color = Mx.Blue, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onCopy))
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------- Skills

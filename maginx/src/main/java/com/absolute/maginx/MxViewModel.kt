@@ -551,8 +551,15 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     /** Prepares the server's sign-in page. [onReady] gets the browser link, or null and a readable problem. */
     fun signInPlugin(id: String, onReady: (url: String?, error: String?) -> Unit) {
         viewModelScope.launch {
-            val h = host()
-            val r = withContext(Dispatchers.IO) { runCatching { h.beginSignIn(id) } }
+            // Include host initialization: otherwise an exception here leaves the dialog stuck on Opening.
+            val r = try {
+                val h = host()
+                withContext(Dispatchers.IO) { runCatching { h.beginSignIn(id) } }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
             pluginsTick++
             r.fold({ onReady(it, null) }, { e -> onReady(null, e.message ?: e.javaClass.simpleName) })
         }

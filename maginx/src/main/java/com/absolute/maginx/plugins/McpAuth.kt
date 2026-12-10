@@ -143,6 +143,8 @@ object McpAuth {
             "redirect_uris" to listOf(redirect),
             "grant_types" to listOf("authorization_code", "refresh_token"),
             "response_types" to listOf("code"),
+            // This is an Android native app with a private-use redirect URI, not a web client.
+            "application_type" to "native",
             "token_endpoint_auth_method" to "none"
         )
         if (server.scope.isNotBlank()) body["scope"] = server.scope
