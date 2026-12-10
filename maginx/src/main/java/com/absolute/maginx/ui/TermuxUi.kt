@@ -425,7 +425,8 @@ private fun ConsoleTab(c: TermuxConsole, vm: MxViewModel, onLinux: () -> Unit) {
         ) {
             val estCols = ((maxWidth.value - 12f) / charWidthDp).toInt().coerceIn(40, 160)
             val estRows = ((maxHeight.value - 8f) / rowHeightDp).toInt().coerceIn(14, 65)
-            LaunchedEffect(estCols, estRows, c.activeSessionIdx) {
+            val sessionId = c.sessions.getOrNull(c.activeSessionIdx)?.id
+            LaunchedEffect(estCols, estRows, sessionId, c.ptyRunning) {
                 c.resizePty(estCols, estRows)
             }
             LaunchedEffect(c.ptyTick) {

@@ -19,7 +19,7 @@
  *
  * Settings come from ~/.maginx/bridge.json (or MX_CONF): {port, host, secret, root, tunnel, report}.
  */
-const VERSION = '1.1.1';
+const VERSION = '1.1.2';
 const http = require('http');
 const fs = require('fs');
 const os = require('os');
@@ -270,6 +270,8 @@ const PY_PTY_HELPER = [
   'shell = os.environ.get("MX_PTY_SHELL", "sh")',
   'pid, fd = pty.fork()',
   'if pid == 0:',
+  '    try: os.close(3)',
+  '    except OSError: pass',
   '    argv = [shell, "-lc", cmd] if cmd else [shell, "-il"]',
   '    os.execvp(shell, argv)',
   'try:',
@@ -278,36 +280,68 @@ const PY_PTY_HELPER = [
   '    pass',
   'in_fd = sys.stdin.fileno()',
   'out_fd = sys.stdout.fileno()',
-  'fds = [fd, in_fd]',
+  'control_fd = 3',
+  'fds = [fd, in_fd, control_fd]',
+  'control = b""',
+  'pending_input = bytearray()',
+  'fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) | os.O_NONBLOCK)',
   'while True:',
   '    try:',
-  '        r, _, _ = select.select(fds, [], [], 0.2)',
+  '        r, w, _ = select.select(fds, [fd] if pending_input else [], [], 0.2)',
   '    except Exception:',
   '        break',
   '    if fd in r:',
   '        try:',
   '            d = os.read(fd, 8192)',
   '            if not d: break',
-  '            os.write(out_fd, d)',
+  '            while d:',
+  '                n = os.write(out_fd, d)',
+  '                d = d[n:]',
+  '        except BlockingIOError:',
+  '            pass',
   '        except OSError:',
   '            break',
   '    if in_fd in r:',
   '        try:',
   '            d = os.read(in_fd, 4096)',
   '            if not d:',
-  '                fds = [fd]',
-  '            elif d.startswith(b"\x1b]9999;") and b"\x07" in d:',
-  '                hdr, rest = d.split(b"\x07", 1)',
-  '                parts = hdr[7:].decode("ascii", "ignore").split(";")',
-  '                if len(parts) == 2:',
-  '                    c2, r2 = int(parts[0]), int(parts[1])',
-  '                    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", r2, c2, 0, 0))',
-  '                    os.kill(pid, signal.SIGWINCH)',
-  '                if rest: os.write(fd, rest)',
+  '                fds.remove(in_fd)',
   '            else:',
-  '                os.write(fd, d)',
+  '                pending_input.extend(d)',
+  '                if len(pending_input) > 16 * 1024 * 1024:',
+  '                    os.write(out_fd, b"\\r\\n[terminal input buffer exceeded; session stopped]\\r\\n")',
+  '                    os.kill(pid, signal.SIGTERM)',
+  '                    break',
   '        except OSError:',
-  '            fds = [fd]',
+  '            fds.remove(in_fd)',
+  '    if control_fd in r:',
+  '        try:',
+  '            d = os.read(control_fd, 1024)',
+  '            if not d:',
+  '                fds.remove(control_fd)',
+  '            else:',
+  '                control += d',
+  '                while b"\\n" in control:',
+  '                    line, control = control.split(b"\\n", 1)',
+  '                    parts = line.decode("ascii", "ignore").split(";")',
+  '                    if len(parts) == 2:',
+  '                        try:',
+  '                            c2, r2 = int(parts[0]), int(parts[1])',
+  '                            fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", r2, c2, 0, 0))',
+  '                            os.kill(pid, signal.SIGWINCH)',
+  '                        except (ValueError, OSError):',
+  '                            pass',
+  '                if len(control) > 4096: control = b""',
+  '        except OSError:',
+  '            fds.remove(control_fd)',
+  '    if fd in w and pending_input:',
+  '        try:',
+  '            n = os.write(fd, pending_input[:4096])',
+  '            del pending_input[:n]',
+  '        except BlockingIOError:',
+  '            pass',
+  '        except OSError:',
+  '            break',
   '_, st = os.waitpid(pid, 0)',
   'sys.exit(os.WEXITSTATUS(st) if os.WIFEXITED(st) else 1)'
 ].join('\n');
@@ -328,8 +362,11 @@ function ptyStart(body) {
   const cwd = resolvePath(body.cwd || '.');
   if (!fs.existsSync(cwd)) return { status: 400, json: { error: 'No such folder: ' + cwd } };
   if (ptys.size >= 6) {
-    const oldest = ptys.keys().next().value;
-    if (oldest) ptyStop({ id: oldest });
+    // Reclaim only exited sessions; never terminate another live shell to make room.
+    for (const [key, terminal] of ptys) {
+      if (terminal.child.exitCode !== null || terminal.child.signalCode) ptys.delete(key);
+    }
+    if (ptys.size >= 6) return { status: 429, json: { error: 'Terminal session limit reached. Close a session before opening another.' } };
   }
   const id = 't' + (++ptySeq);
   const promptCmd = '__mx_ec=$?; printf "\\033]777;mx_exit;%d\\007" "$__mx_ec"';
@@ -343,7 +380,7 @@ function ptyStart(body) {
   const scriptBin = hasBin('script');
   let child;
   if (py) {
-    child = spawn(py, ['-u', '-c', PY_PTY_HELPER], { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    child = spawn(py, ['-u', '-c', PY_PTY_HELPER], { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] });
   } else if (scriptBin) {
     const inner = cmd ? (SHELL + ' -lc ' + JSON.stringify(cmd)) : (SHELL + ' -il');
     child = spawn(scriptBin, ['-qefc', inner, '/dev/null'], { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -351,7 +388,7 @@ function ptyStart(body) {
     const args = cmd ? ['-lc', cmd] : ['-i'];
     child = spawn(SHELL, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
   }
-  const t = { id, cmd: cmd || 'bash', cwd, cols, rows, child, chunks: [], baseSeq: 0, seq: 0, bytes: 0, started: Date.now() };
+  const t = { id, cmd: cmd || 'bash', cwd, cols, rows, child, resizeSupported: !!py, chunks: [], baseSeq: 0, seq: 0, bytes: 0, started: Date.now() };
   const push = (str) => {
     if (!str) return;
     t.chunks.push({ seq: ++t.seq, data: str });
@@ -362,6 +399,14 @@ function ptyStart(body) {
       t.baseSeq = dropped.seq;
     }
   };
+  child.stdin.on('error', (e) => {
+    t.inputError = true;
+    push('\r\n[terminal input pipe closed: ' + e.message + ']\r\n');
+  });
+  if (t.resizeSupported) child.stdio[3].on('error', (e) => {
+    t.resizeError = true;
+    push('\r\n[terminal resize pipe closed: ' + e.message + ']\r\n');
+  });
   // Child output can split any UTF-8 character between chunks. Decode each stream incrementally.
   for (const stream of [child.stdout, child.stderr]) {
     const decoder = new StringDecoder('utf8');
@@ -371,7 +416,7 @@ function ptyStart(body) {
   child.on('error', (e) => push('\r\n\x1b]777;mx_exit;1\x07[failed to start: ' + e.message + ']\r\n'));
   child.on('close', (code) => { if (typeof code === 'number') push('\x1b]777;mx_exit;' + code + '\x07'); });
   ptys.set(id, t);
-  return { status: 200, json: { id, cmd: t.cmd, cwd, cols, rows, running: true, seq: 0 } };
+  return { status: 200, json: { id, cmd: t.cmd, cwd, cols, rows, resizeSupported: t.resizeSupported, running: true, seq: 0 } };
 }
 
 function ptyPoll(body) {
@@ -391,10 +436,14 @@ function ptyInput(body) {
   if (body.cols && body.rows) {
     const c = Math.min(Math.max(Number(body.cols) || t.cols, 32), 200);
     const r = Math.min(Math.max(Number(body.rows) || t.rows, 10), 80);
+    if (!t.resizeSupported || t.resizeError || !t.child.stdio[3] || !t.child.stdio[3].writable) {
+      return { status: 409, json: { error: 'Terminal resize needs Python in Termux; session remains open.' } };
+    }
     t.cols = c; t.rows = r;
-    t.child.stdin.write('\x1b]9999;' + c + ';' + r + '\x07');
+    t.child.stdio[3].write(c + ';' + r + '\n');
   }
   if (body.data !== undefined && body.data !== null && String(body.data).length > 0) {
+    if (t.inputError) return { status: 409, json: { error: 'Terminal input pipe is closed.' } };
     t.child.stdin.write(String(body.data));
   }
   return { status: 200, json: { ok: true, seq: t.seq } };

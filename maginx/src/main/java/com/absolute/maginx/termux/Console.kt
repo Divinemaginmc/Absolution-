@@ -74,6 +74,7 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         var lastCmd: String = ""
     ) {
         internal var inputQueue: OrderedPtyInput? = null
+        internal var resizeQueue: LatestPtyResize? = null
     }
 
     val sessions = mutableStateListOf<PtySession>()
@@ -289,6 +290,8 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         sess.job?.cancel()
         sess.inputQueue?.close()
         sess.inputQueue = null
+        sess.resizeQueue?.close()
+        sess.resizeQueue = null
         sess.running = false
         sessions.removeAt(idx)
         scope.launch(Dispatchers.IO) { runCatching { sess.pty.stop() } }
@@ -304,6 +307,14 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
     private fun startSessionLoop(sess: PtySession, cmd: String, cwd: String?) {
         sess.job?.cancel()
         sess.inputQueue?.close()
+        sess.resizeQueue?.close()
+        val resizes = LatestPtyResize(scope,
+            onApplied = { scope.launch { if (sess === activeSession()) syncActiveSnapshot() } },
+            onFailure = { error -> scope.launch {
+                if (sess === activeSession()) statusLine = "✖ " + (error.message ?: "Terminal size update failed.").take(160)
+            } }
+        ) { cols, rows -> sess.pty.resize(cols, rows) }
+        sess.resizeQueue = resizes
         val inputs = OrderedPtyInput(scope, onFailure = {
             scope.launch {
                 if (sess === activeSession()) statusLine = "✖ Input delivery uncertain. Check the terminal before retrying; reopen the session."
@@ -335,6 +346,7 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                     }
                 }
                 inputs.start()
+                resizes.start()
                 statusLine = if (sess.pty.isLineMode) "Limited line mode · update the bridge after finishing active sessions"
                 else "● live · ${sess.title.take(40)}"
                 refreshInstalledPlugins()
@@ -360,6 +372,8 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                 statusLine = "✖ $msg"
             } finally {
                 inputs.close()
+                resizes.close()
+                if (sess.resizeQueue === resizes) sess.resizeQueue = null
                 if (sess.inputQueue === inputs) {
                     sess.inputQueue = null
                     sess.running = false
@@ -428,13 +442,12 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
 
     /** Resizes the live PTY grid dynamically to match the phone's screen columns & rows. */
     fun resizePty(cols: Int, rows: Int) {
+        val sess = activeSession() ?: return
         val c = cols.coerceIn(36, 180)
         val r = rows.coerceIn(12, 75)
-        val sess = activeSession() ?: return
-        if (sess.pty.screen.cols == c && sess.pty.screen.rows == r) return
-        scope.launch(Dispatchers.IO) {
-            runCatching { sess.pty.resize(c, r) }
-            withContext(Dispatchers.Main) { syncActiveSnapshot() }
+        // The queue waits for startup and serializes in-flight requests; newer pending sizes replace older ones.
+        if (sess.resizeQueue?.enqueue(c, r) != true && sess.running) {
+            statusLine = "✖ Terminal size update could not be queued."
         }
     }
 

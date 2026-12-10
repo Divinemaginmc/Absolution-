@@ -60,7 +60,7 @@ async function main() {
     ok((await call('GET', '/health', undefined, 'wrong-key-wrong-key')).status === 401, 'wrong key is refused');
     ok((await call('GET', '/health', undefined, '')).status === 401, 'missing key is refused');
     const h = await call('GET', '/health');
-    ok(h.status === 200 && h.json.ok && h.json.bridge === '1.1.1', 'health with the key: ' + (h.json && h.json.node));
+    ok(h.status === 200 && h.json.ok && h.json.bridge === '1.1.2', 'health with the key: ' + (h.json && h.json.node));
 
     console.log('run');
     const r1 = await call('POST', '/run', { cmd: 'echo hello && echo oops 1>&2; exit 3' });
@@ -163,12 +163,57 @@ async function main() {
       }
       ok(decoded.includes('€') && !decoded.includes('�'), 'PTY preserves UTF-8 split across output chunks');
       await call('POST', '/pty/stop', { id: split.json.id });
+      // Resize and typing use separate pipes: no resize control sequence may leak into the shell.
+      const resized = await call('POST', '/pty/input', { id: ptyId, cols: 92, rows: 31, data: 'stty size\r' });
+      let screenText = ''; let resizeSeq = since;
+      for (let k = 0; k < 25 && !/\b31 92\b/.test(screenText); k++) {
+        await new Promise((r) => setTimeout(r, 100));
+        const pp = await call('POST', '/pty/poll', { id: ptyId, since: resizeSeq });
+        if (pp.json && pp.json.data) screenText += pp.json.data;
+        if (pp.json && typeof pp.json.seq === 'number') resizeSeq = pp.json.seq;
+      }
+      ok(resized.status === 200 && /\b31 92\b/.test(screenText) && !screenText.includes('9999;'), 'resize and user input survive the same request');
+
+      const large = await call('POST', '/pty/start', {
+        cmd: `stty raw -echo; python3 -c 'import sys; data=sys.stdin.buffer.read(12000); print("INPUT_BYTES",len(data),flush=True)'`, cols: 80, rows: 24
+      });
+      await new Promise((r) => setTimeout(r, 500));
+      const written = await call('POST', '/pty/input', {id: large.json.id, data: 'x'.repeat(12000)});
+      let largeOutput = '', largeSeq = 0;
+      for (let k = 0; k < 40 && !largeOutput.includes('INPUT_BYTES 12000'); k++) {
+        await new Promise((r) => setTimeout(r, 100));
+        const pp = await call('POST', '/pty/poll', {id: large.json.id, since: largeSeq});
+        if (pp.json && pp.json.data) largeOutput += pp.json.data;
+        if (pp.json && typeof pp.json.seq === 'number') largeSeq = pp.json.seq;
+      }
+      ok(written.status === 200 && largeOutput.includes('INPUT_BYTES 12000'), 'large PTY input is delivered without truncation');
+      await call('POST', '/pty/stop', {id: large.json.id});
+      const others = [];
+      for (let k = 0; k < 5; k++) others.push(await call('POST', '/pty/start', {cmd: '', cols: 80, rows: 24}));
+      const atLimit = await call('POST', '/pty/start', {cmd: '', cols: 80, rows: 24});
+      const existing = await call('POST', '/pty/poll', {id: ptyId, since: resizeSeq});
+      ok(others.every(x => x.status === 200) && atLimit.status === 429 && existing.status === 200 && existing.json.running,
+        'session limit refuses new shell without killing an existing one');
+      // An exited session should not permanently consume a slot.
+      await call('POST', '/pty/input', {id: others[0].json.id, data: 'exit\r'});
+      let exited = false;
+      for (let k = 0; k < 30 && !exited; k++) {
+        await new Promise((r) => setTimeout(r, 100));
+        const polled = await call('POST', '/pty/poll', {id: others[0].json.id});
+        exited = polled.json && !polled.json.running;
+      }
+      const replacement = await call('POST', '/pty/start', {cmd: '', cols: 80, rows: 24});
+      const stillLive = await call('POST', '/pty/poll', {id: ptyId});
+      ok(exited && replacement.status === 200 && stillLive.json && stillLive.json.running,
+        'exited session is reclaimed without stopping live shells');
+      if (replacement.json && replacement.json.id) await call('POST', '/pty/stop', {id: replacement.json.id});
+      for (const other of others) if (other.json && other.json.id) await call('POST', '/pty/stop', {id: other.json.id});
       const pstop = await call('POST', '/pty/stop', { id: ptyId });
       ok(pstop.status === 200, '/pty/stop cleans up session');
       const ptyStats = await call('GET', '/stats');
       ok(ptyStats.status === 200 && ptyStats.json && Array.isArray(ptyStats.json.cores), '/stats returns CPU & memory snapshot');
 
-      console.log('Hot-upgrade simulation (v1.0.1 -> v1.1.1 via /write mx-bridge.new.js + $PPID swap)');
+      console.log('Hot-upgrade simulation (v1.0.1 -> v1.1.2 via /write mx-bridge.new.js + $PPID swap)');
       const upDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mx-hotup-'));
       const dotMx = path.join(upDir, '.maginx');
       fs.mkdirSync(dotMx, { recursive: true });
@@ -178,7 +223,7 @@ async function main() {
       const wdSrc = fs.readFileSync(path.join(__dirname, '..', 'maginx', 'src', 'main', 'assets', 'linux', 'watchdog.sh'), 'utf8');
       // Synthesize a legacy 1.0.1 bridge without /pty/* endpoints to prove the exact upgrade path
       const v101Src = v110Src
-        .replace("const VERSION = '1.1.1';", "const VERSION = '1.0.1';")
+        .replace("const VERSION = '1.1.2';", "const VERSION = '1.0.1';")
         .replace("case 'POST /pty/start': r = ptyStart(body); break;", "");
       fs.writeFileSync(path.join(dotMx, 'mx-bridge.js'), v101Src);
       fs.writeFileSync(path.join(dotMx, 'watchdog.sh'), wdSrc, { mode: 0o700 });
@@ -222,10 +267,10 @@ async function main() {
           await new Promise((r) => setTimeout(r, 180));
           try {
             const hNew = await upCall('GET', '/health');
-            if (hNew.json && hNew.json.bridge === '1.1.1') { upgraded = true; break; }
+            if (hNew.json && hNew.json.bridge === '1.1.2') { upgraded = true; break; }
           } catch {}
         }
-        ok(upgraded, 'hot-upgraded bridge comes back online at v1.1.1');
+        ok(upgraded, 'hot-upgraded bridge comes back online at v1.1.2');
         const okPty = await upCall('POST', '/pty/start', { cmd: '', cols: 80, rows: 24 });
         ok(okPty.status === 200 && okPty.json && okPty.json.id, 'upgraded bridge serves POST /pty/start cleanly');
         if (okPty.json && okPty.json.id) await upCall('POST', '/pty/stop', { id: okPty.json.id });

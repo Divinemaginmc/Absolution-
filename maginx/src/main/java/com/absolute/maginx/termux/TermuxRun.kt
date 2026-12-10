@@ -77,17 +77,18 @@ internal object PtyStartPolicy {
 
 class TermuxPty(cols: Int = 80, rows: Int = 26) {
     val screen = TermuxTools.VtScreen(cols, rows)
-    var id: String = ""
+    @Volatile var id: String = ""
         private set
-    var running: Boolean = false
+    @Volatile var running: Boolean = false
         private set
-    var exit: Int? = null
+    @Volatile var exit: Int? = null
         private set
     private var seq: Int = 0
     private var failedPolls = 0
 
     // Limited line-shell fallback state (used only if the bridge lacks /pty/start)
-    private var lineMode: Boolean = false
+    @Volatile private var lineMode: Boolean = false
+    @Volatile private var resizeSupported: Boolean = false
     val isLineMode: Boolean get() = lineMode
     private val lineBuf = StringBuilder()
     private val startupBuf = StringBuilder()
@@ -115,6 +116,7 @@ class TermuxPty(cols: Int = 80, rows: Int = 26) {
         failedPolls = 0
         exit = null
         lineMode = false
+        resizeSupported = false
         synchronized(lineBuf) { lineBuf.setLength(0); pendingCmds.clear() }
         activeJob = null
         fallbackCwd = cwd
@@ -127,6 +129,7 @@ class TermuxPty(cols: Int = 80, rows: Int = 26) {
         try {
             val o = Linux.call("/pty/start", req, timeoutMs = 20_000)
             id = o.str("id").orEmpty()
+            resizeSupported = o.bool("resizeSupported") == true
             if (id.isBlank()) throw Linux.BridgeError("Terminal bridge returned no session ID; check the connection before retrying.")
             running = true
             flushStartupKeys()
@@ -294,10 +297,13 @@ class TermuxPty(cols: Int = 80, rows: Int = 26) {
 
     fun resize(cols: Int, rows: Int) {
         if (cols == screen.cols && rows == screen.rows) return
-        screen.resizePreserving(cols, rows)
         if (id.isNotBlank() && !lineMode) {
-            runCatching { Linux.call("/pty/input", mapOf("id" to id, "cols" to cols, "rows" to rows), timeoutMs = 8_000) }
+            // Older bridges mix control messages with keystrokes; never send them a resize.
+            if (!resizeSupported) throw Linux.BridgeError("Terminal resizing unavailable. Update the bridge after finishing active sessions and ensure Python is installed.")
+            Linux.call("/pty/input", mapOf("id" to id, "cols" to cols, "rows" to rows), timeoutMs = 8_000)
         }
+        // Only change the local grid after the request succeeds; report failures to the caller.
+        screen.resizePreserving(cols, rows)
     }
 
     fun stop() {
