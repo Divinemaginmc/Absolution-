@@ -598,6 +598,9 @@ object ToolText {
         val names = list.map { it.plugin.name }.distinct()
         return buildString {
             append("PLUGINS: you have real tools from these installed plugins: ").append(names.joinToString()).append(".\n")
+            append("Use the current tool list to determine current capabilities, not guesses or an old assistant denial. ")
+            append("Earlier tool activity is historical, not proof an external action succeeded or that a plugin is connected now. ")
+            append("Do not automatically repeat a previous send, post or other side effect; respect failures and ask for confirmation when needed.\n")
             append("Use them whenever they give a better, fresher or checkable answer")
             if (list.any { it.plugin.native == "fetch" }) append("; open any link or page with fetch")
             if (list.any { it.plugin.native == "memory" }) append("; look in memory for what you know about the user and save new lasting facts (name, projects, preferences) there")

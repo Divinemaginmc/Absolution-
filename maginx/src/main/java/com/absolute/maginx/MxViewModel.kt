@@ -1866,6 +1866,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         factReceipts = true
                     }
                 } else if (research == null && !quickCmd && !studio && user.text.isNotBlank() &&
+                    (webCmd || !com.absolute.maginx.ai.ActiveChat.suppressAutomaticSearch(user.text)) &&
                     (webToggle || webCmd || persona.alwaysSearch || PromptBuilder.wantsSearch(user.text, persona.id))) {
                     status = "Searching the web…"
                     sources = (sources + WebSearch.search(user.text)).distinctBy { it.url }.take(9)
@@ -1960,7 +1961,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val agent = isAgentTurn || (phoneControl && phoneAsk) || (pluginsOn && creativeFileAsk)
                 val pureChatCmd = cmdId in setOf("roast", "eli5", "pro", "story", "quick", "tldr", "translate")
                 val wantToolLoop = agent || execIntent || phoneAsk || repoNote.isNotEmpty() || user.fileName != null ||
-                    (!pureChatCmd && pluginsOn && needsToolPass(userIn.text))
+                    (!pureChatCmd && pluginsOn && (needsToolPass(userIn.text) ||
+                        com.absolute.maginx.ai.ActiveChat.needsMessagingTools(userIn.text, thread.messages.filter { it.id != userIn.id })))
                 val h = if (wantToolLoop && (pluginsOn || agent)) runCatching { host() }.getOrNull() else null
                 var pluginTools = h?.let { withContext(Dispatchers.IO) { it.exposed() } }.orEmpty()
                 // A phone ask but no phone tools = the link went stale (phone rebooted, Termux killed). It used to
@@ -2026,9 +2028,10 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         studioProject?.let { com.absolute.maginx.ai.Studio.promptBlock(it) }.orEmpty()
                     ).filter { it.isNotBlank() }.joinToString("\n\n")
                 )
-                val history = threads.firstOrNull { it.id == threadId }?.messages.orEmpty()
-                    .filter { it.id != reply.id && !it.error }
-                    .takeLast(24)
+                val allHistory = threads.firstOrNull { it.id == threadId }?.messages.orEmpty()
+                val history = com.absolute.maginx.ai.ActiveChat.history(allHistory, reply.id)
+                val historyNote = if (allHistory.count { it.id != reply.id && !it.pending && (!it.error || it.text.isNotBlank()) } > history.size)
+                    "\n\nACTIVE CHAT: The first two and most recent messages are included; some middle turns are omitted. Don't invent missing details." else ""
                 val imagePaths = com.absolute.maginx.ai.ImageContext.pathsForTurn(history, user)
                 val encodedImages = withContext(Dispatchers.Default) { imagePaths.mapNotNull { Media.base64Jpeg(it) } }
                 if (imagePaths.isNotEmpty() && encodedImages.size != imagePaths.size) {
@@ -2038,7 +2041,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 val msgs = buildList {
-                    add(ChatEngine.Msg("system", system))
+                    add(ChatEngine.Msg("system", system + historyNote))
                     history.forEach { m ->
                         val content = buildString {
                             // Vibe Studio: the files are sent once, current, in the build rules (not every old version again).
@@ -2049,6 +2052,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                                 else -> com.absolute.maginx.ai.Commands.parse(m.text)?.let { c -> com.absolute.maginx.ai.Commands.ask(c) }?.takeIf { it.isNotBlank() } ?: m.text
                             })
                             if (m.role == "assistant" && m.research.isNotEmpty()) append(Research.historyNote(Research.parseState(m.research)))
+                            append(com.absolute.maginx.ai.ActiveChat.toolEvidence(m))
                             if (m.fileName != null) {
                                 append("\n\n[Attached file: ").append(m.fileName).append("]")
                                 m.fileText?.let { append("\n").append(it) }
@@ -2080,7 +2084,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     val execAsk = com.absolute.maginx.termux.TermuxTools.executeAsk(user.text)
                     val phoneKeys = exposed.filter { it.fn.startsWith("phone__") }.map { it.plugin.name to it.tool.name }.toSet()
                     fun phoneUses(list: List<ToolUse>): List<ToolUse> = list.filter { (it.plugin to it.tool) in phoneKeys }
-                    val toolSystem = system + (if (phoneLive) PHONE_ACT_RULES else "") +
+                    val toolSystem = system + historyNote + (if (phoneLive) PHONE_ACT_RULES else "") +
                         (if (phoneFollowUp) "\n\nThis is a retry of the preceding phone task. Open the selected app, then read its verified screen. " +
                             "Do not blindly repeat a previous side effect or send, post, buy or delete anything without the user's confirmation." else "") +
                         (if (execAsk != null) EXECUTE_RULES else "") +
