@@ -43,7 +43,7 @@ object Catalog {
     val instaDmExperimental = PluginDef(
         id = "instadm-experimental", name = "InstaDM (experimental)", icon = "💬", kind = "native",
         native = "instadm-experimental", author = "MAGIN X · based on InstaDM",
-        description = "Under development: read-only adapter. Sign-in and the Android core are not yet connected; no messages can be sent. Turn off here to stop new calls.",
+        description = "Unofficial experimental read-only Instagram connector. Requires a special build with its Android core; no sending. Turn off here to stop new calls.",
         homepage = "https://github.com/GoldRift/InstaDM", source = "built-in", prefix = "instadm"
     )
 

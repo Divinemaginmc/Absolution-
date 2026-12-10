@@ -2,6 +2,11 @@ package com.absolute.maginx.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.absolute.maginx.plugins.InstaDmLoginActivity
+import com.absolute.maginx.plugins.InstaDmSession
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -187,7 +192,7 @@ fun PluginsScreen(vm: MxViewModel, onBack: () -> Unit, onTry: (String) -> Unit =
         if (needs) setup = p
         else {
             toast = "Installing ${p.name}…"
-            vm.installPlugin(p) { err -> toast = err ?: if (p.id == Catalog.instaDmExperimental.id) "Experimental adapter installed; Instagram sign-in is not ready." else "${p.name} installed. MAGIN X can use it now." }
+            vm.installPlugin(p) { err -> toast = err ?: if (p.id == Catalog.instaDmExperimental.id) "Experimental adapter installed; a special core-enabled build is required." else "${p.name} installed. MAGIN X can use it now." }
         }
     }
 
@@ -656,6 +661,12 @@ private fun PluginDetail(vm: MxViewModel, id: String, onClose: () -> Unit, onTry
     var signInMessage by remember(id) { mutableStateOf<String?>(null) }
     val clip = LocalClipboardManager.current
     val context = LocalContext.current
+    var instaSession by remember(id) { mutableStateOf(InstaDmSession(context).exists()) }
+    val instaCoreAvailable = remember { runCatching { Class.forName("com.goldrift.instadm.core.mobile.Mobile") }.isSuccess }
+    val instaLogin = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        instaSession = InstaDmSession(context).exists()
+        onToast(if (it.resultCode == android.app.Activity.RESULT_OK) "Session saved on this phone. A successful inbox read is still needed to verify it." else "Instagram sign-in was not completed.")
+    }
     val status = vm.pluginStatus(id)
     val needsSignIn = p.kind == "mcp" && vm.pluginNeedsSignIn(id)
     val signedIn = p.kind == "mcp" && vm.pluginSignedIn(id)
@@ -725,6 +736,24 @@ private fun PluginDetail(vm: MxViewModel, id: String, onClose: () -> Unit, onTry
                             onToast("Saved ${p.name} settings.")
                         }.padding(horizontal = 14.dp, vertical = 7.dp)
                     )
+                }
+                if (p.native == "instadm-experimental") {
+                    Text(when {
+                        !instaCoreAvailable -> "This build does not include the InstaDM core. Sign-in is unavailable."
+                        Build.VERSION.SDK_INT < 28 -> "Experimental sign-in requires Android 9 or newer."
+                        instaSession -> "Session saved on this device; connection not yet verified."
+                        else -> "Not signed in. This unofficial connector may expose private messages and Instagram may restrict your account."
+                    }, color = Mx.Sub, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (instaCoreAvailable && Build.VERSION.SDK_INT >= 28 && entry.second) Chip(if (instaSession) "Change account" else "Connect Instagram") {
+                            instaLogin.launch(Intent(context, InstaDmLoginActivity::class.java))
+                        }
+                        if (instaSession) Chip("Delete session") {
+                            InstaDmSession(context).clear(); instaSession = false
+                            onToast("Local InstaDM session deleted. This does not revoke Instagram's server-side session.")
+                        }
+                    }
+                    Text("Switch off blocks new calls but cannot stop an in-flight request. No messages can be sent with this connector.", color = Mx.Sub, fontSize = 12.sp)
                 }
                 when (p.native) {
                     "memory" -> {

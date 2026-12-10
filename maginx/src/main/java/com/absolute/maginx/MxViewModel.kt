@@ -447,6 +447,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         synchronized(hostLock) {
             pluginHost ?: PluginHost(File(getApplication<Application>().filesDir, "plugins"), File(getApplication<Application>().filesDir, "workspace"))
                 .also { h ->
+                    h.instaDmReader = com.absolute.maginx.plugins.InstaDmCoreReader { com.absolute.maginx.plugins.InstaDmSession(getApplication<Application>()).read() }
                     h.creativeScript = { runCatching { getApplication<Application>().assets.open("linux/creative-tools.py").bufferedReader().use { it.readText() } }.getOrNull() }
                     h.ensureStarter(); h.probe = AndroidWebProbe(getApplication())
                     // One-time migration for existing installations; don't reinstall if the user later removes it.
@@ -512,7 +513,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun uninstallPlugin(id: String) {
-        viewModelScope.launch { val h = host(); withContext(Dispatchers.IO) { h.uninstall(id) }; pluginsTick++ }
+        viewModelScope.launch { val h = host(); withContext(Dispatchers.IO) { h.uninstall(id); if (id == Catalog.instaDmExperimental.id) com.absolute.maginx.plugins.InstaDmSession(getApplication<Application>()).clear() }; pluginsTick++ }
     }
 
     /** A user-triggered video action uses the same enabled plugin and Linux policy as chat. */

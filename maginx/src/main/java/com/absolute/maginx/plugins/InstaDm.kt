@@ -9,8 +9,8 @@ internal interface InstaDmReader {
 /**
  * Gomobile binds the pinned upstream package as com.goldrift.instadm.core.mobile.Mobile.
  * Reflection keeps ordinary MAGIN X builds independent of the experimental AAR. This adapter is
- * intentionally not connected to a session provider yet: never pass credentials via a tool argument.
- * A fresh client is closed after each request; persistent/rotated cookies need a secure session store.
+ * receives credentials only from the Android session store, never from tool arguments.
+ * A fresh client is closed after each request. Cookie rotation is not yet persisted.
  */
 internal class InstaDmCoreReader(private val session: () -> String?) : InstaDmReader {
     private fun request(method: String, vararg args: Any): String {
@@ -35,7 +35,7 @@ internal class InstaDmCoreReader(private val session: () -> String?) : InstaDmRe
 /** No send, login, session export, search-by-partial-name or account-management tools are exposed. */
 internal class InstaDmServer(private val reader: () -> InstaDmReader?) : NativeRuntime {
     override val tools = listOf(
-        ToolDef("list_threads", "Experimental read-only Instagram inbox. Sign-in is not yet implemented; never claim it connected without a successful result.",
+        ToolDef("list_threads", "Experimental read-only Instagram inbox. Read-only experimental Instagram inbox. Never claim it connected without a successful result.",
             obj("limit" to n("Maximum threads, 1–50 (default 20).")), readOnly = true),
         ToolDef("read_thread", "Read one Instagram conversation by its exact thread ID returned by list_threads. Never guess an ID.",
             obj("thread_id" to s("Exact thread ID returned by list_threads."), "limit" to n("Maximum messages, 1–50 (default 20)."), required = listOf("thread_id")), readOnly = true)
@@ -47,7 +47,7 @@ internal class InstaDmServer(private val reader: () -> InstaDmReader?) : NativeR
         if (tool == "read_thread" && (id.isEmpty() || id.length > 256 || id.any { it.isWhitespace() || Character.isISOControl(it) }))
             return ToolResult("Provide an exact thread ID returned by list_threads.", true)
         val limit = ((args["limit"] as? Number)?.toInt() ?: 20).coerceIn(1, 50)
-        val client = reader() ?: return ToolResult("InstaDM is not connected: secure sign-in and the Android core are not yet integrated into this build. No Instagram request was made.", true)
+        val client = reader() ?: return ToolResult("InstaDM is not connected, switched off, or the Android core is not included in this build. No Instagram request was made.", true)
         return try {
             ToolResult(if (tool == "list_threads") client.mailbox(limit) else client.thread(id, limit))
         } catch (_: Exception) {

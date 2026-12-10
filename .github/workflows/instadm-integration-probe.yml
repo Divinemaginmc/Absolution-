@@ -5,7 +5,11 @@ on:
   push:
     branches: ['**']
     paths:
-      - 'maginx/src/main/java/com/absolute/maginx/plugins/InstaDm.kt'
+      - 'maginx/src/main/java/com/absolute/maginx/plugins/InstaDm*.kt'
+      - 'maginx/src/main/java/com/absolute/maginx/MxViewModel.kt'
+      - 'maginx/src/main/java/com/absolute/maginx/ui/PluginStore.kt'
+      - 'maginx/src/main/AndroidManifest.xml'
+      - 'maginx/src/test/java/com/absolute/maginx/plugins/InstaDmLoginPolicyTest.kt'
       - 'maginx/src/test/java/com/absolute/maginx/plugins/InstaDmTest.kt'
       - 'maginx/src/androidTest/java/com/absolute/maginx/plugins/InstaDmCoreAndroidTest.kt'
       - '.github/workflows/instadm-integration-probe.yml'

@@ -57,6 +57,9 @@
       </intent-filter>
     </activity>
 
+    <!-- Separate WebView storage from the ordinary MAGIN X browser. -->
+    <activity android:name=".plugins.InstaDmLoginActivity" android:process=":instadm_login" android:exported="false" />
+
     <service
         android:name=".ReplyService"
         android:exported="false"
