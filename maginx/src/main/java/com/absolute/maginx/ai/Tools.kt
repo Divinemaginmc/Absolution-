@@ -482,7 +482,7 @@ object ImageGen {
     /**
      * Edits the user's own photo with an instruction ("turn this into an anime illustration"):
      * POST /v1/images/edits (OpenAI-compatible, multipart). Needs a gen.pollinations.ai key; returns null when
-     * every model refuses, so the caller can fall back to describe-then-draw.
+     * every model refuses. Generative edits may alter faces or other details; no faithful cutout is guaranteed.
      */
     suspend fun edit(photo: File, instruction: String, aspect: Aspect, key: String, outDir: File): Pair<File, String>? = withContext(Dispatchers.IO) {
         if (key.isBlank() || !photo.exists()) return@withContext null

@@ -3,10 +3,14 @@ on:
   push:
     paths:
       - 'prototypes/maginx/**'
+      - 'site/public/admin.html'
+      - 'supabase/functions/maginx-admin/**'
       - '.github/workflows/maginx-website-review.yml'
   pull_request:
     paths:
       - 'prototypes/maginx/**'
+      - 'site/public/admin.html'
+      - 'supabase/functions/maginx-admin/**'
       - '.github/workflows/maginx-website-review.yml'
   workflow_dispatch:
 permissions:

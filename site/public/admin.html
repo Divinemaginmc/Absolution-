@@ -526,9 +526,11 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     <section class="view hidden" id="v-mxskills">
       <div class="grid g21">
         <div class="card">
-          <h3>New skill from a rough idea</h3>
-          <label class="f">Paste your idea (any format)</label><textarea id="skIdea" rows="6" placeholder="e.g. when people ask for a CV, make it ATS-friendly, one page, action verbs, numbers…"></textarea>
-          <div class="row" style="margin-top:10px"><button class="primary sm" id="skWrite">✨ Write the skill</button><button class="ghost sm" id="skBlank">Start blank</button><span class="muted small" id="skStatus"></span></div>
+          <h3>Skill creator</h3>
+          <div class="muted small">Describe a new skill or improvements to the draft below. Ask for questions, answer what matters, then create an editable draft. Nothing is published until you choose Publish. Your idea, answers and current draft (including media links) are sent to the configured AI provider.</div>
+          <label class="f">Idea or changes</label><textarea id="skIdea" rows="6" maxlength="6000" placeholder="e.g. when people ask for a CV, make it ATS-friendly, one page, action verbs, numbers…"></textarea>
+          <div class="row" style="margin-top:10px"><button class="sm" id="skAsk" type="button">Ask useful questions</button><button class="primary sm" id="skWrite" type="button">✨ Draft skill</button><button class="ghost sm" id="skBlank" type="button">Start blank</button><span class="muted small" id="skStatus"></span></div>
+          <div id="skQuestions" class="hidden"><label class="f">Questions from the AI</label><div id="skQuestionList"></div><label class="f">Your answers (optional; include question numbers)</label><textarea id="skAnswers" rows="4" maxlength="4000" placeholder="1. …  2. …"></textarea></div>
           <div class="err" id="skErr"></div>
           <div id="skForm" class="hidden">
             <div class="grid g2"><div><label class="f">ID</label><input id="skId" maxlength="48"></div><div><label class="f">Icon</label><input id="skIcon" maxlength="8"></div></div>
@@ -565,7 +567,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
                   <label class="row small"><input type="checkbox" id="skOnImage" style="width:auto"> whenever a picture is made</label></div>
               </div>
             </details>
-            <div class="row" style="margin-top:12px"><button class="primary sm" id="skSave">Publish skill</button></div>
+            <div class="muted small" style="margin-top:12px">Review the instruction, triggers, defaults and media before publishing.</div><div class="row" style="margin-top:12px"><button class="primary sm" id="skSave">Publish skill</button></div>
           </div>
         </div>
         <div class="card"><h3>Published skills <span class="pill" id="skN"></span></h3><div class="muted tiny" style="margin-bottom:6px">Shown under Settings → Plugins → Skills, next to the built-in ones.</div><div id="skList" class="list"></div></div>
@@ -709,7 +711,8 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
           <div class="muted small">Pick an image. It is uploaded as the tile preview and the AI turns it into a reusable prompt.</div>
           <label class="f">Image</label><input type="file" id="tpFile" accept="image/png,image/jpeg,image/webp">
           <img id="tpPrev" class="hidden" alt="" style="margin-top:10px;max-width:220px;border-radius:14px;border:1px solid var(--line)">
-          <div class="row" style="margin-top:10px"><button class="primary sm" id="tpRead">🔎 Transcribe image</button><span class="muted small" id="tpStatus"></span></div>
+          <div class="row" style="margin-top:10px"><button class="primary sm" id="tpRead">🔎 Transcribe image</button><button class="sm" id="tpManual" type="button">Upload &amp; write manually</button><span class="muted small" id="tpStatus"></span></div>
+          <div class="muted tiny">If vision access fails, you can upload the preview and write the prompt yourself. The image is sent to storage.</div>
           <div class="err" id="tpErr"></div>
           <div id="tpForm" class="hidden">
             <div class="grid g3"><div><label class="f">ID</label><input id="tpId" maxlength="48"></div><div><label class="f">Emoji</label><input id="tpEmoji" maxlength="8"></div><div><label class="f">Tab</label><select id="tpCat"><option value="TRENDING">Trending</option><option value="TEMPLATES">Templates</option><option value="STYLES">Styles</option><option value="PHOTO">Your photo</option></select></div></div>
@@ -2009,10 +2012,55 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     $("skOn").checked = s.default_on !== false;
     skMediaFill(s);
   }
-  $("skBlank").onclick = () => skFill({});
+  function skCurrent() {
+    if ($("skForm").classList.contains("hidden")) return null;
+    return { id: $("skId").value, name: $("skName").value, icon: $("skIcon").value, category: $("skCat").value,
+      description: $("skDesc").value, instruction: $("skInstr").value, triggers: csv($("skTrig").value),
+      personas: csv($("skPers").value), default_on: $("skOn").checked, ...skMediaData() };
+  }
+  $("skBlank").onclick = () => {
+    if (skCurrent() && !confirm("Replace the current form with a blank draft?")) return;
+    skFill({}); $("skStatus").textContent = "Blank draft — not published.";
+  };
+  $("skAsk").onclick = async (e) => {
+    $("skErr").textContent = "";
+    const idea = $("skIdea").value, current = JSON.stringify(skCurrent()), previous = $("skQuestionList").textContent, answers = $("skAnswers").value;
+    busy(e.currentTarget, true, "Thinking…");
+    try {
+      const r = await fx("skill_questions", { idea, current, answers: previous + "\n" + answers });
+      if ($("skIdea").value !== idea || JSON.stringify(skCurrent()) !== current || $("skAnswers").value !== answers || $("skQuestionList").textContent !== previous) {
+        $("skErr").textContent = "Your input changed while the AI was working; the questions were not applied."; return;
+      }
+      $("skQuestionList").textContent = r.questions.length ? r.questions.map((q, i) => `${i + 1}. ${q}`).join("  ") : "No further questions suggested. You can draft or add details.";
+      $("skQuestions").classList.remove("hidden");
+      $("skStatus").textContent = "Questions are suggestions; your answers are kept until you clear them.";
+    } catch (err) { $("skErr").textContent = err.message; }
+    finally { busy(e.currentTarget, false); }
+  };
   $("skWrite").onclick = async (e) => {
-    $("skErr").textContent = ""; busy(e.currentTarget, true, "Writing…");
-    try { const r = await fx("skill_write", { idea: $("skIdea").value }); skFill(r.skill); $("skStatus").innerHTML = '<span class="ok">✓ Review it, then publish</span>'; } catch (err) { $("skErr").textContent = err.message; }
+    $("skErr").textContent = "";
+    const current = skCurrent(), before = JSON.stringify(current);
+    if (current && !confirm("Replace the current draft's text with an AI suggestion? Media and ID will be kept. Review before publishing.")) return;
+    const idea = $("skIdea").value, answers = $("skAnswers").value;
+    const questions = $("skQuestionList").textContent;
+    busy(e.currentTarget, true, "Writing…");
+    try {
+      const r = await fx("skill_write", { idea, answers: questions + "\n" + answers, current: JSON.stringify(current || "") });
+      if (JSON.stringify(skCurrent()) !== before || $("skIdea").value !== idea || $("skAnswers").value !== answers || $("skQuestionList").textContent !== questions) {
+        $("skErr").textContent = "Your input changed while the AI was working; the suggestion was not applied. Your draft is unchanged.";
+      } else {
+        if (!current) skFill(r.skill);
+        else {
+          // Do not touch ID or any media controls, including disabled/unsaved fields.
+          const d = r.skill;
+          $("skName").value = d.name || ""; $("skIcon").value = d.icon || "✨"; $("skCat").value = d.category || "Planning";
+          $("skDesc").value = d.description || ""; $("skInstr").value = d.instruction || "";
+          $("skTrig").value = (d.triggers || []).join(", "); $("skPers").value = (d.personas || []).join(", ");
+          $("skOn").checked = d.default_on !== false;
+        }
+        $("skStatus").textContent = "Draft ready — review everything, then publish if approved.";
+      }
+    } catch (err) { $("skErr").textContent = err.message; }
     busy(e.currentTarget, false);
   };
   $("skSave").onclick = async () => {
@@ -2414,7 +2462,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     if (t.image) { $("tpPrev").src = t.image; $("tpPrev").classList.remove("hidden"); }
   }
   $("tpFile").onchange = async () => {
-    const f = $("tpFile").files[0]; if (!f) return;
+    const f = $("tpFile").files[0]; tpB64 = ""; if (!f) return;
     $("tpErr").textContent = "";
     try { tpB64 = await downscale(f); $("tpPrev").src = "data:image/jpeg;base64," + tpB64; $("tpPrev").classList.remove("hidden"); } catch (err) { $("tpErr").textContent = err.message; }
   };
@@ -2423,6 +2471,18 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     if (!tpB64) { $("tpErr").textContent = "Choose an image first."; return; }
     busy(e.currentTarget, true, "Reading the image…");
     try { const r = await fx("template_image", { b64: tpB64, mime: "image/jpeg" }); tpFill({ ...r.template, image: r.image }); $("tpStatus").innerHTML = '<span class="ok">✓ Review it, then publish</span>'; } catch (err) { $("tpErr").textContent = err.message; }
+    busy(e.currentTarget, false);
+  };
+  $("tpManual").onclick = async (e) => {
+    $("tpErr").textContent = "";
+    if (!tpB64) { $("tpErr").textContent = "Choose an image first."; return; }
+    if (!$("tpForm").classList.contains("hidden") && !confirm("Replace the current template form with a blank one?")) return;
+    const image = tpB64; busy(e.currentTarget, true, "Uploading…");
+    try {
+      const r = await fx("upload", { b64: image, mime: "image/jpeg", folder: "tpl" });
+      if (tpB64 !== image) { $("tpErr").textContent = "The selected image changed during upload. Choose Upload again."; }
+      else { tpFill({ image: r.url }); $("tpStatus").textContent = "Preview uploaded. Write the template yourself, then review and publish."; }
+    } catch (err) { $("tpErr").textContent = err.message; }
     busy(e.currentTarget, false);
   };
   $("tpSave").onclick = async () => {

@@ -240,6 +240,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
 
     var imageBusy by mutableStateOf(false)
     var imageError by mutableStateOf<String?>(null)
+    var imageNotice by mutableStateOf<String?>(null)
     var lastImage by mutableStateOf<String?>(null)
 
     private var job: Job? = null
@@ -1733,6 +1734,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         streamingThreadId = threadId
         stopRequested = false
         var cancelled = false
+        var incompleteCreativeReply = false
         var lastSave = startedAt
         var thinkMs = 0L
         // Deep model routing belongs to an explicitly enabled agent turn, not ordinary conversation.
@@ -1771,12 +1773,18 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 // Photo attached + "Image" chip on, or "turn this into…": edit the user's own photo.
                 val photo = user.images.firstOrNull { File(it).exists() }
+                if (photo != null && com.absolute.maginx.ai.PhotoEditSafety.needsFaithfulCutout(user.text)) {
+                    updateMsg(threadId, reply.id, persist = true) {
+                        it.copy(text = com.absolute.maginx.ai.PhotoEditSafety.unavailable, error = true)
+                    }
+                    return@launch
+                }
                 if (photo != null && (forceImage || PromptBuilder.wantsPhotoEdit(user.text))) {
-                    status = "Editing your photo…"
                     val instruction = user.text.ifBlank { "Enhance this photo: better light, colour and sharpness." }
+                    status = "Editing your photo…"
                     val (f, via) = photoEdit(photo, instruction, ImageGen.aspects[0])
                     updateMsg(threadId, reply.id, persist = true) {
-                        if (f != null) it.copy(text = "Here's your edited photo. Want another style? Try **Images → Your photo**.", images = listOf(f.absolutePath), via = via)
+                        if (f != null) it.copy(text = "Here's the AI-generated edit. " + com.absolute.maginx.ai.PhotoEditSafety.generatedWarning, images = listOf(f.absolutePath), via = via)
                         else it.copy(text = "I couldn't edit that photo right now. Tap Retry in a moment.", error = true)
                     }
                     refreshLibrary()
@@ -2222,6 +2230,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 val result = res
+                val storyMayBeIncomplete = creative && result != null && !result.partial &&
+                    com.absolute.maginx.ai.ReplyCompletion.storyMayBeIncomplete(result.text)
+                incompleteCreativeReply = creative && (result == null || result.partial || storyMayBeIncomplete)
                 typer.drain()
                 // Words already on screen are never replaced by an error: keep them and offer a Retry instead.
                 val shownSoFar = threads.firstOrNull { it.id == threadId }?.messages?.firstOrNull { it.id == reply.id }?.text.orEmpty()
@@ -2247,7 +2258,11 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     updateMsg(threadId, reply.id, persist = true) {
                         it.copy(
-                            text = result.text + if (result.partial) "\n\n_(This reply was interrupted before completion. Use Retry to try again.)_" else "",
+                            text = result.text + when {
+                                result.partial -> "\n\n_(This reply was interrupted before completion. Use Retry to try again.)_"
+                                storyMayBeIncomplete -> "\n\n_(" + com.absolute.maginx.ai.ReplyCompletion.storyWarning + ")_"
+                                else -> ""
+                            },
                             error = studio && result.partial,
                             reasoning = if (isAgentTurn) result.reasoning else "", ms = result.ms, sources = sources, tools = used, images = toolPics,
                             thinkMs = if (isAgentTurn) (if (thinkMs > 0) thinkMs else System.currentTimeMillis() - startedAt) else 0L,
@@ -2314,7 +2329,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 if (!resumeLater) updateMsg(threadId, reply.id) { it.copy(pending = false, error = it.error || (studio && cancelled)) }
                 // ChatGPT-style creative finish: one cover illustration appears under the story after it is done.
                 val doneMsg = threads.firstOrNull { it.id == threadId }?.messages?.firstOrNull { it.id == reply.id }
-                if (creative && !cancelled && doneMsg != null && !doneMsg.error && doneMsg.images.isEmpty() && doneMsg.text.length > 600) {
+                if (creative && !cancelled && !incompleteCreativeReply && doneMsg != null && !doneMsg.error && doneMsg.images.isEmpty() && doneMsg.text.length > 600) {
                     viewModelScope.launch { storyCover(threadId, reply.id, doneMsg.text) }
                 }
                 threads.firstOrNull { it.id == threadId }?.let { store.saveThread(it); if (!resumeLater) markDirty(it.id) }
@@ -2847,41 +2862,30 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     /** Last photo-template run, so Retry / Regenerate on the Images screen repeat the edit. */
     var lastEdit by mutableStateOf<Pair<String, String>?>(null)
 
-    /**
-     * Edits the user's photo: Pollinations image-edit models first (keeps the real face), then a fallback that
-     * asks a vision model to describe the photo and draws the style from that description.
-     */
+    /** Generative photo edits may change details; never substitute a new drawing from a description. */
     private suspend fun photoEdit(photo: String, instruction: String, aspect: ImageGen.Aspect): Pair<File?, String> {
         val key = keyFor("POLLINATIONS_API_KEY")
-        ImageGen.edit(File(photo), instruction, aspect, key, store.imagesDir)?.let { (f, model) -> return f to "Pollinations · $model" }
-        val b64 = Media.base64Jpeg(photo, 768) ?: return null to ""
-        val described = engine.complete(
-            listOf(
-                ChatEngine.Msg(
-                    "system",
-                    "You describe photos for an illustrator. In one paragraph under 90 words describe only what is visible: " +
-                        "apparent age range, hair, skin tone, facial hair, glasses, expression, clothing and colours, pose, background. " +
-                        "No names, no guesses about identity, no opinions."
-                ),
-                ChatEngine.Msg("user", "Describe this photo.", listOf(b64))
-            ),
-            0.2, "auto", false
-        ) { _, _ -> }?.text?.trim()?.take(700)
-        if (described.isNullOrBlank()) return null to ""
-        val f = ImageGen.generate("$instruction The subject: $described", aspect, key, store.imagesDir)
-        return f to "${ImageGen.lastEngine} (styled from a description)"
+        val edited = ImageGen.edit(File(photo), instruction, aspect, key, store.imagesDir)
+        return if (edited != null) edited.first to "Pollinations · ${edited.second}" else null to ""
     }
 
     fun editPhoto(photo: String, instruction: String, aspect: ImageGen.Aspect) {
         if (imageBusy) return
+        if (com.absolute.maginx.ai.PhotoEditSafety.needsFaithfulCutout(instruction)) {
+            lastEdit = photo to instruction
+            imageNotice = null
+            imageError = com.absolute.maginx.ai.PhotoEditSafety.unavailable
+            return
+        }
         imageBusy = true
         imageError = null
+        imageNotice = null
         lastEdit = photo to instruction
         viewModelScope.launch {
             val (f, _) = photoEdit(photo, instruction, aspect)
             imageBusy = false
             if (f == null) imageError = "Couldn't restyle your photo. Check your internet and try again."
-            else lastImage = f.absolutePath
+            else { lastImage = f.absolutePath; imageNotice = com.absolute.maginx.ai.PhotoEditSafety.generatedWarning }
             refreshLibrary()
         }
     }
@@ -2890,6 +2894,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         if (imageBusy || prompt.isBlank()) return
         imageBusy = true
         imageError = null
+        imageNotice = null
         lastEdit = null
         viewModelScope.launch {
             // Same planner as chat: "saitama" becomes a full description of his looks (bald, yellow suit, red gloves...).

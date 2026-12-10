@@ -207,10 +207,12 @@ fun ImagesScreen(vm: MxViewModel, onBack: () -> Unit, onImage: (String) -> Unit)
                             }
                             vm.imageError != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(vm.imageError.orEmpty(), color = Mx.Sub, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
-                                TextButton(onClick = {
-                                    val e = vm.lastEdit
-                                    if (e != null) vm.editPhoto(e.first, e.second, aspect) else vm.generateImage(lastPrompt, aspect)
-                                }) { Text("Retry") }
+                                if (vm.imageError != com.absolute.maginx.ai.PhotoEditSafety.unavailable) {
+                                    TextButton(onClick = {
+                                        val e = vm.lastEdit
+                                        if (e != null) vm.editPhoto(e.first, e.second, aspect) else vm.generateImage(lastPrompt, aspect)
+                                    }) { Text("Retry") }
+                                }
                             }
                             else -> vm.lastImage?.let { p ->
                                 AsyncImage(File(p), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clickable { onImage(p) })
@@ -218,7 +220,10 @@ fun ImagesScreen(vm: MxViewModel, onBack: () -> Unit, onImage: (String) -> Unit)
                         }
                     }
                 }
-                if (vm.lastImage != null && !vm.imageBusy) {
+                if (vm.imageNotice != null && vm.imageError == null && !vm.imageBusy) {
+                    item(span = { GridItemSpan(2) }) { Text(vm.imageNotice.orEmpty(), color = Mx.Sub, fontSize = 12.sp) }
+                }
+                if (vm.lastImage != null && !vm.imageBusy && vm.imageError == null) {
                     item(span = { GridItemSpan(2) }) {
                         ImageActions(vm, vm.lastImage.orEmpty(), onRegenerate = {
                             val e = vm.lastEdit

@@ -1,0 +1,11 @@
+# Skill creator and image recovery
+
+The owner console's Skill creator can ask an AI for up to three questions before drafting. The owner can answer or draft directly, revise the returned fields, and explicitly publish. It improves an existing form when one is open; its ID and media controls are not replaced. It is a prompt/trigger editor, not an autonomous skill-building agent. AI results and activation defaults need review. The idea, answers and current draft, including media links, are sent to the configured text provider. An in-flight draft is discarded if its captured inputs change.
+
+Image template transcription still requires an available vision model and working provider access. HTTP 401/403 means the provider denied the request, not necessarily that the key alone is wrong. Check the configured vision model, key and entitlement; do not paste secrets into chat. The console's manual route uploads the selected preview to storage and lets the owner write the prompt without vision. Failed transcription no longer uploads a preview before AI analysis. Existing uploaded objects are not removed by this change.
+
+On Android, recognized requests for a faithful background cutout receive a limitation notice instead of a generative edit. This is a narrow intent check, not a segmentation tool, and cannot catch every wording. The original photo is not modified. Other edits use the generative photo editor with a warning that faces and other details may change; the old fallback that created a new picture from a text description is removed. No transparency or accurate overlay removal is guaranteed. Failed or unsupported edits do not produce a substitute.
+
+For creative replies, known partial responses and a narrow check for a dangling final word suppress automatic cover generation. A possible dangling ending gets a cautious notice while preserving the text. This is not a complete truncation detector or an automatic continuation and does not prove the cause of a particular interrupted story.
+
+Deployment is separate: owner-console changes require the site deployment and updated `maginx-admin` Edge function; Android changes require a new APK. Neither validates real provider access or a physical phone. The included tests mock the console and edge providers; Android checks run in the workspace workflow.
