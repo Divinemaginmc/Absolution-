@@ -110,7 +110,7 @@ object Studio {
                 return@forEach
             }
             val files = filesIn(m.text)
-            if (files.isEmpty()) return@forEach
+            if (files.isEmpty() || WebsiteCompletion.unfinishedDocuments(files)) return@forEach
             cur = cur + files
             versions += Version(versions.size + 1, m.id, cur, files.keys.toList())
         }

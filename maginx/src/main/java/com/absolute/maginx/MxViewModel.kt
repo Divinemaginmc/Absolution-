@@ -2203,6 +2203,24 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         return@launch
                     }
                 }
+                // A first website can end mid-file even when the provider closes its stream normally.
+                // Retry once without tools, never re-running actions or replacing an existing project. Keep the
+                // original response unless the replacement is a complete single file accepted by WebsiteFiles.
+                res?.let { original ->
+                    val safePlainTurn = !agent && !phoneAsk && !creativeFileAsk && encodedImages.isEmpty() &&
+                        exposed.isEmpty() && used.isEmpty() && toolPics.isEmpty()
+                    res = com.absolute.maginx.ai.WebsiteCompletion.recover(original, studioProject?.head != null,
+                        studio && safePlainTurn) { instruction ->
+                        typer.drain()
+                        status = "Website incomplete · trying once more…"
+                        val draft = original.text.take(18_000)
+                        val retryMsgs = msgs + ChatEngine.Msg("assistant", draft) + ChatEngine.Msg("user", instruction)
+                        withTimeoutOrNull(45_000L) {
+                            engine.complete(retryMsgs, temperature, pin, useDeep, hedgeMs = Pace.hedgeMs(pace),
+                                onDelta = { _, _ -> })
+                        }
+                    }
+                }
                 val result = res
                 typer.drain()
                 // Words already on screen are never replaced by an error: keep them and offer a Retry instead.
