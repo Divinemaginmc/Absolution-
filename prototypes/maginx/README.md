@@ -26,3 +26,5 @@ node tools/browser-review.cjs templates/portfolio.html --out ./review-output --t
 ```
 
 The output directory must not already exist. Optionally provide `--brief path/to/brief.txt` to include the exact brief in the handoff. JavaScript is disabled by default; `--enable-js` explicitly runs the trusted file and may have side effects. The browser is run without its OS sandbox; request interception, offline mode and CSP reduce ordinary network activity but are **not a security boundary**. Never use untrusted files or sensitive environments. External assets and navigation are blocked, so screenshots can differ from normal use. This is a developer tool, not connected to the HTML preview or MAGIN X Android. Browser integration test: `node tests/browser-integration.cjs`.
+
+The MAGIN X Terminal page previews larger 44-pixel toolbar buttons and the new name. The controls do not connect to Termux or change the Android interface; Android UI changes should follow design approval.

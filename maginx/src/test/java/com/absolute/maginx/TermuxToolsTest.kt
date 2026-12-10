@@ -400,7 +400,7 @@ class TermuxToolsTest {
         assertEquals("roast", p.cmd.id)
         assertEquals("Roast gemini", com.absolute.maginx.ai.Commands.ask(p))
         assertTrue(com.absolute.maginx.ai.Commands.rule(p).contains("ROAST PROTOCOL"))
-        assertEquals("1.1.0", com.absolute.maginx.linux.Linux.BRIDGE_VERSION)
+        assertEquals("1.1.1", com.absolute.maginx.linux.Linux.BRIDGE_VERSION)
 
         // VtScreen.resizePreserving keeps prompt & output intact when soft keyboard changes rows/cols
         val rvt = TermuxTools.VtScreen(40, 12)

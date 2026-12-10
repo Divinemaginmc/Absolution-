@@ -15,6 +15,7 @@ import com.absolute.maginx.plugins.PJson
 import com.absolute.maginx.plugins.PluginDef
 import com.absolute.maginx.plugins.PluginHost
 import com.absolute.maginx.plugins.asObj
+import com.absolute.maginx.plugins.bool
 import com.absolute.maginx.plugins.list
 import com.absolute.maginx.plugins.str
 import kotlinx.coroutines.CoroutineScope
@@ -164,11 +165,10 @@ class LinuxController(
                 else -> "Not running: Android stopped it. Open Termux once (it starts the Linux by itself), then come back."
             }
             if (h != null && l != null && tier == Linux.TERMUX && h.str("bridge") != Linux.BRIDGE_VERSION) {
-                val upgraded = hotUpgradeTermuxBridge(l)
-                if (!upgraded) {
-                    message = if (pasteMode) "A newer bridge is in this app version. Paste the setup line in Termux again."
-                    else "A newer bridge is in this app version. Tap Set up again."
-                }
+                // Never restart a working bridge just by opening the terminal/settings: that kills active shells.
+                message = if (pasteMode) "A newer terminal bridge is available. Finish active sessions before updating via the setup line."
+                else "A newer terminal bridge is available. Finish active sessions before tapping Set up again."
+                if (pasteMode) connectedTo(l, h)
             } else if (h != null && l != null && tier == Linux.TERMUX && pasteMode) {
                 connectedTo(l, h)
             }
@@ -450,7 +450,13 @@ class LinuxController(
         if (Termux.installed(app) && !Termux.canRunCommands(app)) return wakePasted()
         if (!Termux.installed(app) || !Termux.hasPermission(app)) return "Termux isn't ready on this phone. Ask the user to finish the checklist in Settings → Linux."
         val l = termuxLink()
-        val (_, why) = Linux.check(l, 2_000)
+        val (healthy, why) = Linux.check(l, 2_000)
+        if (healthy?.bool("ok") == true) {
+            // It recovered after the first probe. Reuse it; termux-start.sh would kill every live PTY.
+            Linux.connect(l)
+            ui { connected = true; info = "node ${healthy.str("node")} · ${healthy.str("arch")} · bridge ${healthy.str("bridge")}" }
+            return null
+        }
         val stale = store.str("linux_tx_bridge") != Linux.BRIDGE_VERSION || why.contains("different key")
         if (stale) {
             val r = runBlocking { Termux.run(app, asset("termux-setup.sh"), setupArgs(), "MAGIN X setup", 70_000L) }

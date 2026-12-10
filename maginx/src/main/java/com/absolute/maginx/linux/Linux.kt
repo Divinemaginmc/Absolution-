@@ -22,7 +22,7 @@ object Linux {
     const val CODESPACE = "codespace"
     const val CLOUD = "cloud"
     const val TERMUX_PORT = 8765
-    const val BRIDGE_VERSION = "1.1.0"
+    const val BRIDGE_VERSION = "1.1.1"
     const val MCP_SCHEME = "mxlinux://"
 
     @Volatile var link: LinuxLink? = null
@@ -41,9 +41,13 @@ object Linux {
     @Volatile var onLinkChanged: (() -> Unit)? = null
 
     fun connect(l: LinuxLink?) {
-        val old = link
-        link = l
-        if (old != l) runCatching { onLinkChanged?.invoke() }
+        val changed = synchronized(freshLock) {
+            val changed = link != l
+            link = l
+            if (changed) { freshLink = null; okAtNanos = 0L }
+            changed
+        }
+        if (changed) runCatching { onLinkChanged?.invoke() }
     }
 
     class BridgeError(message: String, val code: Int = 0) : Exception(message)
@@ -77,16 +81,30 @@ object Linux {
      * the old code re-pinged the bridge for ~4 s before every single command).
      */
     @Volatile var freshMs = 120_000L
-    @Volatile private var okAt = 0L
+    private val freshLock = Any()
+    private var freshLink: LinuxLink? = null
+    private var okAtNanos = 0L
+
+    private fun markFresh(l: LinuxLink) = synchronized(freshLock) {
+        // An old in-flight request must never mark a newly selected bridge as healthy.
+        if (link == l) { freshLink = l; okAtNanos = System.nanoTime() }
+    }
+
+    private fun invalidateFresh(l: LinuxLink) = synchronized(freshLock) {
+        if (freshLink == l) { freshLink = null; okAtNanos = 0L }
+    }
 
     fun ensure(): LinuxLink {
         val l = link
-        if (l != null && freshMs > 0 && System.currentTimeMillis() - okAt < freshMs) return l
-        l?.let { x -> if (health(x, 4_000) != null) { okAt = System.currentTimeMillis(); return x } }
+        if (l != null && synchronized(freshLock) {
+                link == l && freshLink == l && freshMs > 0 &&
+                    (System.nanoTime() - okAtNanos) / 1_000_000L < freshMs
+            }) return l
+        l?.let { x -> if (health(x, 4_000) != null) { markFresh(x); return x } }
         if (tier.isBlank() && link == null) throw BridgeError(notSetUp())
         val w = wake ?: throw BridgeError(notSetUp())
         val problem = w()
-        link?.let { x -> if (problem == null && health(x, 6_000) != null) { okAt = System.currentTimeMillis(); return x } }
+        link?.let { x -> if (problem == null && health(x, 6_000) != null) { markFresh(x); return x } }
         throw BridgeError(problem ?: "The Linux didn't answer. Ask the user to open Settings → Linux and tap Check.")
     }
 
@@ -98,18 +116,18 @@ object Linux {
                 l.headers + ("Content-Type" to "application/json"), body?.let { PJson.str(it) }, timeoutMs = timeoutMs, maxBytes = 2_000_000
             )
         } catch (e: java.net.SocketTimeoutException) {
-            okAt = 0
+            invalidateFresh(l)
             throw BridgeError("The Linux took too long to answer.")
         } catch (e: Exception) {
-            okAt = 0
+            invalidateFresh(l)
             throw BridgeError("Lost the connection to the Linux (${e.message ?: e.javaClass.simpleName}).")
         }
         val o = PJson.obj(r.body) ?: emptyMap()
         if (!r.ok) {
-            okAt = 0
+            invalidateFresh(l)
             throw BridgeError(o.str("error") ?: "The Linux answered HTTP ${r.code}.", r.code)
         }
-        okAt = System.currentTimeMillis()
+        markFresh(l)
         return o
     }
 

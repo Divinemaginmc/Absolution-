@@ -315,6 +315,13 @@ private fun TinyTopIcon(
 private fun ConsoleTab(c: TermuxConsole, vm: MxViewModel, onLinux: () -> Unit) {
     val ptyVScroll = rememberScrollState()
     val ptyHScroll = rememberScrollState()
+    var followTerminalOutput by remember { mutableStateOf(true) }
+    // If the user scrolls up, don't yank them back to the bottom on every output poll.
+    LaunchedEffect(ptyVScroll.isScrollInProgress) {
+        if (!ptyVScroll.isScrollInProgress) {
+            followTerminalOutput = ptyVScroll.value >= (ptyVScroll.maxValue - 24).coerceAtLeast(0)
+        }
+    }
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val clipboard = LocalClipboardManager.current
@@ -395,6 +402,13 @@ private fun ConsoleTab(c: TermuxConsole, vm: MxViewModel, onLinux: () -> Unit) {
             return@Column
         }
 
+        if (c.statusLine.startsWith("✖") || c.statusLine.startsWith("Session limit") ||
+            c.statusLine.startsWith("Limited line mode")) {
+            // Operational warning, not terminal output: never overwrite the running shell's screen.
+            Text(c.statusLine, color = Warn, fontSize = 12.sp, lineHeight = 17.sp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp))
+        }
+
         val theme = c.activeTheme()
         val canvasBg = Color(theme.bg)
         val defaultFg = Color(theme.fg)
@@ -415,7 +429,9 @@ private fun ConsoleTab(c: TermuxConsole, vm: MxViewModel, onLinux: () -> Unit) {
                 c.resizePty(estCols, estRows)
             }
             LaunchedEffect(c.ptyTick) {
-                if (ptyVScroll.maxValue > 0) ptyVScroll.scrollTo(ptyVScroll.maxValue)
+                if (followTerminalOutput && !ptyVScroll.isScrollInProgress && ptyVScroll.maxValue > 0) {
+                    ptyVScroll.scrollTo(ptyVScroll.maxValue)
+                }
             }
 
             // Hidden sentinel BasicTextField: captures soft keyboard keystrokes, Backspace, Samsung IME Enter/Send,

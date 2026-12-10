@@ -1,5 +1,5 @@
 (() => {
-  const names = { build: 'Website studio', chat: 'Chat', terminal: 'Termux', settings: 'Settings', owner: 'Owner console', brain: 'AI Brain' };
+  const names = { build: 'Website studio', chat: 'Chat', terminal: 'MAGIN X Terminal', settings: 'Settings', owner: 'Owner console', brain: 'AI Brain' };
   const navigate = page => {
     if (!(page in names)) page = 'build';
     document.querySelectorAll('.page').forEach(el => el.classList.toggle('active', el.id === `page-${page}`));
@@ -39,6 +39,7 @@
     toastTimer = setTimeout(() => el.classList.remove('show'), 4000);
   }
   document.querySelector('#build-preview-action').addEventListener('click', () => toast('AI website generation is not connected in this preview. Try a downloadable starter below.'));
+  document.querySelectorAll('[data-terminal-tool]').forEach(button => button.addEventListener('click', () => toast(`${button.dataset.terminalTool} is a design preview; no terminal action was run.`)));
   document.querySelector('#google-preview').addEventListener('click', () => toast('Google sign-in is not connected in this preview.'));
   const dialog = document.querySelector('#feedback-dialog');
   document.querySelectorAll('[data-feedback]').forEach(button => button.addEventListener('click', () => {

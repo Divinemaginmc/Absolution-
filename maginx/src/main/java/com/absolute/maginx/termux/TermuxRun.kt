@@ -67,10 +67,14 @@ class TermuxJob(val cmd: String, val color: Boolean = true, val cwd: String? = n
 
 /**
  * Interactive kernel PTY session over `/pty/start`, `/pty/poll`, `/pty/input`, `/pty/stop`,
- * with an unbreakable interactive `/proc/start` line-shell fallback if `/pty/start` is ever unavailable
- * (e.g. a remote v1.0.x bridge or environment without Python `pty`), so typing, Backspace, `Ctrl+C`, `cd`,
- * and colored command streaming ALWAYS work!
+ * with a limited `/proc/start` line-shell fallback when an older bridge explicitly lacks `/pty/start`.
+ * Line mode is not a full interactive terminal; full-screen programs and shell state may differ.
  */
+internal object PtyStartPolicy {
+    fun missingEndpoint(error: Linux.BridgeError): Boolean =
+        error.code == 404 && error.message.orEmpty().contains("Unknown endpoint", ignoreCase = true)
+}
+
 class TermuxPty(cols: Int = 80, rows: Int = 26) {
     val screen = TermuxTools.VtScreen(cols, rows)
     var id: String = ""
@@ -82,8 +86,9 @@ class TermuxPty(cols: Int = 80, rows: Int = 26) {
     private var seq: Int = 0
     private var failedPolls = 0
 
-    // Unbreakable interactive line-shell fallback state (used only if /pty/start is unavailable)
+    // Limited line-shell fallback state (used only if the bridge lacks /pty/start)
     private var lineMode: Boolean = false
+    val isLineMode: Boolean get() = lineMode
     private val lineBuf = StringBuilder()
     private val startupBuf = StringBuilder()
     private val pendingCmds = ArrayDeque<String>()
@@ -104,6 +109,8 @@ class TermuxPty(cols: Int = 80, rows: Int = 26) {
 
     fun start(cmd: String = "", cwd: String? = null, allowLineFallback: Boolean = false) {
         screen.reset(screen.cols, screen.rows)
+        id = ""
+        running = false
         seq = 0
         failedPolls = 0
         exit = null
@@ -120,12 +127,12 @@ class TermuxPty(cols: Int = 80, rows: Int = 26) {
         try {
             val o = Linux.call("/pty/start", req, timeoutMs = 20_000)
             id = o.str("id").orEmpty()
-            running = id.isNotBlank()
+            if (id.isBlank()) throw Linux.BridgeError("Terminal bridge returned no session ID; check the connection before retrying.")
+            running = true
             flushStartupKeys()
         } catch (e: Linux.BridgeError) {
-            val msg = e.message.orEmpty()
-            if (allowLineFallback && (msg.contains("Unknown endpoint", ignoreCase = true) || msg.contains("pty", ignoreCase = true))) {
-                // Seamless interactive shell fallback over /proc/start + /run so the terminal NEVER dies!
+            if (allowLineFallback && PtyStartPolicy.missingEndpoint(e)) {
+                // Limited line-oriented fallback; it cannot replace a full interactive PTY.
                 lineMode = true
                 id = "line-shell"
                 running = true

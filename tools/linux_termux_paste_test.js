@@ -93,7 +93,7 @@ function sh(line, timeout) {
     ok(/stopped with exit code|listening on/.test(logText), 'bridge.log has the bridge\'s own start/stop lines');
     ok(count(WD) === 1 && count(BR) === 1, 'still one watchdog, one bridge');
     h = await get('http://127.0.0.1:8765/health', { Authorization: 'Bearer ' + SECRET });
-    ok(h.code === 200 && JSON.parse(h.body).bridge === '1.1.0', 'restarted bridge answers with the key (v1.1.0)');
+    ok(h.code === 200 && JSON.parse(h.body).bridge === '1.1.1', 'restarted bridge answers with the key (v1.1.1)');
 
     console.log('Autostart (a new Termux session after Android killed everything, watchdog too)');
     kill(); await sleep(500);

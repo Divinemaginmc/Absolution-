@@ -1,0 +1,21 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { JSDOM } = require('jsdom');
+const root = path.resolve(__dirname, '..');
+test('terminal concept uses labeled controls and clearly discloses it is not connected', () => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), {runScripts:'outside-only', url:'http://localhost/#terminal'});
+  dom.window.scrollTo = () => {};
+  dom.window.eval(fs.readFileSync(path.join(root, 'app.js'), 'utf8'));
+  const document = dom.window.document;
+  assert.match(document.querySelector('#terminal-title').textContent, /MAGIN X Terminal/);
+  const tools = [...document.querySelectorAll('[data-terminal-tool]')];
+  assert.equal(tools.length, 6);
+  assert.ok(tools.every(button => button.getAttribute('aria-label')));
+  assert.match(document.querySelector('#page-terminal').textContent, /NOT CONNECTED/);
+  assert.match(fs.readFileSync(path.join(root, 'style.css'), 'utf8'), /\.terminal-tool\{[^}]*width:44px;height:44px/);
+  tools[0].click();
+  assert.match(document.querySelector('#toast').textContent, /no terminal action was run/);
+  dom.window.close();
+});

@@ -245,8 +245,8 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
     /** Spawns a new interactive PTY tab (up to 4 background-persistent sessions). */
     fun newSession(cmd: String = "", cwd: String? = null, title: String = "") {
         if (sessions.size >= 4) {
-            selectSession(sessions.lastIndex)
-            if (cmd.isNotBlank()) sendInputLine(cmd)
+            // Never inject a requested command into an unrelated, potentially busy session.
+            statusLine = "Session limit reached. Close a session before opening another."
             return
         }
         val trimmed = cmd.trim()
@@ -317,20 +317,16 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
         statusLine = "● live · ${sess.title.take(40)}"
         sess.job = scope.launch {
             try {
-                // Always start an interactive login bash shell so the session stays usable even after a command finishes;
-                // if the running Termux bridge is older (< 1.1.0 without /pty/start), silently hot-upgrade it in ~500ms first,
-                // and fall back to interactive line-shell mode only if a remote read-only bridge cannot be upgraded!
+                // Start one interactive shell. An older bridge can use limited line mode; never restart
+                // a running bridge automatically because that would terminate other terminal sessions.
                 withContext(Dispatchers.IO) {
                     try {
                         sess.pty.start("", cwd, allowLineFallback = false)
-                    } catch (e: Exception) {
-                        if ((e.message ?: "").contains("Unknown endpoint", ignoreCase = true)) {
-                            statusLine = "⚡ Auto-upgrading Termux bridge to ${Linux.BRIDGE_VERSION}…"
-                            vm.linux.hotUpgradeTermuxBridge()
-                            sess.pty.start("", cwd, allowLineFallback = true)
-                        } else {
-                            sess.pty.start("", cwd, allowLineFallback = true)
-                        }
+                    } catch (e: Linux.BridgeError) {
+                        // Retry only when the bridge definitively rejected the endpoint. A timeout or lost
+                        // response may already have started a shell: retrying can create duplicate sessions.
+                        if (!PtyStartPolicy.missingEndpoint(e)) throw e
+                        sess.pty.start("", cwd, allowLineFallback = true)
                     }
                     if (cmd.isNotBlank()) {
                         sess.lastCmd = cmd
@@ -339,7 +335,8 @@ class TermuxConsole(private val vm: MxViewModel, private val scope: CoroutineSco
                     }
                 }
                 inputs.start()
-                statusLine = "● live · ${sess.title.take(40)}"
+                statusLine = if (sess.pty.isLineMode) "Limited line mode · update the bridge after finishing active sessions"
+                else "● live · ${sess.title.take(40)}"
                 refreshInstalledPlugins()
                 syncActiveSnapshot()
                 while (true) {

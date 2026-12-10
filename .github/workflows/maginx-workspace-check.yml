@@ -46,6 +46,8 @@ jobs:
           python3 tools/test_creative_studio.py
           python3 tools/test_maginx_apk_check.py
           node tools/phone_mcp_test.js
+          cmp maginx/src/main/assets/linux/mx-bridge.js apps-site/linux/mx-bridge.js
+          node tools/linux_bridge_test.js
       - name: Build and run unit tests
         run: |
           set -o pipefail

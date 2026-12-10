@@ -60,7 +60,7 @@ async function main() {
     ok((await call('GET', '/health', undefined, 'wrong-key-wrong-key')).status === 401, 'wrong key is refused');
     ok((await call('GET', '/health', undefined, '')).status === 401, 'missing key is refused');
     const h = await call('GET', '/health');
-    ok(h.status === 200 && h.json.ok && h.json.bridge === '1.1.0', 'health with the key: ' + (h.json && h.json.node));
+    ok(h.status === 200 && h.json.ok && h.json.bridge === '1.1.1', 'health with the key: ' + (h.json && h.json.node));
 
     console.log('run');
     const r1 = await call('POST', '/run', { cmd: 'echo hello && echo oops 1>&2; exit 3' });
@@ -151,12 +151,24 @@ async function main() {
         if (pp.json && typeof pp.json.seq === 'number') since = pp.json.seq;
       }
       ok(ptySeen.includes('MX_PTY_READY'), '/pty/input + /pty/poll round-trips interactive shell output');
+      const split = await call('POST', '/pty/start', {
+        cmd: `python3 -c "import os,time; os.write(1,bytes([0xe2])); time.sleep(0.3); os.write(1,bytes([0x82])); time.sleep(0.3); os.write(1,bytes([0xac]))"`, cols: 80, rows: 24
+      });
+      let decoded = '', splitSeq = 0;
+      for (let k = 0; k < 25 && !decoded.includes('€'); k++) {
+        await new Promise((r) => setTimeout(r, 100));
+        const pp = await call('POST', '/pty/poll', { id: split.json.id, since: splitSeq });
+        if (pp.json && pp.json.data) decoded += pp.json.data;
+        if (pp.json && typeof pp.json.seq === 'number') splitSeq = pp.json.seq;
+      }
+      ok(decoded.includes('€') && !decoded.includes('�'), 'PTY preserves UTF-8 split across output chunks');
+      await call('POST', '/pty/stop', { id: split.json.id });
       const pstop = await call('POST', '/pty/stop', { id: ptyId });
       ok(pstop.status === 200, '/pty/stop cleans up session');
       const ptyStats = await call('GET', '/stats');
       ok(ptyStats.status === 200 && ptyStats.json && Array.isArray(ptyStats.json.cores), '/stats returns CPU & memory snapshot');
 
-      console.log('Hot-upgrade simulation (v1.0.1 -> v1.1.0 via /write mx-bridge.new.js + $PPID swap)');
+      console.log('Hot-upgrade simulation (v1.0.1 -> v1.1.1 via /write mx-bridge.new.js + $PPID swap)');
       const upDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mx-hotup-'));
       const dotMx = path.join(upDir, '.maginx');
       fs.mkdirSync(dotMx, { recursive: true });
@@ -166,7 +178,7 @@ async function main() {
       const wdSrc = fs.readFileSync(path.join(__dirname, '..', 'maginx', 'src', 'main', 'assets', 'linux', 'watchdog.sh'), 'utf8');
       // Synthesize a legacy 1.0.1 bridge without /pty/* endpoints to prove the exact upgrade path
       const v101Src = v110Src
-        .replace("const VERSION = '1.1.0';", "const VERSION = '1.0.1';")
+        .replace("const VERSION = '1.1.1';", "const VERSION = '1.0.1';")
         .replace("case 'POST /pty/start': r = ptyStart(body); break;", "");
       fs.writeFileSync(path.join(dotMx, 'mx-bridge.js'), v101Src);
       fs.writeFileSync(path.join(dotMx, 'watchdog.sh'), wdSrc, { mode: 0o700 });
@@ -210,10 +222,10 @@ async function main() {
           await new Promise((r) => setTimeout(r, 180));
           try {
             const hNew = await upCall('GET', '/health');
-            if (hNew.json && hNew.json.bridge === '1.1.0') { upgraded = true; break; }
+            if (hNew.json && hNew.json.bridge === '1.1.1') { upgraded = true; break; }
           } catch {}
         }
-        ok(upgraded, 'hot-upgraded bridge comes back online at v1.1.0');
+        ok(upgraded, 'hot-upgraded bridge comes back online at v1.1.1');
         const okPty = await upCall('POST', '/pty/start', { cmd: '', cols: 80, rows: 24 });
         ok(okPty.status === 200 && okPty.json && okPty.json.id, 'upgraded bridge serves POST /pty/start cleanly');
         if (okPty.json && okPty.json.id) await upCall('POST', '/pty/stop', { id: okPty.json.id });

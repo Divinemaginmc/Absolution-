@@ -19,7 +19,7 @@
  *
  * Settings come from ~/.maginx/bridge.json (or MX_CONF): {port, host, secret, root, tunnel, report}.
  */
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const http = require('http');
 const fs = require('fs');
 const os = require('os');
@@ -27,6 +27,7 @@ const net = require('net');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
+const { StringDecoder } = require('string_decoder');
 
 const HOME = os.homedir();
 const CONF_FILE = process.env.MX_CONF || path.join(HOME, '.maginx', 'bridge.json');
@@ -351,8 +352,7 @@ function ptyStart(body) {
     child = spawn(SHELL, args, { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
   }
   const t = { id, cmd: cmd || 'bash', cwd, cols, rows, child, chunks: [], baseSeq: 0, seq: 0, bytes: 0, started: Date.now() };
-  const push = (buf) => {
-    const str = buf.toString('utf8');
+  const push = (str) => {
     if (!str) return;
     t.chunks.push({ seq: ++t.seq, data: str });
     t.bytes += str.length;
@@ -362,10 +362,14 @@ function ptyStart(body) {
       t.baseSeq = dropped.seq;
     }
   };
-  child.stdout.on('data', push);
-  child.stderr.on('data', push);
-  child.on('error', (e) => push(Buffer.from('\r\n\x1b]777;mx_exit;1\x07[failed to start: ' + e.message + ']\r\n')));
-  child.on('close', (code) => { if (typeof code === 'number') push(Buffer.from('\x1b]777;mx_exit;' + code + '\x07')); });
+  // Child output can split any UTF-8 character between chunks. Decode each stream incrementally.
+  for (const stream of [child.stdout, child.stderr]) {
+    const decoder = new StringDecoder('utf8');
+    stream.on('data', (chunk) => push(decoder.write(chunk)));
+    stream.on('end', () => push(decoder.end()));
+  }
+  child.on('error', (e) => push('\r\n\x1b]777;mx_exit;1\x07[failed to start: ' + e.message + ']\r\n'));
+  child.on('close', (code) => { if (typeof code === 'number') push('\x1b]777;mx_exit;' + code + '\x07'); });
   ptys.set(id, t);
   return { status: 200, json: { id, cmd: t.cmd, cwd, cols, rows, running: true, seq: 0 } };
 }
