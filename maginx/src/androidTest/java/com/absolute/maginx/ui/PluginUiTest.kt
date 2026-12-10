@@ -1,5 +1,6 @@
 package com.absolute.maginx.ui
 
+import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,7 +76,9 @@ class PluginScreenTest {
 
     @Test fun actualPluginScreenKeepsAllSectionsReachable() {
         val vm = ViewModelProvider(compose.activity)[MxViewModel::class.java]
-        compose.setContent { MxTheme { Box(Modifier.width(360.dp)) { PluginsScreen(vm, onBack = {}) } } }
+        compose.runOnUiThread {
+            compose.activity.setContent { MxTheme { Box(Modifier.width(360.dp)) { PluginsScreen(vm, onBack = {}) } } }
+        }
         compose.onNodeWithText("Make more possible.").assertIsDisplayed()
         compose.onNodeWithContentDescription("Search installed plugins").assertIsDisplayed()
         compose.onNodeWithText("Skills").performScrollTo().performClick()
