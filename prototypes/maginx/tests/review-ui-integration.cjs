@@ -90,6 +90,13 @@ const root = path.resolve(__dirname, '..');
     assert.match(await page.locator('#list').innerText(), /Creative Studio/);
     const pluginWidth = await page.evaluate(() => ({client:document.documentElement.clientWidth, scroll:document.documentElement.scrollWidth}));
     assert.ok(pluginWidth.scroll <= pluginWidth.client + 1, `plugin concept overflows phone viewport: ${JSON.stringify(pluginWidth)}`);
+    for (const screen of ['detail', 'skills', 'add', 'codex']) {
+      await page.goto(pathToFileURL(path.join(root, 'plugin-concept/screens.html')).href + '?screen=' + screen);
+      assert.match(await page.locator('body').innerText(), /Concept only/);
+      const width = await page.evaluate(() => ({client:document.documentElement.clientWidth, scroll:document.documentElement.scrollWidth}));
+      assert.ok(width.scroll <= width.client + 1, `plugin ${screen} overflows phone viewport: ${JSON.stringify(width)}`);
+      if (process.env.PLUGIN_SCREENSHOT_DIR) await page.screenshot({path:path.join(process.env.PLUGIN_SCREENSHOT_DIR, `plugins-${screen}.png`), fullPage:true});
+    }
     await context.close();
     console.log('Mobile-width review handoff and plugin concept integration passed (not an Android device test).');
   } finally { await browser.close(); }

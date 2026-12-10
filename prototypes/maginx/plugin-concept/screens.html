@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>MAGIN X · Plugin screens preview</title>
+  <style>
+    :root { color:#f2f4fb; background:#090b11; font-family:Inter,system-ui,sans-serif; --muted:#a0acbe; --line:#2c3445; --accent:#aab8ff; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:radial-gradient(ellipse at 80% 0%,#20204a,transparent 42%),#090b11; }
+    button,input,textarea { font:inherit; } button, a { -webkit-tap-highlight-color:transparent; }
+    a { color:inherit; text-decoration:none; } button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible { outline:2px solid #b4c1ff; outline-offset:3px; }
+    .shell { max-width:480px; min-height:100dvh; margin:auto; padding:28px 22px 54px; }
+    header { display:flex; align-items:center; gap:14px; }
+    .back { width:42px; height:42px; border:1px solid #343d4d; border-radius:15px; background:#151a25; display:grid; place-items:center; font-size:21px; }
+    .eyebrow { font-size:10px; letter-spacing:.18em; color:#abb9ff; font-weight:800; }
+    h1 { font-size:25px; margin:2px 0; letter-spacing:-.04em; }
+    .preview { margin-left:auto; border:1px solid #464e71; padding:6px 8px; border-radius:9px; color:#c8ceea; font-size:10px; white-space:nowrap; }
+    .tabs { display:flex; gap:8px; overflow-x:auto; margin:28px 0 25px; padding-bottom:5px; scrollbar-width:none; }
+    .tabs a { white-space:nowrap; color:#aab4c3; background:#171c26; border:1px solid #292f3c; border-radius:99px; padding:9px 14px; font-size:12px; font-weight:700; }
+    .tabs a[aria-current=page] { color:#1b2030; background:#f0f2ff; border-color:#f0f2ff; }
+    .intro { margin:4px 0 22px; }
+    .kicker { font-size:10px; letter-spacing:.16em; color:#9dacf5; font-weight:800; text-transform:uppercase; }
+    .intro h2 { margin:7px 0 9px; font-size:27px; line-height:1.12; letter-spacing:-.04em; }
+    .intro p, .sub { color:var(--muted); font-size:13px; line-height:1.5; margin:0; }
+    .panel { background:#151b27; border:1px solid #303849; border-radius:19px; padding:17px; margin-bottom:12px; }
+    .feature { background:linear-gradient(135deg,#282e59,#1b1c33); border-color:#444a79; }
+    .row { display:flex; align-items:center; gap:13px; } .row + .row { margin-top:16px; }
+    .grow { flex:1; min-width:0; } .row h3 { font-size:15px; margin:0 0 4px; } .row p { font-size:12px; line-height:1.45; color:var(--muted); margin:0; }
+    .icon { width:46px; height:46px; border-radius:14px; display:grid; place-items:center; background:#313553; font-size:21px; flex:none; }
+    .icon.green { background:#1e3d38; } .icon.blue { background:#233e54; }
+    .tag { border:1px solid #46516a; border-radius:99px; color:#c7d0e4; padding:5px 9px; font-size:10px; white-space:nowrap; }
+    .tag.good { color:#9de3c0; border-color:#396352; }
+    .section { display:flex; justify-content:space-between; align-items:baseline; margin:23px 0 11px; }
+    .section h3 { margin:0; font-size:15px; } .section span { color:var(--muted); font-size:11px; }
+    .toggle { width:42px; height:24px; border:0; border-radius:99px; padding:3px; background:#7f90eb; display:flex; align-items:center; justify-content:flex-end; cursor:pointer; }
+    .toggle.off { justify-content:flex-start; background:#414957; } .toggle::before { content:""; width:18px; height:18px; border-radius:50%; background:#fff; }
+    .fine { color:#9aa6b8; font-size:11px; line-height:1.5; margin:10px 0 0; }
+    .divider { height:1px; background:#303849; margin:15px 0; }
+    .label { display:block; color:#cbd4e4; font-size:12px; font-weight:700; margin-bottom:9px; }
+    textarea { display:block; width:100%; min-height:104px; resize:vertical; background:#0d1119; color:#fff; border:1px solid #3a4456; border-radius:13px; padding:12px; font-size:13px; }
+    .action { display:inline-flex; align-items:center; justify-content:center; background:#edf0ff; color:#1a2031; border:0; border-radius:99px; padding:10px 15px; font-size:12px; font-weight:800; }
+    .action.secondary { background:#232c3c; color:#e4e9f5; border:1px solid #404b5e; }
+    .action:disabled { opacity:.65; cursor:not-allowed; }
+    .example { display:block; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:11px; border:1px solid #30394a; background:#10151f; border-radius:10px; color:#c1cbde; text-align:left; font:11px ui-monospace,monospace; margin-top:8px; }
+    .notice { border:1px solid #574f3c; background:#27241d; color:#ddcda8; border-radius:13px; padding:12px; font-size:11px; line-height:1.5; }
+    .tool { display:flex; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px solid #303849; font-size:12px; } .tool span:last-child { color:#9aa8ba; }
+    .small-title { color:#e5eafa; font-size:12px; font-weight:700; }
+    .mock-note { margin:25px 0 0; color:#9da9ba; font-size:11px; line-height:1.55; }
+    .footer { border-top:1px solid #292f3d; padding:16px 0 0; margin-top:20px; color:#8996a7; font-size:10px; letter-spacing:.04em; text-align:center; }
+    @media (min-width:700px) { .shell { border-inline:1px solid #252a37; background:#0d1017; } }
+  </style>
+</head>
+<body>
+<main class="shell">
+  <header><a class="back" href="index.html" aria-label="Back to plugin overview">←</a><div><div class="eyebrow">MAGIN X / WORKSPACE</div><h1>Plugins</h1></div><span class="preview">DESIGN PREVIEW</span></header>
+  <nav class="tabs" aria-label="Plugin sections">
+    <a href="index.html">Installed</a><a href="index.html?tab=Discover">Discover</a><a href="?screen=skills" data-section="skills">Skills</a><a href="?screen=add" data-section="add">Add</a><a href="?screen=codex" data-section="codex">Codex</a>
+  </nav>
+  <section id="screen" aria-live="polite"></section>
+  <p class="mock-note">Concept only: examples and controls are simulated. Nothing is installed, connected, searched or changed.</p>
+  <div class="footer">DESIGN REVIEW · NO LIVE ACCOUNT OR PLUGIN ACCESS</div>
+</main>
+<template id="detail">
+  <div class="intro"><div class="kicker">INSTALLED / PLUGIN DETAILS</div><h2>Get to know your tools.</h2><p>See what a plugin does and manage its settings in one place.</p></div>
+  <div class="panel feature"><div class="row"><div class="icon">🐙</div><div class="grow"><h3>GitHub</h3><p>Explore repositories and code</p></div><span class="tag">Example</span></div><div class="divider"></div><p class="sub">A sample plugin detail. Availability, permissions and tools depend on your setup.</p></div>
+  <div class="section"><h3>Tools</h3><span>Example capabilities</span></div>
+  <div class="panel"><div class="tool"><span>Search repositories</span><span>↗</span></div><div class="tool"><span>Read repository content</span><span>↗</span></div><p class="fine">Actual tools vary by connection and permissions.</p></div>
+  <div class="section"><h3>Manage</h3><span>Preview only</span></div>
+  <div class="panel"><div class="row"><div class="grow"><h3>Settings &amp; permissions</h3><p>Review configuration before connecting.</p></div><span class="tag">View</span></div><div class="divider"></div><div class="row"><div class="grow"><h3>Refresh connection</h3><p>Check available tools again.</p></div><span class="tag">Refresh</span></div><div class="divider"></div><span class="small-title" style="color:#ffabb3">Remove plugin</span><p class="fine">Removal would require confirmation in the app.</p></div>
+</template>
+<template id="skills">
+  <div class="intro"><div class="kicker">YOUR INSTRUCTIONS</div><h2>Make every answer yours.</h2><p>Skills add guidance when a request fits. Review the rules and choose what is on.</p></div>
+  <div class="panel feature"><div class="row"><div class="icon">✦</div><div class="grow"><h3>Guidance, not a tool</h3><p>Skills are instructions for the AI, not installed apps.</p></div></div></div>
+  <div class="section"><h3>Coding</h3><span>Sample skills</span></div>
+  <div class="panel"><div class="row"><div class="icon blue">◇</div><div class="grow"><h3>Website Craft</h3><p>Guide website design and structure.</p></div><button class="toggle" aria-label="Website Craft example" aria-pressed="true"></button></div><div class="divider"></div><span class="small-title">View exact rules ↗</span></div>
+  <div class="panel"><div class="row"><div class="icon green">🧭</div><div class="grow"><h3>Execution Plan</h3><p>Organize complex tasks into clear steps.</p></div><button class="toggle off" aria-label="Execution Plan example" aria-pressed="false"></button></div><div class="divider"></div><span class="small-title">View exact rules ↗</span></div>
+  <div class="notice">Owner-published Codex v2 instructions appear here as skills. Your request, truth and safety stay in control.</div>
+</template>
+<template id="add">
+  <div class="intro"><div class="kicker">ADD TO YOUR WORKSPACE</div><h2>Bring your own tools.</h2><p>Preview a supported plugin or skill before you choose to add it.</p></div>
+  <div class="panel"><label class="label" for="source">Command, repository, server URL or JSON</label><textarea id="source" placeholder="Paste a supported source here" aria-describedby="source-help"></textarea><p class="fine" id="source-help">A real check may contact the source. Review permissions and required setup before installing.</p><div style="margin-top:15px"><button class="action" disabled>Check source</button></div></div>
+  <div class="section"><h3>Try an example</h3><span>Sample text only</span></div>
+  <div class="panel"><button class="example" data-example="https://mcp.deepwiki.com/mcp">https://mcp.deepwiki.com/mcp</button><button class="example" data-example="uvx mcp-server-time">uvx mcp-server-time</button><button class="example" data-example="https://github.com/obra/superpowers">https://github.com/obra/superpowers</button><p class="fine">Examples fill the field in this mockup; they are not checked or installed.</p></div>
+  <div class="notice">Some tools need external Termux or a reachable server. Compatibility and permissions depend on the source.</div>
+</template>
+<template id="codex">
+  <div class="intro"><div class="kicker">BUILT-IN CAPABILITIES</div><h2>Quick answers, ready to go.</h2><p>Explore the Codex tools that can help with everyday questions.</p></div>
+  <div class="panel feature"><div class="row"><div class="icon">⌘</div><div class="grow"><h3>Instant tools</h3><p>Choose which supported tools to use. Some need internet access.</p></div></div></div>
+  <div class="section"><h3>Explore tools</h3><span>Examples</span></div>
+  <div class="panel"><div class="row"><div class="icon blue">🌦</div><div class="grow"><h3>Weather</h3><p>Current conditions and forecasts</p></div><button class="toggle" aria-label="Weather example" aria-pressed="true"></button></div><div class="divider"></div><span class="tag">Try: “Weather in Nairobi”</span></div>
+  <div class="panel"><div class="row"><div class="icon green">🧮</div><div class="grow"><h3>Exact calculator</h3><p>Calculations and conversions</p></div><button class="toggle off" aria-label="Calculator example" aria-pressed="false"></button></div><div class="divider"></div><span class="tag">Try: “Calculate 2^64 / 7”</span></div>
+  <div class="notice">Live tools may send the words needed for a lookup to their provider. Codex v2 instructions are managed under Skills.</div>
+</template>
+<script>
+  const names = ['detail','skills','add','codex'];
+  const requested = new URLSearchParams(location.search).get('screen');
+  const screen = names.includes(requested) ? requested : 'detail';
+  document.querySelector('#screen').append(document.getElementById(screen).content.cloneNode(true));
+  const selected = document.querySelector(`[data-section="${screen}"]`);
+  if (selected) { selected.setAttribute('aria-current','page'); selected.scrollIntoView?.({block:'nearest', inline:'center'}); }
+  document.querySelectorAll('.toggle').forEach(button => button.addEventListener('click', () => {
+    const on = button.getAttribute('aria-pressed') !== 'true';
+    button.setAttribute('aria-pressed', String(on)); button.classList.toggle('off', !on);
+  }));
+  document.querySelectorAll('[data-example]').forEach(button => button.addEventListener('click', () => {
+    document.getElementById('source').value = button.dataset.example;
+  }));
+</script>
+</body>
+</html>
