@@ -89,7 +89,7 @@ jobs:
           arch: x86_64
           target: google_apis
           script: |
-            gradle :maginx:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.absolute.maginx.ui.WorkspaceTest,com.absolute.maginx.ui.TerminalControlsTest,com.absolute.maginx.ui.CodexHeaderTest,com.absolute.maginx.ui.CodexAppNavigationTest,com.absolute.maginx.ui.SignInGateTest,com.absolute.maginx.ui.SignInGateContentTest,com.absolute.maginx.ui.VideoFolderTest,com.absolute.maginx.ui.VideoStudioUiTest > maginx-emulator.log 2>&1 || { cat maginx-emulator.log; exit 1; }
+            gradle :maginx:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.absolute.maginx.ui.WorkspaceTest,com.absolute.maginx.ui.WebsiteStudioUiTest,com.absolute.maginx.ui.TerminalControlsTest,com.absolute.maginx.ui.CodexHeaderTest,com.absolute.maginx.ui.CodexAppNavigationTest,com.absolute.maginx.ui.SignInGateTest,com.absolute.maginx.ui.SignInGateContentTest,com.absolute.maginx.ui.VideoFolderTest,com.absolute.maginx.ui.VideoStudioUiTest > maginx-emulator.log 2>&1 || { cat maginx-emulator.log; exit 1; }
             cat maginx-emulator.log
             mkdir -p maginx/build/ui-screenshots
             adb pull /sdcard/Android/data/com.absolute.maginx/files/maginx-codex-home.png maginx/build/ui-screenshots/ || true

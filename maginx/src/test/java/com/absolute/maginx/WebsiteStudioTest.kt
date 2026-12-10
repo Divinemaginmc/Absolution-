@@ -26,6 +26,11 @@ class WebsiteStudioTest {
         assertEquals(-1, Studio.start(listOf(msg("u", "user", "/vibe build an Android app")), "coder"))
     }
 
+    @Test fun screenshotRequestStartsWebsiteStudio() {
+        assertTrue(Studio.wants("Build a portfolio website for minecraft"))
+        assertEquals(0, Studio.start(listOf(msg("u", "user", "Build a portfolio website for minecraft")), "default"))
+    }
+
     @Test fun briefIsAnOptInSwitchableSkillAndDoesNotRewriteTheUser() {
         val skill = Skills.byId("website_brief")!!
         assertTrue(skill.defaultOn)

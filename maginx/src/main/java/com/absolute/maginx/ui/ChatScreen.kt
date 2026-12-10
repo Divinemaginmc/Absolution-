@@ -361,6 +361,17 @@ private fun CircuitBackdrop(modifier: Modifier = Modifier) {
     }
 }
 
+/** Exclude live partial messages from the cache key, but recompute when a pending reply finishes. */
+@Composable
+internal fun rememberStudioProject(messages: List<ChatMsg>, persona: String): com.absolute.maginx.ai.Studio.Project? {
+    val settled = messages.filterNot { it.role == "assistant" && it.pending }
+    return remember(settled, persona) {
+        if (com.absolute.maginx.ai.Studio.start(settled, persona) >= 0)
+            com.absolute.maginx.ai.Studio.project(settled, persona)
+        else null
+    }
+}
+
 @Composable
 private fun MessageList(vm: MxViewModel, messages: List<ChatMsg>, onImage: (String) -> Unit) {
     val state = rememberLazyListState()
@@ -384,10 +395,8 @@ private fun MessageList(vm: MxViewModel, messages: List<ChatMsg>, onImage: (Stri
     // Vibe Studio: the app at every version, rebuilt from the chat (not on every streamed word).
     val thread = vm.current
     val persona = thread?.persona.orEmpty()
-    val studioOn = remember(messages.size, persona) { com.absolute.maginx.ai.Studio.start(messages, persona) >= 0 }
-    val project = remember(messages.size, vm.streaming, persona, studioOn) {
-        if (studioOn) com.absolute.maginx.ai.Studio.project(messages, persona) else null
-    }
+    val project = rememberStudioProject(messages, persona)
+    val studioOn = project != null
     LazyColumn(
         state = state,
         modifier = Modifier.fillMaxSize(),
@@ -595,6 +604,12 @@ private fun AssistantMessage(
         if (studio != null && studioVersion != null && !live) {
             Spacer(Modifier.height(10.dp))
             StudioCard(vm, studio.threadId, studio.title, studio.project ?: com.absolute.maginx.ai.Studio.Project(emptyList()), studioVersion)
+        }
+        if (studio != null && isLast && !live && !m.pending && studioVersion == null &&
+            (studio.project?.head == null || m.error || com.absolute.maginx.ai.Studio.writing(m.text) != null ||
+                com.absolute.maginx.ai.Studio.filesIn(m.text).isNotEmpty())) {
+            Spacer(Modifier.height(10.dp))
+            StudioMissingFile(m.text)
         }
         if (studio != null && isLast && !live && !m.error) {
             val ideas = remember(m.text) { com.absolute.maginx.ai.Studio.ideas(m.text) }

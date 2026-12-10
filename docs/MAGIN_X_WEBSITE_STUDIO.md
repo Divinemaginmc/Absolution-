@@ -24,3 +24,7 @@ If the current project exceeds the prompt budget, the Studio instruction now tel
 ## Existing Android browser tools
 
 The optional DevTools/WebInspect plugin can run an off-screen Android WebView check when enabled and available. It executes page scripts and may make network requests; only inspect content you trust. It is separate from the HTML-first review lab and is not an automatic Website Studio review/revision loop. Its findings are limited observations, not verification of all interactions, security or accessibility. A failed, incomplete or timed-out probe is now reported as unavailable rather than a successful live check. The interactive preview also runs page scripts and can make network requests; do not preview untrusted HTML or enter sensitive data. Real-device behavior remains unverified.
+
+## Missing website response recovery
+
+The chat rebuilds website versions from completed, non-error messages. Its Compose cache must update when a reply changes from pending to completed even if the number of messages stays the same. If no project version is available after a website reply, the UI now says so instead of silently hiding everything; fenced original text can be inspected without presenting it as a saved or verified website. This does not complete a truncated response or guarantee a model will return code. If the model sent only a description or incomplete HTML, retry or ask for a complete index.html. A real device and live model still need testing.

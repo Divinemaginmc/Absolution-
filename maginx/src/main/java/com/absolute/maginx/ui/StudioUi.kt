@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -192,6 +193,29 @@ private fun StudioButton(label: String, primary: Boolean = false, onClick: () ->
         modifier = Modifier.clip(RoundedCornerShape(50)).background(if (primary) Color.White else Mx.Surface2)
             .clickable(onClick = onClick).padding(horizontal = 13.dp, vertical = 8.dp)
     )
+}
+
+/** Never hide an incomplete/unrecognized website reply or imply a file was saved. */
+@Composable
+internal fun StudioMissingFile(response: String) {
+    var showRaw by remember(response) { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Mx.Surface2).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text("No project file is available from this reply. If you expected a website, tap Retry or ask for a complete index.html.",
+            color = Mx.Sub, fontSize = 13.sp)
+        if (response.contains("```") || response.contains("~~~")) {
+            StudioButton(if (showRaw) "Hide original response" else "Show original response") { showRaw = !showRaw }
+            if (showRaw) {
+                Text("This is the original response, not a verified or saved website.", color = Mx.Sub, fontSize = 12.sp)
+                SelectionContainer {
+                    Text(response, color = Mx.Text, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()))
+                }
+            }
+        }
+    }
 }
 
 /** "Writing app.js…" while the AI types a file (the code itself stays in the card, not the chat). */
