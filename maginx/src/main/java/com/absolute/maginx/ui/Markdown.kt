@@ -374,7 +374,7 @@ private fun CodeBlock(lang: String, code: String, artifacts: List<com.absolute.m
                     .firstOrNull { it.startsWith("▶ ready: ") }?.removePrefix("▶ ready: ")?.trim()
                     ?: ""
                 Text(
-                    "⤢ Live Termux",
+                    "⤢ MAGIN X Terminal",
                     color = Mx.Brand,
                     fontSize = 11.5.sp,
                     fontFamily = FontFamily.Monospace,

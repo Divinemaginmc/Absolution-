@@ -1165,7 +1165,7 @@ fun ProjectDetailScreen(vm: MxViewModel, id: String, onBack: () -> Unit, onOpenC
 
 @Composable
 internal fun TermuxSettingsEntry(onOpen: () -> Unit) {
-    ListRow(Icons.Outlined.Code, "Termux workspace", "Open the original interactive terminal, plugins and themes", onClick = onOpen)
+    ListRow(Icons.Outlined.Code, "MAGIN X Terminal", "Open your existing Termux terminal, plugins and themes", onClick = onOpen)
 }
 
 // =========================================================================== Settings

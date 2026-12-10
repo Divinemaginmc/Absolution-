@@ -34,7 +34,7 @@ class WorkspaceTest {
     @Test fun settingsEntryInvokesTerminalNavigation() {
         var opened = false
         compose.setContent { MxTheme { TermuxSettingsEntry { opened = true } } }
-        compose.onNodeWithText("Termux workspace").performClick()
+        compose.onNodeWithText("MAGIN X Terminal").performClick()
         compose.runOnIdle { assertTrue(opened) }
     }
 }

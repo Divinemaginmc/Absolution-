@@ -2537,7 +2537,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                         "In 1–3 concise sentences, diagnose the exact root cause from the real output above and give the exact command to fix it. Never invent output."
                 } else {
                     val toolName = activeGuideTitle ?: displayCmd
-                    val runHint = activeLaunch?.let { " Mention they can tap '⤢ Live Termux' above or run `$it` to use it in the graphical terminal." }.orEmpty()
+                    val runHint = activeLaunch?.let { " Mention they can tap '⤢ MAGIN X Terminal' above or run `$it` to use it in the graphical terminal." }.orEmpty()
                     "You are MAGIN X (${persona.name}). All ${workSteps.size} steps for \"$toolName\" just finished with exit 0 in Termux. " +
                         "REAL terminal output:\n\n$output\n\n" +
                         "Confirm in 1–2 short sentences what is now installed and ready.$runHint Never invent output."

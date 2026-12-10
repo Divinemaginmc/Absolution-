@@ -142,10 +142,10 @@ fun StatusPanel(
                 if (vm.agentMode) item { StatusRow("agent thinking", if (vm.deep) "on" else "off", if (vm.deep) Mx.Ok else Mx.Faint, "longer agent tasks") { vm.setDeepPref(!vm.deep) } }
                 item {
                     StatusRow(
-                        "terminal ($)",
-                        if (vm.termuxMode) "on · full termux" else "off · ai mode",
+                        "MAGIN X Terminal ($)",
+                        if (vm.termuxMode) "on · terminal" else "off · ai mode",
                         if (vm.termuxMode) Mx.Brand else Mx.Faint,
-                        "isolated graphical Termux ($ toggle)"
+                        "graphical terminal using your existing Termux bridge"
                     ) {
                         vm.termux.tab = TermuxConsole.TAB_CONSOLE
                         vm.setTermuxModePref(!vm.termuxMode)
@@ -154,9 +154,9 @@ fun StatusPanel(
                 }
 
                 // Full Termux suite restored right in the right menu.
-                item { SectionHdr("termux") }
+                item { SectionHdr("MAGIN X Terminal") }
                 item {
-                    NavRow("termux console", "isolated pure-black terminal · live cursor") {
+                    NavRow("MAGIN X Terminal", "Termux connection · live cursor") {
                         vm.termux.tab = TermuxConsole.TAB_CONSOLE
                         vm.setTermuxModePref(true)
                         onGo(Page.Home)

@@ -1,6 +1,6 @@
 # MAGIN X Terminal stability work
 
-The existing external Termux connection remains in place. The name and larger toolbar buttons are currently an HTML design concept, not yet applied to Android. No Termux import, embedded distribution or APK release is included.
+The existing external Termux connection remains in place. The approved HTML design has been translated into Android: the terminal has the MAGIN X Terminal name and larger, scrollable controls. No Termux import, embedded distribution or APK release is included.
 
 ## Fixes in the Android/bridge source
 
@@ -14,3 +14,8 @@ The existing external Termux connection remains in place. The name and larger to
 - The bridge reclaims exited sessions at its limit, or rejects a new shell if all slots are live, instead of terminating another live shell. The Python PTY helper buffers partial writes and delivers input in chunks; pipe errors are reported rather than crashing the entire bridge. An accepted request only means it was queued, not that the shell consumed it; delivery or resize can still fail asynchronously.
 
 A running older bridge remains in place until the user deliberately updates it. Updating or restarting a bridge can end terminal sessions: finish work first. Bridge and code fixes are not yet verified on the user's real Samsung device, keyboard, Termux installation or network conditions. The built-in VT renderer has limitations and these changes cannot guarantee all visual glitches are fixed. Do not uninstall Termux or delete its files to apply the update.
+
+
+## Android controls
+
+The title bar keeps bridge settings and return-to-chat accessible. The toolbar and extra-key row scroll horizontally on narrow screens; the existing graph, session, theme and keyboard actions remain available. Session selection and close use separate touch targets. Header buttons and extra keys use 48 dp targets, with 22 dp toolbar and paste icons. The larger rows leave less room for terminal output, especially when the keyboard is open. Actual screen layout, keyboard interaction and Termux input still need phone testing; the HTML preview is not an Android device test.

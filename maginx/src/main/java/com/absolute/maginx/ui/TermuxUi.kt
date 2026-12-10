@@ -52,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.alpha
@@ -103,14 +104,7 @@ private val PureBlack = Color(0xFF000000)
 private val TermBg = Color(0xFF000000)
 private val KeyActive = Color(0xFF2F7CF6)
 
-/**
- * Full Isolated Graphical Termux (`$` toggled ON):
- * Pure #000000 edge-to-edge terminal with live block cursor `█`, direct Android soft-keyboard typing
- * right on the canvas (zero bottom text input box), pure-black Termux extra-keys bar + tiny Paste icon,
- * tiny top-left icons (Terminal, Search, Plugins, Phone, Graphs, +Session) each with its own interface,
- * top-right `$` toggle returning to MAGIN X AI while keeping PTY sessions alive in background, and a
- * failure-only "Diagnose with AI" pill when a command exits non-zero.
- */
+/** Interactive terminal backed by the existing external Termux bridge. */
 @Composable
 fun TermuxConsoleScreen(vm: MxViewModel, onBack: () -> Unit, onLinux: () -> Unit, onChat: () -> Unit) {
     val c = vm.termux
@@ -130,7 +124,7 @@ fun TermuxConsoleScreen(vm: MxViewModel, onBack: () -> Unit, onLinux: () -> Unit
     Column(
         Modifier.fillMaxSize().background(PureBlack).statusBarsPadding().navigationBarsPadding().imePadding()
     ) {
-        TermuxMicroHeader(
+        TermuxTerminalHeader(
             c = c,
             vm = vm,
             onLinux = onLinux,
@@ -153,159 +147,135 @@ fun TermuxConsoleScreen(vm: MxViewModel, onBack: () -> Unit, onLinux: () -> Unit
 }
 
 @Composable
-private fun TermuxMicroHeader(
+private fun TermuxTerminalHeader(
     c: TermuxConsole,
     vm: MxViewModel,
     onLinux: () -> Unit,
     onExitTermux: () -> Unit
 ) {
-    Row(
-        Modifier.fillMaxWidth().background(PureBlack).padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Tiny top-left icon strip: each icon opens its own dedicated interface cleanly.
-        TinyTopIcon(
-            icon = Icons.Outlined.Terminal,
-            active = c.tab == TermuxConsole.TAB_CONSOLE,
-            desc = "Terminal"
-        ) { c.tab = TermuxConsole.TAB_CONSOLE; c.ensureInteractiveSession() }
-
-        TinyTopIcon(
-            icon = Icons.Outlined.Search,
-            active = c.tab == TermuxConsole.TAB_SEARCH,
-            desc = "Search tools & guides"
-        ) { c.tab = TermuxConsole.TAB_SEARCH }
-
-        TinyTopIcon(
-            icon = Icons.Outlined.Extension,
-            active = c.tab == TermuxConsole.TAB_PLUGINS,
-            desc = "Plugins & AI CLIs"
-        ) {
-            c.tab = TermuxConsole.TAB_PLUGINS
-            c.refreshInstalledPlugins()
-        }
-
-        TinyTopIcon(
-            icon = Icons.Outlined.Palette,
-            active = c.tab == TermuxConsole.TAB_THEMES,
-            desc = "Themes, font & cursor"
-        ) { c.tab = TermuxConsole.TAB_THEMES }
-
-        TinyTopIcon(
-            icon = Icons.Outlined.PhoneAndroid,
-            active = c.tab == TermuxConsole.TAB_PHONE,
-            desc = "Phone link"
-        ) { c.tab = TermuxConsole.TAB_PHONE }
-
-        TinyTopIcon(
-            icon = Icons.Outlined.Equalizer,
-            active = c.showGraphs,
-            desc = "CPU & RAM HUD"
-        ) {
-            c.tab = TermuxConsole.TAB_CONSOLE
-            c.toggleGraphs()
-        }
-
-        // Multi-session tabs (kept warm in background) + tiny '+' to spawn another shell
+    Column(Modifier.fillMaxWidth().background(PureBlack)) {
+        TerminalTitleBar(vm.linux.connected, onLinux, onExitTermux)
+        TerminalToolbar(
+            tab = c.tab,
+            graphsActive = c.showGraphs,
+            canAddSession = c.sessions.size < 4,
+            onConsole = { c.tab = TermuxConsole.TAB_CONSOLE; c.ensureInteractiveSession() },
+            onSearch = { c.tab = TermuxConsole.TAB_SEARCH },
+            onPlugins = { c.tab = TermuxConsole.TAB_PLUGINS; c.refreshInstalledPlugins() },
+            onThemes = { c.tab = TermuxConsole.TAB_THEMES },
+            onPhone = { c.tab = TermuxConsole.TAB_PHONE },
+            onGraphs = { c.tab = TermuxConsole.TAB_CONSOLE; c.toggleGraphs() },
+            onNewSession = { c.newSession() }
+        )
         if (c.sessions.size > 1) {
-            Row(
-                Modifier.padding(start = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                c.sessions.forEachIndexed { idx, sess ->
-                    val sel = idx == c.activeSessionIdx && c.tab == TermuxConsole.TAB_CONSOLE
-                    Row(
-                        Modifier.clip(RoundedCornerShape(6.dp))
-                            .background(if (sel) Mx.Brand.copy(alpha = 0.22f) else Color(0xFF0B0F17))
-                            .clickable { c.selectSession(idx) }
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "${sess.id}",
-                            color = if (sel) Mx.Brand else Mx.Faint,
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (sel) {
-                            Spacer(Modifier.width(3.dp))
-                            Icon(
-                                Icons.Outlined.Close,
-                                contentDescription = "Close session",
-                                tint = Mx.Faint,
-                                modifier = Modifier.size(10.dp).clickable { c.closeSession(idx) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        if (c.sessions.size < 4) {
-            TinyTopIcon(
-                icon = Icons.Outlined.Add,
-                active = false,
-                desc = "New shell session"
-            ) { c.newSession() }
-        }
-
-        Spacer(Modifier.weight(1f))
-
-        // Tiny Linux bridge health indicator (tappable -> Linux bridge setup screen if offline)
-        val bridgeOk = vm.linux.connected
-        Row(
-            Modifier.clip(RoundedCornerShape(50))
-                .clickable(onClick = onLinux)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(if (bridgeOk) Good else Warn))
-            if (!bridgeOk) {
-                Spacer(Modifier.width(4.dp))
-                Text("bridge", color = Warn, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-            }
-        }
-
-        Spacer(Modifier.width(4.dp))
-
-        // `$` toggle: untoggles Full Termux and returns straight to normal MAGIN X AI Chat (keeping PTYs alive in background)
-        Box(
-            Modifier.size(30.dp).clip(RoundedCornerShape(50))
-                .background(Mx.Brand.copy(alpha = 0.24f))
-                .clickable(onClick = onExitTermux).semantics { contentDescription = "Return to chat" },
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                "$",
-                color = Mx.Brand,
-                fontSize = 13.5.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold
+            TerminalSessionBar(
+                sessionIds = c.sessions.map { it.id },
+                activeIndex = c.activeSessionIdx,
+                onSelect = { c.selectSession(it) },
+                onClose = { c.closeSession(it) }
             )
         }
     }
 }
 
 @Composable
-private fun TinyTopIcon(
-    icon: ImageVector,
-    active: Boolean,
-    desc: String,
-    onClick: () -> Unit
+internal fun TerminalTitleBar(bridgeOk: Boolean, onLinux: () -> Unit, onExit: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(Color(0xFF101917)).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("MAGIN X Terminal", modifier = Modifier.weight(1f).padding(start = 8.dp),
+            color = Color(0xFFEDF3ED), fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(
+            Modifier.height(48.dp).clip(RoundedCornerShape(12.dp))
+                .clickable(role = Role.Button, onClick = onLinux)
+                .semantics { contentDescription = if (bridgeOk) "Termux bridge connected; open bridge settings" else "Termux bridge offline; open bridge settings" }
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(if (bridgeOk) Good else Warn))
+            Spacer(Modifier.width(6.dp))
+            Text("Bridge", color = if (bridgeOk) Color(0xFFA7EAC1) else Warn, fontSize = 11.sp)
+        }
+        Box(
+            Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
+                .background(Mx.Brand.copy(alpha = 0.18f))
+                .clickable(role = Role.Button, onClick = onExit)
+                .semantics { contentDescription = "Return to chat" },
+            contentAlignment = Alignment.Center
+        ) {
+            Text("$", color = Mx.Brand, fontSize = 19.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/** A scrollable toolbar keeps every control reachable on narrow screens and with large font sizes. */
+@Composable
+internal fun TerminalToolbar(
+    tab: String, graphsActive: Boolean, canAddSession: Boolean,
+    onConsole: () -> Unit, onSearch: () -> Unit, onPlugins: () -> Unit,
+    onThemes: () -> Unit, onPhone: () -> Unit, onGraphs: () -> Unit,
+    onNewSession: () -> Unit
 ) {
+    Row(
+        Modifier.fillMaxWidth().background(Color(0xFF0C1410))
+            .horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        TerminalToolbarIcon(Icons.Outlined.Terminal, tab == TermuxConsole.TAB_CONSOLE, "Terminal", onConsole)
+        TerminalToolbarIcon(Icons.Outlined.Search, tab == TermuxConsole.TAB_SEARCH, "Search tools & guides", onSearch)
+        TerminalToolbarIcon(Icons.Outlined.Extension, tab == TermuxConsole.TAB_PLUGINS, "Plugins & AI CLIs", onPlugins)
+        TerminalToolbarIcon(Icons.Outlined.Palette, tab == TermuxConsole.TAB_THEMES, "Themes, font & cursor", onThemes)
+        TerminalToolbarIcon(Icons.Outlined.PhoneAndroid, tab == TermuxConsole.TAB_PHONE, "Phone link", onPhone)
+        TerminalToolbarIcon(Icons.Outlined.Equalizer, graphsActive, "CPU & RAM HUD", onGraphs)
+        if (canAddSession) TerminalToolbarIcon(Icons.Outlined.Add, false, "New shell session", onNewSession)
+    }
+}
+
+@Composable
+private fun TerminalToolbarIcon(icon: ImageVector, active: Boolean, desc: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(28.dp).clip(RoundedCornerShape(7.dp))
-            .background(if (active) Mx.Brand.copy(alpha = 0.18f) else Color.Transparent)
-            .clickable(onClick = onClick),
+        Modifier.size(48.dp).clip(RoundedCornerShape(11.dp))
+            .background(if (active) Color(0xFF21392A) else Color.Transparent)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = desc },
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = desc,
-            tint = if (active) Mx.Brand else Color(0xFF7D8590),
-            modifier = Modifier.size(15.5.dp)
-        )
+        Icon(icon, contentDescription = null, tint = if (active) Color(0xFFC0ECCB) else Color(0xFFA4B7AA), modifier = Modifier.size(22.dp))
+    }
+}
+
+/** Selection and close are separate touch targets, so closing cannot also select a session. */
+@Composable
+internal fun TerminalSessionBar(sessionIds: List<Int>, activeIndex: Int, onSelect: (Int) -> Unit, onClose: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        sessionIds.forEachIndexed { index, id ->
+            val selected = index == activeIndex
+            Box(
+                Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
+                    .background(if (selected) Mx.Brand.copy(alpha = 0.22f) else Color(0xFF0B0F17))
+                    .clickable(role = Role.Button) { onSelect(index) }
+                    .semantics { contentDescription = "Select session $id" },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("$id", color = if (selected) Mx.Brand else Mx.Faint, fontSize = 13.sp,
+                    fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+            }
+            if (selected) {
+                Box(
+                    Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Button) { onClose(index) }
+                        .semantics { contentDescription = "Close session $id" },
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Outlined.Close, contentDescription = null, tint = Mx.Faint, modifier = Modifier.size(22.dp)) }
+            }
+        }
     }
 }
 
@@ -575,7 +545,7 @@ private fun ConsoleTab(c: TermuxConsole, vm: MxViewModel, onLinux: () -> Unit) {
             }
         }
 
-        // Sleek single-row pure-black Termux Extra Keys bar + tiny Paste icon (docked right above the Android keyboard)
+        // Scrollable extra keys, docked above the Android keyboard.
         TermuxExtraKeysBar(
             ctrlOn = c.ctrlArmed,
             altOn = c.altArmed,
@@ -597,7 +567,7 @@ private fun ConsoleTab(c: TermuxConsole, vm: MxViewModel, onLinux: () -> Unit) {
 }
 
 @Composable
-private fun TermuxExtraKeysBar(
+internal fun TermuxExtraKeysBar(
     ctrlOn: Boolean,
     altOn: Boolean,
     fnOn: Boolean,
@@ -608,23 +578,24 @@ private fun TermuxExtraKeysBar(
     onKey: (String) -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().background(PureBlack).padding(horizontal = 4.dp, vertical = 3.dp),
+        Modifier.fillMaxWidth().background(PureBlack).horizontalScroll(rememberScrollState())
+            .padding(horizontal = 4.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         if (!fnOn) {
-            TermKey("CTRL", Modifier.weight(1.15f), active = ctrlOn, onClick = onCtrl)
-            TermKey("ESC", Modifier.weight(1.05f)) { onKey("ESC") }
-            TermKey("ALT", Modifier.weight(1.0f), active = altOn, onClick = onAlt)
-            TermKey("←", Modifier.weight(0.88f)) { onKey("LEFT") }
-            TermKey("↓", Modifier.weight(0.88f)) { onKey("DOWN") }
-            TermKey("↑", Modifier.weight(0.88f)) { onKey("UP") }
-            TermKey("→", Modifier.weight(0.88f)) { onKey("RIGHT") }
-            TermKey("F2", Modifier.weight(0.92f)) { onKey("F2") }
-            TermKey("FN", Modifier.weight(0.92f), active = false, onClick = onFn)
-            // Tiny Paste button right on the extra-keys bar ("No.1 plus tiny paste")
+            TermKey("CTRL", Modifier.width(48.dp), active = ctrlOn, onClick = onCtrl)
+            TermKey("ESC", Modifier.width(48.dp)) { onKey("ESC") }
+            TermKey("ALT", Modifier.width(48.dp), active = altOn, onClick = onAlt)
+            TermKey("←", Modifier.width(48.dp)) { onKey("LEFT") }
+            TermKey("↓", Modifier.width(48.dp)) { onKey("DOWN") }
+            TermKey("↑", Modifier.width(48.dp)) { onKey("UP") }
+            TermKey("→", Modifier.width(48.dp)) { onKey("RIGHT") }
+            TermKey("F2", Modifier.width(48.dp)) { onKey("F2") }
+            TermKey("FN", Modifier.width(48.dp), active = false, onClick = onFn)
+            // Paste is a full-size touch target.
             Box(
-                Modifier.weight(0.88f).height(34.dp).clip(RoundedCornerShape(5.dp))
+                Modifier.width(48.dp).height(48.dp).clip(RoundedCornerShape(5.dp))
                     .clickable(onClick = onPaste),
                 contentAlignment = Alignment.Center
             ) {
@@ -632,23 +603,23 @@ private fun TermuxExtraKeysBar(
                     Icons.Outlined.ContentPaste,
                     contentDescription = "Paste",
                     tint = Color(0xFFD0D7DE),
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
-            TermKey("⌫", Modifier.weight(0.92f)) { onKey("BKSP") }
+            TermKey("⌫", Modifier.width(48.dp)) { onKey("BKSP") }
         } else {
             // FN layer: instant TAB, ^C, /, -, |, HOME, END, PGUP, PGDN without cluttering the 1-row bar
-            TermKey("^C", Modifier.weight(1.05f), danger = true) { onFn(); onKey("CTRL_C") }
-            TermKey("TAB", Modifier.weight(1.1f)) { onFn(); onKey("TAB") }
-            TermKey("/", Modifier.weight(0.85f)) { onFn(); onKey("/") }
-            TermKey("-", Modifier.weight(0.85f)) { onFn(); onKey("-") }
-            TermKey("|", Modifier.weight(0.85f)) { onFn(); onKey("|") }
-            TermKey("HOME", Modifier.weight(1.2f)) { onKey("LEFT") }
-            TermKey("PGUP", Modifier.weight(1.2f)) { onKey("UP") }
-            TermKey("PGDN", Modifier.weight(1.2f)) { onKey("DOWN") }
-            TermKey("END", Modifier.weight(1.1f)) { onKey("RIGHT") }
-            TermKey("FN", Modifier.weight(0.95f), active = true, onClick = onFn)
-            TermKey("DEL", Modifier.weight(1.0f)) { onFn(); onKey("DEL") }
+            TermKey("^C", Modifier.width(48.dp), danger = true) { onFn(); onKey("CTRL_C") }
+            TermKey("TAB", Modifier.width(48.dp)) { onFn(); onKey("TAB") }
+            TermKey("/", Modifier.width(48.dp)) { onFn(); onKey("/") }
+            TermKey("-", Modifier.width(48.dp)) { onFn(); onKey("-") }
+            TermKey("|", Modifier.width(48.dp)) { onFn(); onKey("|") }
+            TermKey("HOME", Modifier.width(48.dp)) { onKey("LEFT") }
+            TermKey("PGUP", Modifier.width(48.dp)) { onKey("UP") }
+            TermKey("PGDN", Modifier.width(48.dp)) { onKey("DOWN") }
+            TermKey("END", Modifier.width(48.dp)) { onKey("RIGHT") }
+            TermKey("FN", Modifier.width(48.dp), active = true, onClick = onFn)
+            TermKey("DEL", Modifier.width(48.dp)) { onFn(); onKey("DEL") }
         }
     }
 }
@@ -666,7 +637,7 @@ private fun TermKey(label: String, modifier: Modifier = Modifier, active: Boolea
         else -> Color(0xFFE6EDF3)
     }
     Box(
-        modifier.height(34.dp).clip(RoundedCornerShape(5.dp)).background(bg).clickable(onClick = onClick),
+        modifier.height(48.dp).clip(RoundedCornerShape(5.dp)).background(bg).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = fg, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, maxLines = 1)
@@ -765,7 +736,7 @@ private fun TermuxUsageStrip(snap: TermuxStats.Snapshot) {
 
 /**
  * Rendered directly inside Chat when the user runs `$ htop`, `$ top`, or `$ btop`:
- * borderless Termux-style CPU core bars, Memory/Swap bars, and colored process table + 1-tap `⤢ Live Termux`.
+ * borderless Termux-style CPU core bars, Memory/Swap bars, and colored process table + 1-tap `⤢ MAGIN X Terminal`.
  */
 @Composable
 fun TermuxMonitorCard(snap: TermuxStats.Snapshot, cmd: String, status: String) {
@@ -783,7 +754,7 @@ fun TermuxMonitorCard(snap: TermuxStats.Snapshot, cmd: String, status: String) {
             Spacer(Modifier.weight(1f))
             if (openTermux != null) {
                 Text(
-                    "⤢ Live Termux",
+                    "⤢ MAGIN X Terminal",
                     color = Mx.Brand,
                     fontSize = 11.5.sp,
                     fontFamily = FontFamily.Monospace,
