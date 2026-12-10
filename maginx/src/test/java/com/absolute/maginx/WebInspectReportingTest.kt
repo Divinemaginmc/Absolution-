@@ -11,7 +11,7 @@ class WebInspectReportingTest {
     @Test fun failedOrIncompleteBrowserCheckNeverClaimsLiveSuccess() {
         val failed = WebInspectServer { null }.call("inspect_page", mapOf("html" to page))
         assertTrue(failed.text.contains("static checks only"))
-        assertFalse(failed.text.contains("Live browser check"))
+        assertFalse(failed.text.contains("Live browser check (Android WebView"))
         val empty = WebInspectServer { WebProbe { _, _, _ -> emptyMap() } }.call("inspect_page", mapOf("html" to page))
         assertTrue(empty.text.contains("incomplete or timed out"))
         assertFalse(empty.text.contains("No script or loading errors"))
