@@ -41,6 +41,14 @@ class ActiveChatTest {
         assertFalse(ActiveChat.needsMessagingTools("send this message to person", listOf(msg("x", "assistant", tools = listOf(use(ms = -1))))))
     }
 
+    @Test fun shortApprovalOnlyRoutesWhenRecentInboxAndPriorReplyQuestionMatch() {
+        val prior = listOf(msg("read", "assistant", tools = listOf(use())), msg("draft", "assistant", "Reply: Hello! Should I send it?"))
+        assertTrue(ActiveChat.needsMessagingTools("OK", prior))
+        assertTrue(ActiveChat.suppressAutomaticSearch("OK", prior))
+        assertFalse(ActiveChat.needsMessagingTools("OK", listOf(msg("draft", "assistant", "Reply: Hello! Should I send it?"))))
+        assertFalse(ActiveChat.needsMessagingTools("OK", prior + msg("other", "assistant", "Want me to show another recipe?")))
+    }
+
     @Test fun inboxReadsDoNotImplyPhoneTapping() {
         assertFalse(ActiveChat.explicitlyRequestsPhoneControl("Check my Instagram DMs"))
         assertTrue(ActiveChat.explicitlyRequestsPhoneControl("Open Instagram and check my DMs"))
