@@ -10,7 +10,7 @@ function setup(handler) {
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', e => errors.push(e));
   const dom = new JSDOM(html, { url: 'https://example.test/admin.html', runScripts: 'dangerously', virtualConsole,
-    beforeParse(w) { w.confirm = () => true; w.fetch = async (url, opts) => ({ ok: true, status: 200, json: async () => handler(JSON.parse(opts.body)), text: async () => '{}' }); }
+    beforeParse(w) { w.confirm = () => true; w.fetch = async (url, opts) => { const result = await handler(JSON.parse(opts.body)); return { ok: true, status: 200, json: async () => result, text: async () => JSON.stringify(result) }; }; }
   });
   assert.deepEqual(errors, []);
   return dom;
@@ -58,6 +58,27 @@ test('changing a draft during generation never overwrites user input', async () 
   await pending;
   assert.equal(get(w, 'skInstr').value, 'User updated instruction');
   assert.match(get(w, 'skErr').textContent, /not applied/);
+  dom.window.close();
+});
+
+test('Codex v2 keeps scope and requires an explicit publish', async () => {
+  const calls = [];
+  const dom = setup(b => { calls.push(b); if (b.action === 'skill_write') return {ok:true, skill:{id:'cars', name:'Cars', instruction:'CARS: Show the right image below each title.', triggers:['cars'], personas:[], default_on:true}}; return {ok:true}; });
+  const w = dom.window;
+  get(w, 'skIdea').value = 'Create car website instructions';
+  get(w, 'skCodex').checked = true; get(w, 'skCodex').onchange();
+  get(w, 'skScope').value = 'website'; get(w, 'skScope').onchange();
+  get(w, 'skWebsiteAlways').checked = true;
+  await click(w, 'skWrite');
+  assert.equal(get(w, 'skOn').checked, false, 'new v2 suggestions start disabled');
+  assert.equal(calls.some(b => b.p_kind), false);
+  assert.equal(JSON.parse(calls.find(b => b.action === 'skill_write').codex).codex_scope, 'website');
+  await click(w, 'skSave');
+  const put = calls.find(b => b.p_kind === 'skill');
+  assert.equal(put.p_data.codex_version, 2);
+  assert.equal(put.p_data.codex_scope, 'website');
+  assert.equal(put.p_data.codex_website_always, true);
+  assert.equal(put.p_data.default_on, false);
   dom.window.close();
 });
 

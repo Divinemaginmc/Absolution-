@@ -20,12 +20,24 @@ data class Skill(
     /** Installed by the user (Add tab or "install …" in chat): where it came from, e.g. "obra/superpowers". "" = built in. */
     val source: String = "",
     /** Owner Console "Pictures & media" (pictures with rules, drawing, web photos, chat cards, extra switches). */
-    val media: Pictures.Media? = null
+    val media: Pictures.Media? = null,
+    /** Owner-authored Codex v2 scopes are explicit; null is an ordinary legacy skill. */
+    val codexScope: String? = null,
+    val codexWebsiteAlways: Boolean = false
 ) {
     val installed: Boolean get() = source.isNotEmpty()
     /** [web] = MAGIN X searched or read pages for this reply (skills set to "whenever the web is used"). */
-    fun applies(persona: String, text: String, web: Boolean = false): Boolean =
-        persona in personas || (trigger?.containsMatchIn(text) == true) || media?.always == true || (web && media?.onWeb == true)
+    fun allowedIn(websiteBuild: Boolean): Boolean = when (codexScope) {
+        null, "both" -> true
+        "chat" -> !websiteBuild
+        "website" -> websiteBuild
+        else -> false
+    }
+    fun applies(persona: String, text: String, web: Boolean = false, websiteBuild: Boolean = false): Boolean {
+        if (!allowedIn(websiteBuild)) return false
+        return (websiteBuild && codexScope != null && codexWebsiteAlways) || persona in personas ||
+            (trigger?.containsMatchIn(text) == true) || media?.always == true || (web && media?.onWeb == true)
+    }
 }
 
 object Skills {
@@ -201,8 +213,8 @@ object Skills {
     val categories: List<String> get() = every().map { it.category }.distinct()
 
     /** The instructions to add for this turn. [enabled] says whether each skill id is switched on. */
-    fun active(enabled: (Skill) -> Boolean, persona: String, text: String, web: Boolean = false): List<Skill> =
-        every().filter { enabled(it) && it.applies(persona, text, web) }
+    fun active(enabled: (Skill) -> Boolean, persona: String, text: String, web: Boolean = false, websiteBuild: Boolean = false): List<Skill> =
+        every().filter { enabled(it) && it.applies(persona, text, web, websiteBuild) }
 
     /** Website-only instructions are added on build turns, including follow-ups without trigger words. */
     fun websiteBuildSkills(enabled: (Skill) -> Boolean, building: Boolean): List<Skill> =

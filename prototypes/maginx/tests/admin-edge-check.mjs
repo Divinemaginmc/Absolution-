@@ -20,10 +20,10 @@ globalThis.fetch = async (url, options = {}) => {
       assert.match(user.idea, /resume/);
       assert.match(user.previous_questions_and_answers, /graduates/);
       result = {questions:['Who is the audience?', '<b>Text</b>', 'What format?', 'Extra question']};
-    } else if (modelMode === 'write') {
+    } else if (modelMode === 'write' || modelMode === 'codex') {
       assert.match(body.messages[1].content, /graduates/);
       assert.match(body.messages[1].content, /existing_id/);
-      result = { id: 'updated', name: 'Resume', category: 'Writing', instruction: 'RESUME: Help graduates write a tailored resume.', triggers: ['RESUME'], personas: ['coder', 'not-real'], default_on: false };
+      result = { id: 'updated', name: 'Resume', category: 'Writing', instruction: modelMode === 'codex' ? 'Instructions. '.repeat(250) : 'RESUME: Help graduates write a tailored resume.', triggers: ['RESUME'], personas: ['coder', 'not-real'], default_on: false };
     } else throw new Error('unexpected model call');
     return ok({choices:[{message:{content:JSON.stringify(result)}}]});
   }
@@ -37,6 +37,9 @@ r = await call({action:'skill_questions', idea:'short'}); assert.equal(r.ok, fal
 modelMode = 'write';
 r = await call({action:'skill_write', idea:'Improve the resume skill', current:'existing_id', answers:'graduates'});
 assert.equal(r.ok, true); assert.deepEqual(r.skill.triggers, ['resume']); assert.deepEqual(r.skill.personas, ['coder']); assert.equal(r.skill.default_on, false);
+modelMode = 'codex';
+r = await call({action:'skill_write', idea:'Improve the resume skill', current:'existing_id', answers:'graduates', codex:JSON.stringify({codex_version:2,codex_scope:'both'})});
+assert.equal(r.ok, true); assert.ok(r.skill.instruction.length > 2000);
 modelMode = 'denied';
 r = await call({action:'template_image', b64:'A'.repeat(400), mime:'image/jpeg'});
 assert.equal(r.ok, false); assert.match(r.error, /403.*denied access/); assert.equal(storageWrites, 0, 'failed vision must not upload a preview');

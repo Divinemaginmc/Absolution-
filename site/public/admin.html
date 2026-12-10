@@ -528,7 +528,11 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
         <div class="card">
           <h3>Skill creator</h3>
           <div class="muted small">Describe a new skill or improvements to the draft below. Ask for questions, answer what matters, then create an editable draft. Nothing is published until you choose Publish. Your idea, answers and current draft (including media links) are sent to the configured AI provider.</div>
-          <label class="f">Idea or changes</label><textarea id="skIdea" rows="6" maxlength="6000" placeholder="e.g. when people ask for a CV, make it ATS-friendly, one page, action verbs, numbers…"></textarea>
+          <label class="row small" style="margin-top:12px"><input type="checkbox" id="skCodex" style="width:auto"> Create a Codex v2 instruction</label>
+          <div id="skCodexOptions" class="hidden"><label class="f">Where it may apply</label><select id="skScope"><option value="both">Chat and website builds</option><option value="chat">Chat only</option><option value="website">Website builds only</option></select>
+          <label class="row small" style="margin-top:10px"><input type="checkbox" id="skWebsiteAlways" style="width:auto"> Apply on every website build, including follow-ups</label>
+          <div class="muted tiny">Otherwise it activates by triggers or personas. Codex v2 is an instruction, not a renderer or image source. Published instructions are visible to phones. Older app versions do not understand these scope controls; keep it off by default and update phones first.</div></div>
+          <label class="f">Idea or changes</label><textarea id="skIdea" rows="6" maxlength="6000" placeholder="e.g. In a car website, show the relevant car image below each title, then describe the car; use subtle animations…"></textarea>
           <div class="row" style="margin-top:10px"><button class="sm" id="skAsk" type="button">Ask useful questions</button><button class="primary sm" id="skWrite" type="button">✨ Draft skill</button><button class="ghost sm" id="skBlank" type="button">Start blank</button><span class="muted small" id="skStatus"></span></div>
           <div id="skQuestions" class="hidden"><label class="f">Questions from the AI</label><div id="skQuestionList"></div><label class="f">Your answers (optional; include question numbers)</label><textarea id="skAnswers" rows="4" maxlength="4000" placeholder="1. …  2. …"></textarea></div>
           <div class="err" id="skErr"></div>
@@ -536,7 +540,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
             <div class="grid g2"><div><label class="f">ID</label><input id="skId" maxlength="48"></div><div><label class="f">Icon</label><input id="skIcon" maxlength="8"></div></div>
             <div class="grid g2"><div><label class="f">Name</label><input id="skName" maxlength="40"></div><div><label class="f">Category</label><input id="skCat" list="skCats"><datalist id="skCats"><option>Coding</option><option>Android</option><option>Visuals</option><option>Planning</option><option>Roast</option><option>Writing</option><option>Study</option><option>Life</option><option>Business</option></datalist></div></div>
             <label class="f">Description (settings list)</label><input id="skDesc" maxlength="200">
-            <label class="f">Instruction (added to the AI's rules when it fits)</label><textarea id="skInstr" rows="8" maxlength="2000"></textarea>
+            <label class="f">Instruction (added to the AI's rules when it fits)</label><textarea id="skInstr" rows="8" maxlength="8000"></textarea><div class="muted tiny">Codex v2: up to 8,000 characters; ordinary skills: 2,000. The total active instruction budget is shared.</div>
             <label class="f">Trigger words (comma separated)</label><input id="skTrig" placeholder="cv, resume, cover letter">
             <label class="f">Always on in these personas (comma separated: default, mentor, psychoroast, learning, coder, story, creative)</label><input id="skPers">
             <label class="row small" style="margin-top:10px"><input type="checkbox" id="skOn" checked style="width:auto"> On by default for users</label>
@@ -2002,7 +2006,7 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
   function renderSkills() {
     const ss = catOf("skill");
     $("skN").textContent = ss.length;
-    $("skList").innerHTML = ss.length ? ss.map(s => `<div class="row"><span style="font-size:20px">${esc(s.data.icon || "✨")}</span><div class="grow"><b>${esc(s.data.name)}</b> <span class="pill">${esc(s.data.category || "")}</span> ${s.enabled ? "" : '<span class="pill">hidden</span>'}<div class="muted tiny">${esc(s.data.description || "")}</div>${skMediaOn(s.data) ? `<div class="skthumbs">${(s.data.pics || []).slice(0, 6).map(p => `<img src="${esc(p.url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`).join("")}${s.data.draw ? '<span class="pill">🎨 draws</span>' : ""}${s.data.web_photos ? '<span class="pill">🌐 web photos</span>' : ""}${s.data.cards ? '<span class="pill">💬 cards</span>' : ""}${s.data.always ? '<span class="pill">every chat</span>' : ""}</div>` : ""}</div>
+    $("skList").innerHTML = ss.length ? ss.map(s => `<div class="row"><span style="font-size:20px">${esc(s.data.icon || "✨")}</span><div class="grow"><b>${esc(s.data.name)}</b> <span class="pill">${esc(s.data.category || "")}</span> ${s.enabled ? "" : '<span class="pill">hidden</span>'} ${s.data.codex_version === 2 ? '<span class="pill">Codex v2</span>' : ''}<div class="muted tiny">${esc(s.data.description || "")}</div>${skMediaOn(s.data) ? `<div class="skthumbs">${(s.data.pics || []).slice(0, 6).map(p => `<img src="${esc(p.url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`).join("")}${s.data.draw ? '<span class="pill">🎨 draws</span>' : ""}${s.data.web_photos ? '<span class="pill">🌐 web photos</span>' : ""}${s.data.cards ? '<span class="pill">💬 cards</span>' : ""}${s.data.always ? '<span class="pill">every chat</span>' : ""}</div>` : ""}</div>
       <button class="sm" data-skedit="${esc(s.id)}">Edit</button><button class="sm ghost" data-sktog="${esc(s.id)}">${s.enabled ? "Hide" : "Show"}</button><button class="danger sm" data-skdel="${esc(s.id)}">✕</button></div>`).join("") : empty("None yet.");
   }
   function skFill(s, id) {
@@ -2010,25 +2014,38 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     $("skId").value = id || s.id || ""; $("skIcon").value = s.icon || "✨"; $("skName").value = s.name || ""; $("skCat").value = s.category || "Planning";
     $("skDesc").value = s.description || ""; $("skInstr").value = s.instruction || ""; $("skTrig").value = (s.triggers || []).join(", "); $("skPers").value = (s.personas || []).join(", ");
     $("skOn").checked = s.default_on !== false;
-    skMediaFill(s);
+    if (Object.prototype.hasOwnProperty.call(s, "codex_version")) $("skCodex").checked = s.codex_version === 2;
+    if (s.codex_scope) $("skScope").value = ["chat", "website", "both"].includes(s.codex_scope) ? s.codex_scope : "both";
+    if (Object.prototype.hasOwnProperty.call(s, "codex_website_always")) $("skWebsiteAlways").checked = !!s.codex_website_always;
+    skCodexUi(); skMediaFill(s);
+  }
+  function skCodexUi() {
+    $("skCodexOptions").classList.toggle("hidden", !$("skCodex").checked);
+    $("skWebsiteAlways").disabled = $("skScope").value === "chat";
+  }
+  $("skCodex").onchange = () => { skCodexUi(); if ($("skCodex").checked) $("skOn").checked = false; };
+  $("skScope").onchange = skCodexUi;
+  function skCodexData() {
+    return $("skCodex").checked ? { codex_version: 2, codex_scope: $("skScope").value, codex_website_always: $("skScope").value !== "chat" && $("skWebsiteAlways").checked } : {};
   }
   function skCurrent() {
     if ($("skForm").classList.contains("hidden")) return null;
     return { id: $("skId").value, name: $("skName").value, icon: $("skIcon").value, category: $("skCat").value,
       description: $("skDesc").value, instruction: $("skInstr").value, triggers: csv($("skTrig").value),
-      personas: csv($("skPers").value), default_on: $("skOn").checked, ...skMediaData() };
+      personas: csv($("skPers").value), default_on: $("skOn").checked, ...skCodexData(), ...skMediaData() };
   }
   $("skBlank").onclick = () => {
     if (skCurrent() && !confirm("Replace the current form with a blank draft?")) return;
-    skFill({}); $("skStatus").textContent = "Blank draft — not published.";
+    skFill({}); if ($("skCodex").checked) $("skOn").checked = false;
+    $("skStatus").textContent = "Blank draft — not published.";
   };
   $("skAsk").onclick = async (e) => {
     $("skErr").textContent = "";
-    const idea = $("skIdea").value, current = JSON.stringify(skCurrent()), previous = $("skQuestionList").textContent, answers = $("skAnswers").value;
+    const idea = $("skIdea").value, current = JSON.stringify(skCurrent()), codex = JSON.stringify(skCodexData()), previous = $("skQuestionList").textContent, answers = $("skAnswers").value;
     busy(e.currentTarget, true, "Thinking…");
     try {
-      const r = await fx("skill_questions", { idea, current, answers: previous + "\n" + answers });
-      if ($("skIdea").value !== idea || JSON.stringify(skCurrent()) !== current || $("skAnswers").value !== answers || $("skQuestionList").textContent !== previous) {
+      const r = await fx("skill_questions", { idea, current, codex, answers: previous + "\n" + answers });
+      if ($("skIdea").value !== idea || JSON.stringify(skCurrent()) !== current || JSON.stringify(skCodexData()) !== codex || $("skAnswers").value !== answers || $("skQuestionList").textContent !== previous) {
         $("skErr").textContent = "Your input changed while the AI was working; the questions were not applied."; return;
       }
       $("skQuestionList").textContent = r.questions.length ? r.questions.map((q, i) => `${i + 1}. ${q}`).join("  ") : "No further questions suggested. You can draft or add details.";
@@ -2041,22 +2058,22 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     $("skErr").textContent = "";
     const current = skCurrent(), before = JSON.stringify(current);
     if (current && !confirm("Replace the current draft's text with an AI suggestion? Media and ID will be kept. Review before publishing.")) return;
-    const idea = $("skIdea").value, answers = $("skAnswers").value;
+    const idea = $("skIdea").value, answers = $("skAnswers").value, codex = JSON.stringify(skCodexData());
     const questions = $("skQuestionList").textContent;
     busy(e.currentTarget, true, "Writing…");
     try {
-      const r = await fx("skill_write", { idea, answers: questions + "\n" + answers, current: JSON.stringify(current || "") });
-      if (JSON.stringify(skCurrent()) !== before || $("skIdea").value !== idea || $("skAnswers").value !== answers || $("skQuestionList").textContent !== questions) {
+      const r = await fx("skill_write", { idea, answers: questions + "\n" + answers, current: JSON.stringify(current || ""), codex });
+      if (JSON.stringify(skCurrent()) !== before || JSON.stringify(skCodexData()) !== codex || $("skIdea").value !== idea || $("skAnswers").value !== answers || $("skQuestionList").textContent !== questions) {
         $("skErr").textContent = "Your input changed while the AI was working; the suggestion was not applied. Your draft is unchanged.";
       } else {
-        if (!current) skFill(r.skill);
+        if (!current) { skFill(r.skill); if ($("skCodex").checked) $("skOn").checked = false; }
         else {
           // Do not touch ID or any media controls, including disabled/unsaved fields.
           const d = r.skill;
           $("skName").value = d.name || ""; $("skIcon").value = d.icon || "✨"; $("skCat").value = d.category || "Planning";
           $("skDesc").value = d.description || ""; $("skInstr").value = d.instruction || "";
           $("skTrig").value = (d.triggers || []).join(", "); $("skPers").value = (d.personas || []).join(", ");
-          $("skOn").checked = d.default_on !== false;
+          $("skOn").checked = current.default_on;
         }
         $("skStatus").textContent = "Draft ready — review everything, then publish if approved.";
       }
@@ -2068,16 +2085,18 @@ svg text{fill:var(--low);font-size:10px;font-family:Inter,sans-serif}
     const media = skMediaData();
     let instruction = $("skInstr").value.trim();
     if (instruction.length < 20 && (skMediaOn(media) || media.image_style)) instruction = "Use this skill's pictures and picture rules whenever it is active.";
+    if (!$("skCodex").checked && instruction.length > 2000) { $("skErr").textContent = "Ordinary skills are limited to 2,000 characters. Shorten the instruction or use Codex v2."; return; }
     if (skPics.some(p => !skHttps(p.url))) { $("skErr").textContent = "Some pictures have bad links (https only)."; return; }
     const data = { name: $("skName").value.trim(), category: $("skCat").value.trim() || "Planning", icon: $("skIcon").value.trim() || "✨", description: $("skDesc").value.trim(),
-      instruction, triggers: csv($("skTrig").value).map(x => x.toLowerCase()), personas: csv($("skPers").value), default_on: $("skOn").checked, ...media };
+      instruction, triggers: csv($("skTrig").value).map(x => x.toLowerCase()), personas: csv($("skPers").value), default_on: $("skOn").checked, ...skCodexData(), ...media };
     if (JSON.stringify(data).length > 58000) { $("skErr").textContent = "Too much text — shorten the rules or remove some pictures."; return; }
-    try { await catPut("skill", $("skId").value.trim(), data); toast("Skill published"); $("skForm").classList.add("hidden"); $("skIdea").value = ""; $("skStatus").textContent = ""; } catch (err) { $("skErr").textContent = err.message; }
+    if (data.codex_version === 2 && data.default_on && !confirm("Older MAGIN X versions do not enforce Codex v2 scope and may apply this instruction outside the chosen area. Publish enabled by default anyway?")) return;
+    try { await catPut("skill", $("skId").value.trim(), data); toast(data.codex_version === 2 ? "Codex v2 published" : "Skill published"); $("skForm").classList.add("hidden"); $("skIdea").value = ""; $("skStatus").textContent = ""; } catch (err) { $("skErr").textContent = err.message; }
   };
   $("skList").addEventListener("click", async (e) => {
     const b = e.target.closest("button"); if (!b) return;
     const s = catOf("skill").find(x => x.id === (b.dataset.skedit || b.dataset.sktog || b.dataset.skdel)); if (!s) return;
-    if (b.dataset.skedit) { skFill(s.data, s.id); window.scrollTo({ top: 0, behavior: "smooth" }); }
+    if (b.dataset.skedit) { skFill({ ...s.data, codex_version: s.data.codex_version || 0, codex_scope: s.data.codex_scope || "both", codex_website_always: !!s.data.codex_website_always }, s.id); window.scrollTo({ top: 0, behavior: "smooth" }); }
     if (b.dataset.sktog) { try { await catPut("skill", s.id, s.data, !s.enabled, s.sort); } catch (err) { toast(err.message, true); } }
     if (b.dataset.skdel) { if (!confirm(`Delete the skill ${s.data.name}?`)) return; try { okr(await rpc("admin_mx_catalog_delete", { p_kind: "skill", p_id: s.id })); loadAi(); toast("Deleted"); } catch (err) { toast(err.message, true); } }
   });

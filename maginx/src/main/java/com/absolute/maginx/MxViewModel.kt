@@ -1796,7 +1796,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     status = "Planning the picture…"
                     // Owner Console skills switched on for images: their image instruction guides the plan, their style is added.
                     val (imgRules, imgStyle) = Pictures.imageRules(
-                        (Skills.active({ skillOn(it) }, persona.id, user.text) + Skills.every().filter { skillOn(it) && it.media?.onImage == true })
+                        (Skills.active({ skillOn(it) }, persona.id, user.text) + Skills.every().filter { skillOn(it) && it.allowedIn(websiteBuild = false) && it.media?.onImage == true })
                             .distinctBy { it.id }.mapNotNull { it.media }
                     )
                     val asked = if (forceImage) imgPrompt else user.text.ifBlank { imgPrompt }
@@ -1991,12 +1991,13 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val skillIndex = Skills.index(userSkills.filter { skillOn(it) }, canLoad = localRun.keys.any { it.endsWith("load_skill") })
                 val agentNote = if (agent) agentRules(wantInstaller) else ""
                 val activeSkills = Skills.websiteBuildSkills({ skillOn(it) }, studio) +
-                    Skills.active({ skillOn(it) }, persona.id, user.text + " " + (user.fileName ?: ""), webUsed)
+                    Skills.active({ skillOn(it) }, persona.id, user.text + " " + (user.fileName ?: ""), webUsed, websiteBuild = studio)
                         .filterNot { studio && it.id in setOf("android_app_builder", "android_apk_exporter") }
+                val scopedSkills = activeSkills.distinctBy { it.id }
                 // Owner Console skills → Pictures & media: pictures by rule, random picks, drawing, web photos, chat cards.
                 // + the personality's own pictures: Storyteller illustrates, Creative Director ends with a mood board.
                 val picTurn = Pictures.merge(
-                    Pictures.turn(activeSkills.mapNotNull { sk -> sk.media?.let { sk.name to it } }),
+                    Pictures.turn(scopedSkills.mapNotNull { sk -> sk.media?.let { sk.name to it } }),
                     if (studio || quickCmd) Pictures.Turn() else Pictures.personaTurn(persona.id)
                 )
                 val system = PromptBuilder.system(
@@ -2012,7 +2013,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     knowledge = picked,
                     crisis = crisis,
                     heat = heat,
-                    skills = activeSkills,
+                    skills = scopedSkills,
                     extra = listOf(
                         if (agent || repoNote.isNotEmpty() || phoneAsk || execIntent) COMMAND_AND_MCP_EXPERT_RULES.trim() else "",
                         if (memoryOn && mindOn) com.absolute.maginx.ai.Mind.promptBlock(mind) else "",
@@ -3196,7 +3197,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 when (val g = GoogleAuth.signIn(activity, webClientId)) {
-                    is GoogleAuth.Result.Cancelled -> signInError = "Sign-in cancelled. Choose a method to try again."
+                    is GoogleAuth.Result.Cancelled -> signInError = "Google didn't complete sign-in. If you selected an account, try again; if it keeps happening, check that this app build is registered with Google. Your local chats are unchanged."
                     is GoogleAuth.Result.Error -> signInError = g.message
                     is GoogleAuth.Result.Token -> {
                         when (val r = withContext(Dispatchers.IO) { cloud.signInWithGoogle(g.idToken) }) {

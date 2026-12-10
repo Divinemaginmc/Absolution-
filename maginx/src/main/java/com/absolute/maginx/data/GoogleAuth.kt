@@ -7,7 +7,6 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 
@@ -27,18 +26,11 @@ object GoogleAuth {
             return Result.Error("Google sign-in isn't set up in this build yet (missing web client ID).")
         }
         val cm = CredentialManager.create(activity)
-        // 1) The quick bottom sheet with the accounts already on the phone.
-        val quick = GetGoogleIdOption.Builder()
-            .setFilterByAuthorizedAccounts(false)
-            .setServerClientId(webClientId)
-            .setAutoSelectEnabled(false)
-            .build()
-        val first = attempt(activity, cm, GetCredentialRequest.Builder().addCredentialOption(quick).build())
-        if (first !is Result.Error) return first
-        // 2) The full "Sign in with Google" screen (also lets the user add an account).
-        val full = GetSignInWithGoogleOption.Builder(serverClientId = webClientId).build()
-        val second = attempt(activity, cm, GetCredentialRequest.Builder().addCredentialOption(full).build())
-        return if (second is Result.Error) Result.Error(explain(second.message)) else second
+        // The branded button uses Google's explicit sign-in flow, rather than the quick credential sheet.
+        // A provider cancellation can mean a failed account selection too; never silently sign in another way.
+        val option = GetSignInWithGoogleOption.Builder(serverClientId = webClientId).build()
+        val result = attempt(activity, cm, GetCredentialRequest.Builder().addCredentialOption(option).build())
+        return if (result is Result.Error) Result.Error(explain(result.message)) else result
     }
 
     private suspend fun attempt(activity: Activity, cm: CredentialManager, req: GetCredentialRequest): Result = try {
@@ -51,7 +43,9 @@ object GoogleAuth {
     } catch (e: GetCredentialCancellationException) {
         Result.Cancelled
     } catch (e: NoCredentialException) {
-        Result.Error(e.message ?: "No Google account available")
+        Result.Error("Google returned no usable credential. Check that a Google account is available on this phone and try again.")
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: Exception) {
         Result.Error(e.message ?: e.javaClass.simpleName)
     }
@@ -61,7 +55,7 @@ object GoogleAuth {
         return when {
             "developer console" in r || "10:" in r || "[10]" in r || "not set up" in r ->
                 "Google sign-in isn't registered for this app build yet (Firebase needs the MAGIN X package + SHA-1). Details: $raw"
-            "no credential" in r || "no google account" in r -> "No Google account on this phone. Add one in Android Settings, then try again."
+            "no credential" in r || "no google account" in r -> "Google returned no usable credential. Check that a Google account is available on this phone and try again."
             else -> "Google sign-in failed: $raw"
         }
     }

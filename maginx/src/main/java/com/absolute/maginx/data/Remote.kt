@@ -81,10 +81,13 @@ data class RemoteConfig(
             return Skill(
                 id = "cx_$id", name = name.take(40), category = o.optString("category").ifBlank { "Planning" }.take(20),
                 icon = o.optString("icon").ifBlank { "✨" }.take(8), description = o.optString("description").take(200),
-                instruction = instruction.take(2000), defaultOn = o.optBoolean("default_on", true),
+                instruction = instruction.take(if (o.optInt("codex_version") == 2) 8000 else 2000), defaultOn = o.optBoolean("default_on", o.optInt("codex_version") != 2),
                 personas = strings(o.optJSONArray("personas")).toSet(),
                 trigger = Skills.triggerOf(strings(o.optJSONArray("triggers"))),
-                media = media
+                media = media,
+                // Unknown or missing Codex scope fails closed, rather than becoming a global instruction.
+                codexScope = if (o.optInt("codex_version") == 2) o.optString("codex_scope").let { if (it in setOf("chat", "website", "both")) it else "invalid" } else null,
+                codexWebsiteAlways = o.optInt("codex_version") == 2 && o.optBoolean("codex_website_always", false)
             )
         }
 

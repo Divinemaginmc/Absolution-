@@ -77,7 +77,15 @@ const root = path.resolve(__dirname, '..');
     assert.equal(await page.locator('#polish-result').isHidden(), true);
     assert.equal(await page.locator('#revision-content').isHidden(), true);
     assert.equal(await page.locator('[data-review-check="Design and original brief"]').inputValue(), 'Not reviewed');
+    await page.goto(pathToFileURL(path.join(root, 'plugin-concept/index.html')).href);
+    assert.match(await page.locator('body').innerText(), /Concept only/);
+    await page.locator('[data-tab="Discover"]').click();
+    assert.equal(await page.locator('#heading').innerText(), 'Discover');
+    await page.locator('#search').fill('Creative');
+    assert.match(await page.locator('#list').innerText(), /Creative Studio/);
+    const pluginWidth = await page.evaluate(() => ({client:document.documentElement.clientWidth, scroll:document.documentElement.scrollWidth}));
+    assert.ok(pluginWidth.scroll <= pluginWidth.client + 1, `plugin concept overflows phone viewport: ${JSON.stringify(pluginWidth)}`);
     await context.close();
-    console.log('Mobile-width review handoff integration passed (not an Android device test).');
+    console.log('Mobile-width review handoff and plugin concept integration passed (not an Android device test).');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
