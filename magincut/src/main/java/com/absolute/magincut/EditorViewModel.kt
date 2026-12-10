@@ -55,6 +55,9 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     val projectId: StateFlow<String?> = _projectId
     val clips = _projectId.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else dao.clips(id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    /** Titles on every clip of the open project, for the multitrack timeline. */
+    val allLayers = _projectId.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else dao.observeProjectLayers(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val _selectedId = MutableStateFlow<String?>(null)
     val selectedId: StateFlow<String?> = _selectedId
     private val _message = MutableStateFlow<String?>(null)
