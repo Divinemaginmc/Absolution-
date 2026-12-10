@@ -12,6 +12,7 @@ try {
   fs.writeFileSync(brief, 'Keep my intent exactly.');
   const run = (dir, extra=[]) => execFileSync(process.execPath, [path.join(root,'tools/browser-review.cjs'), input, '--out',dir,'--trusted','--brief',brief,...extra], {encoding:'utf8', timeout:90000});
   const output = path.join(temp, 'first');
+  console.log('Running default browser review...');
   run(output);
   const report = JSON.parse(fs.readFileSync(path.join(output,'report.json')));
   assert.equal(report.javascriptEnabled, false);
@@ -27,8 +28,10 @@ try {
   assert.ok(fs.statSync(path.join(output, 'desktop.png')).size > 100);
   assert.match(fs.readFileSync(path.join(output,'revision-handoff.txt'),'utf8'), /Keep my intent exactly\./);
   const jsOut = path.join(temp, 'second');
+  console.log('Running opt-in JavaScript review...');
   run(jsOut, ['--enable-js']);
   assert.equal(JSON.parse(fs.readFileSync(path.join(jsOut,'report.json'))).views[0].measurements.title, 'Script ran');
+  console.log('Checking output overwrite protection...');
   assert.throws(() => run(output));
   assert.throws(() => execFileSync(process.execPath, [path.join(root,'tools/browser-review.cjs'),input,'--out',path.join(temp,'unsafe')], {stdio:'pipe'}));
   console.log('Real browser review integration: passed.');

@@ -25,4 +25,13 @@ jobs:
       - run: npm ci
       - run: npm test
       - name: Real Chromium integration
-        run: node tests/browser-integration.cjs
+        timeout-minutes: 3
+        run: |
+          set +e
+          timeout --kill-after=5s 90s node tests/browser-integration.cjs > browser-test.log 2>&1
+          result=$?
+          cat browser-test.log
+          if [ "$result" -ne 0 ]; then
+            echo "::error::Browser test failed (exit $result). $(tail -c 1000 browser-test.log | tr '\n' ' ')"
+          fi
+          exit "$result"
