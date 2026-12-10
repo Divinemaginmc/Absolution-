@@ -18,7 +18,7 @@ Review lab unit tests: run `npm ci && npm test` from this directory (Node.js req
 
 ## Real-browser review (developer tool)
 
-`agent-evaluation/` has three repeatable website tasks and a scoring rubric; no agents have been ranked yet. The separately run `tools/browser-review.cjs` uses headless Chromium to capture screenshots at 390 and 1280 CSS pixels, measure overflow, count missing image alt attributes and potentially unlabeled fields, and write a report and revision handoff. It doesn't compare designs automatically or fix the site. For a trusted, self-contained file on supported Linux x86-64 with Node 22 and Chromium's system libraries installed:
+`agent-evaluation/` has three repeatable website tasks, a candidate shortlist, a scoring rubric and an offline evidence organizer; no agents have been benchmarked or ranked yet. The separately run `tools/browser-review.cjs` uses headless Chromium to capture screenshots at 390 and 1280 CSS pixels, measure overflow, count missing image alt attributes and potentially unlabeled fields, and write a report and revision handoff. It doesn't compare designs automatically or fix the site. For a trusted, self-contained file on supported Linux x86-64 with Node 22 and Chromium's system libraries installed:
 
 ```
 npm ci

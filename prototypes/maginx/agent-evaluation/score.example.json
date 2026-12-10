@@ -1,0 +1,25 @@
+{
+  "reviewer": "",
+  "categories": {
+    "intent": {
+      "score": null,
+      "evidence": ""
+    },
+    "behavior": {
+      "score": null,
+      "evidence": ""
+    },
+    "responsive_accessibility": {
+      "score": null,
+      "evidence": ""
+    },
+    "design_content": {
+      "score": null,
+      "evidence": ""
+    },
+    "delivery_evidence": {
+      "score": null,
+      "evidence": ""
+    }
+  }
+}

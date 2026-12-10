@@ -1,0 +1,15 @@
+{
+  "status": "completed",
+  "agent": "Record exact agent name",
+  "model": "Record exact model name",
+  "version": "Record agent and model version, or unknown",
+  "date": "Record date and timezone",
+  "environment": "Record OS, hardware and environment",
+  "toolAccess": "Record allowed tools, filesystem scope and network policy",
+  "settings": "Record generation settings and instruction/skill version",
+  "providerDataHandling": "Record provider and known retention/training policy, or unknown",
+  "budget": "Record time, token and monetary limits",
+  "duration": "Record wall-clock duration, or unknown",
+  "usageCost": "Record token use and cost with currency, or unknown",
+  "notes": "Record failures, deviations, blocked resources and approval constraints; do not include credentials"
+}
