@@ -1,0 +1,28 @@
+name: MAGIN X website review checks
+on:
+  push:
+    paths:
+      - 'prototypes/maginx/**'
+      - '.github/workflows/maginx-website-review.yml'
+  pull_request:
+    paths:
+      - 'prototypes/maginx/**'
+      - '.github/workflows/maginx-website-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  website-review:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: prototypes/maginx
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm test
+      - name: Real Chromium integration
+        run: node tests/browser-integration.cjs

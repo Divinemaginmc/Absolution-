@@ -1,0 +1,35 @@
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const assert = require('node:assert/strict');
+const root = path.resolve(__dirname, '..');
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'maginx-browser-'));
+try {
+  const input = path.join(temp, 'sample.html');
+  const brief = path.join(temp, 'brief.txt');
+  fs.writeFileSync(input, '<!doctype html><html lang="en"><head><title>Test</title><meta name="viewport" content="width=device-width"><style>body{margin:0} .wide{width:600px}</style></head><body><h1>Test</h1><div class="wide">wide</div><img><input><script>document.title="Script ran"</script></body></html>');
+  fs.writeFileSync(brief, 'Keep my intent exactly.');
+  const run = (dir, extra=[]) => execFileSync(process.execPath, [path.join(root,'tools/browser-review.cjs'), input, '--out',dir,'--trusted','--brief',brief,...extra], {encoding:'utf8', timeout:90000});
+  const output = path.join(temp, 'first');
+  run(output);
+  const report = JSON.parse(fs.readFileSync(path.join(output,'report.json')));
+  assert.equal(report.javascriptEnabled, false);
+  assert.equal(report.views.length, 2);
+  assert.equal(report.views[0].measurements.viewportWidth, 390);
+  assert.equal(report.views[1].measurements.viewportWidth, 1280);
+  assert.equal(report.views[0].measurements.horizontalOverflow, true);
+  assert.equal(report.views[1].measurements.horizontalOverflow, false);
+  assert.equal(report.views[0].measurements.title, 'Test');
+  assert.equal(report.views[0].measurements.missingImageAlt, 1);
+  assert.equal(report.views[0].measurements.potentiallyUnlabeledFields, 1);
+  assert.ok(fs.statSync(path.join(output, 'phone.png')).size > 100);
+  assert.ok(fs.statSync(path.join(output, 'desktop.png')).size > 100);
+  assert.match(fs.readFileSync(path.join(output,'revision-handoff.txt'),'utf8'), /Keep my intent exactly\./);
+  const jsOut = path.join(temp, 'second');
+  run(jsOut, ['--enable-js']);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(jsOut,'report.json'))).views[0].measurements.title, 'Script ran');
+  assert.throws(() => run(output));
+  assert.throws(() => execFileSync(process.execPath, [path.join(root,'tools/browser-review.cjs'),input,'--out',path.join(temp,'unsafe')], {stdio:'pipe'}));
+  console.log('Real browser review integration: passed.');
+} finally { fs.rmSync(temp,{recursive:true,force:true}); }

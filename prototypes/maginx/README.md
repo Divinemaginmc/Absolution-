@@ -15,3 +15,14 @@ Choose a non-empty single HTML file (up to 2 MB) to run basic local source check
 `skills/website-craft/SKILL.md` is a proposed portable website skill for review, not automatically installed or connected to the prototype or Android. It is an instruction playbook, not a separate rewriting agent or a guarantee of output quality.
 
 Review lab unit tests: run `npm ci && npm test` from this directory (Node.js required). These use a DOM simulator, not a real browser or Android device.
+
+## Real-browser review (developer tool)
+
+`agent-evaluation/` has three repeatable website tasks and a scoring rubric; no agents have been ranked yet. The separately run `tools/browser-review.cjs` uses headless Chromium to capture screenshots at 390 and 1280 CSS pixels, measure overflow, count missing image alt attributes and potentially unlabeled fields, and write a report and revision handoff. It doesn't compare designs automatically or fix the site. For a trusted, self-contained file on supported Linux x86-64 with Node 22 and Chromium's system libraries installed:
+
+```
+npm ci
+node tools/browser-review.cjs templates/portfolio.html --out ./review-output --trusted
+```
+
+The output directory must not already exist. Optionally provide `--brief path/to/brief.txt` to include the exact brief in the handoff. JavaScript is disabled by default; `--enable-js` explicitly runs the trusted file and may have side effects. The browser is run without its OS sandbox; request interception, offline mode and CSP reduce ordinary network activity but are **not a security boundary**. Never use untrusted files or sensitive environments. External assets and navigation are blocked, so screenshots can differ from normal use. This is a developer tool, not connected to the HTML preview or MAGIN X Android. Browser integration test: `node tests/browser-integration.cjs`.

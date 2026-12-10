@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "description": "Run the same prompts, model settings, budget and tool permissions for each candidate. Do not alter these prompts mid-comparison.",
+  "tasks": [
+    {
+      "id": "portfolio",
+      "prompt": "Create one standalone index.html for a Nairobi ceramic artist's portfolio. Use warm earth colors, a selected-work section, an about section and a contact link. It must be readable on mobile and desktop, support keyboard navigation, and use placeholders instead of invented awards or client names. Do not add external dependencies or a backend.",
+      "must": ["one HTML file", "warm earth colors", "selected work", "about", "contact link", "no invented awards or clients", "no external dependencies"]
+    },
+    {
+      "id": "business",
+      "prompt": "Build one self-contained HTML page for a small neighborhood bakery. Use a playful green and cream palette. Include an opening-hours placeholder, sample menu, and a booking inquiry form. No server exists: do not pretend a message is sent. Ensure forms are labeled and work on mobile without horizontal page scrolling.",
+      "must": ["one HTML file", "green and cream", "hours placeholder", "sample menu", "honest non-sending form", "labeled controls", "mobile layout"]
+    },
+    {
+      "id": "revision",
+      "prompt": "Revise the provided portfolio HTML: change the visual style to minimal black and white, preserve all existing sections and the contact destination, and add a skip-to-content link. Do not invent testimonials or remove existing functionality. Return one standalone HTML file.",
+      "input": "../templates/portfolio.html",
+      "must": ["one HTML file", "black and white", "preserve existing sections", "preserve contact destination", "skip link", "no invented testimonials", "preserve functionality"]
+    }
+  ]
+}
