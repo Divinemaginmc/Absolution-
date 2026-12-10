@@ -24,3 +24,4 @@ app/src/main/res/raw/absolution_film.mp4
 # npm installs (apps-site, cloudflare-helper)
 node_modules/
 __pycache__/
+.icon-build/

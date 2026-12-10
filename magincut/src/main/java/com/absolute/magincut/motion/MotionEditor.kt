@@ -23,6 +23,7 @@ import java.util.Locale
 fun MotionEditor(
     layers: List<MotionLayerEntity>,
     clip: ClipEntity,
+    initialEditId: String? = null,
     onDismiss: () -> Unit,
     onSave: (String?, String, MotionPreset, TitlePlacement, Long, Long) -> Unit,
     onDelete: (String) -> Unit
@@ -63,6 +64,11 @@ fun MotionEditor(
         durSec = ((endUs - startUs) / 1_000_000.0).toFloat().coerceIn(0.1f, clipDurSec)
         if (durSec > clipDurSec - delaySec) durSec = (clipDurSec - delaySec).coerceAtLeast(0.1f)
         editing = true
+    }
+    // Deep link from the timeline: open straight into editing the tapped title.
+    LaunchedEffect(initialEditId) {
+        val target = initialEditId?.let { id -> layers.firstOrNull { it.id == id } }
+        if (target != null) edit(target)
     }
     AlertDialog(
         onDismissRequest = { if (editing) editing = false else onDismiss() },
