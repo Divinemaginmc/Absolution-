@@ -4,6 +4,12 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
 }
 
+// CI passes -PmaginVersionCode=$(date +%s) -PmaginBuildLabel=<github.run_id> so every test
+// build carries a strictly increasing versionCode. Shipping a constant versionCode of 1 makes
+// some OEM installers reject an update of an already-installed build as an "invalid package".
+val maginBuildLabel = findProperty("maginBuildLabel") as String?
+val maginVersionCode = (findProperty("maginVersionCode") as String?)?.toIntOrNull()
+
 android {
   namespace = "com.absolute.magincut"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -11,8 +17,12 @@ android {
     applicationId = "com.absolute.magincut"
     minSdk = 26
     targetSdk = 36
-    versionCode = 1
-    versionName = "0.1-foundation"
+    versionCode = maginVersionCode?.coerceIn(1, 2_100_000_000) ?: 1
+    versionName = maginBuildLabel
+        ?.filter { it.isDigit() }
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { "0.1-foundation+$it" }
+        ?: "0.1-foundation"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
   buildFeatures { compose = true }
