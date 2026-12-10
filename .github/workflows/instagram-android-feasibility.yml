@@ -44,6 +44,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Build Android library for phone and emulator
         working-directory: ${{ runner.temp }}/instadm/go-core
         run: |
