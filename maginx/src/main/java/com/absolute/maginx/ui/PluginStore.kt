@@ -184,7 +184,7 @@ fun PluginsScreen(vm: MxViewModel, onBack: () -> Unit, onTry: (String) -> Unit =
         if (needs) setup = p
         else {
             toast = "Installing ${p.name}…"
-            vm.installPlugin(p) { err -> toast = err ?: "${p.name} installed. MAGIN X can use it now." }
+            vm.installPlugin(p) { err -> toast = err ?: if (p.id == Catalog.instaDmExperimental.id) "Experimental adapter installed; Instagram sign-in is not ready." else "${p.name} installed. MAGIN X can use it now." }
         }
     }
 
@@ -284,7 +284,7 @@ private fun DiscoverTab(vm: MxViewModel, onInstall: (PluginDef) -> Unit, onOpen:
         item { PluginIntro("EXPLORE", "Make more possible.", "Find the right tools for your conversations. Review setup before connecting.") }
         item { PluginSearch(query, { query = it }, "Search plugins and the MCP Registry") { submitted = query.trim() } }
         item { PluginBanner("Your tools, your choice.", "Connections and permissions depend on the plugin and its server.") }
-        val cats = (Catalog.starter + Catalog.code + Catalog.featuredAll).map { com.absolute.maginx.plugins.Looks.of(it).category }.distinct()
+        val cats = (Catalog.starter + Catalog.code + listOf(Catalog.instaDmExperimental) + Catalog.featuredAll).map { com.absolute.maginx.plugins.Looks.of(it).category }.distinct()
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 (listOf("ALL") + cats).forEach { c -> Chip(c, selected = c == category) { category = c } }
@@ -303,6 +303,11 @@ private fun DiscoverTab(vm: MxViewModel, onInstall: (PluginDef) -> Unit, onOpen:
                 }
             }
             items(code, key = { "c_" + it.id }) { p -> StoreCard(vm, p, onInstall, onOpen, onTry) }
+        }
+        val experiments = listOf(Catalog.instaDmExperimental).filter { match(it) && inCat(it) }
+        if (experiments.isNotEmpty()) {
+            item { Section("Experimental · not connected") }
+            items(experiments, key = { "x_" + it.id }) { p -> StoreCard(vm, p, onInstall, onOpen) }
         }
         val starter = Catalog.starter.filter { match(it) && inCat(it) }
         if (starter.isNotEmpty()) {

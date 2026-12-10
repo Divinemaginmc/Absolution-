@@ -39,6 +39,14 @@ object Catalog {
     )
     val starter: List<PluginDef> = listOf(fetch, memory, thinking, filesystem, github)
 
+    /** Opt-in placeholder while the native core and secure sign-in are being integrated. */
+    val instaDmExperimental = PluginDef(
+        id = "instadm-experimental", name = "InstaDM (experimental)", icon = "💬", kind = "native",
+        native = "instadm-experimental", author = "MAGIN X · based on InstaDM",
+        description = "Under development: read-only adapter. Sign-in and the Android core are not yet connected; no messages can be sent. Turn off here to stop new calls.",
+        homepage = "https://github.com/GoldRift/InstaDM", source = "built-in", prefix = "instadm"
+    )
+
     // ------------------------------------------------------------------ Code pack (built-in, keyless developer tools)
 
     private fun code(id: String, name: String, icon: String, native: String, prefix: String, author: String, desc: String, home: String, settings: List<Setting> = emptyList()) =

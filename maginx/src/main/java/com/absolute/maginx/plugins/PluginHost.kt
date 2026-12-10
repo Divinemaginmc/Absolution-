@@ -15,7 +15,8 @@ class PluginHost(private val dir: File, val workspace: File) {
     @Volatile var probe: WebProbe? = null
     /** Supplied by Android from the bundled, reviewed Creative Studio asset. */
     @Volatile var creativeScript: (() -> String?)? = null
-
+    /** Test seam only until a secure Android sign-in/session provider is implemented. */
+    @Volatile internal var instaDmReader: InstaDmReader? = null
 
     private data class Entry(val def: PluginDef, val enabled: Boolean)
 
@@ -116,6 +117,11 @@ class PluginHost(private val dir: File, val workspace: File) {
 
     @Synchronized
     fun isEnabled(id: String): Boolean = entries.firstOrNull { it.def.id == id }?.enabled ?: false
+
+    @Synchronized
+    private fun instaDmEnabled(id: String): Boolean = entries.any {
+        it.def.id == id && it.enabled && it.def.kind == "native" && it.def.native == "instadm-experimental"
+    }
 
     @Synchronized
     fun setting(id: String, key: String): String = settings[id]?.get(key).orEmpty()
@@ -294,6 +300,7 @@ class PluginHost(private val dir: File, val workspace: File) {
     private fun nativeFor(p: PluginDef): NativeRuntime? = natives.getOrPut(p.id) {
         when (p.native) {
             "creative-studio" -> CreativeStudioServer { creativeScript?.invoke() }
+            "instadm-experimental" -> InstaDmServer { if (instaDmEnabled(p.id)) instaDmReader else null }
             "fetch" -> FetchServer()
             "memory" -> MemoryServer(memoryFile)
             "thinking" -> ThinkingServer()
@@ -484,6 +491,10 @@ class PluginHost(private val dir: File, val workspace: File) {
     fun call(fn: String, argsJson: String, list: List<ExposedTool> = exposed()): Pair<ExposedTool?, ToolResult> {
         val t = list.firstOrNull { it.fn == fn } ?: list.firstOrNull { it.tool.name == fn }
             ?: return null to ToolResult("Unknown tool '$fn'. Available: ${list.joinToString { it.fn }.take(600)}", true)
+        // An agent may keep an exposed-tools snapshot after the switch is turned off.
+        // Recheck the live state even when the caller passes that stale snapshot.
+        if (t.plugin.kind == "native" && t.plugin.native == "instadm-experimental" && !instaDmEnabled(t.plugin.id))
+            return t to ToolResult("InstaDM is switched off or removed. No Instagram request was made.", true)
         val args = parseArgs(argsJson) ?: return t to ToolResult("The arguments were not valid JSON: ${argsJson.take(200)}", true)
         val started = System.currentTimeMillis()
         val r = try {

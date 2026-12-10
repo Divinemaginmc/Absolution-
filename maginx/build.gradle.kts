@@ -77,6 +77,12 @@ secrets {
 }
 
 dependencies {
+  // CI-only experimental native-core probe; ordinary builds do not ship the AGPL AAR.
+  // A distributable build must first complete the source/license compliance review.
+  providers.gradleProperty("instaDmAar").orNull?.let { aar ->
+    require(file(aar).isFile) { "InstaDM AAR not found: $aar" }
+    implementation(files(aar))
+  }
   implementation(platform(libs.androidx.compose.bom))
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.compose.material3)
