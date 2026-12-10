@@ -661,10 +661,15 @@ private fun PluginDetail(vm: MxViewModel, id: String, onClose: () -> Unit, onTry
     var signInMessage by remember(id) { mutableStateOf<String?>(null) }
     val clip = LocalClipboardManager.current
     val context = LocalContext.current
-    var instaSession by remember(id) { mutableStateOf(InstaDmSession(context).exists()) }
+    fun sessionStatus(): Int = runCatching {
+        val snapshot = InstaDmSession(context).snapshot()
+        when { snapshot.unreadable -> -1; snapshot.cookies != null -> 1; else -> 0 }
+    }.getOrDefault(-1)
+    // Keep only a status flag in UI state, not the session cookies.
+    var instaSession by remember(id) { mutableStateOf(if (p.native == "instadm-experimental") sessionStatus() else 0) }
     val instaCoreAvailable = remember { runCatching { Class.forName("com.goldrift.instadm.core.mobile.Mobile") }.isSuccess }
     val instaLogin = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        instaSession = InstaDmSession(context).exists()
+        instaSession = sessionStatus()
         onToast(if (it.resultCode == android.app.Activity.RESULT_OK) "Session saved on this phone. A successful inbox read is still needed to verify it." else "Instagram sign-in was not completed.")
     }
     val status = vm.pluginStatus(id)
@@ -741,16 +746,18 @@ private fun PluginDetail(vm: MxViewModel, id: String, onClose: () -> Unit, onTry
                     Text(when {
                         !instaCoreAvailable -> "This build does not include the InstaDM core. Sign-in is unavailable."
                         Build.VERSION.SDK_INT < 28 -> "Experimental sign-in requires Android 9 or newer."
-                        instaSession -> "Session saved on this device; connection not yet verified."
+                        instaSession == -1 -> "Saved session cannot be read. Delete it or sign in again."
+                        instaSession == 1 -> "Session saved on this device; connection not yet verified."
                         else -> "Not signed in. This unofficial connector may expose private messages and Instagram may restrict your account."
                     }, color = Mx.Sub, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (instaCoreAvailable && Build.VERSION.SDK_INT >= 28 && entry.second) Chip(if (instaSession) "Change account" else "Connect Instagram") {
+                        if (instaCoreAvailable && Build.VERSION.SDK_INT >= 28 && entry.second) Chip(if (instaSession == 1) "Change account" else "Connect Instagram") {
                             instaLogin.launch(Intent(context, InstaDmLoginActivity::class.java))
                         }
-                        if (instaSession) Chip("Delete session") {
-                            InstaDmSession(context).clear(); instaSession = false
-                            onToast("Local InstaDM session deleted. This does not revoke Instagram's server-side session.")
+                        if (instaSession == 1 || instaSession == -1) Chip("Delete session") {
+                            val deleted = runCatching { InstaDmSession(context).clear() }.isSuccess
+                            instaSession = sessionStatus()
+                            onToast(if (deleted) "Local session deleted. This does not revoke Instagram's server-side session." else "Couldn't delete the local session. Try again.")
                         }
                     }
                     Text("Switch off blocks new calls but cannot stop an in-flight request. No messages can be sent with this connector.", color = Mx.Sub, fontSize = 12.sp)
@@ -799,7 +806,7 @@ private fun PluginDetail(vm: MxViewModel, id: String, onClose: () -> Unit, onTry
                     if (signedIn) Chip("Sign out") { vm.signOutPlugin(id) { onToast("Signed out of ${p.name}.") } }
                     else if (p.kind == "mcp" && vm.pluginUsesSignIn(id) && !needsSignIn) Chip(if (signingIn) "Opening…" else "Sign in") { startSignIn() }
                     Chip(if (confirmRemove) "Tap again to remove" else "Uninstall") {
-                        if (confirmRemove) { vm.uninstallPlugin(id); onToast("${p.name} removed."); onClose() } else confirmRemove = true
+                        if (confirmRemove) { vm.uninstallPlugin(id) { error -> if (error == null) { onToast("${p.name} removed."); onClose() } else onToast(error) } } else confirmRemove = true
                     }
                 }
             }

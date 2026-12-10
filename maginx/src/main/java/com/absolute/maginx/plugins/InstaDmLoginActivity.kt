@@ -18,6 +18,7 @@ import android.widget.TextView
 class InstaDmLoginActivity : Activity() {
     private companion object { var suffixSet = false }
     private var browser: WebView? = null
+    private var loginRevision: String? = null
     private lateinit var status: TextView
 
     override fun onCreate(state: Bundle?) {
@@ -25,6 +26,11 @@ class InstaDmLoginActivity : Activity() {
         // WebView cookie storage must be isolated from MAGIN X's ordinary in-app browser.
         if (Build.VERSION.SDK_INT < 28) {
             setContentView(TextView(this).apply { text = "InstaDM experimental login requires Android 9 or newer."; setPadding(24, 48, 24, 24) })
+            return
+        }
+        loginRevision = state?.getString("session_revision") ?: runCatching { InstaDmSession(this).snapshot().revision }.getOrNull()
+        if (loginRevision == null) {
+            setContentView(TextView(this).apply { text = "Could not access the local session. Try again."; setPadding(24, 48, 24, 24) })
             return
         }
         if (!suffixSet) {
@@ -82,10 +88,16 @@ class InstaDmLoginActivity : Activity() {
         val header = CookieManager.getInstance().getCookie("https://www.instagram.com/")
         val json = InstaDmLoginPolicy.cookiesJson(header)
         if (json == null) { status.text = "Sign-in is not complete. Finish any Instagram challenge, then try again."; return }
-        val ok = runCatching { InstaDmSession(this).save(json) }.isSuccess
-        if (!ok) { status.text = "Couldn't save the encrypted session on this device."; return }
+        val saved = runCatching { InstaDmSession(this).replaceIfCurrent(loginRevision ?: return, json) }
+        if (saved.isFailure) { status.text = "Couldn't save the encrypted session on this device."; return }
+        if (saved.getOrNull() != true) { status.text = "The session changed while signing in. Cancel and start again."; return }
         setResult(RESULT_OK)
         finish()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("session_revision", loginRevision)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {

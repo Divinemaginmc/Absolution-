@@ -447,7 +447,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         synchronized(hostLock) {
             pluginHost ?: PluginHost(File(getApplication<Application>().filesDir, "plugins"), File(getApplication<Application>().filesDir, "workspace"))
                 .also { h ->
-                    h.instaDmReader = com.absolute.maginx.plugins.InstaDmCoreReader { com.absolute.maginx.plugins.InstaDmSession(getApplication<Application>()).read() }
+                    h.instaDmReader = com.absolute.maginx.plugins.InstaDmCoreReader(com.absolute.maginx.plugins.InstaDmSession(getApplication<Application>()))
                     h.creativeScript = { runCatching { getApplication<Application>().assets.open("linux/creative-tools.py").bufferedReader().use { it.readText() } }.getOrNull() }
                     h.ensureStarter(); h.probe = AndroidWebProbe(getApplication())
                     // One-time migration for existing installations; don't reinstall if the user later removes it.
@@ -500,7 +500,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     fun exposedToolCount(): Int { pluginsTick; return if (pluginsOn) pluginHost?.exposed()?.size ?: 0 else 0 }
 
     fun setPluginEnabled(id: String, on: Boolean) {
-        viewModelScope.launch { val h = host(); withContext(Dispatchers.IO) { h.setEnabled(id, on) }; pluginsTick++ }
+        viewModelScope.launch { val h = host(); withContext(Dispatchers.IO) { h.setEnabled(id, on); if (!on && id == Catalog.instaDmExperimental.id) runCatching { com.absolute.maginx.plugins.InstaDmSession(getApplication<Application>()).invalidate() } }; pluginsTick++ }
     }
 
     fun setPluginSetting(id: String, key: String, value: String) {
@@ -512,8 +512,17 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun uninstallPlugin(id: String) {
-        viewModelScope.launch { val h = host(); withContext(Dispatchers.IO) { h.uninstall(id); if (id == Catalog.instaDmExperimental.id) com.absolute.maginx.plugins.InstaDmSession(getApplication<Application>()).clear() }; pluginsTick++ }
+    fun uninstallPlugin(id: String, onDone: (String?) -> Unit = {}) {
+        viewModelScope.launch {
+            val h = host()
+            val result = withContext(Dispatchers.IO) { runCatching {
+                // If deletion fails, leave the plugin installed instead of claiming the session was removed.
+                if (id == Catalog.instaDmExperimental.id) com.absolute.maginx.plugins.InstaDmSession(getApplication<Application>()).clear()
+                h.uninstall(id)
+            } }
+            pluginsTick++
+            onDone(if (result.isSuccess) null else "Couldn't remove the plugin and its local data. Try again.")
+        }
     }
 
     /** A user-triggered video action uses the same enabled plugin and Linux policy as chat. */
