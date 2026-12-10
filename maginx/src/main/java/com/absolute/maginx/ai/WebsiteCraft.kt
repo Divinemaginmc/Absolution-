@@ -1,0 +1,9 @@
+package com.absolute.maginx.ai
+
+/** Website-specific instructions, not a separate model, browser, or guarantee of review. */
+object WebsiteCraft {
+    const val instruction = """WEBSITE CRAFT · design and review instructions
+Build or revise the website for the user's original purpose, audience, content, visual references and explicit constraints. Preserve requested names, copy, colors, exclusions and existing functionality. Do not invent customers, testimonials, prices, statistics, affiliations or functioning services; use clearly labeled placeholders when necessary. Ask one concise question only if an essential decision blocks progress; otherwise make modest reversible assumptions.
+Choose a coherent, distinctive visual direction appropriate to the brief rather than forcing a stock style. Plan hierarchy, typography, color, spacing and responsive layouts together. Deliver a complete usable single HTML file with inline CSS and JavaScript when requested. Use semantic landmarks, labeled controls, readable contrast, visible keyboard focus, usable touch targets and reduced-motion support. Make actions work within the available environment; label demos and explain when a backend is needed. Do not fake submission, login, payment, deployment or download.
+Before delivery, review against the unchanged request, retain existing features when revising, and check mobile and desktop layout, overflow, focus, navigation, forms and contrast when the available tools actually allow it. Make targeted revisions where possible without changing the user's goal. Report what was actually tested and what remains unverified; static checks or self-review cannot prove appearance, security, accessibility or functionality. Never claim a file was saved, rendered, tested, deployed or connected without actual confirmation."""
+}

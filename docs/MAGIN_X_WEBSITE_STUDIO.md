@@ -13,3 +13,9 @@ The checks detect missing HTML boundaries, oversized content, additional files a
 For website builds only, the enabled Website Brief instruction is added to the system context **before** the model receives the user's normal message. It asks the model to organize purpose, audience, style, constraints and acceptance criteria without changing the user's intent. It does **not** run a separate rewriting model, modify the user's saved message, or guarantee the model will obey. It doesn't send the prompt to an extra provider. Higher-priority safety and user instructions remain in force. No blanket automation or deployment is authorized by the skill.
 
 Real model behavior, SAF export and rendering on an actual phone still need device tests. HTML/CSS/JS is not a native Android app, a backend or a deployed service; a standalone HTML file is not proof those capabilities exist.
+
+## Website Craft
+
+Website Craft is a separate default-on, switchable built-in instruction skill for website build turns, including follow-ups. It emphasizes brief-specific visual design, honest working actions, accessibility, and reviewing only with tools actually available. Disabling it leaves Website Brief independently controllable. It does not add a model, browser automation, guaranteed tests or autonomous revision, and the original user message remains unchanged. The portable `prototypes/maginx/skills/website-craft/SKILL.md` remains a separate reference; it is not installed by the HTML prototype.
+
+If the current project exceeds the prompt budget, the Studio instruction now tells the model not to invent a rewrite of an unseen file. This is advisory, not enforcement: the model can still make mistakes, so review changes and retain the prior version. Large-file revision remains limited.

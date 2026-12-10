@@ -75,6 +75,12 @@ object Skills {
             WebsiteBrief.instruction,
             defaultOn = true
         ),
+        Skill(
+            "website_craft", "Website Craft", "Coding", "◇",
+            "Designs and reviews responsive websites while preserving your brief; checks depend on available tools.",
+            WebsiteCraft.instruction,
+            defaultOn = true
+        ),
         // ---------------------------------------------------------------- Android
         Skill(
             "android_app_builder", "Android App Builder", "Android", "🤖",
@@ -197,6 +203,10 @@ object Skills {
     /** The instructions to add for this turn. [enabled] says whether each skill id is switched on. */
     fun active(enabled: (Skill) -> Boolean, persona: String, text: String, web: Boolean = false): List<Skill> =
         every().filter { enabled(it) && it.applies(persona, text, web) }
+
+    /** Website-only instructions are added on build turns, including follow-ups without trigger words. */
+    fun websiteBuildSkills(enabled: (Skill) -> Boolean, building: Boolean): List<Skill> =
+        if (!building) emptyList() else listOfNotNull(byId("website_brief"), byId("website_craft")).filter(enabled)
 
     /** Trigger words from the console -> a safe, literal, case-insensitive word match. */
     fun triggerOf(words: List<String>): Regex? {

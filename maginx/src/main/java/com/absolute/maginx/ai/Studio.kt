@@ -234,7 +234,7 @@ object Studio {
                 append("\n--- ").append(path).append(" ---\n").append(code)
                 left -= code.length
             }
-            append("\n(Files not shown above exist unchanged; if you must change one you can't see, rewrite it completely.)\n")
+            append("\n(Files not shown above exist unchanged. Never invent or rewrite an unseen file from memory: explain that the full file is unavailable and ask for it or a smaller scoped change. Do not claim you preserved unseen functionality.)\n")
         }
     }
 }

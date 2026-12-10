@@ -1982,9 +1982,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 val exposed = if (wantToolLoop) turnTools(pluginTools + localList) else emptyList()
                 val skillIndex = Skills.index(userSkills.filter { skillOn(it) }, canLoad = localRun.keys.any { it.endsWith("load_skill") })
                 val agentNote = if (agent) agentRules(wantInstaller) else ""
-                val activeSkills = Skills.active({ skillOn(it) }, persona.id, user.text + " " + (user.fileName ?: ""), webUsed)
-                    .filterNot { studio && it.id in setOf("android_app_builder", "android_apk_exporter") } +
-                    listOfNotNull(Skills.byId("website_brief")?.takeIf { studio && skillOn(it) })
+                val activeSkills = Skills.websiteBuildSkills({ skillOn(it) }, studio) +
+                    Skills.active({ skillOn(it) }, persona.id, user.text + " " + (user.fileName ?: ""), webUsed)
+                        .filterNot { studio && it.id in setOf("android_app_builder", "android_apk_exporter") }
                 // Owner Console skills → Pictures & media: pictures by rule, random picks, drawing, web photos, chat cards.
                 // + the personality's own pictures: Storyteller illustrates, Creative Director ends with a mood board.
                 val picTurn = Pictures.merge(

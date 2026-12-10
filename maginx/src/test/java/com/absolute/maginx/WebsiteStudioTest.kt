@@ -32,6 +32,26 @@ class WebsiteStudioTest {
         assertTrue(Studio.promptBlock(Studio.Project(emptyList())).contains("one complete index.html"))
     }
 
+    @Test fun websiteCraftIsSwitchableAndOnlyJoinsWebsiteBuildTurns() {
+        val craft = Skills.byId("website_craft")!!
+        assertTrue(craft.defaultOn)
+        assertTrue(craft.instruction.contains("original purpose"))
+        assertTrue(craft.instruction.contains("what was actually tested"))
+        assertFalse(craft.applies("default", "hello"))
+        assertTrue(Skills.websiteBuildSkills({ true }, false).isEmpty())
+        assertEquals(listOf("website_brief", "website_craft"), Skills.websiteBuildSkills({ true }, true).map { it.id })
+        assertEquals(listOf("website_brief"), Skills.websiteBuildSkills({ it.id != "website_craft" }, true).map { it.id })
+        assertTrue(Skills.websiteBuildSkills({ false }, true).isEmpty())
+    }
+
+    @Test fun oversizedUnseenFilesMustNotBeRewrittenFromMemory() {
+        val version = Studio.Version(1, "a", mapOf("index.html" to "x".repeat(100)), listOf("index.html"))
+        val prompt = Studio.promptBlock(Studio.Project(listOf(version)), budget = 20)
+        assertTrue(prompt.contains("Never invent or rewrite an unseen file from memory"))
+        assertFalse(prompt.contains("rewrite it completely"))
+        assertFalse(prompt.contains("--- index.html ---"))
+    }
+
     @Test fun writesActualFileAndDoesNotUseUntrustedIdsAsPaths() {
         val root = Files.createTempDirectory("website-test").toFile()
         try {
