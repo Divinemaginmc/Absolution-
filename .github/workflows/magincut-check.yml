@@ -59,6 +59,15 @@ jobs:
           set -o pipefail
           gradle :magincut:testDebugUnitTest :magincut:assembleDebug :magincut:assembleDebugAndroidTest --rerun-tasks \
             -PmaginVersionCode="$(date +%s)" -PmaginBuildLabel="${{ github.run_id }}" 2>&1 | tee magincut-ci.log
+      - name: Verify APK zip integrity and alignment
+        run: |
+          set -euo pipefail
+          APK=magincut/build/outputs/apk/debug/magincut-debug.apk
+          echo "size: $(stat -c%s "$APK") bytes"
+          unzip -t "$APK" | tail -n 1
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -n 1)
+          "$ZIPALIGN" -c 4 "$APK"
+          echo "zip CRC and alignment OK"
       - name: Verify test results and surface compiler diagnostics
         if: always()
         run: |
@@ -181,7 +190,10 @@ jobs:
           cp "${apks[0]}" MAGIN-CUT-test.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
           AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -n 1)
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -n 1)
           "$APKSIGNER" verify --verbose --print-certs MAGIN-CUT-test.apk
+          unzip -t MAGIN-CUT-test.apk | tail -n 1
+          "$ZIPALIGN" -c 4 MAGIN-CUT-test.apk
           "$AAPT" dump badging MAGIN-CUT-test.apk | grep -F "package: name='com.absolute.magincut'"
           sha256sum MAGIN-CUT-test.apk > SHA256SUMS.txt
           cat > RELEASE_NOTES.md <<'NOTES'
