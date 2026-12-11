@@ -1703,7 +1703,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         val existingDraft = instaDraftGate.peek(thread.id)
         val lastPreview = thread.messages.lastOrNull()
         val isInstaReviewOrResult = lastPreview?.studio?.let { it.startsWith("instadm-review:") || it.startsWith("instadm-result:") } == true
-        val isApprovalLike = Regex("(?i)^(?:ok(?:ay)?|yes|send it|go ahead)[.!\\s]*$").matches(text)
+        val isApprovalLike = Regex("(?i)^(?:please\\s+)?(?:ok(?:ay)?|yes|send(?:\\s+it)?(?:\\s+again)?|go ahead|retry|try again)[.!\\s]*$").matches(text)
         if (existingDraft != null || (isInstaReviewOrResult && isApprovalLike)) {
             val exactOk = text.equals("OK", ignoreCase = true) && photos.isEmpty() && file == null
             if (!exactOk || existingDraft == null) {

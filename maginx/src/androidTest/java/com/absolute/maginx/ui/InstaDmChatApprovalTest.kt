@@ -78,6 +78,8 @@ class InstaDmChatApprovalTest {
                 assertTrue(vm.threads.first { it.id == chatId }.messages.last().text.contains("no longer active"))
                 vm.send("yes")
                 assertTrue(vm.threads.first { it.id == chatId }.messages.last().text.contains("no longer active"))
+                vm.send("please send it again")
+                assertTrue(vm.threads.first { it.id == chatId }.messages.last().text.contains("no longer active"))
             }
             assertEquals(1, calls.get())
             compose.runOnUiThread {
