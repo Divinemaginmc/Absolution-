@@ -114,16 +114,17 @@ internal class InstaDmDraftApproval(private val clockMs: () -> Long, private val
     }
 
     companion object {
-        /** Plain-text review must be rendered verbatim, never through Markdown or a model. */
-        fun display(review: Review): String = buildString {
-            append("Instagram draft — NOT sent\n")
-            append("From: @").append(review.target.accountUsername).append(" (ID ").append(review.target.accountId).append(")\n")
-            append(if (review.target.group) "Group" else "Direct").append(" thread: ").append(review.target.threadId).append("\n")
-            append("Recipients:\n")
-            review.target.recipients.forEach { append("@").append(it.username).append(" (ID ").append(it.id).append(")\n") }
-            append("\nFull message follows:\n").append(review.text)
-            append("\n\nReply exactly OK to send once, or anything else to cancel. Approval expires.")
-        }
+        /** Structured app-owned review; the UI renders fields separately, without Markdown. */
+        fun display(review: Review): String = JSONObject()
+            .put("version", 1)
+            .put("account_id", review.target.accountId)
+            .put("account_username", review.target.accountUsername)
+            .put("thread_id", review.target.threadId)
+            .put("group", review.target.group)
+            .put("recipients", org.json.JSONArray().apply {
+                review.target.recipients.forEach { put(JSONObject().put("id", it.id).put("username", it.username)) }
+            })
+            .put("message", review.text).toString()
 
         /** Preserve exact bytes/text; reject invisible controls and boundary whitespace that review could obscure. */
         fun reviewable(text: String): Boolean {

@@ -36,6 +36,8 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
         onImages: (List<String>) -> Unit = {},
         /** Tools run by the app itself (plugin kind "local": installer, skills). Name -> handler. */
         local: Map<String, suspend (Map<String, Any?>) -> ToolResult> = emptyMap(),
+        /** App-owned local reviews terminate the tool loop before the model can change or obscure them. */
+        stopAfterLocalSuccess: Set<String> = emptySet(),
         /** Called after a local tool ran: returns the tool list again, so plugins installed mid-task can be used at once. */
         refresh: (suspend () -> List<ExposedTool>)? = null,
         /** Agent mode: many more rounds and calls, so it can work until the job is done. */
@@ -162,6 +164,9 @@ class PluginAgent(private val engine: ChatEngine, private val host: PluginHost) 
                     ok = !res.isError && !declined, ms = System.currentTimeMillis() - started
                 )
                 onTools(uses.toList())
+                if (mine != null && !res.isError && (call.name in stopAfterLocalSuccess || t?.fn in stopAfterLocalSuccess)) {
+                    return Outcome(ChatEngine.Result("", "", "MAGIN X", 0L), uses.toList(), thoughts.toString().trim(), pics.toList())
+                }
                 convo += ChatEngine.Msg("tool", forModel, toolCallId = call.id, toolName = call.name)
             }
             if (changed && refresh != null) {

@@ -312,6 +312,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteThread(id: String) {
+        instaDraftGate.cancel(id)
         if (currentId == id) newChat()
         threads.removeAll { it.id == id }
         store.deleteThread(id)
@@ -359,6 +360,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     fun editAndResend(msgId: String, newText: String) {
         val t = current ?: return
         if (streaming) return
+        instaDraftGate.cancel(t.id)
         val idx = t.messages.indexOfFirst { it.id == msgId }
         if (idx < 0 || newText.isBlank()) return
         val old = t.messages[idx]
@@ -372,10 +374,17 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     fun regenerateAt(msgId: String, web: Boolean = false) {
         val t = current ?: return
         if (streaming) return
+        instaDraftGate.cancel(t.id)
         val idx = t.messages.indexOfFirst { it.id == msgId }
         if (idx < 0) return
         val userIdx = (idx downTo 0).firstOrNull { t.messages[it].role == "user" } ?: return
         val trimmed = t.copy(messages = t.messages.take(userIdx + 1))
+        if (t.messages[userIdx].text.equals("OK", ignoreCase = true) &&
+            t.messages.getOrNull(userIdx - 1)?.studio?.startsWith("instadm-review:") == true) {
+            val note = ChatMsg(id = UUID.randomUUID().toString(), role = "assistant", text = "That approval is single-use. Check Instagram before trying again; ask for a new draft if needed.", time = System.currentTimeMillis())
+            replace(trimmed.copy(messages = trimmed.messages + note))
+            return
+        }
         replace(trimmed)
         if (web) webToggle = true
         runAssistant(trimmed, t.messages[userIdx], null, false)
@@ -436,6 +445,17 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     /** Connects a Linux MCP server (the phone agent) to MAGIN X's tool loop. */
     suspend fun addLinuxMcp(name: String, command: String): String = host().addLinuxMcp(name, command)
 
+    // Pending Instagram approvals exist only in this process and are scoped to a single chat and preview.
+    private val instaDraftGate = com.absolute.maginx.plugins.InstaDmDraftApproval({ android.os.SystemClock.elapsedRealtime() })
+    // Offline Android tests replace only this private client factory; no tool can alter it.
+    @Volatile private var instaDraftClientFactory: (String) -> com.absolute.maginx.plugins.InstaDmCoreClient =
+        { com.absolute.maginx.plugins.InstaDmReflectionClient(it) }
+    private fun instaDraftConnection(h: PluginHost) = com.absolute.maginx.plugins.InstaDmDraftConnection(
+        com.absolute.maginx.plugins.InstaDmSession(getApplication<Application>()),
+        { pluginsOn && h.isEnabled(Catalog.instaDmExperimental.id) &&
+            h.get(Catalog.instaDmExperimental.id)?.native == "instadm-experimental" },
+        { cookies -> instaDraftClientFactory(cookies) }
+    )
     @Volatile private var pluginHost: PluginHost? = null
     private val hostLock = Any()
     /** Bumped whenever installed plugins, their settings or their status change (the store screen reads it). */
@@ -1626,6 +1646,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearAllChats() {
+        threads.forEach { instaDraftGate.cancel(it.id) }
         newChat()
         val ids = threads.map { it.id }
         threads.clear()
@@ -1678,6 +1699,53 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         pendingPhotos.clear()
         pendingFile = null
 
+        // Only a real user message in this same chat can approve an app-owned review. No model or tool can call this path.
+        val existingDraft = instaDraftGate.peek(thread.id)
+        val lastPreview = thread.messages.lastOrNull()
+        val isOldPreview = lastPreview?.studio?.startsWith("instadm-review:") == true
+        if (existingDraft != null || (isOldPreview && text.equals("OK", ignoreCase = true))) {
+            val exactOk = text.equals("OK", ignoreCase = true) && photos.isEmpty() && file == null
+            if (!exactOk || existingDraft == null) {
+                instaDraftGate.cancel(thread.id)
+                val why = if (existingDraft == null) "This draft is no longer active. Ask for a new InstaDM draft; nothing was sent."
+                    else "Draft cancelled. Nothing was sent. Ask for a new InstaDM draft to revise it."
+                val answer = ChatMsg(id = UUID.randomUUID().toString(), role = "assistant", text = why, time = now + 1)
+                replace(thread.copy(messages = thread.messages + user + answer, updated = now))
+                return
+            }
+            val reviewId = lastPreview?.studio?.removePrefix("instadm-review:").orEmpty()
+            val answer = ChatMsg(id = UUID.randomUUID().toString(), role = "assistant",
+                text = "Checking the approved draft. If interrupted, the outcome may be unknown: check Instagram before trying again.", time = now + 1)
+            replace(thread.copy(messages = thread.messages + user + answer, updated = now))
+            streaming = true
+            streamingThreadId = thread.id
+            stopRequested = false
+            job = viewModelScope.launch {
+                var message = "Outcome unknown. Check Instagram before trying again; this attempt will not be retried automatically."
+                try {
+                    val h = host()
+                    val result = withContext(Dispatchers.IO) {
+                        instaDraftGate.approve(thread.id, lastPreview?.id.orEmpty(), reviewId, lastPreview?.text.orEmpty(),
+                            text, false, instaDraftConnection(h).preflight(existingDraft.sessionRevision))
+                    }
+                    message = when (result) {
+                        com.absolute.maginx.plugins.InstaDmDraftApproval.Result.Accepted -> "Instagram accepted the message. Delivery is not confirmed."
+                        com.absolute.maginx.plugins.InstaDmDraftApproval.Result.Unknown -> "Outcome unknown. Check Instagram before trying again; this attempt will not be retried automatically."
+                        else -> "Draft expired or the account, conversation, plugin or review changed. Nothing was sent. Ask for a new draft."
+                    }
+                } catch (_: kotlinx.coroutines.CancellationException) {
+                    // A blocking native send may still finish. The saved message remains explicitly uncertain.
+                } catch (_: Exception) {
+                    // The request may already have reached Instagram. Do not report it as a definite failure.
+                } finally {
+                    instaDraftGate.cancel(thread.id)
+                    updateMsg(thread.id, answer.id, persist = true) { it.copy(text = message) }
+                    streaming = false; streamingThreadId = null; status = ""
+                }
+            }
+            return
+        }
+
         if (cmd != null && photos.isEmpty() && file == null) {
             val local = when {
                 cmd.cmd.id == "help" -> com.absolute.maginx.ai.Commands.helpText()
@@ -1722,9 +1790,15 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
     fun regenerate() {
         val t = current ?: return
         if (streaming) return
+        instaDraftGate.cancel(t.id)
         val lastUser = t.messages.lastOrNull { it.role == "user" } ?: return
         val idx = t.messages.indexOfLast { it.id == lastUser.id }
         val trimmed = t.copy(messages = t.messages.take(idx + 1))
+        if (lastUser.text.equals("OK", ignoreCase = true) && t.messages.getOrNull(idx - 1)?.studio?.startsWith("instadm-review:") == true) {
+            val note = ChatMsg(id = UUID.randomUUID().toString(), role = "assistant", text = "That approval is single-use. Check Instagram before trying again; ask for a new draft if needed.", time = System.currentTimeMillis())
+            replace(trimmed.copy(messages = trimmed.messages + note))
+            return
+        }
         replace(trimmed)
         runAssistant(trimmed, lastUser, null, false)
     }
@@ -2015,12 +2089,82 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val wantInstaller = h != null
                 val wantSkillTools = h != null && userSkills.isNotEmpty()
-                val (localList, localRun) = if (h != null) localTools(h, wantInstaller, wantSkillTools, agent)
+                val localBase = if (h != null) localTools(h, wantInstaller, wantSkillTools, agent)
                     else emptyList<ExposedTool>() to emptyMap<String, suspend (Map<String, Any?>) -> ToolResult>()
+                var localList = localBase.first
+                var localRun = localBase.second
+                var instaReviewShown = false
+                val draftFn = Manifest.fnName("mx", "prepare_instadm_reply")
+                val draftHost = h
+                val isDraftTurn = inboxTurn && !phoneAsk && Regex("(?i)\\b(draft|compose|prepare|write)\\b").containsMatchIn(userIn.text)
+                val hasInsta = pluginTools.any { it.plugin.id == Catalog.instaDmExperimental.id && it.plugin.native == "instadm-experimental" }
+                val hasZernio = pluginTools.any {
+                    it.plugin.kind == "mcp" && runCatching { java.net.URI(it.plugin.url.orEmpty()).host.equals("mcp.zernio.com", true) }.getOrDefault(false)
+                }
+                val lastMessagingSources = thread.messages.asReversed().firstNotNullOfOrNull { m ->
+                    val sources = m.tools.filter { it.ms >= 0 }.mapNotNull { u ->
+                        when {
+                            (u.plugin + " " + u.tool).contains("instadm", ignoreCase = true) -> "instadm"
+                            (u.plugin + " " + u.tool).contains("zernio", ignoreCase = true) -> "zernio"
+                            else -> null
+                        }
+                    }.toSet()
+                    sources.takeIf { it.isNotEmpty() }
+                }.orEmpty()
+                val route = com.absolute.maginx.ai.InstaDmDraftRouting.choose(userIn.text, hasInsta, hasZernio, lastMessagingSources)
+                if (isDraftTurn && route == com.absolute.maginx.ai.InstaDmDraftRouting.Choice.INSTADM &&
+                    Regex("(?i)\\bgroup(?:s|\\s+chat)?\\b").containsMatchIn(userIn.text)) {
+                    updateMsg(threadId, reply.id, persist = true) {
+                        it.copy(text = "InstaDM group sending isn't available yet. Nothing has been sent.")
+                    }
+                    return@launch
+                }
+                if (isDraftTurn && route == com.absolute.maginx.ai.InstaDmDraftRouting.Choice.ASK) {
+                    updateMsg(threadId, reply.id, persist = true) {
+                        it.copy(text = if (hasInsta && hasZernio) "Should I use InstaDM or Zernio for this draft? Nothing has been sent."
+                            else "InstaDM is not enabled. Enable it in Plugins before drafting there. Nothing has been sent.")
+                    }
+                    return@launch
+                }
+                val instaDraftRequested = draftHost != null && isDraftTurn && hasInsta &&
+                    route == com.absolute.maginx.ai.InstaDmDraftRouting.Choice.INSTADM
+                if (instaDraftRequested && draftHost != null) {
+                    val definition = ToolDef("prepare_instadm_reply",
+                        "Prepare, but do not send, one Instagram direct-message draft. First use InstaDM reads to find the exact thread ID. The app resolves the actual account and recipient, displays the complete draft, and waits for OK. Group sends are not available. Never invent a thread ID.",
+                        obj(mapOf("thread_id" to prop("string", "Exact existing InstaDM thread ID returned by its read tools"),
+                            "text" to prop("string", "Complete exact message to review; maximum 1000 characters")), listOf("thread_id", "text")), readOnly = true)
+                    localList = localList + ExposedTool(draftFn, localDef(), definition)
+                    val draftHandler: suspend (Map<String, Any?>) -> ToolResult = { args ->
+                        val target = args["thread_id"] as? String ?: ""
+                        val fullText = args["text"] as? String ?: ""
+                        val candidate = withContext(Dispatchers.IO) {
+                            runCatching { instaDraftConnection(draftHost).prepare(target, fullText) }.getOrNull()
+                        }
+                        if (candidate == null) ToolResult("Could not verify this direct conversation and account. Group sends, ambiguous or incomplete recipients, and invalid drafts are unavailable. Nothing was sent.", true)
+                        else if (stopRequested || currentId != threadId || !threads.any { it.id == threadId } ||
+                            !pluginsOn || !draftHost.isEnabled(Catalog.instaDmExperimental.id))
+                            ToolResult("The chat or plugin changed. Nothing was sent.", true)
+                        else {
+                            val review = instaDraftGate.stage(threadId, reply.id, candidate.revision, candidate.target, candidate.text)
+                            if (review == null) ToolResult("A draft is already pending or the draft cannot be reviewed safely. Nothing was sent.", true)
+                            else {
+                                typer.stop()
+                                updateMsg(threadId, reply.id, persist = true) {
+                                    it.copy(text = com.absolute.maginx.plugins.InstaDmDraftApproval.display(review),
+                                        studio = "instadm-review:" + review.id, reasoning = "")
+                                }
+                                instaReviewShown = true
+                                ToolResult("A complete app-owned review is displayed. Nothing has been sent.")
+                            }
+                        }
+                    }
+                    localRun = localRun + (draftFn to draftHandler)
+                }
                 // Phone turns only expose Phone tools: shell/file tools could otherwise bypass the app guard.
                 // Other turns do not inherit access to a stale Phone scope from another conversation.
                 fun turnTools(tools: List<ExposedTool>): List<ExposedTool> =
-                    if (phoneAsk && phoneControl) tools.filter { it.fn.startsWith("phone__") && !it.fn.endsWith("__speed_test") }
+                    if (instaDraftRequested) tools.filter { it.fn == draftFn || (it.plugin.id == Catalog.instaDmExperimental.id && it.plugin.native == "instadm-experimental") }
+                    else if (phoneAsk && phoneControl) tools.filter { it.fn.startsWith("phone__") && !it.fn.endsWith("__speed_test") }
                     else if (creativeFileAsk) tools.filter { it.plugin.native == "creative-studio" }
                     else tools.filterNot { it.fn.startsWith("phone__") }
                 val exposed = if (wantToolLoop) turnTools(pluginTools + localList) else emptyList()
@@ -2126,7 +2270,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             "then call that send tool once; the dialog shows its complete arguments and is the user's approval. " +
                             "Do not ask for a separate chat approval as well. If the user requests only a draft, do not call send. " +
                             "If the recipient is ambiguous, ask the user to identify them before proposing any send." else ""
-                    val toolSystem = system + historyNote + inboxReviewHint + (if (phoneLive) PHONE_ACT_RULES else "") +
+                    val instaDraftHint = if (instaDraftRequested) "\n\nINSTADM DRAFT: Read the inbox to resolve the exact existing direct thread. Call mx__prepare_instadm_reply with its exact ID and complete draft. The app displays the review and handles approval; do not claim anything was sent. If the target is ambiguous or a group, ask the user instead." else ""
+                    val toolSystem = system + historyNote + inboxReviewHint + instaDraftHint + (if (phoneLive) PHONE_ACT_RULES else "") +
                         (if (phoneFollowUp) "\n\nThis is a retry of the preceding phone task. Open the selected app, then read its verified screen. " +
                             "Do not blindly repeat a previous side effect or send, post, buy or delete anything without the user's confirmation." else "") +
                         (if (execAsk != null) EXECUTE_RULES else "") +
@@ -2149,6 +2294,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                             saveImage = { img -> saveToolImage(img) },
                             onImages = { list -> toolPics = list; updateMsg(threadId, reply.id) { it.copy(images = list) } },
                             local = localRun,
+                            stopAfterLocalSuccess = if (instaDraftRequested) setOf(draftFn) else emptySet(),
                             refresh = { turnTools(withContext(Dispatchers.IO) { h.exposed() } + localList) },
                             maxRounds = if (agent) PluginAgent.AGENT_ROUNDS else PluginAgent.MAX_ROUNDS,
                             maxCalls = if (agent) PluginAgent.AGENT_CALLS else PluginAgent.MAX_CALLS,
@@ -2225,6 +2371,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                     ChatEngine.Result("I couldn't access the Phone tool, so I haven't checked or changed anything on your phone. Open Termux → Phone, connect it, and try again.", "", "phone", 0L)
                 } else engine.complete(msgs, temperature, pin, useDeep, hedgeMs = Pace.hedgeMs(pace), tokens = if (creative) 3_800 else null,
                     onContinuation = { status = "Connection interrupted · continuing…" }, onDelta = visionLive)
+                // The app owns the complete review; no model continuation may overwrite it.
+                if (instaReviewShown) return@launch
                 // A canned "I'm sorry, but I can't help with that." is an engine's own filter, not MAGIN X: ask other
                 // engines, with the question framed as the lesson (never in a crisis, where the safety override rules).
                 val creativeKeys = exposed.filter { it.plugin.native == "creative-studio" }.map { it.plugin.name to it.tool.name }.toSet()
@@ -2381,7 +2529,9 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 threads.firstOrNull { it.id == threadId }?.let { store.saveThread(it); if (!resumeLater) markDirty(it.id) }
                 if (!cancelled && !appVisible) {
-                    threads.firstOrNull { it.id == threadId }?.messages?.firstOrNull { it.id == reply.id }?.let { ReplyService.ready(app, it.text) }
+                    threads.firstOrNull { it.id == threadId }?.messages?.firstOrNull { it.id == reply.id }?.let {
+                        ReplyService.ready(app, if (it.studio.startsWith("instadm-review:")) "Instagram draft ready for review." else it.text)
+                    }
                 }
             }
         }

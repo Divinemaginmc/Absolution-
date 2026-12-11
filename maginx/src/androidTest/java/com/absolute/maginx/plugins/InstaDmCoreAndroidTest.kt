@@ -113,7 +113,13 @@ class InstaDmCoreAndroidTest {
         try {
             assertTrue(store.replaceIfCurrent(store.snapshot().revision, fake("1", "fake")))
             val core = InstaDmReflectionClient(fake("1", "fake"))
-            try { assertEquals("1", InstaDmCookies.accountId(core.exportCookies())) } finally { core.close() }
+            try {
+                assertEquals("1", InstaDmCookies.accountId(core.exportCookies()))
+                // The real gomobile method must reject a missing thread before any network or send.
+                val localFailure = runCatching { core.sendTextOnce("", "fake text") }.exceptionOrNull()
+                assertNotNull(localFailure)
+                assertTrue(generateSequence(localFailure) { it.cause }.any { it.message.orEmpty().contains("thread ID is required") })
+            } finally { core.close() }
             // An empty thread ID is rejected upstream before a network request.
             val failure = runCatching { InstaDmCoreReader(store).thread("", 1) }.exceptionOrNull()
             assertNotNull(failure)

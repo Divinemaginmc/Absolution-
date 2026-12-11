@@ -9,12 +9,13 @@ object ActiveChat {
         "(?is)^\\s*(?:please\\s+|can you\\s+|could you\\s+|would you\\s+|use\\s+[^\\n]{1,60}?\\s+to\\s+)*" +
             "(?:send|reply|message|dm|email|forward)\\b"
     )
-    private val messagingService = Regex("(?i)\\b(instagram|insta|zernio|whatsapp|telegram|discord|slack|gmail|email|dm|dms|inbox)\\b")
+    private val messagingService = Regex("(?i)\\b(instagram|instadm|insta|zernio|whatsapp|telegram|discord|slack|gmail|email|dm|dms|inbox)\\b")
     private val inboxRead = Regex("(?i)\\b(read|check|find|list|summari[sz]e|describe|remember|know|messages?|conversations?|chat|inbox)\\b")
     private val inboxFollowUp = Regex("(?i)\\b(him|her|them|their|his|hers|conversation|messages?|chat|reply)\\b")
     private val howToSend = Regex("(?i)^\\s*how\\s+(?:can|do)\\s+(?:i|you)\\s+(?:send|reply|dm)\\b")
     private val briefApproval = Regex("(?i)^\\s*(?:ok|okay|yes|send it|go ahead)[.!\\s]*$")
     private val approvalQuestion = Regex("(?i)\\b(ok|okay|confirm|approve|want me to|shall i|should i|ready to|send it)\\b")
+    private val draftRequest = Regex("(?i)\\b(draft|compose|prepare|write)\\b[\\s\\S]{0,120}\\b(reply|message|dm)\\b")
     private val phoneControl = Regex("(?i)\\b(open|launch|tap|swipe|click|screen|my phone|this phone|on my phone|use (?:the |my )?phone)\\b")
     fun explicitlyRequestsPhoneControl(text: String): Boolean = phoneControl.containsMatchIn(text)
     private val explicitSearch = Regex("(?i)^\\s*(?:/web\\b|(?:please\\s+)?(?:search|google|look up|browse)\\b)")
@@ -37,6 +38,7 @@ object ActiveChat {
             m.role == "assistant" && m.tools.any { it.ms >= 0 && messagingService.containsMatchIn(it.plugin + " " + it.tool) }
         }
         val last = previous.lastOrNull()
+        if (draftRequest.containsMatchIn(text) && (messagingService.containsMatchIn(text) || recentMessaging)) return true
         if (briefApproval.matches(text) && recentMessaging && last?.role == "assistant" &&
             inboxFollowUp.containsMatchIn(last.text) && approvalQuestion.containsMatchIn(last.text)) return true
         if (sendRequest.containsMatchIn(text)) return messagingService.containsMatchIn(text) || recentMessaging

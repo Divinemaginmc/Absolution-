@@ -760,7 +760,7 @@ private fun PluginDetail(vm: MxViewModel, id: String, onClose: () -> Unit, onTry
                             onToast(if (deleted) "Local session deleted. This does not revoke Instagram's server-side session." else "Couldn't delete the local session. Try again.")
                         }
                     }
-                    Text("Switch off blocks new calls but cannot stop an in-flight request. No messages can be sent with this connector.", color = Mx.Sub, fontSize = 12.sp)
+                    Text("Switch off blocks new calls but cannot stop an in-flight request. Experimental direct-message sending requires a full draft review and OK; group sending is unavailable.", color = Mx.Sub, fontSize = 12.sp)
                 }
                 when (p.native) {
                     "memory" -> {

@@ -520,6 +520,32 @@ private fun FileChip(name: String, onRemove: (() -> Unit)? = null) {
 /** This chat is a Vibe Studio build. */
 private class StudioInfo(val threadId: String, val title: String, val project: com.absolute.maginx.ai.Studio.Project?)
 
+/** App-owned fields render separately so a draft cannot spoof the approval labels. Never parse it as Markdown. */
+@Composable
+internal fun InstaDmReviewText(text: String, modifier: Modifier = Modifier) {
+    val review = remember(text) { runCatching { org.json.JSONObject(text) }.getOrNull() }
+    if (review == null || review.optInt("version") != 1) {
+        Text("Draft review is unavailable. Do not approve it; ask for a new draft.", color = Mx.Danger, modifier = modifier)
+        return
+    }
+    val people = review.optJSONArray("recipients")
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Instagram draft — NOT sent", color = Mx.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("From: @${review.optString("account_username")} (ID ${review.optString("account_id")})", color = Mx.Sub, fontSize = 14.sp)
+        Text("${if (review.optBoolean("group")) "Group" else "Direct"} thread: ${review.optString("thread_id")}", color = Mx.Sub, fontSize = 14.sp)
+        Text("Recipients:", color = Mx.Text, fontWeight = FontWeight.SemiBold)
+        if (people != null) for (i in 0 until people.length()) {
+            val person = people.optJSONObject(i) ?: continue
+            Text("@${person.optString("username")} (ID ${person.optString("id")})", color = Mx.Text)
+        }
+        Text("Full message:", color = Mx.Text, fontWeight = FontWeight.SemiBold)
+        Box(Modifier.fillMaxWidth().border(1.dp, Mx.Line, RoundedCornerShape(12.dp)).padding(12.dp)) {
+            SelectionContainer { Text(review.optString("message"), color = Mx.Text, fontSize = 16.sp, lineHeight = 25.sp) }
+        }
+        Text("Reply exactly OK to send once, or anything else to cancel. Approval expires.", color = Mx.Sub, fontSize = 13.sp)
+    }
+}
+
 @Composable
 private fun AssistantMessage(
     vm: MxViewModel, m: ChatMsg, isLast: Boolean, onImage: (String) -> Unit, previous: Map<String, String> = emptyMap(),
@@ -593,7 +619,10 @@ private fun AssistantMessage(
                 LocalPicsBusy provides (live || m.id in vm.picsBusy),
                 LocalOpenImage provides onImage
             ) {
-                if (research?.plan?.layout == "deck" && !live) ResearchDeck(shown, previous)
+                // App-owned InstaDM reviews must show every character verbatim, not interpreted as Markdown.
+                if (m.studio.startsWith("instadm-review:")) {
+                    InstaDmReviewText(m.text, modifier = Modifier.graphicsLayer { alpha = textOpacity.value })
+                } else if (research?.plan?.layout == "deck" && !live) ResearchDeck(shown, previous)
                 else if (shown.isNotBlank()) Markdown(shown, modifier = Modifier.graphicsLayer { alpha = textOpacity.value }, previous = previous)
             }
         }
