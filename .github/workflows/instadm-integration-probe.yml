@@ -15,6 +15,8 @@ on:
       - 'maginx/src/test/java/com/absolute/maginx/plugins/InstaDmDraftApprovalTest.kt'
       - 'maginx/src/test/java/com/absolute/maginx/plugins/InstaDmDraftConnectionTest.kt'
       - 'maginx/src/androidTest/java/com/absolute/maginx/plugins/InstaDmCoreAndroidTest.kt'
+      - 'docs/INSTADM_LICENSE_REVIEW.md'
+      - 'third_party/instadm/**'
       - '.github/workflows/instadm-integration-probe.yml'
 
 permissions:
@@ -33,6 +35,9 @@ jobs:
           curl --fail --location --silent --show-error \
             'https://codeload.github.com/GoldRift/InstaDM/tar.gz/58362f7e5ba498815726a18f22d08f94360d8939' \
             | tar -xz --strip-components=1 -C "$RUNNER_TEMP/instadm"
+          for name in LICENSE NOTICE THIRD_PARTY_NOTICES.md; do
+            cmp "third_party/instadm/$name" "$RUNNER_TEMP/instadm/$name"
+          done
       - uses: actions/setup-go@v5
         with:
           go-version-file: ${{ runner.temp }}/instadm/go-core/go.mod
@@ -63,10 +68,29 @@ jobs:
           keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \
             -alias androiddebugkey -dname 'CN=Android Debug,O=Android,C=US' \
             -keyalg RSA -keysize 2048 -validity 30
-      - name: Test read-only gate and package temporary AAR
+      - name: Test approval gate and assemble a temporary core-enabled APK
         run: |
-          gradle :maginx:testDebugUnitTest :maginx:assembleDebugAndroidTest \
+          set -euo pipefail
+          gradle :maginx:testDebugUnitTest :maginx:assembleDebugAndroidTest :maginx:assembleOptimized \
             -PinstaDmAar="$RUNNER_TEMP/instadm/app/libs/igcore.aar"
+          apk=maginx/build/outputs/apk/optimized/maginx-optimized.apk
+          python3 tools/check_maginx_apk.py "$apk"
+          python3 - "$apk" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              names = set(z.namelist())
+              required = {f'lib/{abi}/libgojni.so' for abi in ('arm64-v8a', 'x86_64')}
+              missing = required - names
+              if missing: raise SystemExit(f'Missing InstaDM native libraries: {sorted(missing)}')
+              print('InstaDM native libraries present for arm64-v8a and x86_64.')
+          PY
+          buildtools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$buildtools/apksigner" verify --verbose --print-certs "$apk"
+          "$buildtools/aapt" dump badging "$apk" > "$RUNNER_TEMP/instadm-badging.txt"
+          grep -q "^package: name='com.absolute.maginx'" "$RUNNER_TEMP/instadm-badging.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/instadm-badging.txt"; then
+            echo 'Optimized package unexpectedly debuggable.' >&2; exit 1
+          fi
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -81,5 +105,8 @@ jobs:
           script: |
             adb shell svc wifi disable
             adb shell svc data disable
+            adb install -r maginx/build/outputs/apk/optimized/maginx-optimized.apk
+            adb shell pm path com.absolute.maginx
+            adb shell am start -W -n com.absolute.maginx/.MainActivity
             gradle :maginx:connectedDebugAndroidTest -PinstaDmAar="$RUNNER_TEMP/instadm/app/libs/igcore.aar" -Pandroid.testInstrumentationRunnerArguments.class=com.absolute.maginx.plugins.InstaDmCoreAndroidTest
-      # No APK or core artifact is published: source/license review and secure login remain unfinished.
+      # Intentionally no artifact upload or release: this is not a compliance-cleared build.
