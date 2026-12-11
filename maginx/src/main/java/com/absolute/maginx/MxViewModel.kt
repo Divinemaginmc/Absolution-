@@ -1713,7 +1713,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 replace(thread.copy(messages = thread.messages + user + answer, updated = now))
                 return
             }
-            val reviewId = lastPreview?.studio?.removePrefix("instadm-review:").orEmpty()
+            val visiblePreview = lastPreview?.takeIf { it.role == "assistant" && !it.pending && !it.error && it.studio.startsWith("instadm-review:") }
+            val reviewId = visiblePreview?.studio?.removePrefix("instadm-review:").orEmpty()
             val answer = ChatMsg(id = UUID.randomUUID().toString(), role = "assistant",
                 text = "Checking the approved draft. If interrupted, the outcome may be unknown: check Instagram before trying again.", time = now + 1)
             replace(thread.copy(messages = thread.messages + user + answer, updated = now))
@@ -1725,7 +1726,7 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
                 try {
                     val h = host()
                     val result = withContext(Dispatchers.IO) {
-                        instaDraftGate.approve(thread.id, lastPreview?.id.orEmpty(), reviewId, lastPreview?.text.orEmpty(),
+                        instaDraftGate.approve(thread.id, visiblePreview?.id.orEmpty(), reviewId, visiblePreview?.text.orEmpty(),
                             text, false, instaDraftConnection(h).preflight(existingDraft.sessionRevision))
                     }
                     message = when (result) {
