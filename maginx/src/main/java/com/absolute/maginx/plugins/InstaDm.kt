@@ -23,6 +23,7 @@ internal object InstaDmCookies {
 internal interface InstaDmCoreClient {
     fun request(method: String, vararg args: Any): String
     fun exportCookies(): String
+    fun sendTextOnce(threadId: String, text: String): String = throw UnsupportedOperationException("No send capability")
     fun close()
 }
 
@@ -36,6 +37,9 @@ internal class InstaDmReflectionClient(cookies: String) : InstaDmCoreClient {
         return client.javaClass.getMethod(method, *types).invoke(client, *args) as String
     }
     override fun exportCookies(): String = client.javaClass.getMethod("exportCookiesJSON").invoke(client) as String
+    override fun sendTextOnce(threadId: String, text: String): String = client.javaClass.getMethod("sendTextJSON",
+        String::class.java, String::class.java, String::class.java, String::class.java, Int::class.javaPrimitiveType)
+        .invoke(client, threadId, text, "", "", 30) as String
     override fun close() { client.javaClass.getMethod("close").invoke(client) }
 }
 

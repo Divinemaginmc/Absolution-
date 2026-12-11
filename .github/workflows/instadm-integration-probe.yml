@@ -13,6 +13,7 @@ on:
       - 'maginx/src/test/java/com/absolute/maginx/plugins/InstaDmTest.kt'
       - 'maginx/src/test/java/com/absolute/maginx/plugins/InstaDmLifecycleTest.kt'
       - 'maginx/src/test/java/com/absolute/maginx/plugins/InstaDmDraftApprovalTest.kt'
+      - 'maginx/src/test/java/com/absolute/maginx/plugins/InstaDmDraftConnectionTest.kt'
       - 'maginx/src/androidTest/java/com/absolute/maginx/plugins/InstaDmCoreAndroidTest.kt'
       - '.github/workflows/instadm-integration-probe.yml'
 
