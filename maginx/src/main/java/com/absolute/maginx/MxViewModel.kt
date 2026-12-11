@@ -380,8 +380,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         val userIdx = (idx downTo 0).firstOrNull { t.messages[it].role == "user" } ?: return
         val trimmed = t.copy(messages = t.messages.take(userIdx + 1))
         if (t.messages[userIdx].text.equals("OK", ignoreCase = true) &&
-            t.messages.getOrNull(userIdx - 1)?.studio?.startsWith("instadm-review:") == true) {
-            val note = ChatMsg(id = UUID.randomUUID().toString(), role = "assistant", text = "That approval is single-use. Check Instagram before trying again; ask for a new draft if needed.", time = System.currentTimeMillis())
+            t.messages.getOrNull(userIdx - 1)?.studio?.let { it.startsWith("instadm-review:") || it.startsWith("instadm-result:") } == true) {
+            val note = ChatMsg(id = UUID.randomUUID().toString(), role = "assistant", text = "That approval is single-use. Check Instagram before trying again; ask for a new draft if needed.", time = System.currentTimeMillis(), studio = "instadm-result:closed")
             replace(trimmed.copy(messages = trimmed.messages + note))
             return
         }
@@ -1702,21 +1702,22 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         // Only a real user message in this same chat can approve an app-owned review. No model or tool can call this path.
         val existingDraft = instaDraftGate.peek(thread.id)
         val lastPreview = thread.messages.lastOrNull()
-        val isOldPreview = lastPreview?.studio?.startsWith("instadm-review:") == true
-        if (existingDraft != null || (isOldPreview && text.equals("OK", ignoreCase = true))) {
+        val isInstaReviewOrResult = lastPreview?.studio?.let { it.startsWith("instadm-review:") || it.startsWith("instadm-result:") } == true
+        val isApprovalLike = Regex("(?i)^(?:ok(?:ay)?|yes|send it|go ahead)[.!\\s]*$").matches(text)
+        if (existingDraft != null || (isInstaReviewOrResult && isApprovalLike)) {
             val exactOk = text.equals("OK", ignoreCase = true) && photos.isEmpty() && file == null
             if (!exactOk || existingDraft == null) {
                 instaDraftGate.cancel(thread.id)
-                val why = if (existingDraft == null) "This draft is no longer active. Ask for a new InstaDM draft; nothing was sent."
+                val why = if (existingDraft == null) "That approval is no longer active. No new message was sent. If the previous outcome was unknown, check Instagram before trying again."
                     else "Draft cancelled. Nothing was sent. Ask for a new InstaDM draft to revise it."
-                val answer = ChatMsg(id = UUID.randomUUID().toString(), role = "assistant", text = why, time = now + 1)
+                val answer = ChatMsg(id = UUID.randomUUID().toString(), role = "assistant", text = why, time = now + 1, studio = "instadm-result:closed")
                 replace(thread.copy(messages = thread.messages + user + answer, updated = now))
                 return
             }
             val visiblePreview = lastPreview?.takeIf { it.role == "assistant" && !it.pending && !it.error && it.studio.startsWith("instadm-review:") }
             val reviewId = visiblePreview?.studio?.removePrefix("instadm-review:").orEmpty()
             val answer = ChatMsg(id = UUID.randomUUID().toString(), role = "assistant",
-                text = "Checking the approved draft. If interrupted, the outcome may be unknown: check Instagram before trying again.", time = now + 1)
+                text = "Checking the approved draft. If interrupted, the outcome may be unknown: check Instagram before trying again.", time = now + 1, studio = "instadm-result:closed")
             replace(thread.copy(messages = thread.messages + user + answer, updated = now))
             streaming = true
             streamingThreadId = thread.id
@@ -1795,8 +1796,8 @@ class MxViewModel(app: Application) : AndroidViewModel(app) {
         val lastUser = t.messages.lastOrNull { it.role == "user" } ?: return
         val idx = t.messages.indexOfLast { it.id == lastUser.id }
         val trimmed = t.copy(messages = t.messages.take(idx + 1))
-        if (lastUser.text.equals("OK", ignoreCase = true) && t.messages.getOrNull(idx - 1)?.studio?.startsWith("instadm-review:") == true) {
-            val note = ChatMsg(id = UUID.randomUUID().toString(), role = "assistant", text = "That approval is single-use. Check Instagram before trying again; ask for a new draft if needed.", time = System.currentTimeMillis())
+        if (lastUser.text.equals("OK", ignoreCase = true) && t.messages.getOrNull(idx - 1)?.studio?.let { it.startsWith("instadm-review:") || it.startsWith("instadm-result:") } == true) {
+            val note = ChatMsg(id = UUID.randomUUID().toString(), role = "assistant", text = "That approval is single-use. Check Instagram before trying again; ask for a new draft if needed.", time = System.currentTimeMillis(), studio = "instadm-result:closed")
             replace(trimmed.copy(messages = trimmed.messages + note))
             return
         }

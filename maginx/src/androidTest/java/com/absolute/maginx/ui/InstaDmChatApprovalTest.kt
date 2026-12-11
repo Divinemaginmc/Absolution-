@@ -74,6 +74,10 @@ class InstaDmChatApprovalTest {
                 assertTrue(current.messages.last().text.contains("accepted"))
                 vm.regenerate() // retrying the approval must not call the model or resend
                 assertTrue(vm.threads.first { it.id == chatId }.messages.last().text.contains("single-use"))
+                vm.send("OK") // another approval-like message cannot retry or fall through to another plugin
+                assertTrue(vm.threads.first { it.id == chatId }.messages.last().text.contains("no longer active"))
+                vm.send("yes")
+                assertTrue(vm.threads.first { it.id == chatId }.messages.last().text.contains("no longer active"))
             }
             assertEquals(1, calls.get())
             compose.runOnUiThread {
