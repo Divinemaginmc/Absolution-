@@ -30,6 +30,7 @@ jobs:
           python3 rikka-maginx/test_prepare.py "$RUNNER_TEMP/maginx-next-source.tar.gz"
           python3 rikka-maginx/test_offline_smoke.py
           python3 rikka-maginx/test_android_results.py
+          python3 rikka-maginx/test_check_apk.py
           ./rikka-maginx/prepare.sh "$RUNNER_TEMP/maginx-next" "$RUNNER_TEMP/maginx-next-source.tar.gz"
           test "$(git hash-object "$RUNNER_TEMP/maginx-next/app/src/main/jniLibs/arm64-v8a/libsimple.so")" = e790ed3ab0b9ba0de145ed780800caeb3e551dc9
           test "$(git hash-object "$RUNNER_TEMP/maginx-next/app/src/main/jniLibs/x86_64/libsimple.so")" = 43d75a8415b3199d2c325f3950cbecd6010aedfb
@@ -63,6 +64,16 @@ jobs:
             exit 1
           }
           tail -30 "$RUNNER_TEMP/maginx-next-build.log"
+      - name: Inspect temporary universal phone APK
+        run: |
+          set -euo pipefail
+          apk=$(find "$RUNNER_TEMP/maginx-next/app/build/outputs/apk/github/debug" -name '*universal*.apk' -print -quit)
+          test -n "$apk"
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/maginx-next-badging.txt"
+          "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/maginx-next-manifest.txt"
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          python3 rikka-maginx/check_apk.py "$apk" "$RUNNER_TEMP/maginx-next-badging.txt" "$RUNNER_TEMP/maginx-next-manifest.txt"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
