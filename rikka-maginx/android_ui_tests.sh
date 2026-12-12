@@ -11,4 +11,8 @@ if ! ./gradlew :app:connectedGithubDebugAndroidTest \
     exit 1
 fi
 tail -30 "$log"
-python3 "$GITHUB_WORKSPACE/rikka-maginx/check_android_test_results.py" app/build/outputs/androidTest-results
+if ! python3 "$GITHUB_WORKSPACE/rikka-maginx/check_android_test_results.py" app/build/outputs/androidTest-results; then
+    summary=$(tail -60 "$log" | tr '\n' '|' | tail -c 4500 | sed 's/%/%25/g')
+    echo "::error title=Android test Gradle output::$summary"
+    exit 1
+fi
