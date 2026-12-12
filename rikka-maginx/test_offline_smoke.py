@@ -24,6 +24,9 @@ set -eu
 printf '%s\\n' "$*" >> "$ADB_LOG"
 if [[ "${ADB_FAIL:-}" != '' && "$*" == *"$ADB_FAIL"* ]]; then exit 1; fi
 if [[ "$*" == *"am start"* ]]; then printf '%s\\n' "${ADB_START_OUTPUT:-Status: ok}"; fi
+if [[ "$*" == *"pidof"* ]]; then printf '%s\\n' '1234'; fi
+if [[ "$*" == *"dumpsys activity"* ]]; then printf '%s\\n' 'mResumedActivity com.absolute.maginx.next.debug/me.rerere.rikkahub.RouteActivity'; fi
+if [[ "$*" == *"cat /sdcard/maginx-next-window.xml"* ]]; then printf '%s\\n' '<node package="com.absolute.maginx.next.debug" />'; fi
 ''')
         adb.chmod(0o755)
         self.env = dict(os.environ, RUNNER_TEMP=str(self.root), ADB_LOG=str(self.root/'adb.log'), PATH=str(self.bin)+os.pathsep+os.environ['PATH'])
@@ -53,6 +56,21 @@ if [[ "$*" == *"am start"* ]]; then printf '%s\\n' "${ADB_START_OUTPUT:-Status: 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('Failed during launch', result.stdout)
         self.assertNotIn('pidof', (self.root/'adb.log').read_text())
+
+    def test_timeout_needs_same_process_and_resumed_activity(self):
+        self.env['ADB_START_OUTPUT'] = 'Status: timeout'
+        result = self.run_smoke()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        log = (self.root/'adb.log').read_text()
+        self.assertIn('uiautomator dump', log)
+        self.assertIn('dumpsys activity activities', log)
+
+    def test_timeout_without_ui_idle_is_failure(self):
+        self.env['ADB_START_OUTPUT'] = 'Status: timeout'
+        self.env['ADB_FAIL'] = 'uiautomator'
+        result = self.run_smoke()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Failed during wait-for-slow-first-draw', result.stdout)
 
     def test_process_check_failure_is_not_success(self):
         self.env['ADB_FAIL'] = 'pidof'
