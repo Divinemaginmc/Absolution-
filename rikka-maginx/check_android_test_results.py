@@ -25,5 +25,15 @@ if __name__ == '__main__':
     try:
         verify(Path(sys.argv[1]))
     except (ValueError, ET.ParseError, OSError) as exc:
-        raise SystemExit(str(exc))
+        root = Path(sys.argv[1])
+        entries = []
+        for report in root.rglob('*.xml'):
+            try:
+                parsed = ET.parse(report).getroot()
+                entries.extend(f"{report.name}:{case.get('classname')}#{case.get('name')}" for case in parsed.iter('testcase'))
+            except ET.ParseError:
+                entries.append(f"{report.name}: invalid XML")
+        details = str(exc) + '; reports: ' + (', '.join(entries) if entries else 'none found')
+        print('::error title=Android test report check failed::' + details.replace('%', '%25')[:3500])
+        raise SystemExit(1)
     print('Verified that the expected welcome UI test ran and passed.')
