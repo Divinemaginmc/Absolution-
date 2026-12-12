@@ -70,7 +70,7 @@ if [[ "$*" == *"cat /sdcard/maginx-next-window.xml"* ]]; then printf '%s\\n' '<n
         self.env['ADB_FAIL'] = 'uiautomator'
         result = self.run_smoke()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('Failed during wait-for-slow-first-draw', result.stdout)
+        self.assertIn('Failed during wait-ui-idle', result.stdout)
 
     def test_process_check_failure_is_not_success(self):
         self.env['ADB_FAIL'] = 'pidof'
