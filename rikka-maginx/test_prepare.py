@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Offline regression checks for source reconstruction (pass the pinned tarball)."""
+import subprocess
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+ARCHIVE = Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 else None
+
+class PrepareTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.target = Path(self.temp.name) / 'source'
+
+    def run_prepare(self, archive):
+        return subprocess.run([str(ROOT / 'prepare.sh'), str(self.target), str(archive)], capture_output=True, text=True)
+
+    def test_reconstruction_and_no_overwrite(self):
+        self.assertEqual(self.run_prepare(ARCHIVE).returncode, 0)
+        app = self.target / 'app'
+        self.assertIn('applicationId = "com.absolute.maginx.next"', (app / 'build.gradle.kts').read_text())
+        self.assertIn('android:icon="@drawable/maginx_launcher"', (app / 'src/main/AndroidManifest.xml').read_text())
+        ET.parse(app / 'src/main/res/drawable/maginx_launcher.xml')
+        for path in (app / 'src/main/res').glob('values*/strings.xml'):
+            doc = ET.parse(path)
+            for element in doc.findall('.//string[@name="app_name"]'):
+                self.assertEqual(element.text, 'MAGIN X Next')
+        sentinel = self.target / 'do-not-overwrite'
+        sentinel.write_text('preserved')
+        self.assertNotEqual(self.run_prepare(ARCHIVE).returncode, 0)
+        self.assertEqual(sentinel.read_text(), 'preserved')
+
+    def test_rejects_wrong_archive_before_creating_tree(self):
+        wrong = Path(self.temp.name) / 'wrong.tar.gz'
+        wrong.write_bytes(b'wrong source')
+        self.assertNotEqual(self.run_prepare(wrong).returncode, 0)
+        self.assertFalse(self.target.exists())
+
+if __name__ == '__main__':
+    if ARCHIVE is None:
+        raise SystemExit('usage: test_prepare.py PATH_TO_PINNED_ARCHIVE')
+    unittest.main()

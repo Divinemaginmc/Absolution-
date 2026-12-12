@@ -1,0 +1,75 @@
+name: MAGIN X Next foundation probe
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    paths:
+      - 'rikka-maginx/**'
+      - '.github/workflows/rikka-maginx-foundation.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare pinned source and test configuration
+        run: |
+          set -euo pipefail
+          ./rikka-maginx/prepare.sh "$RUNNER_TEMP/maginx-next"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          p = Path(os.environ['RUNNER_TEMP']) / 'maginx-next/app/google-services.json'
+          p.write_text(json.dumps({
+              'project_info': {'project_number': '100000000000', 'project_id': 'maginx-next-test', 'storage_bucket': 'maginx-next-test.appspot.com'},
+              'client': [{'client_info': {'mobilesdk_app_id': '1:100000000000:android:0000000000000000000000', 'android_client_info': {'package_name': 'com.absolute.maginx.next.debug'}}, 'api_key': [{'current_key': 'AIzaSyDummyDebugKey000000000000000000'}]}],
+              'configuration_version': '1',
+          }))
+          PY
+      - name: Install web build dependencies
+        working-directory: ${{ runner.temp }}/maginx-next/web-ui
+        run: |
+          npm install -g pnpm@10
+          pnpm install --frozen-lockfile
+      - name: Assemble temporary debug APK
+        working-directory: ${{ runner.temp }}/maginx-next
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleGithubDebug > "$RUNNER_TEMP/maginx-next-build.log" 2>&1 || {
+            tail -100 "$RUNNER_TEMP/maginx-next-build.log"
+            section=$(awk '/FAILURE:|What went wrong:/{f=1} f' "$RUNNER_TEMP/maginx-next-build.log" | head -c 3000 || true)
+            echo "::error title=MAGIN X Next build failed::$(printf '%s' "$section" | tr '\n' '|')"
+            exit 1
+          }
+          tail -30 "$RUNNER_TEMP/maginx-next-build.log"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install and launch offline
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          arch: x86_64
+          target: google_apis
+          script: |
+            set -euo pipefail
+            adb shell svc wifi disable
+            adb shell svc data disable
+            apk=$(find "$RUNNER_TEMP/maginx-next/app/build/outputs/apk/github/debug" -name '*x86_64*.apk' -print -quit)
+            test -n "$apk"
+            adb install "$apk"
+            adb shell am start -W -n com.absolute.maginx.next.debug/me.rerere.rikkahub.RouteActivity
+            adb shell pidof com.absolute.maginx.next.debug
+      # No APK or source artifact: this is not a distribution-cleared release.
