@@ -17,7 +17,7 @@ class SmokeScriptTests(unittest.TestCase):
         self.bin.mkdir()
         self.apk_dir = self.root / 'maginx-next/app/build/outputs/apk/github/debug'
         self.apk_dir.mkdir(parents=True)
-        (self.apk_dir / 'app-github-x86_64-debug.apk').touch()
+        (self.apk_dir / 'app-github-universal-debug.apk').touch()
         adb = self.bin / 'adb'
         adb.write_text('''#!/usr/bin/env bash
 set -eu
@@ -40,6 +40,7 @@ if [[ "$*" == *"cat /sdcard/maginx-next-window.xml"* ]]; then printf '%s\\n' '<n
         commands = (self.root/'adb.log').read_text().splitlines()
         self.assertEqual(commands[:2], ['shell svc wifi disable', 'shell svc data disable'])
         self.assertTrue(commands[2].startswith('install '))
+        self.assertIn('universal', commands[2])
         self.assertIn('am start -W -n com.absolute.maginx.next.debug/', commands[3])
         self.assertIn('pidof com.absolute.maginx.next.debug', commands[4])
 

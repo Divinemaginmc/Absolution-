@@ -1,0 +1,23 @@
+MAGIN X Next - PERSONAL TEST PREVIEW (0.1.0-preview)
+
+This is an experimental DEBUG build, not a production or distribution-cleared
+release. Do not forward or republish it: license, privacy, asset and complete
+corresponding-source reviews are unfinished. Read PHONE_APK_REVIEW.md at the
+source link below. It uses the RikkaHub-based source and requires attention to
+AGPL and third-party notices; see the licenses folder at the source link.
+
+Android 8.0 or later; APK includes arm64-v8a and x86_64 native libraries. It
+uses the separate application ID com.absolute.maginx.next.debug and does not
+replace the existing MAGIN X app or migrate its data. Do not uninstall your
+existing app. This is not tested on a physical phone. On a compatible phone,
+extract the ZIP, open MAGIN-X-Next-preview.apk, and allow installation from
+that source if Android asks. You can switch that permission off afterwards.
+
+The debug signing key is temporary and may change between builds; future builds
+may not install over this one, and uninstalling this preview deletes its data.
+The included SHA256SUMS.txt and SIGNATURE.txt identify this particular build;
+they are not proof of safety. Do not use real accounts, sensitive chats, or
+private credentials: network/data flows and security have not been reviewed.
+Placeholder Firebase configuration means Google sign-in is not configured.
+Instagram, existing MAGIN X integrations and history migration are not
+implemented in this app. No Instagram login or messages have been live tested.

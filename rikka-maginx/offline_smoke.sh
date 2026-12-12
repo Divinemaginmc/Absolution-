@@ -16,7 +16,7 @@ adb shell svc wifi disable
 stage=disable-data
 adb shell svc data disable
 stage=locate-apk
-apk=$(find "$RUNNER_TEMP/maginx-next/app/build/outputs/apk/github/debug" -name '*x86_64*.apk' -print -quit)
+apk=$(find "$RUNNER_TEMP/maginx-next/app/build/outputs/apk/github/debug" -name '*universal*.apk' -print -quit)
 test -n "$apk"
 stage=install
 adb install "$apk"

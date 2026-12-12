@@ -1,6 +1,6 @@
 # MAGIN X Next phone APK: readiness review
 
-**Status: not cleared for distribution.** This is an engineering inventory, not legal advice. The user requested a separate phone APK; the old MAGIN X is not to be overwritten or uninstalled.
+**Status: not cleared for general distribution.** An explicitly requested debug APK may be built for the project owner's personal testing; do not republish it. This is an engineering inventory, not legal advice. The user requested a separate phone APK; the old MAGIN X is not to be overwritten or uninstalled.
 
 ## Established
 

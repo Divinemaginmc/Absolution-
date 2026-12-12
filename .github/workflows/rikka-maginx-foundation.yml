@@ -97,6 +97,13 @@ jobs:
             exit 1
           fi
           echo "$output"
+          stage=prepare-preview-package
+          mkdir -p "$RUNNER_TEMP/maginx-next-preview"
+          cp "$apk" "$RUNNER_TEMP/maginx-next-preview/MAGIN-X-Next-preview.apk"
+          (cd "$RUNNER_TEMP/maginx-next-preview" && sha256sum MAGIN-X-Next-preview.apk > SHA256SUMS.txt)
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/maginx-next-preview/SIGNATURE.txt"
+          cp rikka-maginx/PREVIEW_INSTALL.txt "$RUNNER_TEMP/maginx-next-preview/README.txt"
+          printf '\nSource and reconstruction at the exact build commit: https://github.com/%s/tree/%s/rikka-maginx\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> "$RUNNER_TEMP/maginx-next-preview/README.txt"
           trap - EXIT
       - name: Inventory dependency metadata (not license clearance)
         run: |
@@ -129,4 +136,10 @@ jobs:
           script: |
             bash "$GITHUB_WORKSPACE/rikka-maginx/offline_smoke.sh"
             bash "$GITHUB_WORKSPACE/rikka-maginx/android_ui_tests.sh"
-      # Inventory only; no APK or source artifact: not a distribution-cleared release.
+      - name: Save personal preview APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MAGIN-X-Next-personal-preview
+          path: ${{ runner.temp }}/maginx-next-preview/
+          if-no-files-found: error
+          retention-days: 7
