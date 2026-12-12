@@ -66,22 +66,5 @@ jobs:
           api-level: 29
           arch: x86_64
           target: google_apis
-          script: |
-            set -eu
-            stage=initializing
-            trap 'echo "::error title=Offline launch failed::Failed during ${stage}"' EXIT
-            stage=disable-wifi
-            adb shell svc wifi disable
-            stage=disable-data
-            adb shell svc data disable
-            stage=locate-apk
-            apk=$(find "$RUNNER_TEMP/maginx-next/app/build/outputs/apk/github/debug" -name '*x86_64*.apk' -print -quit)
-            test -n "$apk"
-            stage=install
-            adb install "$apk"
-            stage=launch
-            adb shell am start -W -n com.absolute.maginx.next.debug/me.rerere.rikkahub.RouteActivity
-            stage=check-process
-            adb shell pidof com.absolute.maginx.next.debug
-            trap - EXIT
+          script: bash "$GITHUB_WORKSPACE/rikka-maginx/offline_smoke.sh"
       # No APK or source artifact: this is not a distribution-cleared release.
