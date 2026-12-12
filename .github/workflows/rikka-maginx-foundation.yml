@@ -67,13 +67,28 @@ jobs:
       - name: Inspect temporary universal phone APK
         run: |
           set -euo pipefail
+          stage=locate-apk
+          trap 'echo "::error title=APK inspection failed::Failed during $stage"' EXIT
           apk=$(find "$RUNNER_TEMP/maginx-next/app/build/outputs/apk/github/debug" -name '*universal*.apk' -print -quit)
-          test -n "$apk"
+          if [ -z "$apk" ]; then
+            files=$(find "$RUNNER_TEMP/maginx-next/app/build/outputs/apk/github/debug" -name '*.apk' -printf '%f ')
+            echo "::error title=Universal APK missing::Found: $files"; exit 1
+          fi
+          stage=find-build-tools
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          stage=badging
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/maginx-next-badging.txt"
+          stage=manifest
           "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/maginx-next-manifest.txt"
+          stage=signature
           "$tools/apksigner" verify --verbose --print-certs "$apk"
-          python3 rikka-maginx/check_apk.py "$apk" "$RUNNER_TEMP/maginx-next-badging.txt" "$RUNNER_TEMP/maginx-next-manifest.txt"
+          stage=content-check
+          if ! output=$(python3 rikka-maginx/check_apk.py "$apk" "$RUNNER_TEMP/maginx-next-badging.txt" "$RUNNER_TEMP/maginx-next-manifest.txt" 2>&1); then
+            echo "::error title=APK check failed::$output"
+            exit 1
+          fi
+          echo "$output"
+          trap - EXIT
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
