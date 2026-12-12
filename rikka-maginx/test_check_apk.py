@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-import hashlib
+import struct
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
 import check_apk
 
 BADGING = "package: name='com.absolute.maginx.next.debug' versionCode='1' versionName='0.1.0-preview'\nsdkVersion:'26'\napplication-debuggable\n"
@@ -22,11 +21,13 @@ class ApkTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.apk = Path(self.temp.name) / 'test.apk'
-        self.entries = {k: (k + ' data').encode() for k in check_apk.EXPECTED_LIBS}
-        self.expected = {k: hashlib.sha256(v).hexdigest() for k, v in self.entries.items()}
-        self.mock = patch.dict(check_apk.EXPECTED_LIBS, self.expected, clear=True)
-        self.mock.start()
-        self.addCleanup(self.mock.stop)
+        def fake_elf(machine):
+            data = bytearray(100_100)
+            data[:6] = b'\x7fELF\x02\x01'
+            struct.pack_into('<H', data, 18, machine)
+            data[64:64 + len(b'sqlite3_simple_init\0')] = b'sqlite3_simple_init\0'
+            return bytes(data)
+        self.entries = {k: fake_elf(machine) for k, machine in check_apk.EXPECTED_LIBS.items()}
         self.write(self.entries)
 
     def write(self, entries):
