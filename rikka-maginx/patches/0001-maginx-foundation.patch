@@ -1,6 +1,6 @@
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
-@@ -23,7 +23,7 @@
+@@ -23,11 +23,11 @@
      }
  
      defaultConfig {
@@ -8,10 +8,16 @@
 +        applicationId = "com.absolute.maginx.next"
          minSdk = 26
          targetSdk = 37
-         versionCode = 201
+-        versionCode = 201
+-        versionName = "3.3.4"
++        versionCode = 1
++        versionName = "0.1.0-preview"
+ 
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ 
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -53,7 +53,7 @@
+@@ -53,13 +53,16 @@
      android:dataExtractionRules="@xml/data_extraction_rules"
      android:enableOnBackInvokedCallback="true"
      android:fullBackupContent="@xml/backup_rules"
@@ -20,6 +26,15 @@
      android:label="@string/app_name"
      android:networkSecurityConfig="@xml/network_security_config"
      android:supportsRtl="true"
+     android:theme="@style/Theme.Rikkahub"
+     android:usesCleartextTraffic="true"
+     tools:targetApi="33">
++    <!-- Preview builds must not upload Firebase analytics or crash reports. -->
++    <meta-data android:name="firebase_analytics_collection_deactivated" android:value="true" />
++    <meta-data android:name="firebase_crashlytics_collection_enabled" android:value="false" />
+     <activity
+       android:name=".ui.activity.SafeModeActivity"
+       android:exported="false"
 --- a/app/src/main/java/me/rerere/rikkahub/data/datastore/Settings.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/datastore/Settings.kt
 @@ -30,8 +30,8 @@
@@ -452,3 +467,14 @@
 +        }
 +    }
 +}
+--- a/gradle/libs.versions.toml
++++ b/gradle/libs.versions.toml
+@@ -55,7 +55,7 @@
+ ktor = "3.6.2"
+ jmdns = "3.6.5"
+ slf4j = "2.0.18"
+-sqlite-android = "-SNAPSHOT"
++sqlite-android = "80cedc8888df2fe1d22d7f9bf8d9287f621624be"
+ termux = "0.118.0"
+ jsch = "2.28.9"
+ bouncycastle = "1.87"

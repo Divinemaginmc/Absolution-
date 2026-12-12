@@ -24,6 +24,13 @@ class PrepareTests(unittest.TestCase):
         app = self.target / 'app'
         self.assertIn('applicationId = "com.absolute.maginx.next"', (app / 'build.gradle.kts').read_text())
         self.assertIn('android:icon="@drawable/maginx_launcher"', (app / 'src/main/AndroidManifest.xml').read_text())
+        manifest = ET.parse(app / 'src/main/AndroidManifest.xml')
+        android = '{http://schemas.android.com/apk/res/android}'
+        metadata = {node.get(android + 'name'): node.get(android + 'value') for node in manifest.findall('./application/meta-data')}
+        self.assertEqual(metadata['firebase_analytics_collection_deactivated'], 'true')
+        self.assertEqual(metadata['firebase_crashlytics_collection_enabled'], 'false')
+        self.assertIn('sqlite-android = "80cedc8888df2fe1d22d7f9bf8d9287f621624be"', (self.target / 'gradle/libs.versions.toml').read_text())
+        self.assertIn('versionName = "0.1.0-preview"', (app / 'build.gradle.kts').read_text())
         ET.parse(app / 'src/main/res/drawable/maginx_launcher.xml')
         page = app / 'src/main/java/me/rerere/rikkahub/ui/pages/chat'
         self.assertIn('conversation.messageNodes.isEmpty() && !loading', (page / 'ChatList.kt').read_text())
