@@ -29,6 +29,7 @@ jobs:
             'https://codeload.github.com/Divinemaginmc/MaginX/tar.gz/f518b50bcc443c346606f48e82e9b49257e37f74' -o "$RUNNER_TEMP/maginx-next-source.tar.gz"
           python3 rikka-maginx/test_prepare.py "$RUNNER_TEMP/maginx-next-source.tar.gz"
           python3 rikka-maginx/test_offline_smoke.py
+          python3 rikka-maginx/test_android_results.py
           ./rikka-maginx/prepare.sh "$RUNNER_TEMP/maginx-next" "$RUNNER_TEMP/maginx-next-source.tar.gz"
           python3 - <<'PY'
           import json, os
