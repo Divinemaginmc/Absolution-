@@ -2,6 +2,10 @@
 # Runs after the separate offline launch check on the same network-disabled emulator.
 set -euo pipefail
 cd "$RUNNER_TEMP/maginx-next"
+# The runner may use a different debug keystore from the build step. This is
+# a disposable CI emulator only: clear the smoke app so Gradle can install
+# its own app/test APK pair with matching signatures. Never do this on a phone.
+adb uninstall com.absolute.maginx.next.debug
 log="$RUNNER_TEMP/maginx-next-ui.log"
 if ! ./gradlew :app:connectedGithubDebugAndroidTest \
     -Pandroid.testInstrumentationRunnerArguments.class=me.rerere.rikkahub.ui.pages.chat.MaginWelcomeTest > "$log" 2>&1; then
