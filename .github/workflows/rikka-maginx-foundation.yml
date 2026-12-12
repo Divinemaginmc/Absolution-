@@ -97,6 +97,16 @@ jobs:
           (cd "$RUNNER_TEMP/maginx-next/web-ui" && pnpm licenses list --json > "$RUNNER_TEMP/maginx-next-web-licenses.json")
           python3 rikka-maginx/inventory_dependencies.py "$RUNNER_TEMP/maginx-next-graph.txt" \
             "$HOME/.gradle/caches/modules-2/files-2.1" "$RUNNER_TEMP/maginx-next-web-licenses.json" "$RUNNER_TEMP/maginx-next-license-inventory.json"
+      - name: Save preliminary dependency inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: maginx-next-dependency-inventory
+          path: |
+            ${{ runner.temp }}/maginx-next-license-inventory.json
+            ${{ runner.temp }}/maginx-next-graph.txt
+            ${{ runner.temp }}/maginx-next-web-licenses.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -111,4 +121,4 @@ jobs:
           script: |
             bash "$GITHUB_WORKSPACE/rikka-maginx/offline_smoke.sh"
             bash "$GITHUB_WORKSPACE/rikka-maginx/android_ui_tests.sh"
-      # No APK or source artifact: this is not a distribution-cleared release.
+      # Inventory only; no APK or source artifact: not a distribution-cleared release.
