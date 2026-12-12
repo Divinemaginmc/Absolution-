@@ -37,6 +37,11 @@ class PrepareTests(unittest.TestCase):
         welcome = (page / 'MaginWelcome.kt').read_text()
         self.assertIn('input.isEditing() || !input.isEmpty()', welcome)
         self.assertNotIn('handleMessageSend', welcome)
+        self.assertIn('opticalPress(interaction)', welcome)
+        components = app / 'src/main/java/me/rerere/rikkahub/ui/components/ai'
+        self.assertIn('opticalGlass(containerShape', (components / 'ChatInput.kt').read_text())
+        self.assertIn('translucent = displaySetting.enableBlurEffect', (components / 'ChatTopBarCapsule.kt').read_text())
+        self.assertIn('collectIsPressedAsState', (components / 'OpticalGlass.kt').read_text())
         self.assertIn('false && // This fork cannot install RikkaHub updates', (page / 'ChatVM.kt').read_text())
         for path in (app / 'src/main/res').glob('values*/strings.xml'):
             doc = ET.parse(path)

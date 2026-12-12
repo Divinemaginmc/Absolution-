@@ -340,26 +340,38 @@
                  key = { index, item -> item.id },
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/MaginWelcome.kt
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,85 @@
 +package me.rerere.rikkahub.ui.pages.chat
 +
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.interaction.MutableInteractionSource
 +import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
 +import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
 +import androidx.compose.foundation.layout.fillMaxWidth
 +import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
 +import androidx.compose.foundation.layout.widthIn
++import androidx.compose.foundation.shape.CircleShape
 +import androidx.compose.foundation.shape.RoundedCornerShape
-+import androidx.compose.material3.OutlinedButton
 +import androidx.compose.material3.MaterialTheme
-+import androidx.compose.material3.Surface
 +import androidx.compose.material3.Text
 +import androidx.compose.runtime.Composable
++import androidx.compose.runtime.remember
++import androidx.compose.ui.Alignment
 +import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
 +import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.Role
 +import androidx.compose.ui.text.font.FontWeight
 +import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
 +import me.rerere.rikkahub.R
++import me.rerere.rikkahub.ui.components.ai.opticalGlass
++import me.rerere.rikkahub.ui.components.ai.opticalPress
 +import me.rerere.rikkahub.ui.hooks.ChatInputState
++import me.rerere.rikkahub.ui.theme.LocalDarkMode
 +
 +/** Never overwrite an existing draft, attachment or edit, and never send automatically. */
 +internal fun setWelcomeDraftIfEmpty(input: ChatInputState, suggestion: String): Boolean {
@@ -370,49 +382,45 @@
 +
 +@Composable
 +internal fun MaginWelcome(onSelect: (String) -> Unit) {
++    val accent = if (LocalDarkMode.current) Color(0xFF8CE7ED) else Color(0xFF006D75)
 +    Column(
-+        modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp).padding(vertical = 32.dp),
-+        verticalArrangement = Arrangement.spacedBy(16.dp),
++        modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp).padding(top = 28.dp, bottom = 24.dp),
++        verticalArrangement = Arrangement.spacedBy(24.dp),
 +    ) {
-+        Surface(
-+            color = MaterialTheme.colorScheme.primaryContainer,
-+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-+            shape = RoundedCornerShape(16.dp),
-+        ) {
-+            Text(
-+                text = "MX",
-+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-+                style = MaterialTheme.typography.titleMedium,
-+                fontWeight = FontWeight.Bold,
-+            )
++        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++            Box(modifier = Modifier.size(54.dp).opticalGlass(RoundedCornerShape(19.dp)), contentAlignment = Alignment.Center) {
++                Text("MX", color = accent, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
++            }
++            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
++                Text("MAGIN X", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
++                Text(stringResource(R.string.maginx_welcome_eyebrow), color = accent, style = MaterialTheme.typography.labelSmall)
++            }
 +        }
-+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-+            Text(
-+                text = stringResource(R.string.maginx_welcome_eyebrow),
-+                color = MaterialTheme.colorScheme.primary,
-+                style = MaterialTheme.typography.labelMedium,
-+                fontWeight = FontWeight.SemiBold,
-+            )
-+            Text(
-+                text = stringResource(R.string.maginx_welcome_title),
-+                style = MaterialTheme.typography.headlineMedium,
-+                fontWeight = FontWeight.SemiBold,
-+            )
-+            Text(
-+                text = stringResource(R.string.maginx_welcome_body),
-+                color = MaterialTheme.colorScheme.onSurfaceVariant,
-+                style = MaterialTheme.typography.bodyLarge,
-+            )
++        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
++            Text(stringResource(R.string.maginx_welcome_title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
++            Text(stringResource(R.string.maginx_welcome_body), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
 +        }
 +        val starters = listOf(
 +            stringResource(R.string.maginx_starter_plan) to stringResource(R.string.maginx_prompt_plan),
 +            stringResource(R.string.maginx_starter_write) to stringResource(R.string.maginx_prompt_write),
 +            stringResource(R.string.maginx_starter_explore) to stringResource(R.string.maginx_prompt_explore),
 +        )
-+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-+            starters.forEach { (label, prompt) ->
-+                OutlinedButton(onClick = { onSelect(prompt) }, modifier = Modifier.fillMaxWidth()) {
-+                    Text(label, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelLarge)
++        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
++            starters.forEachIndexed { index, (label, prompt) ->
++                val interaction = remember { MutableInteractionSource() }
++                Row(
++                    modifier = Modifier.fillMaxWidth().opticalPress(interaction)
++                        .opticalGlass(RoundedCornerShape(22.dp))
++                        .clickable(interactionSource = interaction, indication = null, role = Role.Button) { onSelect(prompt) }
++                        .padding(horizontal = 16.dp, vertical = 13.dp),
++                    verticalAlignment = Alignment.CenterVertically,
++                    horizontalArrangement = Arrangement.spacedBy(12.dp),
++                ) {
++                    Box(modifier = Modifier.size(34.dp).opticalGlass(CircleShape), contentAlignment = Alignment.Center) {
++                        Text("0${index + 1}", color = accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
++                    }
++                    Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
++                    Text("↗", color = accent, style = MaterialTheme.typography.titleMedium)
 +                }
 +            }
 +        }
@@ -478,3 +486,166 @@
  termux = "0.118.0"
  jsch = "2.28.9"
  bouncycastle = "1.87"
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/OpticalGlass.kt
+@@ -0,0 +1,43 @@
++package me.rerere.rikkahub.ui.components.ai
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.border
++import androidx.compose.foundation.interaction.MutableInteractionSource
++import androidx.compose.foundation.interaction.collectIsPressedAsState
++import androidx.compose.animation.core.animateFloatAsState
++import androidx.compose.animation.core.spring
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Brush
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.Shape
++import androidx.compose.ui.graphics.graphicsLayer
++import androidx.compose.ui.unit.dp
++import me.rerere.rikkahub.ui.theme.LocalDarkMode
++
++/** Layered optical finish, with an opaque fallback for readability on older devices. */
++@Composable
++internal fun Modifier.opticalGlass(shape: Shape, translucent: Boolean = false): Modifier {
++    val dark = LocalDarkMode.current
++    val fill = if (dark) listOf(Color(0xFF303B41), Color(0xFF171F23), Color(0xFF10171B))
++        else listOf(Color(0xFFFCFFFF), Color(0xFFECF4F6), Color(0xFFDDE9EC))
++    val rim = if (dark) listOf(Color(0xFF94B8BE).copy(alpha = .54f), Color.White.copy(alpha = .08f), Color(0xFF6CE4EE).copy(alpha = .22f))
++        else listOf(Color.White, Color(0xFFB7CDD1), Color(0xFF9BBEC2))
++    return clip(shape)
++        .background(Brush.linearGradient(if (translucent) fill.map { it.copy(alpha = .72f) } else fill), shape)
++        .border(1.dp, Brush.linearGradient(rim), shape)
++}
++
++/** A small physical press response; Compose follows the system animation scale. */
++@Composable
++internal fun Modifier.opticalPress(source: MutableInteractionSource): Modifier {
++    val pressed by source.collectIsPressedAsState()
++    val scale by animateFloatAsState(
++        targetValue = if (pressed) 0.97f else 1f,
++        animationSpec = spring(dampingRatio = 0.72f, stiffness = 650f),
++        label = "optical-press",
++    )
++    return graphicsLayer { scaleX = scale; scaleY = scale }
++}
+--- a/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
++++ b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
+@@ -13,6 +13,7 @@
+ import androidx.compose.foundation.content.consume
+ import androidx.compose.foundation.content.contentReceiver
+ import androidx.compose.foundation.content.hasMediaType
++import androidx.compose.foundation.interaction.MutableInteractionSource
+ import androidx.compose.foundation.horizontalScroll
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+@@ -248,11 +249,11 @@
+                         displaySetting = settings.displaySetting,
+                         containerColor = containerColor,
+                         shape = containerShape,
+-                    ),
++                    )
++                    .opticalGlass(containerShape, translucent = settings.displaySetting.enableBlurEffect),
+                 shape = containerShape,
+                 tonalElevation = 0.dp,
+-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+-                color = if (settings.displaySetting.enableBlurEffect) Color.Transparent else containerColor,
++                color = Color.Transparent,
+             ) {
+                 Column(
+                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+@@ -397,6 +398,7 @@
+     modifier: Modifier = Modifier,
+ ) {
+     val showStop = loading && empty
++    val interaction = remember { MutableInteractionSource() }
+     val containerColor = when {
+         showStop -> MaterialTheme.colorScheme.errorContainer
+         empty -> MaterialTheme.colorScheme.surfaceContainerHigh
+@@ -410,10 +412,13 @@
+     Box(
+         contentAlignment = Alignment.Center,
+         modifier = modifier
+-            .size(30.dp)
++            .size(44.dp)
+             .testTag("chat_send_button")
++            .opticalPress(interaction)
+             .clip(CircleShape)
+             .combinedClickable(
++                interactionSource = interaction,
++                indication = null,
+                 enabled = showStop || !empty,
+                 onClick = onClick,
+                 onLongClick = onLongClick,
+--- a/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatTopBarCapsule.kt
++++ b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatTopBarCapsule.kt
+@@ -1,7 +1,6 @@
+ package me.rerere.rikkahub.ui.components.ai
+ 
+ import androidx.compose.animation.core.animateFloatAsState
+-import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.RowScope
+@@ -31,7 +30,7 @@
+ ) {
+     val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+     val backgroundAlpha by animateFloatAsState(
+-        targetValue = if (showBackground) 1f else 0f,
++        targetValue = if (showBackground) 1f else 0.88f,
+         label = "ChatTopBarCapsuleBackground",
+     )
+     Box(modifier = modifier, contentAlignment = Alignment.Center) {
+@@ -46,10 +45,10 @@
+                         displaySetting = displaySetting,
+                         containerColor = containerColor,
+                         shape = CircleShape,
+-                    ),
++                    )
++                    .opticalGlass(CircleShape, translucent = displaySetting.enableBlurEffect),
+                 shape = CircleShape,
+-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+-                color = if (displaySetting.enableBlurEffect) Color.Transparent else containerColor,
++                color = Color.Transparent,
+                 content = {},
+             )
+         }
+--- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/Background.kt
++++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/Background.kt
+@@ -7,11 +7,15 @@
+ import androidx.compose.runtime.Composable
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.alpha
++import androidx.compose.ui.draw.drawWithCache
++import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.Brush
+ import androidx.compose.ui.layout.ContentScale
+ import coil3.compose.AsyncImage
+ import me.rerere.rikkahub.data.datastore.Settings
+ import me.rerere.rikkahub.data.datastore.getCurrentAssistant
++import me.rerere.rikkahub.ui.theme.LocalDarkMode
+ 
+ @Composable
+ fun AssistantBackground(setting: Settings, modifier: Modifier) {
+@@ -47,5 +51,17 @@
+                     )
+             )
+         }
++    } else {
++        // A restrained ambient glow, only when the user has not set a background.
++        val dark = LocalDarkMode.current
++        val glow = if (dark) Color(0xFF31747D).copy(alpha = 0.20f) else Color(0xFF8CCDD1).copy(alpha = 0.20f)
++        Box(modifier = modifier.fillMaxSize().drawWithCache {
++            val brush = Brush.radialGradient(
++                colors = listOf(glow, Color.Transparent),
++                center = Offset(size.width * 0.85f, size.height * 0.18f),
++                radius = size.width * 0.95f,
++            )
++            onDrawBehind { drawRect(brush) }
++        })
+     }
+ }
