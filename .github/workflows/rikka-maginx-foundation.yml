@@ -31,6 +31,7 @@ jobs:
           python3 rikka-maginx/test_offline_smoke.py
           python3 rikka-maginx/test_android_results.py
           python3 rikka-maginx/test_check_apk.py
+          python3 rikka-maginx/test_inventory_dependencies.py
           ./rikka-maginx/prepare.sh "$RUNNER_TEMP/maginx-next" "$RUNNER_TEMP/maginx-next-source.tar.gz"
           test "$(git hash-object "$RUNNER_TEMP/maginx-next/app/src/main/jniLibs/arm64-v8a/libsimple.so")" = e790ed3ab0b9ba0de145ed780800caeb3e551dc9
           test "$(git hash-object "$RUNNER_TEMP/maginx-next/app/src/main/jniLibs/x86_64/libsimple.so")" = 43d75a8415b3199d2c325f3950cbecd6010aedfb
@@ -89,6 +90,13 @@ jobs:
           fi
           echo "$output"
           trap - EXIT
+      - name: Inventory dependency metadata (not license clearance)
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/maginx-next" && ./gradlew :app:dependencies --configuration githubDebugRuntimeClasspath --console=plain --quiet > "$RUNNER_TEMP/maginx-next-graph.txt")
+          (cd "$RUNNER_TEMP/maginx-next/web-ui" && pnpm licenses list --json > "$RUNNER_TEMP/maginx-next-web-licenses.json")
+          python3 rikka-maginx/inventory_dependencies.py "$RUNNER_TEMP/maginx-next-graph.txt" \
+            "$HOME/.gradle/caches/modules-2/files-2.1" "$RUNNER_TEMP/maginx-next-web-licenses.json" "$RUNNER_TEMP/maginx-next-license-inventory.json"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
