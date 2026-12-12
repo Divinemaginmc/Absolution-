@@ -25,20 +25,27 @@ jobs:
       - name: Prepare pinned source and test configuration
         run: |
           set -euo pipefail
+          stage=download-source
+          trap 'echo "::error title=Source preparation failed::Failed during $stage"' EXIT
           curl --fail --location --silent --show-error \
             'https://codeload.github.com/Divinemaginmc/MaginX/tar.gz/f518b50bcc443c346606f48e82e9b49257e37f74' -o "$RUNNER_TEMP/maginx-next-source.tar.gz"
+          stage=unit-tests
           python3 rikka-maginx/test_prepare.py "$RUNNER_TEMP/maginx-next-source.tar.gz"
           python3 rikka-maginx/test_offline_smoke.py
           python3 rikka-maginx/test_android_results.py
           python3 rikka-maginx/test_check_apk.py
           python3 rikka-maginx/test_inventory_dependencies.py
+          stage=reconstruct-source
           ./rikka-maginx/prepare.sh "$RUNNER_TEMP/maginx-next" "$RUNNER_TEMP/maginx-next-source.tar.gz"
+          stage=verify-native-inputs
           test "$(git hash-object "$RUNNER_TEMP/maginx-next/app/src/main/jniLibs/arm64-v8a/libsimple.so")" = e790ed3ab0b9ba0de145ed780800caeb3e551dc9
           test "$(git hash-object "$RUNNER_TEMP/maginx-next/app/src/main/jniLibs/x86_64/libsimple.so")" = 43d75a8415b3199d2c325f3950cbecd6010aedfb
+          stage=verify-native-license
           curl --fail --location --silent --show-error \
             'https://api.github.com/repos/wangfenjin/simple/contents/LICENSE?ref=ea854b0a727e9f15f4878ad0ae9f1b738a92afe4' \
             | python3 -c 'import base64,json,sys; sys.stdout.buffer.write(base64.b64decode(json.load(sys.stdin)["content"]))' > "$RUNNER_TEMP/simple-LICENSE"
           cmp rikka-maginx/licenses/SIMPLE-0.6.1.txt "$RUNNER_TEMP/simple-LICENSE"
+          stage=create-test-config
           python3 - <<'PY'
           import json, os
           from pathlib import Path
@@ -49,6 +56,7 @@ jobs:
               'configuration_version': '1',
           }))
           PY
+          trap - EXIT
       - name: Install web build dependencies
         working-directory: ${{ runner.temp }}/maginx-next/web-ui
         run: |
