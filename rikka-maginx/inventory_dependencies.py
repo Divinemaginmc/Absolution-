@@ -6,13 +6,23 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-LINE = re.compile(r'(?:\+---|\\---)\s+([\w.\-]+):([\w.\-]+):([^\s(]+)(?:\s+->\s+([^\s(]+))?')
+LINE = re.compile(r'(?:\+---|\\---)\s+([\w.\-]+):([\w.\-]+):(.+)$', re.M)
+VERSION = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._+\-]*$')
 
 
 def inventory(graph: str, cache: Path):
     rows = {}
-    for group, artifact, requested, selected in LINE.findall(graph):
-        version = selected or requested
+    for group, artifact, descriptor in LINE.findall(graph):
+        # Constraints and unselected alternatives are not proof of runtime
+        # artifacts. Where Gradle shows a resolution, use the selected version.
+        if ' -> ' in descriptor:
+            version = descriptor.split(' -> ', 1)[1].split()[0]
+        elif descriptor.startswith('{prefer '):
+            version = descriptor[len('{prefer '):].split('}', 1)[0].strip()
+        else:
+            version = descriptor.split()[0]
+        if not VERSION.fullmatch(version):
+            continue
         key = (group, artifact, version)
         if key in rows: continue
         poms = list((cache / group / artifact / version).rglob('*.pom'))
