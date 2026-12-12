@@ -151,12 +151,15 @@
  private val lightScheme = lightColorScheme(
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
-@@ -7,7 +7,7 @@
+@@ -7,7 +7,10 @@
    <string name="about_page_version">Version</string>
    <string name="about_page_website">Website</string>
    <string name="add">Add</string>
 -  <string name="app_name">RikkaHub</string>
 +  <string name="app_name">MAGIN X Next</string>
++  <string name="maginx_welcome_eyebrow">YOUR SPACE</string>
++  <string name="maginx_welcome_title">Let’s make something.</string>
++  <string name="maginx_welcome_body">Bring an idea, a question, or a project. Start a conversation below.</string>
    <string name="asr_button_content_description">Speech Recognition</string>
    <string name="asr_button_stop">Stop</string>
    <string name="assistant_detail_basic_desc">Configure name, avatar, model, and parameters</string>
@@ -257,3 +260,75 @@
 +    <path android:fillColor="#2F7CF6" android:pathData="M17,72 L17,36 L24,36 L35,53 L46,36 L53,36 L53,72 L45,72 L45,50 L35,65 L25,50 L25,72 Z" />
 +    <path android:fillColor="#FAF9F7" android:pathData="M59,36 L69,36 L77,48 L85,36 L95,36 L82,54 L96,72 L85,72 L77,60 L68,72 L58,72 L72,54 Z" />
 +</vector>
+--- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
++++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
+@@ -355,6 +355,9 @@
+                     .topFadingEdge(innerPadding.calculateTopPadding() + 24.dp)
+                     .hazeSource(state = hazeState),
+             ) {
++            if (conversation.messageNodes.isEmpty() && !loading) {
++                item(key = "MaginWelcome") { MaginWelcome() }
++            }
+             itemsIndexed(
+                 items = conversation.messageNodes,
+                 key = { index, item -> item.id },
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/MaginWelcome.kt
+@@ -0,0 +1,57 @@
++package me.rerere.rikkahub.ui.pages.chat
++
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.widthIn
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Surface
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.dp
++import me.rerere.rikkahub.R
++
++/** The empty conversation is deliberately passive: it never changes or sends a draft. */
++@Composable
++internal fun MaginWelcome() {
++    Column(
++        modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp).padding(vertical = 32.dp),
++        verticalArrangement = Arrangement.spacedBy(16.dp),
++    ) {
++        Surface(
++            color = MaterialTheme.colorScheme.primaryContainer,
++            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
++            shape = RoundedCornerShape(16.dp),
++        ) {
++            Text(
++                text = "MX",
++                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
++                style = MaterialTheme.typography.titleMedium,
++                fontWeight = FontWeight.Bold,
++            )
++        }
++        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++            Text(
++                text = stringResource(R.string.maginx_welcome_eyebrow),
++                color = MaterialTheme.colorScheme.primary,
++                style = MaterialTheme.typography.labelMedium,
++                fontWeight = FontWeight.SemiBold,
++            )
++            Text(
++                text = stringResource(R.string.maginx_welcome_title),
++                style = MaterialTheme.typography.headlineMedium,
++                fontWeight = FontWeight.SemiBold,
++            )
++            Text(
++                text = stringResource(R.string.maginx_welcome_body),
++                color = MaterialTheme.colorScheme.onSurfaceVariant,
++                style = MaterialTheme.typography.bodyLarge,
++            )
++        }
++    }
++}

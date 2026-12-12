@@ -25,7 +25,10 @@ jobs:
       - name: Prepare pinned source and test configuration
         run: |
           set -euo pipefail
-          ./rikka-maginx/prepare.sh "$RUNNER_TEMP/maginx-next"
+          curl --fail --location --silent --show-error \
+            'https://codeload.github.com/Divinemaginmc/MaginX/tar.gz/f518b50bcc443c346606f48e82e9b49257e37f74' -o "$RUNNER_TEMP/maginx-next-source.tar.gz"
+          python3 rikka-maginx/test_prepare.py "$RUNNER_TEMP/maginx-next-source.tar.gz"
+          ./rikka-maginx/prepare.sh "$RUNNER_TEMP/maginx-next" "$RUNNER_TEMP/maginx-next-source.tar.gz"
           python3 - <<'PY'
           import json, os
           from pathlib import Path
@@ -64,12 +67,21 @@ jobs:
           arch: x86_64
           target: google_apis
           script: |
-            set -euo pipefail
+            set -eu
+            stage=initializing
+            trap 'echo "::error title=Offline launch failed::Failed during ${stage}"' EXIT
+            stage=disable-wifi
             adb shell svc wifi disable
+            stage=disable-data
             adb shell svc data disable
+            stage=locate-apk
             apk=$(find "$RUNNER_TEMP/maginx-next/app/build/outputs/apk/github/debug" -name '*x86_64*.apk' -print -quit)
             test -n "$apk"
+            stage=install
             adb install "$apk"
+            stage=launch
             adb shell am start -W -n com.absolute.maginx.next.debug/me.rerere.rikkahub.RouteActivity
+            stage=check-process
             adb shell pidof com.absolute.maginx.next.debug
+            trap - EXIT
       # No APK or source artifact: this is not a distribution-cleared release.
