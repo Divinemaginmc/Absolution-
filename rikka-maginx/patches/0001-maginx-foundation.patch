@@ -35,7 +35,27 @@
      val displaySetting: DisplaySetting = DisplaySetting(),
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
-@@ -662,7 +662,7 @@
+@@ -277,6 +277,7 @@
+ ) {
+     val scope = rememberCoroutineScope()
+     val toaster = LocalToaster.current
++    val keepDraftMessage = stringResource(R.string.maginx_welcome_keep_draft)
+     val workspaceRepository: WorkspaceRepository = koinInject()
+     val sessionActivity by vm.sessionActivity.collectAsStateWithLifecycle()
+ 
+@@ -474,6 +475,11 @@
+                     inputState.exitEditing()
+                     inputState.setMessageText(suggestion)
+                 },
++                onClickWelcomeSuggestion = { suggestion ->
++                    if (!setWelcomeDraftIfEmpty(inputState, suggestion)) {
++                        toaster.show(keepDraftMessage, type = ToastType.Warning)
++                    }
++                },
+                 onTranslate = { message, locale ->
+                     vm.translateMessage(message, locale)
+                 },
+@@ -662,7 +668,7 @@
                  Column {
                      val provider = chatModel?.findProvider(providers = settings.providers, checkOverwrite = false)
                      Text(
@@ -44,7 +64,7 @@
                          maxLines = 1,
                          style = MaterialTheme.typography.bodyMedium,
                          overflow = TextOverflow.Ellipsis,
-@@ -674,7 +674,7 @@
+@@ -674,7 +680,7 @@
                              maxLines = 1,
                              color = LocalContentColor.current.copy(0.65f),
                              style = MaterialTheme.typography.labelSmall.copy(
@@ -151,7 +171,7 @@
  private val lightScheme = lightColorScheme(
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
-@@ -7,7 +7,10 @@
+@@ -7,7 +7,17 @@
    <string name="about_page_version">Version</string>
    <string name="about_page_website">Website</string>
    <string name="add">Add</string>
@@ -160,6 +180,13 @@
 +  <string name="maginx_welcome_eyebrow">YOUR SPACE</string>
 +  <string name="maginx_welcome_title">Let’s make something.</string>
 +  <string name="maginx_welcome_body">Bring an idea, a question, or a project. Start a conversation below.</string>
++  <string name="maginx_starter_plan">Plan something</string>
++  <string name="maginx_starter_write">Write with me</string>
++  <string name="maginx_starter_explore">Explore an idea</string>
++  <string name="maginx_prompt_plan">Help me plan</string>
++  <string name="maginx_prompt_write">Help me write</string>
++  <string name="maginx_prompt_explore">Let’s explore</string>
++  <string name="maginx_welcome_keep_draft">Your current draft is safe. Clear it before choosing a starter.</string>
    <string name="asr_button_content_description">Speech Recognition</string>
    <string name="asr_button_stop">Stop</string>
    <string name="assistant_detail_basic_desc">Configure name, avatar, model, and parameters</string>
@@ -262,19 +289,43 @@
 +</vector>
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
-@@ -355,6 +355,9 @@
+@@ -98,6 +98,7 @@
+     onDelete: (UIMessage) -> Unit = {},
+     onUpdateMessage: (MessageNode) -> Unit = {},
+     onClickSuggestion: (String) -> Unit = {},
++    onClickWelcomeSuggestion: (String) -> Unit = {},
+     onTranslate: ((UIMessage, java.util.Locale) -> Unit)? = null,
+     onClearTranslation: (UIMessage) -> Unit = {},
+     onJumpToMessage: (Int) -> Unit = {},
+@@ -161,6 +162,7 @@
+                 onDelete = onDelete,
+                 onUpdateMessage = onUpdateMessage,
+                 onClickSuggestion = onClickSuggestion,
++                onClickWelcomeSuggestion = onClickWelcomeSuggestion,
+                 onTranslate = onTranslate,
+                 onClearTranslation = onClearTranslation,
+                 onToolApproval = onToolApproval,
+@@ -234,6 +236,7 @@
+     onDelete: (UIMessage) -> Unit,
+     onUpdateMessage: (MessageNode) -> Unit,
+     onClickSuggestion: (String) -> Unit,
++    onClickWelcomeSuggestion: (String) -> Unit,
+     onTranslate: ((UIMessage, java.util.Locale) -> Unit)?,
+     onClearTranslation: (UIMessage) -> Unit,
+     onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
+@@ -355,6 +358,9 @@
                      .topFadingEdge(innerPadding.calculateTopPadding() + 24.dp)
                      .hazeSource(state = hazeState),
              ) {
 +            if (conversation.messageNodes.isEmpty() && !loading) {
-+                item(key = "MaginWelcome") { MaginWelcome() }
++                item(key = "MaginWelcome") { MaginWelcome(onSelect = onClickWelcomeSuggestion) }
 +            }
              itemsIndexed(
                  items = conversation.messageNodes,
                  key = { index, item -> item.id },
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/MaginWelcome.kt
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,77 @@
 +package me.rerere.rikkahub.ui.pages.chat
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -283,6 +334,7 @@
 +import androidx.compose.foundation.layout.padding
 +import androidx.compose.foundation.layout.widthIn
 +import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.OutlinedButton
 +import androidx.compose.material3.MaterialTheme
 +import androidx.compose.material3.Surface
 +import androidx.compose.material3.Text
@@ -292,10 +344,17 @@
 +import androidx.compose.ui.text.font.FontWeight
 +import androidx.compose.ui.unit.dp
 +import me.rerere.rikkahub.R
++import me.rerere.rikkahub.ui.hooks.ChatInputState
 +
-+/** The empty conversation is deliberately passive: it never changes or sends a draft. */
++/** Never overwrite an existing draft, attachment or edit, and never send automatically. */
++internal fun setWelcomeDraftIfEmpty(input: ChatInputState, suggestion: String): Boolean {
++    if (input.isEditing() || !input.isEmpty()) return false
++    input.setMessageText(suggestion)
++    return true
++}
++
 +@Composable
-+internal fun MaginWelcome() {
++internal fun MaginWelcome(onSelect: (String) -> Unit) {
 +    Column(
 +        modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp).padding(vertical = 32.dp),
 +        verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -329,6 +388,67 @@
 +                color = MaterialTheme.colorScheme.onSurfaceVariant,
 +                style = MaterialTheme.typography.bodyLarge,
 +            )
++        }
++        val starters = listOf(
++            stringResource(R.string.maginx_starter_plan) to stringResource(R.string.maginx_prompt_plan),
++            stringResource(R.string.maginx_starter_write) to stringResource(R.string.maginx_prompt_write),
++            stringResource(R.string.maginx_starter_explore) to stringResource(R.string.maginx_prompt_explore),
++        )
++        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++            starters.forEach { (label, prompt) ->
++                OutlinedButton(onClick = { onSelect(prompt) }, modifier = Modifier.fillMaxWidth()) {
++                    Text(label, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelLarge)
++                }
++            }
++        }
++    }
++}
+--- /dev/null
++++ b/app/src/androidTest/java/me/rerere/rikkahub/ui/pages/chat/MaginWelcomeTest.kt
+@@ -0,0 +1,46 @@
++package me.rerere.rikkahub.ui.pages.chat
++
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.ui.test.junit4.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.test.ext.junit.runners.AndroidJUnit4
++import me.rerere.rikkahub.ui.hooks.ChatInputState
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import kotlin.uuid.Uuid
++
++@RunWith(AndroidJUnit4::class)
++class MaginWelcomeTest {
++    @get:Rule val compose = createComposeRule()
++
++    @Test fun starterSetsDraftButNeverOverwritesOrSends() {
++        val input = ChatInputState()
++        var accepted = false
++        compose.setContent {
++            MaterialTheme { MaginWelcome { accepted = setWelcomeDraftIfEmpty(input, it) } }
++        }
++        compose.onNodeWithText("Plan something").performClick()
++        compose.runOnIdle {
++            assertTrue(accepted)
++            assertTrue(input.textContent.text.toString().startsWith("Help me plan"))
++            input.setMessageText("Do not overwrite")
++        }
++        compose.onNodeWithText("Write with me").performClick()
++        compose.runOnIdle {
++            assertFalse(accepted)
++            assertEquals("Do not overwrite", input.textContent.text.toString())
++            input.clearInput()
++            input.editingMessage = Uuid.random()
++        }
++        compose.onNodeWithText("Explore an idea").performClick()
++        compose.runOnIdle {
++            assertFalse(accepted)
++            assertTrue(input.textContent.text.isEmpty())
 +        }
 +    }
 +}

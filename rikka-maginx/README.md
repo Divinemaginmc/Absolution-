@@ -11,7 +11,7 @@ The base is [Divinemaginmc/MaginX](https://github.com/Divinemaginmc/MaginX/tree/
 # Optional: provide a previously downloaded matching archive as the second argument.
 ```
 
-The patch gives the experiment a separate `com.absolute.maginx.next` application ID (`.debug` is added by the debug build), a new vector launcher, fresh neutral/blue default colors, a passive new-chat welcome, a MAGIN X chat heading and a more legible model label. User-selectable themes remain available. Rikka's update checker is disabled because an upstream APK is not an update for this app. The base retains many Rikka-specific screens, assets, optional Linux/workspace functionality and external integrations; this first patch does **not** claim to remove or audit all of them. The Instagram feature, when ported, must not require Linux or Termux.
+The patch gives the experiment a separate `com.absolute.maginx.next` application ID (`.debug` is added by the debug build), a new vector launcher, fresh neutral/blue default colors, a new-chat welcome with draft-safe starters, a MAGIN X chat heading and a more legible model label. User-selectable themes remain available. Rikka's update checker is disabled because an upstream APK is not an update for this app. The base retains many Rikka-specific screens, assets, optional Linux/workspace functionality and external integrations; this first patch does **not** claim to remove or audit all of them. The Instagram feature, when ported, must not require Linux or Termux.
 
 The Rikka base has `minSdk=26`, unlike the existing app's 24. App IDs, signatures, storage, Google configuration and data are separate; do not uninstall an existing app or promise migration. The GitHub workflow uses placeholder Firebase configuration solely for internal build testing; it is not a configured Google sign-in or a production identity. There is no release or APK upload.
 
@@ -21,4 +21,4 @@ The experiment's MIT notice is preserved in `licenses/MAGINX-UPSTREAM-MIT.txt`; 
 
 ## Build probe
 
-`.github/workflows/rikka-maginx-foundation.yml` reconstructs the pinned source, installs the web UI dependencies needed by Gradle, builds a temporary debug APK and launches it on a network-disabled emulator. It is a build probe, not a release, security audit or real-device test.
+`.github/workflows/rikka-maginx-foundation.yml` reconstructs the pinned source, installs the web UI dependencies needed by Gradle, builds a temporary debug APK, launches it and runs the starter-card Android UI test on a network-disabled emulator. It is a build probe, not a release, security audit or real-device test.

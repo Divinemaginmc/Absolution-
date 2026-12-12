@@ -28,7 +28,7 @@ class PrepareTests(unittest.TestCase):
         page = app / 'src/main/java/me/rerere/rikkahub/ui/pages/chat'
         self.assertIn('conversation.messageNodes.isEmpty() && !loading', (page / 'ChatList.kt').read_text())
         welcome = (page / 'MaginWelcome.kt').read_text()
-        self.assertNotIn('onClick', welcome)
+        self.assertIn('input.isEditing() || !input.isEmpty()', welcome)
         self.assertNotIn('handleMessageSend', welcome)
         self.assertIn('false && // This fork cannot install RikkaHub updates', (page / 'ChatVM.kt').read_text())
         for path in (app / 'src/main/res').glob('values*/strings.xml'):

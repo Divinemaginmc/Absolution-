@@ -49,7 +49,7 @@ jobs:
         working-directory: ${{ runner.temp }}/maginx-next
         run: |
           set -o pipefail
-          ./gradlew :app:assembleGithubDebug > "$RUNNER_TEMP/maginx-next-build.log" 2>&1 || {
+          ./gradlew :app:assembleGithubDebug :app:assembleGithubDebugAndroidTest > "$RUNNER_TEMP/maginx-next-build.log" 2>&1 || {
             tail -100 "$RUNNER_TEMP/maginx-next-build.log"
             section=$(awk '/FAILURE:|What went wrong:/{f=1} f' "$RUNNER_TEMP/maginx-next-build.log" | head -c 3000 || true)
             echo "::error title=MAGIN X Next build failed::$(printf '%s' "$section" | tr '\n' '|')"
@@ -67,5 +67,7 @@ jobs:
           api-level: 29
           arch: x86_64
           target: google_apis
-          script: bash "$GITHUB_WORKSPACE/rikka-maginx/offline_smoke.sh"
+          script: |
+            bash "$GITHUB_WORKSPACE/rikka-maginx/offline_smoke.sh"
+            bash "$GITHUB_WORKSPACE/rikka-maginx/android_ui_tests.sh"
       # No APK or source artifact: this is not a distribution-cleared release.
