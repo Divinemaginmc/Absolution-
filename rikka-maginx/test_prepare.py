@@ -25,6 +25,12 @@ class PrepareTests(unittest.TestCase):
         self.assertIn('applicationId = "com.absolute.maginx.next"', (app / 'build.gradle.kts').read_text())
         self.assertIn('android:icon="@drawable/maginx_launcher"', (app / 'src/main/AndroidManifest.xml').read_text())
         ET.parse(app / 'src/main/res/drawable/maginx_launcher.xml')
+        page = app / 'src/main/java/me/rerere/rikkahub/ui/pages/chat'
+        self.assertIn('conversation.messageNodes.isEmpty() && !loading', (page / 'ChatList.kt').read_text())
+        welcome = (page / 'MaginWelcome.kt').read_text()
+        self.assertNotIn('onClick', welcome)
+        self.assertNotIn('handleMessageSend', welcome)
+        self.assertIn('false && // This fork cannot install RikkaHub updates', (page / 'ChatVM.kt').read_text())
         for path in (app / 'src/main/res').glob('values*/strings.xml'):
             doc = ET.parse(path)
             for element in doc.findall('.//string[@name="app_name"]'):
